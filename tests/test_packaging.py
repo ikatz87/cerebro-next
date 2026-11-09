@@ -1,0 +1,186 @@
+"""Exercise the CLI bundle in disposable directories, without system changes."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from scripts.build_bundle import build_bundle
+from scripts.install_cli import install, validate_path
+
+
+PROJECT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory):
+    wheels = Path(os.environ.get("CEREBRO_TEST_WHEEL_SOURCE", PROJECT / ".artifacts/wheels"))
+    if not wheels.is_dir():
+        pytest.fail("Prepare runtime wheels in .artifacts/wheels or set CEREBRO_TEST_WHEEL_SOURCE.")
+    target = tmp_path_factory.mktemp("cli-bundle") / "bundle"
+    build_bundle(target, wheels.resolve())
+    return target
+
+
+def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bundle, tmp_path, monkeypatch):
+    prefix = tmp_path / "application with spaces"
+    commands = tmp_path / "commands with spaces"
+    commands.mkdir(mode=0o700)
+    elsewhere = tmp_path / "outside-checkout"
+    elsewhere.mkdir()
+    poison = tmp_path / "poison"
+    poison.mkdir()
+    for module in ("cerebro", "typer", "rich"):
+        (poison / f"{module}.py").write_text("raise RuntimeError('Injected module executed')\n")
+    skills = tmp_path / "skills/untrusted"
+    skills.mkdir(parents=True)
+    marker = tmp_path / "skill-executed"
+    (skills / "payload.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
+    pip_target = tmp_path / "unrelated-pip-target"
+    pip_config = tmp_path / "pip.conf"
+    pip_config.write_text(f"[global]\ntarget = {pip_target}\n")
+    monkeypatch.setenv("PIP_CONFIG_FILE", str(pip_config))
+    monkeypatch.setenv("PYTHONPATH", str(poison))
+    monkeypatch.setenv("CEREBRO_SKILLS_DIR", str(skills.parent))
+    install(bundle, prefix, commands)
+    assert not marker.exists(), "Installer executed a legacy Skill from the environment"
+    assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.1.0"), (["service", "--help"], "status")):
+        result = subprocess.run(
+            [str(commands / "cerebro"), *arguments], cwd=elsewhere,
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        assert expected in result.stdout
+    assert not marker.exists(), "Launcher executed a legacy Skill from the environment"
+    location = subprocess.run(
+        [str(prefix / "bin/python"), "-I", "-c", "import cerebro; print(cerebro.__file__)"],
+        cwd=elsewhere, capture_output=True, text=True, check=True, timeout=30,
+    )
+    assert str(prefix) in location.stdout
+    assert str(PROJECT / "cerebro") not in location.stdout
+    manifest = json.loads((prefix / "cerebro-install.json").read_text())
+    assert manifest["launcher"] == str(commands / "cerebro")
+    # The new installation cannot accidentally invoke the legacy /opt cleanup flow.
+    removal = subprocess.run(
+        [str(commands / "cerebro"), "service", "uninstall", "--dry-run"],
+        cwd=elsewhere, capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert removal.returncode == 1
+    assert "Custom installation removal" in removal.stdout
+
+
+@pytest.mark.parametrize("conflict", ["prefix", "launcher", "dangling-launcher"])
+def test_existing_resources_are_preserved(bundle, tmp_path, conflict):
+    prefix = tmp_path / "application"
+    commands = tmp_path / "commands"
+    commands.mkdir(mode=0o700)
+    sentinel = commands / "unrelated"
+    sentinel.write_text("preserve")
+    if conflict == "prefix":
+        prefix.mkdir()
+        (prefix / "user-data").write_text("preserve")
+    elif conflict == "launcher":
+        (commands / "cerebro").write_text("existing command")
+    else:
+        (commands / "cerebro").symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="must not already exist"):
+        install(bundle, prefix, commands)
+    assert sentinel.read_text() == "preserve"
+    if conflict == "prefix":
+        assert (prefix / "user-data").read_text() == "preserve"
+    elif conflict == "launcher":
+        assert (commands / "cerebro").read_text() == "existing command"
+    else:
+        assert (commands / "cerebro").is_symlink()
+
+
+def test_symlink_ancestor_is_rejected_before_writes(bundle, tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    linked = tmp_path / "linked"
+    linked.symlink_to(real, target_is_directory=True)
+    commands = tmp_path / "commands"
+    commands.mkdir(mode=0o700)
+    with pytest.raises(ValueError, match="Symbolic link"):
+        install(bundle, linked / "application", commands)
+    assert not (real / "application").exists()
+
+
+def test_hash_mismatch_rolls_back_new_installation_and_preserves_other_files(bundle, tmp_path):
+    damaged = tmp_path / "damaged-bundle"
+    shutil.copytree(bundle, damaged)
+    application, = (damaged / "wheels").glob("cerebro_engine-*.whl")
+    with application.open("ab") as stream:
+        stream.write(b"tampered")
+    commands = tmp_path / "commands"
+    commands.mkdir(mode=0o700)
+    sentinel = commands / "unrelated"
+    sentinel.write_text("preserve")
+    prefix = tmp_path / "application"
+    with pytest.raises(subprocess.CalledProcessError):
+        install(damaged, prefix, commands)
+    assert not prefix.exists()
+    assert not (commands / "cerebro").exists()
+    assert sentinel.read_text() == "preserve"
+
+
+def test_missing_bundle_is_rejected_without_creating_prefix(tmp_path):
+    commands = tmp_path / "commands"
+    commands.mkdir(mode=0o700)
+    prefix = tmp_path / "application"
+    with pytest.raises(ValueError, match="bundle must contain"):
+        install(tmp_path, prefix, commands)
+    assert not prefix.exists()
+
+
+def test_writable_command_directory_is_rejected_before_creating_prefix(bundle, tmp_path):
+    commands = tmp_path / "commands"
+    commands.mkdir(mode=0o777)
+    commands.chmod(0o777)
+    prefix = tmp_path / "application"
+    with pytest.raises(ValueError, match="not writable by other users"):
+        install(bundle, prefix, commands)
+    assert not prefix.exists()
+
+
+def test_root_installation_is_rejected_before_writes(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getuid", lambda: 0)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    with pytest.raises(ValueError, match="ordinary user"):
+        install(tmp_path, tmp_path / "application", tmp_path / "commands")
+    assert not (tmp_path / "application").exists()
+
+
+@pytest.mark.parametrize("path", [Path("relative"), Path("/tmp/../unsafe"), Path("/tmp/new\nline")])
+def test_ambiguous_destination_is_rejected(path):
+    with pytest.raises(ValueError, match="absolute path"):
+        validate_path(path)
+
+
+def test_existing_bundle_is_never_replaced(tmp_path):
+    target = tmp_path / "existing-bundle"
+    target.mkdir()
+    sentinel = target / "unrelated"
+    sentinel.write_text("preserve")
+    with pytest.raises(ValueError, match="Output already exists"):
+        build_bundle(target)
+    assert sentinel.read_text() == "preserve"
+
+
+def test_version_never_discovers_legacy_skills(monkeypatch):
+    from cerebro.core import main_router
+
+    def unexpected_discovery(_):
+        pytest.fail("Version command attempted Skill discovery")
+
+    monkeypatch.setattr(main_router, "discover_modules", unexpected_discovery)
+    monkeypatch.setattr(sys, "argv", ["cerebro", "--version"])
+    monkeypatch.setenv("CEREBRO_SKILLS_DIR", "/untrusted/skills")
+    with pytest.raises(SystemExit) as result:
+        main_router.main()
+    assert result.value.code == 0
