@@ -47,6 +47,64 @@ examples are in [PRODUCT.md](PRODUCT.md#first-hermes-test-and-command-ideas--202
   hash alone cannot prevent direct file access by agents sharing a Linux user.
   This is a recorded design reminder, not a scheduled notification.
 
+## Pull-and-install test delivery — 2026-11-10
+
+User request: pull the ready bundle from the development computer while working
+in Hermes's `cerebro_personal` folder, offer installation with y/n, and retain
+manual installation when declined. Status: **IMPLEMENTED**, with live reverse
+SSH/SCP and installed-bundle/VM acceptance still unverified.
+
+- Standalone `scripts/pull_bundle.py` defaults to the user-supplied development
+  source `ilija@100.65.30.51` and verified project directory
+  `/home/ilija/codex/projects/codex-cli/dist`. The destination VM remains
+  `ilija@192.168.122.86`. These are different roles; no address was inferred
+  from the destination. `--source`, `--remote-dir`, and `--download-dir` allow
+  explicit overrides. Python invocation without arguments works after bootstrap.
+- SSH selects the newest completed bundle by directory modification time; no
+  source rebuild or Git checkout is performed remotely. Each candidate must be
+  built into a fresh directory first. Incomplete/staging bundles, symbolic links,
+  special files, unsafe paths, and invalid metadata are rejected. Normal SSH
+  authentication and host-key checks remain enabled.
+- SCP downloads into private staging and publishes a new unique bundle with
+  0700 permissions under `./cerebro-bundles`. Repeated pulls preserve previous
+  downloads. Failed transfer or validation never prompts for installation or
+  executes installer code. The trusted development source must keep published
+  bundles unchanged; hashes do not authenticate an untrusted publisher.
+- The prompt is `Do you want to install? [y/N]`. Declining, Enter, or EOF preserves
+  the downloaded bundle and prints the exact manual `bash .../install.sh` command.
+  Accepting uses that bundle's actual installer in fresh side-by-side test paths
+  under `~/.local/share/cerebro-tests` and `~/.local/bin/cerebro-tests`. Success
+  prints the absolute launcher to test. Existing applications, global launcher,
+  workspace data, and shell configuration are unchanged. This is not in-place
+  update; registration and module installation are separate explicit operations.
+- Every freshly built bundle includes the standalone helper. A one-time helper
+  copy is required before the VM can initiate pulls; SSH access from VM to source
+  must already work. No SSH server, networking, or system package was configured.
+- Backend owned helper/tests; the primary agent owned bundle integration,
+  packaging checks, and documentation. Independent QA and Security reviewed
+  actual changes and reported no unresolved blocking findings. A permissive
+  copied-directory mode issue was fixed with explicit 0700 before publication.
+  No external Hermes review occurred.
+- Full pytest: **225 passed, 9 failed**; before this task, **181 passed, 9 failed**.
+  All **44 new tests pass** (43 helper cases plus standalone bundled-helper test).
+  The same nine installer tests fail because this sandbox maps system directory
+  owners to UID 65534. Tests were not weakened or skipped. Ruff, both shell
+  syntax checks, and diff checks passed. Mocked SSH/SCP and modeled root-owned
+  ancestors are isolated unit checks, not real network or installation evidence.
+- Fresh bundle: `dist/cerebro-pull-bundle-20261110/`. Verified helper contents,
+  application wheel SHA256, actual local latest-ready discovery, and bundled
+  helper help outside the checkout. Its shell installer was attempted in a
+  disposable directory and rejected mapped `/tmp` ownership before creating
+  either installation target. Actual installed CLI/module execution, reverse SSH,
+  SCP, and VM acceptance remain pending. `REAL_TEST.txt` contains exact bootstrap,
+  fallback transfer, pull/prompt, manual-install, and acceptance instructions.
+- Task branch `feat/pull-test-bundle` includes the preceding, still-unmerged
+  uninstall work. No existing bundle, application, or personal profile was
+  modified. Local commits do not imply merge, push, or deployment authorization;
+  VM acceptance and approval of the integration scope are still required.
+- Helper implementation, bundle integration, and tests are committed locally
+  as `6535caf` (`Add interactive SSH bundle pull helper`).
+
 ## User CLI uninstaller — 2026-11-10
 
 User request: record, implement, test, and locally commit professional user CLI

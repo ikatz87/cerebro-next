@@ -26,6 +26,11 @@ command does not imply permission to access another profile's documents.
 
 ## Application and module behavior
 
+- A standalone test-delivery helper can pull the newest completed bundle from a
+  trusted development computer over SSH/SCP, then offer installation with a
+  default-no prompt. Declining keeps the bundle for manual installation.
+  Test installations use separate paths and do not overwrite an existing app;
+  this is not automatic in-place update or automatic module registration.
 - User CLI removal is an explicit application operation: `cerebro uninstall`
   validates the installed bundle manifest and running virtual environment,
   previews targets with `--dry-run`, and otherwise asks for confirmation.
