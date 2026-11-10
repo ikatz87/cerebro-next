@@ -18,6 +18,26 @@ Use English for code, comments, and documentation. Follow the selected languageâ
 
 Use pytest for behavior and regression tests. Installation tests must use disposable directories, offline wheelhouses, and mocked service operations; never personal data or system destinations. Verify the installed CLI outside the source checkout. No coverage threshold is defined. Report unavailable checks separately from passing checks.
 
+## Manual Test Bundle Delivery
+
+For every user-requested manual, VM, or Hermes acceptance test after application
+changes, build a fresh transferable bundle from the current source using
+`scripts/build_bundle.py`. Every bundle must include the user CLI `install.sh`,
+`install_cli.py`, application and runtime wheels, and hash-checked requirements.
+The standard user installation command is `bash /path/to/bundle/install.sh`.
+Never use the repository root's legacy service `install.sh` for this workflow.
+
+Use a new output directory for each delivery; preserve existing bundles and
+installed applications. Verify the shell entry point in disposable directories,
+including CLI execution and relevant module operations outside the checkout.
+Run the relevant automated checks before handing over the bundle. Update
+`REAL_TEST.txt` with the exact new bundle path, transfer command, installation
+command, and manual test steps. Report the delivered path and distinguish local
+verification from tests actually executed on the target VM. Do not automatically
+install into personal profiles, modify shell configuration, or overwrite an
+existing installation. This delivery rule applies to manual acceptance tests;
+ordinary unit-test runs do not require a separately published bundle.
+
 ## Commit & Pull Request Guidelines
 
 Use Git throughout development, not only for large changes. Inspect
