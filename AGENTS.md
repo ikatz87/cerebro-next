@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Cerebro is a Python Linux CLI. `cerebro/core/` contains the router and legacy service lifecycle; `scripts/` contains CLI packaging and installation tools; `tests/` contains isolated regression and installation tests. `pyproject.toml` defines the application package. Git metadata is unavailable in this workspace. Follow `PRODUCT.md` and `ROADMAP.md` for delivery order; complete CLI packaging before module lifecycle, Contacts, or Skills.
+Cerebro is a Python Linux CLI. `cerebro/core/` contains the router and legacy service lifecycle; `scripts/` contains CLI packaging and installation tools; `tests/` contains isolated regression and installation tests. `pyproject.toml` defines the application package. Git is available; inspect the actual repository state before making changes. Follow `PRODUCT.md` and `ROADMAP.md` for delivery order; complete CLI packaging before module lifecycle, Contacts, or Skills.
 
 For initial development, group source code by feature or module. Keep tests alongside the relevant code or in a dedicated `tests/` directory, following the chosen framework. Place shared static assets in `assets/` only when needed. Document entry points and directory responsibilities in `README.md`.
 
@@ -20,7 +20,38 @@ Use pytest for behavior and regression tests. Installation tests must use dispos
 
 ## Commit & Pull Request Guidelines
 
-No Git history is available to establish existing commit conventions. Once Git is initialized, use task-specific branches and concise, imperative commit subjects, such as `Add configuration validation`. Keep commits focused.
+Use Git throughout development, not only for large changes. Inspect
+`git status`, the current branch, and relevant diffs before editing. Preserve
+all pre-existing changes and staged files; never assume a clean working tree.
+
+Create or reuse a task-specific branch before implementation. Never commit
+directly to `main` or `master`. Use a new branch for an independent feature,
+bug fix, refactor, packaging change, or documentation task. Related follow-up
+work may stay on the same task branch.
+
+Create local commits autonomously when a coherent task or independently
+reviewable milestone is complete and its required checks and reviews pass.
+Do not wait for a change to become large: small completed fixes also deserve
+focused commits. For substantial work, use separate logical commits rather
+than one mixed commit at the end. Before a risky refactor, preserve a verified
+baseline in a commit if all included changes belong to the authorized task.
+Never label an unverified checkpoint as verified.
+
+Before every commit, review the full diff and staged diff, run applicable
+checks, and stage only the intended task changes using explicit paths or
+hunks. Never automatically use `git add .` or `git add -A`. If pre-existing
+changes cannot be reliably separated from the task, leave them intact and
+report that the commit was deferred rather than committing unrelated work.
+Use concise, imperative English subjects, such as
+`Add bundle shell installer` or `Fix contact validation`.
+
+Local task branches and commits do not require repeated permission. Pushing,
+merging into `main` or `master`, publishing releases, production deployment,
+and destructive history operations require explicit user approval. Never
+force-push, discard work, or rewrite shared history without that approval.
+Do not commit secrets, virtual environments, generated bundles, databases,
+or personal profile data. Report the branch and any commits created, or
+explain why no commit was made.
 
 Pull requests should describe the problem, implementation, verification results, and remaining limitations. Link relevant issues and include screenshots for visible interface changes. Preserve unrelated contributor changes.
 
