@@ -86,7 +86,7 @@ def test_metadata_command_quotes_remote_python_and_preserves_host_checks(monkeyp
     monkeypatch.setattr(pull.subprocess, "run", run)
     assert pull.discover_bundle("user@192.0.2.2", "/releases") == ("/releases/bundle", "bundle")
     command = run.call_args.args[0]
-    assert command[:5] == ["ssh", "-n", "-o", "ConnectTimeout=15", "user@192.0.2.2"]
+    assert command[:7] == ["ssh", "-n", "-o", "ConnectTimeout=15", "-p", "2222", "user@192.0.2.2"]
     assert "StrictHostKeyChecking=no" not in command
     import shlex
     assert shlex.split(command[-1]) == ["python3", "-I", "-c", pull.REMOTE_DISCOVERY, "/releases"]
@@ -282,7 +282,7 @@ def test_default_source_uses_user_supplied_development_computer(transfer, monkey
     def fake_run(command, **kwargs):
         calls.append((command, kwargs))
         if command[0] == "ssh":
-            assert command[4] == "ilija@100.65.30.51"
+            assert command[6] == "ilija@100.65.30.51"
             return subprocess.CompletedProcess(command, 0, json.dumps({"path": pull.DEFAULT_REMOTE_DIR + "/cerebro-ready", "name": "cerebro-ready"}))
         shutil.copytree(remote, Path(command[-1]))
         return subprocess.CompletedProcess(command, 0)
@@ -291,3 +291,56 @@ def test_default_source_uses_user_supplied_development_computer(transfer, monkey
     monkeypatch.setattr("builtins.input", lambda prompt: "n")
     assert pull.main(["--download-dir", str(destination)]) == 0
     assert calls[1][0][-2] == "ilija@100.65.30.51:" + pull.DEFAULT_REMOTE_DIR + "/cerebro-ready"
+
+
+@pytest.mark.parametrize("diagnostic", [
+    "Permission denied (publickey,password).",
+    "Connection refused",
+    "Host key verification failed.",
+    "No complete Cerebro bundles found",
+    "",
+    "   ",
+])
+def test_ssh_failure_shows_diagnostic_without_dumping_remote_program(monkeypatch, capsys, diagnostic):
+    def failed_ssh(command, **kwargs):
+        raise subprocess.CalledProcessError(255, command, stderr=diagnostic)
+
+    monkeypatch.setattr(pull.subprocess, "run", failed_ssh)
+    prompt = Mock()
+    monkeypatch.setattr("builtins.input", prompt)
+    assert pull.main([]) == 1
+    error = capsys.readouterr().err
+    assert "ilija@100.65.30.51 on port 2222 (exit 255)" in error
+    assert (diagnostic.strip() or "No diagnostic message returned by SSH.") in error
+    assert "import json" not in error
+    prompt.assert_not_called()
+
+
+def test_ssh_timeout_identifies_host_without_dumping_remote_program(monkeypatch, capsys):
+    def timed_out(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, 120)
+
+    monkeypatch.setattr(pull.subprocess, "run", timed_out)
+    assert pull.main([]) == 1
+    error = capsys.readouterr().err
+    assert "timed out for ilija@100.65.30.51 on port 2222 after 120 seconds" in error
+    assert "import json" not in error
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, "2222", True])
+def test_invalid_port_is_rejected_before_network(monkeypatch, port):
+    run = Mock()
+    monkeypatch.setattr(pull.subprocess, "run", run)
+    with pytest.raises(pull.PullError, match="SSH port"):
+        pull.discover_bundle("user@host", "/releases", port)
+    run.assert_not_called()
+
+
+def test_custom_port_is_used_for_both_ssh_and_scp(transfer, monkeypatch):
+    _, destination, calls = transfer
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    assert pull.main(["--source", "user@host", "--remote-dir", "/releases",
+                      "--download-dir", str(destination), "--port", "2200"]) == 0
+    ssh, scp = (command for command, _ in calls)
+    assert ssh[ssh.index("-p") + 1] == "2200"
+    assert scp[scp.index("-P") + 1] == "2200"

@@ -186,8 +186,11 @@ The development computer must accept SSH connections from the VM and have
 Python 3 available. The VM needs Python 3.12+, OpenSSH `ssh` and `scp`, and
 `venv` support for installation. Normal SSH authentication and host-key checks
 apply; the helper does not configure SSH, credentials, services, or shell files.
-The default source is `ilija@100.65.30.51`, the development computer; override
-it with `--source user@hostname` if needed. `192.168.122.86` is the destination
+The default source is `ilija@100.65.30.51` on SSH port `2222`, the development
+computer; override it with `--source user@hostname` and `--port 2200` if needed.
+The same port is used for both SSH discovery and SCP transfer. SSH failures
+show the host, port, exit status, and diagnostic message without dumping the
+internal discovery program. `192.168.122.86` is the destination
 VM address, not the source address.
 
 The helper selects the newest completed bundle by directory modification time

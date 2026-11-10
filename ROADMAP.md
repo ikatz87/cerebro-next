@@ -47,6 +47,30 @@ examples are in [PRODUCT.md](PRODUCT.md#first-hermes-test-and-command-ideas--202
   hash alone cannot prevent direct file access by agents sharing a Linux user.
   This is a recorded design reminder, not a scheduled notification.
 
+## Pull helper SSH port and diagnostics fix — 2026-11-10
+
+- Actual user VM attempt failed with SSH exit 255. A direct diagnostic showed
+  `Connection refused` on source port 22; the user clarified the correct source
+  SSH port is **2222**. This does not establish that the source SSH server is
+  stopped. No system service or networking changes were made.
+- Set source port default to 2222 and added `--port` override. Validate integer
+  range 1–65535 before network access; SSH discovery uses `-p`, and SCP uses
+  `-P` with the same port. The bootstrap destination VM port remains independent.
+- Captured SSH failures now report source, port, exit status, and bounded stderr
+  instead of dumping the internal remote Python program. Timeouts identify host
+  and port; absent/whitespace-only diagnostics have an explicit fallback.
+- Added **13 regression tests**. Full pytest: **238 passed, 9 failed** (the same
+  existing installer failures from mapped UID 65534). Independent QA ran **57
+  relevant tests**; Security ran **56 helper tests**. Ruff, shell syntax, and diff
+  checks passed. Both reviews found no unresolved blocking findings.
+- Fresh candidate: `dist/cerebro-pull-port2222-bundle-20261110/`; contents, wheel
+  SHA256 and standalone help checked outside the checkout. Its shell installer
+  again safely rejected mapped `/tmp` ownership before writes. `REAL_TEST.txt`
+  points to the new helper and fresh bundle; older files were preserved.
+- Status **IMPLEMENTED** on `feat/pull-test-bundle`; actual SSH/SCP retry with
+  port 2222, positive installed CLI verification, and VM acceptance are pending.
+  No system service, real installation, or personal data was modified.
+
 ## Pull-and-install test delivery — 2026-11-10
 
 User request: pull the ready bundle from the development computer while working

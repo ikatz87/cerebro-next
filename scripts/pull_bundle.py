@@ -14,6 +14,7 @@ import uuid
 
 
 DEFAULT_SOURCE = "ilija@100.65.30.51"
+DEFAULT_PORT = 2222
 DEFAULT_REMOTE_DIR = "/home/ilija/codex/projects/codex-cli/dist"
 SOURCE_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*")
 NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -73,15 +74,23 @@ def remote_directory(value: str) -> Path:
     return path
 
 
-def discover_bundle(source: str, remote_dir: str) -> tuple[str, str]:
+def discover_bundle(source: str, remote_dir: str, port: int = DEFAULT_PORT) -> tuple[str, str]:
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise PullError("SSH port must be an integer between 1 and 65535.")
     if not SOURCE_PATTERN.fullmatch(source):
         raise PullError("Source must have the form user@hostname or user@IPv4, without options or shell characters.")
     root = remote_directory(remote_dir)
     remote_command = shlex.join(["python3", "-I", "-c", REMOTE_DISCOVERY, str(root)])
-    result = subprocess.run(
-        ["ssh", "-n", "-o", "ConnectTimeout=15", source, remote_command],
-        capture_output=True, text=True, check=True, timeout=120,
-    )
+    try:
+        result = subprocess.run(
+            ["ssh", "-n", "-o", "ConnectTimeout=15", "-p", str(port), source, remote_command],
+            capture_output=True, text=True, check=True, timeout=120,
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = ((exc.stderr or "").strip() or "No diagnostic message returned by SSH.")[:2048]
+        raise PullError(f"SSH discovery failed for {source} on port {port} (exit {exc.returncode}): {detail}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise PullError(f"SSH discovery timed out for {source} on port {port} after {exc.timeout} seconds.") from exc
     if len(result.stdout) > 16384:
         raise PullError("The source returned oversized bundle metadata.")
     try:
@@ -144,13 +153,13 @@ def validate_bundle(bundle: Path) -> None:
         raise PullError("The downloaded bundle is missing application wheels.")
 
 
-def download_bundle(source: str, remote_dir: str, download_dir: Path) -> Path:
-    remote_path, name = discover_bundle(source, remote_dir)
+def download_bundle(source: str, remote_dir: str, download_dir: Path, port: int = DEFAULT_PORT) -> Path:
+    remote_path, name = discover_bundle(source, remote_dir, port)
     _prepare_download_directory(download_dir)
     with tempfile.TemporaryDirectory(prefix=".cerebro-pull-", dir=download_dir) as temporary:
         downloaded = Path(temporary) / "bundle"
         subprocess.run(
-            ["scp", "-o", "ConnectTimeout=15", "-r", f"{source}:{remote_path}", str(downloaded)],
+            ["scp", "-o", "ConnectTimeout=15", "-P", str(port), "-r", f"{source}:{remote_path}", str(downloaded)],
             check=True, timeout=600,
         )
         validate_bundle(downloaded)
@@ -172,13 +181,14 @@ def installation_command(bundle: Path, home: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default=DEFAULT_SOURCE, help="Trusted development computer SSH address: user@hostname or user@IPv4.")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="SSH/SCP port (default: 2222).")
     parser.add_argument("--remote-dir", default=DEFAULT_REMOTE_DIR, help="Remote directory containing ready bundles.")
     parser.add_argument("--download-dir", type=Path, default=Path.cwd() / "cerebro-bundles", help="Local directory for new bundle copies.")
     args = parser.parse_args(argv)
     try:
         if sys.platform != "linux" or os.getuid() != os.geteuid() or os.geteuid() == 0:
             raise PullError("Run this helper on Linux as an ordinary user, without sudo.")
-        bundle = download_bundle(args.source, args.remote_dir, args.download_dir.absolute())
+        bundle = download_bundle(args.source, args.remote_dir, args.download_dir.absolute(), args.port)
         command = installation_command(bundle, Path.home())
         print(f"Bundle downloaded: {bundle}")
         print(f"Manual installation: {shlex.join(command)}")

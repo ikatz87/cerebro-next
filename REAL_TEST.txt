@@ -1,7 +1,11 @@
 Cerebro pull-and-install helper acceptance test — 2026-11-10
 
 Fresh candidate bundle:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-pull-bundle-20261110
+/home/ilija/codex/projects/codex-cli/dist/cerebro-pull-port2222-bundle-20261110
+
+The previous helper failed on the VM because it connected to source port 22;
+the user confirmed SSH listens on port 2222. This candidate uses 2222 and
+reports captured SSH errors concisely. A successful VM retry is still pending.
 
 Status and local check results are recorded in ROADMAP.md. VM/SSH acceptance
 has not been performed by the development agent. The existing sandbox maps
@@ -9,7 +13,7 @@ system directory ownership to UID 65534, blocking positive installer tests.
 Do not weaken production checks to work around this environment.
 
 The VM address is ilija@192.168.122.86. The default development source is
-ilija@100.65.30.51, supplied by the user. The source project path was verified
+ilija@100.65.30.51 on SSH port 2222, both supplied by the user. The source project path was verified
 as /home/ilija/codex/projects/codex-cli. SSH must already work from the VM to
 the development computer. This helper does not enable SSH servers, configure
 networking, install system packages, or store
@@ -17,13 +21,18 @@ credentials. Normal SSH host-key checks remain enabled.
 
 1. One-time bootstrap from the development computer (stop if destination exists):
 
-scp /home/ilija/codex/projects/codex-cli/scripts/pull_bundle.py ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/pull_bundle-20261110.py
+scp /home/ilija/codex/projects/codex-cli/scripts/pull_bundle.py ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/pull_bundle-port2222-20261110.py
+
+Alternatively, run this ON THE VM from cerebro_personal to pull the corrected
+helper directly from the development source (stop if destination exists):
+
+scp -P 2222 ilija@100.65.30.51:/home/ilija/codex/projects/codex-cli/scripts/pull_bundle.py ./pull_bundle-port2222-20261110.py
 
 This transfers only the helper once. Subsequent deliveries pull a bundle from
 the VM. The same helper is included as pull_bundle.py in every new bundle.
 The old full-bundle push method remains available as a fallback:
 
-scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-pull-bundle-20261110 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
+scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-pull-port2222-bundle-20261110 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
 
 2. Connect and enter the target download workspace:
 
@@ -32,12 +41,14 @@ cd /home/ilija/profiles/ilija/cerebro_personal
 
 3. Pull, then decline the installation prompt with n:
 
-python3 -I pull_bundle-20261110.py
+python3 -I pull_bundle-port2222-20261110.py
 
-Default SSH source: ilija@100.65.30.51. Override it with --source if needed.
+Default SSH source: ilija@100.65.30.51, port 2222. Override with --source/--port.
+The source port applies to both SSH discovery and SCP download; it does not
+change the destination VM port used by the one-time bootstrap copy.
 Default remote directory: /home/ilija/codex/projects/codex-cli/dist.
 The helper must select the newest completed bundle in that directory (for this
-candidate, cerebro-pull-bundle-20261110 if no newer build has been published),
+candidate, cerebro-pull-port2222-bundle-20261110 if no newer build has been published),
 create a fresh directory under ./cerebro-bundles, and print the manual install
 command. It must ask 'Do you want to install? [y/N]'.
 
@@ -48,7 +59,7 @@ Do not use the legacy repository installer.
 
 4. Repeat the same pull command, then answer y:
 
-python3 -I pull_bundle-20261110.py
+python3 -I pull_bundle-port2222-20261110.py
 
 This creates a second independent download and a separate test installation.
 Linux, Python 3.12+, venv, ssh, scp, and trusted directory ownership are required.
