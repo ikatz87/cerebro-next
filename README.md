@@ -168,6 +168,49 @@ it again at a new destination instead. Add the command directory to your shell's
 PATH yourself if it is not already there; the installer does not edit shell
 configuration.
 
+### Pull a test bundle from the VM
+
+Each new bundle includes a standalone `pull_bundle.py` helper. Copy the helper
+to the VM once, then run it from the desired download workspace:
+
+```bash
+# On the development computer; the destination must not contain an existing helper.
+scp scripts/pull_bundle.py ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/pull_bundle.py
+
+# On the VM.
+cd /home/ilija/profiles/ilija/cerebro_personal
+python3 -I pull_bundle.py
+```
+
+The development computer must accept SSH connections from the VM and have
+Python 3 available. The VM needs Python 3.12+, OpenSSH `ssh` and `scp`, and
+`venv` support for installation. Normal SSH authentication and host-key checks
+apply; the helper does not configure SSH, credentials, services, or shell files.
+The default source is `ilija@100.65.30.51`, the development computer; override
+it with `--source user@hostname` if needed. `192.168.122.86` is the destination
+VM address, not the source address.
+
+The helper selects the newest completed bundle by directory modification time
+in `/home/ilija/codex/projects/codex-cli/dist`; use `--remote-dir` for another
+absolute source directory. Build each candidate into a new output directory
+before pulling: this downloads a built bundle, not unbuilt source or the Git
+repository, and does not rebuild remotely. Obtain bundles only from your trusted
+development host; wheel hashes detect corruption, not an untrusted publisher.
+
+Downloads are kept in new directories under `./cerebro-bundles` (or
+`--download-dir`). After a successful transfer the helper asks
+`Do you want to install? [y/N]`. Answering `n`, pressing Enter, or EOF leaves the
+bundle available and prints its exact manual installation command. Answering
+`y` invokes that bundle's `install.sh` and reports success only if it succeeds.
+Transfer failures never start installation.
+
+Each installation uses a new test prefix under `~/.local/share/cerebro-tests`
+and launcher directory under `~/.local/bin/cerebro-tests`. The helper prints the
+absolute launcher path: use it for all tests to select that version explicitly.
+Existing applications, workspace data, the global `cerebro` launcher, and PATH
+are preserved. This is a test-delivery helper, not an in-place application update;
+module registration/installation and acceptance tests remain explicit steps.
+
 ### Remove the user CLI
 
 For bundle installations containing the uninstaller, run the installed command

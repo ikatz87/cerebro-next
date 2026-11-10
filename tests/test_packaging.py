@@ -26,6 +26,18 @@ def bundle(tmp_path_factory):
     return target
 
 
+def test_bundle_contains_standalone_pull_helper(bundle, tmp_path):
+    helper = bundle / "pull_bundle.py"
+    assert helper.read_bytes() == (PROJECT / "scripts/pull_bundle.py").read_bytes()
+    result = subprocess.run(
+        [sys.executable, "-I", str(helper), "--help"], cwd=tmp_path,
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--source" in result.stdout
+    assert "--remote-dir" in result.stdout
+
+
 def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bundle, tmp_path, monkeypatch):
     prefix = tmp_path / "application with spaces"
     commands = tmp_path / "commands with spaces"
