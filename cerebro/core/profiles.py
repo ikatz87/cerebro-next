@@ -1,0 +1,201 @@
+"""Private, path-bound storage for bundled modules on Linux.
+
+These checks prevent accidental cross-profile access and unsafe filesystem
+layouts. They do not isolate mutually hostile processes sharing a Unix uid.
+"""
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+from typing import Iterator
+from uuid import UUID, uuid4
+
+
+PROFILE_VERSION = 1
+REGISTRATION_REQUIRED = "This workspace is not registered. Run cerebro register here before installing or using modules."
+
+
+class ProfileError(Exception):
+    """A profile cannot safely serve the requested operation."""
+
+    def __init__(self, message: str, code: str = "profile_error") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _check_directory(info: os.stat_result, *, private: bool) -> None:
+    forbidden = 0o077 if private else 0o022
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & forbidden:
+        raise ProfileError("Workspace must be owned by you and not writable by others; .cerebro must be private.", "unsafe_permissions")
+
+
+def _check_file(info: os.stat_result) -> None:
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or info.st_mode & 0o077):
+        raise ProfileError("Module database files must be private, owned regular files without hard links.", "unsafe_database")
+
+
+def _check_sidecars(directory_fd: int) -> None:
+    for suffix in ("-journal", "-wal", "-shm"):
+        try:
+            info = os.stat("contacts.sqlite3" + suffix, dir_fd=directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        _check_file(info)
+
+
+@contextmanager
+def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tuple[Path, int]]:
+    """Pin this workspace's private storage; only registration may create it."""
+    if os.getuid() == 0 or os.getuid() != os.geteuid():
+        raise ProfileError("Profile and module commands require an ordinary user without sudo.", "unsupported_identity")
+    descriptors: list[int] = []
+    try:
+        absolute = root.absolute()
+        canonical = absolute.resolve(strict=True)
+        if absolute != canonical:
+            raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
+        root_fd = os.open(canonical, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        descriptors.append(root_fd)
+        _check_directory(os.fstat(root_fd), private=False)
+        if register:
+            try:
+                os.mkdir(".cerebro", mode=0o700, dir_fd=root_fd)
+            except FileExistsError:
+                pass
+        try:
+            directory_fd = os.open(".cerebro", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+        except FileNotFoundError as exc:
+            raise ProfileError(REGISTRATION_REQUIRED, "profile_not_registered") from exc
+        descriptors.append(directory_fd)
+        _check_directory(os.fstat(directory_fd), private=True)
+        yield canonical, directory_fd
+    except OSError as exc:
+        raise ProfileError("Cannot safely access this workspace's Cerebro profile.", "unsafe_path") from exc
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+
+
+def _read_registration(directory_fd: int, root: Path) -> dict:
+    """Read registration through its pinned directory without following links."""
+    try:
+        descriptor = os.open("profile.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+    except FileNotFoundError as exc:
+        raise ProfileError(REGISTRATION_REQUIRED, "profile_not_registered") from exc
+    with os.fdopen(descriptor, encoding="utf-8") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > 16384):
+            raise ProfileError("Registration must be a private, owned regular file without links.", "invalid_profile")
+        try:
+            profile = json.loads(stream.read(16385))
+        except (ValueError, UnicodeError) as exc:
+            raise ProfileError("Workspace registration is invalid; no repair was attempted.", "invalid_profile") from exc
+    if (not isinstance(profile, dict) or set(profile) != {"root", "uid", "profile_id", "schema_version"}
+            or type(profile["uid"]) is not int or type(profile["schema_version"]) is not int
+            or profile["root"] != str(root) or profile["uid"] != os.getuid()
+            or profile["schema_version"] != PROFILE_VERSION):
+        raise ProfileError("Registration belongs to a different workspace, owner, or schema version.", "profile_mismatch")
+    try:
+        UUID(profile["profile_id"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ProfileError("Workspace registration identifier is invalid.", "invalid_profile") from exc
+    return profile
+
+
+def require_registration(root: Path) -> dict:
+    """Require explicit registration without creating directories or files."""
+    with _workspace_directory(root) as (canonical, directory_fd):
+        return _read_registration(directory_fd, canonical)
+
+
+def register_profile(root: Path) -> dict:
+    """Register this exact workspace once, preserving existing module data."""
+    with _workspace_directory(root, register=True) as (canonical, directory_fd):
+        try:
+            profile = _read_registration(directory_fd, canonical)
+        except ProfileError as exc:
+            if exc.code != "profile_not_registered":
+                raise
+        else:
+            return {"status": "already_registered", **profile}
+        profile = {"root": str(canonical), "uid": os.getuid(), "profile_id": str(uuid4()),
+                   "schema_version": PROFILE_VERSION}
+        # Publish a complete file atomically without replacing existing registration.
+        temporary = f".profile-{uuid4()}.tmp"
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=directory_fd)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump(profile, stream, ensure_ascii=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, "profile.json", src_dir_fd=directory_fd, dst_dir_fd=directory_fd,
+                        follow_symlinks=False)
+            except FileExistsError:
+                # A concurrent explicit registration won; validate it after cleanup.
+                created = False
+            else:
+                created = True
+        finally:
+            os.unlink(temporary, dir_fd=directory_fd)
+        profile = _read_registration(directory_fd, canonical)
+        return {"status": "registered" if created else "already_registered", **profile}
+
+
+@contextmanager
+def contacts_database(root: Path, *, install: bool = False) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:
+    """Open only this registered root's database; never use a fallback.
+
+    Directory descriptors pin the selected directories while SQLite operates.
+    Same-uid adversarial replacement races remain outside this local CLI's
+    security boundary; use separate OS identities for that threat model.
+    """
+    try:
+        with _workspace_directory(root) as (canonical, directory_fd):
+            _read_registration(directory_fd, canonical)
+            yield from _open_contacts_database(directory_fd, canonical, install=install)
+    except sqlite3.Error as exc:
+        raise ProfileError("Contacts database is unavailable, corrupt, locked, or incompatible; existing data was not reset.", "database_error") from exc
+
+
+def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:
+    """Keep the database connection inside the registered directory's lifetime."""
+    connection = None
+    created = False
+    try:
+        if install:
+            try:
+                file_fd = os.open("contacts.sqlite3", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                  0o600, dir_fd=directory_fd)
+            except FileExistsError:
+                pass
+            else:
+                os.close(file_fd)
+                created = True
+        try:
+            info = os.stat("contacts.sqlite3", dir_fd=directory_fd, follow_symlinks=False)
+        except FileNotFoundError as exc:
+            raise ProfileError("Contacts is not installed in this workspace.", "module_not_installed") from exc
+        _check_file(info)
+        _check_sidecars(directory_fd)
+        # SQLite resolves sidecars relative to the pinned private directory.
+        connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/contacts.sqlite3?mode=rw", uri=True, timeout=5)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA foreign_keys=ON")
+        after = os.stat("contacts.sqlite3", dir_fd=directory_fd, follow_symlinks=False)
+        if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
+            raise ProfileError("Database changed while opening the profile.", "unsafe_database")
+        yield connection, canonical, created
+    except OSError as exc:
+        raise ProfileError("Cannot safely access this workspace's Contacts storage.", "unsafe_path") from exc
+    finally:
+        if connection is not None:
+            connection.close()

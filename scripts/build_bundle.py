@@ -42,6 +42,8 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
             requirements + f"cerebro-engine=={version} --hash=sha256:{digest}\n", encoding="utf-8",
         )
         shutil.copyfile(SOURCE / "scripts/install_cli.py", staging / "install_cli.py")
+        shutil.copyfile(SOURCE / "scripts/install_bundle.sh", staging / "install.sh")
+        (staging / "install.sh").chmod(0o755)
         # Publishing happens only after every dependency and wheel is available.
         os.rename(staging, output)
 

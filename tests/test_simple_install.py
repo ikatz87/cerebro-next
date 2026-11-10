@@ -1,0 +1,62 @@
+"""Verify single-command bundle installation with a disposable home directory."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from scripts.build_bundle import build_bundle
+from scripts.install_cli import install
+
+
+@pytest.mark.parametrize("entrypoint", ["python", "shell"])
+def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
+    project = Path(__file__).resolve().parents[1]
+    wheels = Path(os.environ.get("CEREBRO_TEST_WHEEL_SOURCE", project / ".artifacts/wheels"))
+    bundle = tmp_path / "bundle with spaces"
+    build_bundle(bundle, wheels.resolve())
+    home = tmp_path / "home with spaces"
+    home.mkdir(mode=0o700)
+    environment = {**os.environ, "HOME": str(home)}
+    command = (
+        ["bash", str(bundle / "install.sh")]
+        if entrypoint == "shell" else [sys.executable, "-I", str(bundle / "install_cli.py")]
+    )
+    help_result = subprocess.run(
+        [*command, "--help"], cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=30,
+    )
+    assert help_result.returncode == 0, help_result.stderr
+    assert "--prefix" in help_result.stdout
+    assert not (home / ".local").exists()
+    result = subprocess.run(
+        command, env=environment, cwd=tmp_path, capture_output=True, text=True, timeout=120, umask=0o002,
+    )
+    assert result.returncode == 0, result.stderr
+    launcher = home / ".local/bin/cerebro"
+    assert launcher.is_file()
+    for directory in (home / ".local", home / ".local/share", home / ".local/bin"):
+        assert directory.stat().st_mode & 0o777 == 0o700
+    assert "export PATH=" in result.stdout
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    for arguments in (["--version"], ["register"], ["install", "contacts", "--yes"], ["contacts", "list"]):
+        check = subprocess.run(
+            [str(launcher), *arguments], cwd=workspace, env=environment,
+            capture_output=True, text=True, timeout=30,
+        )
+        assert check.returncode == 0, check.stderr
+    database = workspace / ".cerebro/contacts.sqlite3"
+    original = database.read_bytes()
+    repeated = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=30)
+    assert repeated.returncode == 1
+    assert "must not already exist" in repeated.stderr
+    assert database.read_bytes() == original
+
+
+def test_invalid_layout_does_not_create_directories(tmp_path):
+    prefix = tmp_path / "application"
+    with pytest.raises(ValueError, match="outside the installation prefix"):
+        install(tmp_path, prefix, prefix / "commands")
+    assert not prefix.exists()

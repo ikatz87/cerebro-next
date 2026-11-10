@@ -1,6 +1,7 @@
 """Cerebro CLI; lifecycle commands never discover or execute skills."""
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -11,17 +12,93 @@ from rich.console import Console
 from rich.table import Table
 
 if __package__:
+    from .profiles import ProfileError, register_profile, require_registration
+    from ..modules.contacts import create_contact, install_contacts, list_contacts
     from .service_manager import ServiceManager, ServiceStatus
     from .uninstall import UninstallError, build_plan, execute_plan
 else:
+    from profiles import ProfileError
     from service_manager import ServiceManager, ServiceStatus
     from uninstall import UninstallError, build_plan, execute_plan
 
+    def unavailable_module(*args, **kwargs):
+        raise ProfileError("Module commands require the packaged Cerebro CLI; legacy service wrappers are unsupported.")
 
-app = typer.Typer(help="Cerebro personal assistant engine.")
+    create_contact = install_contacts = list_contacts = register_profile = require_registration = unavailable_module
+
+
+app = typer.Typer(help="Cerebro: a CLI engine for agents to access module databases.")
 service_app = typer.Typer(help="Manage the Cerebro background service.")
 console = Console()
 sm = ServiceManager()
+contacts_app = typer.Typer(help="Store contacts in the current workspace's installed SQLite module.")
+
+
+def module_error(message: str, code: str = "operation_failed") -> None:
+    typer.echo(json.dumps({"status": "error", "error": message, "code": code}, ensure_ascii=False), err=True)
+    raise typer.Exit(code=1)
+
+
+@app.command("install")
+def install_module(
+    module: Annotated[str | None, typer.Argument(help="Bundled module to install: contacts.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm installation in the current workspace.")] = False,
+) -> None:
+    """Install a module in the current registered workspace only."""
+    root = Path.cwd()
+    try:
+        require_registration(root)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    if module is None:
+        module_error("Choose a module to install. Run cerebro install contacts.", "module_required")
+    if module != "contacts":
+        module_error(f"Unknown module: {module}. Available modules: contacts.", "unknown_module")
+    if not yes and not typer.confirm(f"Install contacts in {root}?", default=False):
+        typer.echo(json.dumps({"status": "cancelled"}))
+        return
+    try:
+        result = install_contacts(root)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({**result, "installation": result["status"], "status": "success"}, ensure_ascii=False))
+
+
+@app.command("register")
+def register_workspace() -> None:
+    """Register a profile in the current workspace without installing modules."""
+    try:
+        result = register_profile(Path.cwd())
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({**result, "registration": result["status"], "status": "success"}, ensure_ascii=False))
+
+
+@contacts_app.command("create")
+def contacts_create(
+    name: Annotated[str, typer.Option("--name", "-n", help="Contact's given name.")],
+    surname: Annotated[str, typer.Option("--surname", "-s", help="Contact's surname.")],
+    phone: Annotated[str, typer.Option("--phone", help="Contact's phone number.")],
+) -> None:
+    """Create a contact in this workspace's database and return JSON."""
+    try:
+        contact = create_contact(Path.cwd(), name, surname, phone)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
+
+
+@contacts_app.command("list")
+def contacts_list() -> None:
+    """List this workspace's contacts as JSON for persistence verification."""
+    try:
+        contacts = list_contacts(Path.cwd())
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
+
+
+app.add_typer(contacts_app, name="contacts")
 
 
 def print_version(value: bool) -> None:
@@ -44,7 +121,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps"}
+    reserved = {"service", "ps", "contacts", "install", "register"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -154,9 +231,11 @@ def ps() -> None:
 
 
 def main() -> None:
-    # Root must never execute a user-selected plugin during lifecycle management.
-    # All service invocations bypass discovery, including help and dry-run.
-    if os.geteuid() != 0 and "--version" not in sys.argv[1:] and (len(sys.argv) < 2 or sys.argv[1] != "service"):
+    # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
+    # Root and all service invocations must also bypass legacy discovery.
+    if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
+        len(sys.argv) < 2 or sys.argv[1] not in {"service", "install", "contacts", "register"}
+    ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")
         if skills_dir:
             discover_modules(Path(skills_dir))

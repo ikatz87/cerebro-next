@@ -6,18 +6,45 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import venv
 
 
+def _validate_directory(path: Path, info: os.stat_result) -> None:
+    """Require a stable directory namespace against changes by other users."""
+    if stat.S_ISLNK(info.st_mode):
+        raise ValueError(f"Symbolic link paths are unsupported: {path}")
+    trusted_sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.getuid())
+            or info.st_mode & 0o022 and not trusted_sticky):
+        raise ValueError(
+            "Destination ancestors must be directories owned by you or root and not writable by other users "
+            f"(except root-owned sticky directories): {path}"
+        )
+
+
 def validate_path(path: Path) -> None:
-    """Reject ambiguous paths and symbolic links before creating resources."""
+    """Reject ambiguous paths and unsafe existing ancestors before any writes."""
     if not path.is_absolute() or ".." in path.parts or "\n" in str(path) or "\r" in str(path):
         raise ValueError(f"An absolute path without traversal or newlines is required: {path}")
     for candidate in (path, *path.parents):
-        if candidate.is_symlink():
-            raise ValueError(f"Symbolic link paths are unsupported: {candidate}")
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        _validate_directory(candidate, info)
+
+
+def create_private_directory(path: Path) -> None:
+    """Create and revalidate each component before descending into it."""
+    for candidate in reversed((path, *path.parents)):
+        try:
+            candidate.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        _validate_directory(candidate, candidate.lstat())
 
 
 def install(bundle: Path, prefix: Path, bin_dir: Path) -> None:
@@ -36,9 +63,9 @@ def install(bundle: Path, prefix: Path, bin_dir: Path) -> None:
     wheels = bundle / "wheels"
     if not requirements.is_file() or not wheels.is_dir() or not tuple(wheels.glob("cerebro_engine-*.whl")):
         raise ValueError("The bundle must contain requirements.txt and wheels/cerebro_engine-*.whl.")
-    # A prepared parent keeps the installer from creating unrelated directory trees.
-    if not prefix.parent.is_dir() or not bin_dir.is_dir():
-        raise ValueError("Create the installation parent and command directory before installing.")
+    # Prepare destinations only after validating the requested layout and bundle.
+    for directory in (prefix.parent, bin_dir):
+        create_private_directory(directory)
     for parent in (prefix.parent, bin_dir):
         info = parent.stat()
         if info.st_uid != os.getuid() or info.st_mode & 0o022:
@@ -86,14 +113,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, default=Path(__file__).resolve().parent, help="Prepared bundle directory.")
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro", help="New installation directory.")
-    parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin", help="Existing directory on PATH.")
+    parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin", help="Command directory.")
     args = parser.parse_args()
     try:
         install(args.bundle.resolve(), args.prefix, args.bin_dir)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"CLI installation failed: {exc}\n")
     print(f"Cerebro installed: {args.bin_dir / 'cerebro'}")
-    print(f"Add {args.bin_dir} to PATH if needed, then run: cerebro --help")
+    print(f"Run: {shlex.quote(str(args.bin_dir / 'cerebro'))} --help")
+    print(f"To use 'cerebro' in this terminal: export PATH={shlex.quote(str(args.bin_dir))}:\"$PATH\"")
 
 
 if __name__ == "__main__":

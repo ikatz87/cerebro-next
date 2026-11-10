@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cerebro-engine"
 version = "0.1.0"
-description = "Local Linux CLI for the Cerebro engine"
+description = "Local Linux CLI engine for agent access to module databases"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["typer==0.24.1", "rich==14.3.3"]
