@@ -47,6 +47,52 @@ examples are in [PRODUCT.md](PRODUCT.md#first-hermes-test-and-command-ideas--202
   hash alone cannot prevent direct file access by agents sharing a Linux user.
   This is a recorded design reminder, not a scheduled notification.
 
+## User CLI uninstaller — 2026-11-10
+
+User request: record, implement, test, and locally commit professional user CLI
+removal. Status: **IMPLEMENTED**; positive installed-bundle and VM acceptance
+remain incomplete. Task branch: `feat/cli-uninstall`, based on the existing
+registration branch; neither branch has been merged into main.
+
+- Added `cerebro uninstall --dry-run`, interactive confirmation (default no),
+  and `--yes`. Dry-run always takes precedence over confirmation flags.
+- Removal binds the manifest to the running installed virtual environment,
+  verifies launcher content, ownership, permissions, canonical paths, and inode
+  identities, and revalidates after confirmation. Linux descriptor-based tree
+  removal does not follow symlink targets. Source/pip layouts and root execution
+  are rejected; `CEREBRO_HOME` cannot redirect removal to another installation.
+- External workspace registrations, Contacts databases, command directories,
+  PATH, and shell configuration are preserved. Internal `.cerebro` data,
+  unreadable subtrees, and nested directories on another device block removal.
+  The application directory must not contain user files or mounted data.
+  Same-filesystem bind mounts and malicious changes by the same Linux UID are
+  outside the isolation guarantee. Failures may leave a partially removed
+  application; the launcher is removed only after the application tree.
+- Installer now explicitly sets `pyvenv.cfg` and `cerebro-install.json` to 0600,
+  so umask 0002 does not create metadata rejected by the uninstaller.
+- Backend implemented the deletion module and adversarial tests; the primary
+  agent integrated commands, packaging regression, metadata regression, and
+  documentation. Independent QA and Security reviewed actual changes. No
+  blocking Security findings remain; no external Hermes review occurred.
+- Final full pytest: **181 passed, 9 failed**. Baseline before this task was
+  **134 passed, 9 failed**; the same nine failures are installer ancestry checks
+  encountering mapped UID 65534 on system directories. All **47 new tests pass**.
+  Metadata and removal unit tests explicitly model root-owned system ancestors;
+  this is not a successful installed-bundle verification. Ruff, both shell
+  syntax checks, and diff whitespace checks passed.
+- Fresh bundle: `dist/cerebro-uninstall-bundle-20261110/`; application wheel
+  presence and its SHA256 requirement verified. Its shell installer was attempted
+  in disposable directories and rejected `/tmp` ownership before creating
+  either installation target. CLI execution/module operations outside the
+  checkout remain unverified for this bundle. `REAL_TEST.txt` supplies exact
+  transfer, side-by-side installation, preservation, cancellation, and removal
+  acceptance steps for the VM. Existing bundles and applications were preserved.
+- Older installed versions do not acquire this command automatically. VM results
+  and explicit merge approval are still required; no push or deployment occurred.
+- Implementation and regression tests are committed locally as `422971a`
+  (`Add safe manifest-backed user CLI uninstall`). QA and Security found no
+  unresolved blocking defects in the task changes.
+
 ## Explicit registration and installer hardening — 2026-11-10
 
 - `cerebro register` creates a private workspace registration without installing

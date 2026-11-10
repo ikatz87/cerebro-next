@@ -26,6 +26,12 @@ command does not imply permission to access another profile's documents.
 
 ## Application and module behavior
 
+- User CLI removal is an explicit application operation: `cerebro uninstall`
+  validates the installed bundle manifest and running virtual environment,
+  previews targets with `--dry-run`, and otherwise asks for confirmation.
+  It removes the application and launcher while preserving external workspace
+  profiles, Contacts data, and shell settings. Module/data deletion and automatic
+  upgrades are separate work; this operation has no purge option.
 - Cerebro releases include the predefined module packages. Later releases can
   introduce more modules; no remote module registry is required.
 - Bundling a module with Cerebro does not activate it for every workspace.
