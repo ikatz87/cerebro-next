@@ -55,6 +55,33 @@ explain why no commit was made.
 
 Pull requests should describe the problem, implementation, verification results, and remaining limitations. Link relevant issues and include screenshots for visible interface changes. Preserve unrelated contributor changes.
 
+## Main Branch Integration
+
+Treat `main` (or `master` if that is the repository's main branch) as the
+accepted project version. Integrate completed, tested, and reviewed features
+at logical delivery milestones, not after every commit. Keep incomplete work
+and changes with unresolved blocking defects on their task branches.
+
+For application changes, follow this acceptance sequence:
+
+1. Develop on a task branch and pass applicable automated checks and reviews.
+2. Build and locally verify a fresh bundle, then provide the user with the
+   updated `REAL_TEST.txt` instructions for a real Hermes/VM acceptance test.
+3. Wait for the user's actual test results. Fix reported defects and repeat
+   affected checks and the acceptance test as needed; never infer a pass.
+4. After a successful acceptance test, request explicit approval to merge the
+   identified task branch into the main branch. Agreement to this workflow
+   does not authorize any particular merge.
+5. After approval, integrate only the reviewed, committed task changes,
+   resolve conflicts while preserving intended behavior, and rerun relevant
+   checks on the integrated version. Report the outcome and any failures.
+
+Documentation-only changes require content and diff checks rather than a
+runtime bundle or VM test; approval is still required before merging them.
+Merge, push, release publication, and deployment are separate actions.
+Permission for one does not imply permission for the others. A local merge
+does not update the VM installation or publish a release.
+
 ## Security & Configuration
 
 Never commit credentials, tokens, or private keys. Document configuration using placeholder values. Validate external inputs and request explicit approval before destructive operations or production deployment.
