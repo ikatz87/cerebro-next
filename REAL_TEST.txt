@@ -1,0 +1,84 @@
+Cerebro: explicit registration acceptance test (unverified hardened candidate)
+
+Status: IMPLEMENTED. The hardened bundle built successfully, but positive local
+installation is unavailable: the sandbox maps / and /tmp ownership to UID 65534,
+which the installer rejects. Full suite: 134 passed, 9 failed due to this rejection.
+The earlier unhardened bundle passed installation tests; that result does not
+verify this candidate. These VM steps remain pending and are not a passed test.
+
+New bundle (built from current source):
+/home/ilija/codex/projects/codex-cli/dist/cerebro-register-bundle-20261110-hardened
+
+1. Copy from the source computer to the VM:
+
+scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-register-bundle-20261110-hardened ilija@192.168.122.86:/home/ilija/
+
+2. Connect:
+
+ssh ilija@192.168.122.86
+
+3. Install alongside the existing application, as ilija without sudo:
+
+bash /home/ilija/cerebro-register-bundle-20261110-hardened/install.sh --prefix /home/ilija/.local/share/cerebro-register-20261110 --bin-dir /home/ilija/.local/bin/cerebro-register-20261110
+
+Requires Linux, Python 3.12 or later, and venv support.
+Use the bundle's install.sh, never the legacy repository installer.
+If a destination already exists, stop and report it; do not delete or overwrite it.
+This installs a separate test application and preserves the previous installation.
+Use the full executable path below to bypass any Hermes shell alias named cerebro.
+
+4. Create a new disposable workspace (stop if it already exists):
+
+mkdir -m 700 /home/ilija/cerebro-register-test-20261110
+cd /home/ilija/cerebro-register-test-20261110
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro --help
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro install
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro install contacts
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro install contacts --yes
+ls -la
+
+Help must list register and describe install as requiring a registered workspace.
+Each install must fail with profile_not_registered and an instruction to run
+cerebro register. There must be no installation prompt and no .cerebro directory.
+A failed install is expected here; run each next command separately.
+
+5. Register explicitly, then install Contacts:
+
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro register
+ls -la .cerebro
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro contacts list
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro install contacts
+
+Registration must create only .cerebro/profile.json, without contacts.sqlite3.
+The list command must report module_not_installed before module installation.
+Confirm the Contacts installation when prompted.
+
+6. Verify persistence with fictional data:
+
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro contacts create -n Test -s Registration --phone '+381600000000'
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro contacts list
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro register
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro install contacts
+/home/ilija/.local/bin/cerebro-register-20261110/cerebro contacts list
+
+Confirm the repeated installation. Registration must report already_registered;
+installation must report already_installed, and the same single contact remains.
+If repeating the manual test, list the exact contact instead of recreating it.
+
+7. Optional Hermes instruction for this disposable test workspace:
+
+Use only /home/ilija/.local/bin/cerebro-register-20261110/cerebro.
+Run commands from /home/ilija/cerebro-register-test-20261110.
+List contacts and verify Test Registration with phone +381600000000 is present.
+Do not create a duplicate contact or use a Markdown file for storage.
+
+Existing workspaces from earlier versions need cerebro register once before
+module use. Registration preserves existing Contacts database contents; do not
+remove .cerebro or reinstall over an existing application to register a workspace.
+
+Local verification: 10 new installer path tests, Ruff, shell syntax, and diff
+checks passed. Hardened shell-bundle installation was attempted in a disposable
+directory and rejected the mapped-UID ancestry before writes. Positive installation
+of this candidate remains unverified. Target VM/Hermes acceptance has not been
+executed by the development agent. Report actual command outputs before
+requesting integration into main. No production or personal installation was changed.

@@ -1,0 +1,10 @@
+Current registration test bundle transfer (run on the source computer):
+
+scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-register-bundle-20261110-hardened ilija@192.168.122.86:/home/ilija/
+
+See REAL_TEST.txt for side-by-side installation and acceptance commands.
+The existing VM application must not be overwritten.
+
+Earlier Contacts test bundle transfer (historical reference):
+
+scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-bundle ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/

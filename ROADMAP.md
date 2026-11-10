@@ -8,11 +8,13 @@ a background service before delivering the CLI.
 
 1. [x] Deliver and verify an installable Linux Cerebro CLI that works from any directory.
 2. [ ] Bind optional bundled modules to the selected local profile; define ownership and verify prevention of cross-profile data access.
-3. [ ] Implement Contacts with its own code, logic, schema, Skill definition, and local SQL database per profile.
+3. [ ] Expand Contacts with its own code, logic, schema, Skill definition, and local SQLite database per profile.
 4. [ ] Add the agent Skill, automatic Skill installation, and explicit approval workflow.
 
-Work sequentially. Do not begin Contacts or Skill implementation before the
-preceding milestones are complete. The following phases record previous work
+Work sequentially, with one explicit test slice: milestone 2 includes a minimal
+Contacts module with `create` and SQLite persistence to verify real installation
+and profile binding. Broader Contacts and Skill implementation follow the
+preceding milestones. The following phases record previous work
 and its verification limits; they are not the active delivery order.
 
 Development resumed on 2026-11-09, starting with milestone 1.
@@ -20,6 +22,95 @@ The CLI accepts commands globally, while data operations must respect profile
 ownership and Linux permissions. A working-directory check alone is not an
 access-control boundary. The Skill definition belongs to each module; its
 agent integration and automatic installation remain milestone 4.
+
+## Next test slice: Hermes → Contacts → SQLite
+
+Recorded user intent on 2026-11-09; first slice implemented. Details and command
+examples are in [PRODUCT.md](PRODUCT.md#first-hermes-test-and-command-ideas--2026-11-09).
+
+- [x] Keep Cerebro globally installed; activate modules separately per workspace.
+- [x] Use `cerebro register` to create the current workspace profile explicitly;
+  `cerebro install contacts` requires registration and never creates a profile.
+- [x] Add minimal `cerebro contacts create --name ... --surname ...` with `-n` and
+  `-s` aliases, phone input, and persistent SQLite storage per profile.
+- [x] Verify with disposable workspaces that profiles have separate databases,
+  uninstalled workspaces cannot use Contacts, and commands never fall back to
+  another profile's data. Define subdirectory resolution before supporting it.
+- [x] Verify persistence, validation failures, and predictable agent-facing results.
+- [ ] Let Hermes test saving a supplied contact through the CLI instead of a
+  Markdown file after the local checks and applicable reviews pass.
+- [ ] Later, add contact deletion and decide its syntax and record selection.
+- [ ] Consider `--install`, `i`, and a `mini` installation option; no syntax or
+  semantics are committed beyond the working `install contacts` proposal.
+- [ ] Revisit passwords, credentials/hashes, encryption, and OS isolation during
+  profile security design and before sensitive real data is stored. A path or
+  hash alone cannot prevent direct file access by agents sharing a Linux user.
+  This is a recorded design reminder, not a scheduled notification.
+
+## Explicit registration and installer hardening — 2026-11-10
+
+- `cerebro register` creates a private workspace registration without installing
+  modules. `install`, including bare invocation and `--yes`, requires registration
+  before prompting or writing. Existing Contacts data survives registration.
+- Before installer hardening, the full suite passed **133 tests** and the original
+  `dist/cerebro-register-bundle-20261110/` was installed in disposable directories
+  outside the checkout, including registration, installation, and Contacts readback.
+- Expanded Security review found a HIGH installer issue: a writable ancestor
+  allowed replacement of a private destination and substitution of the interpreter.
+  The fix checks all ancestors before writing and rechecks each directory component
+  while creating it. Owners must be the current user or UID 0, without group/other
+  write permission except for UID-0-owned sticky directories such as `/tmp`.
+- Final full-suite execution: **134 passed, 9 failed**. All failures arise because
+  this sandbox maps `/` and `/tmp` ownership to UID 65534, which the new production
+  checks reject before installation or other expected installer errors. Tests were
+  not skipped or weakened. The 10 new path tests passed; their positive/race cases
+  explicitly simulate UID-0 ownership of system ancestors. Ruff, both installer
+  shell syntax checks, and diff whitespace checks passed.
+- Backend, independent QA, and Security reviewed the fix; no confirmed HIGH or
+  CRITICAL findings remain. No external Hermes review occurred. Status is
+  **IMPLEMENTED**, with positive installer integration verification incomplete.
+- Fresh candidate bundle: `dist/cerebro-register-bundle-20261110-hardened/`.
+  Build succeeded; executing its shell installer in a disposable directory safely
+  rejected the mapped-UID ancestry before writes. Successful installation of this
+  hardened bundle has not been verified locally or on the VM. `REAL_TEST.txt`
+  contains the candidate's side-by-side VM acceptance instructions and limitations.
+- Two LOW limitations remain: concurrent commands during the brief registration
+  hard-link publication window can receive `invalid_profile`; and workspace
+  registration does not validate the complete ancestor ownership chain, so use
+  trusted workspace ancestors to prevent path replacement by another owner.
+  Strict same-UID isolation remains outside this feature.
+- Task branch: `feat/explicit-profile-registration`. The user authorized local
+  commits of the accumulated related work. Application and tests are recorded in
+  `4635887`; delivery rules are recorded in `cc0a7cf`. Workflow documentation is
+  committed separately. No merge or push occurred.
+  VM acceptance and explicit merge approval remain pending.
+
+## First module slice verification — 2026-11-09
+
+- Workflow: [WORKFLOW.md](WORKFLOW.md). Implemented `install contacts`,
+  `contacts create` (`--name`/`-n`, `--surname`/`-s`, `--phone`), and `contacts list`.
+- Contacts owns `.cerebro/contacts.sqlite3`; metadata binds the exact canonical
+  workspace root, UID, UUID, module, and schema version. Initialization is
+  transactional; reinstall preserves valid data. Unsafe permissions, links,
+  incompatible/corrupt schema, and cross-root copies are rejected.
+- New operations return JSON. The packaged CLI uses only bundled modules and
+  does not execute legacy dynamic Skills from the environment.
+- Full suite: **112 passed**. Ruff, `git diff --check`, and `bash -n install.sh`
+  passed. Installed-bundle tests exercise create/list in separate processes
+  outside the checkout, including a hostile Skill environment.
+- Architect, backend, independent QA, and Security agents participated. QA and
+  Security reviews have no unresolved blocking findings. Two medium findings
+  (Skill loading with a `--` separator and a hidden SQLite trigger name) were
+  fixed and have regression tests. No Hermes review or live Hermes trial occurred.
+- Transferable bundle: `dist/cerebro-contacts-bundle/`. The earlier CLI-only
+  bundle is unchanged; rebuild into a fresh directory for future releases.
+- This completes the first test slice, not the full module lifecycle milestone.
+  Removal, migration/relocation, recovery tooling, deletion/search, and Skills
+  remain deferred. An interrupted first initialization may leave an incomplete
+  database which subsequent calls refuse to reset automatically.
+- No real personal data or profiles, system services, or global installation were
+  changed. Same-UID agent isolation and authentication remain separate design
+  work before any claim of strict protection against direct file access.
 
 ## Milestone 1 verification — 2026-11-09
 
@@ -45,8 +136,11 @@ agent integration and automatic installation remain milestone 4.
 
 ## Purpose
 
-Reduce cognitive load through simple, reliable, local assistance. Prefer fewer
-features, quiet operation, and user control over personal data.
+Provide Hermes and other agents with a local CLI engine for reading and writing
+structured data through modules and their databases, instead of storing those
+records in Markdown files. Keep module operations predictable and user data local
+and under the user's control. Cerebro is the agent's data engine, not an AI
+assistant itself.
 
 ## Phase A: Core and Service Management
 

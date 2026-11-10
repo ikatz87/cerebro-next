@@ -1,13 +1,68 @@
 # Cerebro
 
-Cerebro is a Linux CLI for agents and people, with planned optional modules.
-The first module will be Contacts. See [PRODUCT.md](PRODUCT.md) and
-[ROADMAP.md](ROADMAP.md) for the delivery order.
+Cerebro is a local Linux CLI engine through which an AI agent, initially Hermes,
+will access modules that read and write structured data in databases instead of
+storing those records in Markdown files. The agent interprets the user's request;
+Cerebro routes commands to the appropriate module, which validates operations and
+manages its own database. Cerebro is not an AI assistant itself.
+
+The first module is a minimal SQLite Contacts implementation with installation,
+creation, and listing. See [WORKFLOW.md](WORKFLOW.md) for the first Hermes trial,
+[PRODUCT.md](PRODUCT.md) for the product direction, and [ROADMAP.md](ROADMAP.md)
+for delivery status.
 
 The application package runs without a background service. The older service
 management and cleanup commands are preserved for legacy installations; no daemon
-or systemd unit is included. Profiles, Contacts, and agent Skills are not yet
-implemented.
+or systemd unit is included. Profiles bind Contacts to an exact workspace root;
+agent Skills and broader module lifecycle operations are not yet implemented.
+
+## First Contacts trial
+
+Use a disposable workspace within a trusted ancestor directory hierarchy, owned
+by your ordinary Linux account, without group or other write permission. Run the installed CLI there, after authorizing that
+specific installation target:
+
+```bash
+mkdir -m 700 /path/to/new-test-workspace
+cd /path/to/new-test-workspace
+cerebro register
+cerebro install contacts
+cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
+cerebro contacts list
+```
+
+Paths and the contact above are illustrative. Installation asks for confirmation;
+`--yes` accepts it for an already authorized target. Operations return JSON;
+operation errors return JSON on stderr and a nonzero exit code. Typer argument
+errors retain its standard usage output and exit code 2. `create` requires
+`--name`/`-n`, `--surname`/`-s`, and `--phone`; exact duplicate records are rejected.
+
+`cerebro register` explicitly creates a private `.cerebro/profile.json` bound to
+this workspace and Linux user, without installing modules. Repeating registration
+preserves the existing profile. `cerebro install contacts` requires registration;
+otherwise it exits with `profile_not_registered` and instructs the user to run
+`cerebro register`, without creating files or prompting for installation.
+Existing Contacts workspaces must also run `cerebro register` once; this adds
+registration metadata without changing the existing Contacts database.
+
+Data lives in `.cerebro/contacts.sqlite3` with private directory/file permissions.
+Repeating installation validates the existing database and preserves records.
+An interrupted first installation may leave an incomplete database; later calls
+reject it rather than silently reset it. Automatic repair is not implemented.
+Use the exact workspace root: subdirectories, copied or moved profiles, and
+uninstalled workspaces are rejected. There is no global contact database.
+An installed module's help remains globally visible, while its data operations
+require a valid installation in the current workspace.
+
+Root execution, unsafe permissions, symbolic links, and database hard links are
+rejected. This checks routing and filesystem ownership; it does not isolate two
+agents running as the same Linux user from direct access to each other's files.
+Concurrent hostile changes by that same account are outside the initial security
+guarantee. Passwords and encryption are not implemented. Contact deletion,
+module removal, profile relocation, and automatic Skills are deferred.
+
+The packaged CLI loads only bundled modules and ignores legacy dynamic Skill
+discovery. The old direct-script service wrapper retains its legacy behavior.
 
 ## Requirements and development
 
@@ -42,6 +97,8 @@ legacy installation or uninstallation on a personal workstation as a test.
 - `pyproject.toml`: Python package, entry point, and lint/test configuration.
 - `cerebro/__main__.py`: `python -m cerebro` entry point.
 - `cerebro/core/main_router.py`: CLI and legacy Skill discovery.
+- `cerebro/core/profiles.py`: workspace and managed database path validation.
+- `cerebro/modules/contacts.py`: SQLite installation, contact creation, and listing.
 - `cerebro/core/service_manager.py`: bounded systemctl operations and status.
 - `cerebro/core/uninstall.py`: validated legacy removal plans and execution.
 - `scripts/`: offline CLI bundle preparation and user installation.
@@ -70,9 +127,7 @@ Copy the bundle to another Linux machine with Python 3.12+ and `venv` available,
 then run as an ordinary user, without sudo:
 
 ```bash
-mkdir -p -m 700 "$HOME/.local/share" "$HOME/.local/bin"
-python3 -I /path/to/cerebro-bundle/install_cli.py \
-  --prefix "$HOME/.local/share/cerebro" --bin-dir "$HOME/.local/bin"
+bash /path/to/cerebro-bundle/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 cd /tmp
 cerebro --help
@@ -80,8 +135,27 @@ cerebro --version
 cerebro service --help
 ```
 
+The installer creates missing destination directories and uses
+`~/.local/share/cerebro` for the application and `~/.local/bin/cerebro` for the
+command. Optional `--prefix` and `--bin-dir` flags select other destinations.
+The bundle's `install.sh` locates its adjacent installer independently of the
+current directory and forwards these flags. It uses the offline bundle and does
+not download a script or application from a remote server. This is separate from
+the repository root's legacy service `install.sh`. Direct invocation with
+`python3 -I /path/to/cerebro-bundle/install_cli.py` also remains supported.
+
+For each manual VM or Hermes test after application changes, build a fresh bundle
+in a new output directory, verify installation through its shell entry point in
+disposable directories, and update `REAL_TEST.txt` with its exact transfer and
+test commands before delivery. See `AGENTS.md` for the delivery rule.
+
 Choose installation parents and command directories owned by your account and
-not writable by other users, within a trusted directory hierarchy. Existing
+not writable by other users, within a trusted directory hierarchy. The installer
+checks every existing ancestor before writing and rechecks each component while
+creating directories. Ancestors must be owned by you or UID 0 and must not be
+writable by other users, except UID-0-owned sticky directories such as `/tmp`.
+User namespaces that expose system owners as an unmapped UID (for example 65534)
+are rejected; installation in those environments is not currently supported. Existing
 group-writable directories must have their permissions reviewed before use;
 `mkdir -m` does not change an existing directory. The installer uses only the
 bundled wheels, verifies
