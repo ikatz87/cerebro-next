@@ -75,6 +75,7 @@ def install(bundle: Path, prefix: Path, bin_dir: Path) -> None:
     created_launcher = None
     try:
         venv.EnvBuilder(with_pip=True).create(prefix)
+        (prefix / "pyvenv.cfg").chmod(0o600)
         interpreter = prefix / "bin/python"
         subprocess.run(
             [str(interpreter), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
@@ -90,6 +91,7 @@ def install(bundle: Path, prefix: Path, bin_dir: Path) -> None:
         )
         manifest = {"application": "cerebro-engine", "layout": 1, "prefix": str(prefix), "launcher": str(launcher)}
         (prefix / "cerebro-install.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        (prefix / "cerebro-install.json").chmod(0o600)
         # The new installation must not inherit legacy Skills or target /opt on uninstall.
         content = (
             "#!/bin/sh\n# Cerebro user CLI launcher v1\n"

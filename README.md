@@ -162,11 +162,40 @@ bundled wheels, verifies
 their hashes, and creates a private virtual environment. Its launcher runs Python with `-I`, clears legacy
 Skill discovery, and works independently of the source checkout. It requires new
 installation and launcher paths; existing files and symbolic-link destinations
-are rejected. Automatic upgrades and a user CLI uninstaller are not implemented.
+are rejected. Automatic upgrades are not implemented.
 Do not move the installed virtual environment; transfer the bundle and install
 it again at a new destination instead. Add the command directory to your shell's
 PATH yourself if it is not already there; the installer does not edit shell
 configuration.
+
+### Remove the user CLI
+
+For bundle installations containing the uninstaller, run the installed command
+as its ordinary Linux owner, without sudo:
+
+```bash
+cerebro uninstall --dry-run
+cerebro uninstall
+```
+
+The preview validates and displays the installation and launcher paths without
+writing. Removal requires confirmation (or `--yes` for an already authorized
+automated invocation), and validates the targets again after confirmation.
+The uninstaller uses the running virtual environment and its installation
+manifest, not an arbitrary path supplied through `CEREBRO_HOME`. Source checkouts,
+ordinary pip installations, unsafe paths, and unrecognized launchers are rejected.
+It removes the entire application virtual environment and its launcher. Keep
+workspaces and mounted data outside the application directory: external `.cerebro` profiles,
+Contacts databases, unrelated commands, command directories, PATH, and shell
+configuration are preserved. There is no data purge option.
+Removal refuses recognized `.cerebro` data inside the application tree rather
+than deleting it. The application directory is for installed code, not user files.
+
+Older installed versions do not acquire this command automatically. Installing
+a new bundle alongside an older version does not authorize the new command to
+remove that older installation. Run each installation's own launcher; do not move
+its virtual environment. An interrupted removal may require manual inspection;
+failures are reported rather than treated as successful cleanup.
 
 `service uninstall` is a legacy system cleanup command. The user CLI sets its own
 installation location and rejects that command's unsupported custom layout

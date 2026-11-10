@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 if __package__:
+    from .cli_uninstall import CliUninstallError, build_plan as build_cli_plan, execute_plan as execute_cli_plan
     from .profiles import ProfileError, register_profile, require_registration
     from ..modules.contacts import create_contact, install_contacts, list_contacts
     from .service_manager import ServiceManager, ServiceStatus
@@ -26,6 +27,9 @@ else:
 
     create_contact = install_contacts = list_contacts = register_profile = require_registration = unavailable_module
 
+    CliUninstallError = UninstallError
+    build_cli_plan = execute_cli_plan = unavailable_module
+
 
 app = typer.Typer(help="Cerebro: a CLI engine for agents to access module databases.")
 service_app = typer.Typer(help="Manage the Cerebro background service.")
@@ -37,6 +41,28 @@ contacts_app = typer.Typer(help="Store contacts in the current workspace's insta
 def module_error(message: str, code: str = "operation_failed") -> None:
     typer.echo(json.dumps({"status": "error", "error": message, "code": code}, ensure_ascii=False), err=True)
     raise typer.Exit(code=1)
+
+
+@app.command("uninstall")
+def uninstall_cli(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate and display removal without changes.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm removal of the displayed CLI installation.")] = False,
+) -> None:
+    """Remove this bundled user CLI; preserve external workspace data and shell settings."""
+    try:
+        plan = build_cli_plan()
+        for action in plan.actions():
+            typer.echo(action)
+        if dry_run:
+            typer.echo("Dry run complete. No changes made.")
+            return
+        if not yes and not typer.confirm("Remove this CLI installation and launcher?", default=False):
+            typer.echo("Uninstallation cancelled.")
+            return
+        execute_cli_plan(plan)
+    except (CliUninstallError, ProfileError, OSError) as exc:
+        module_error(str(exc), "uninstall_failed")
+    typer.echo("Cerebro CLI removed. External workspace data and shell settings were preserved.")
 
 
 @app.command("install")
@@ -121,7 +147,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "contacts", "install", "register"}
+    reserved = {"service", "ps", "contacts", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -234,7 +260,7 @@ def main() -> None:
     # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
-        len(sys.argv) < 2 or sys.argv[1] not in {"service", "install", "contacts", "register"}
+        len(sys.argv) < 2 or sys.argv[1] not in {"service", "install", "contacts", "register", "uninstall"}
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")
         if skills_dir:

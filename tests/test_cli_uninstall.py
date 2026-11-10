@@ -1,0 +1,301 @@
+"""User CLI removal uses disposable installations and never touches personal data."""
+
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import stat
+
+import pytest
+
+from cerebro.core import cli_uninstall as cleanup
+
+
+@pytest.fixture
+def installation(tmp_path, monkeypatch):
+    """Simulate installed runtime identity, retaining real file safety checks."""
+    prefix = tmp_path / "application with spaces"
+    prefix.mkdir(mode=0o700)
+    (prefix / "bin").mkdir()
+    (prefix / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (prefix / "pyvenv.cfg").chmod(0o600)
+    commands = tmp_path / "commands"
+    commands.mkdir(mode=0o700)
+    launcher = commands / "cerebro"
+    launcher.write_text(cleanup._launcher_content(prefix))
+    launcher.chmod(0o755)
+    manifest = prefix / "cerebro-install.json"
+    manifest.write_text(json.dumps({"application": "cerebro-engine", "layout": 1,
+                                    "prefix": str(prefix), "launcher": str(launcher)}))
+    manifest.chmod(0o600)
+    module = prefix / (
+        f"lib/python{cleanup.sys.version_info.major}.{cleanup.sys.version_info.minor}"
+        "/site-packages/cerebro/core/cli_uninstall.py"
+    )
+    module.parent.mkdir(parents=True)
+    module.write_text("# installed module\n")
+    monkeypatch.setattr(cleanup.sys, "prefix", str(prefix))
+    monkeypatch.setattr(cleanup.sys, "base_prefix", "/usr")
+    monkeypatch.setattr(cleanup.sys, "executable", str(prefix / "bin/python"))
+    monkeypatch.setattr(cleanup, "__file__", str(module))
+    # Model root-owned Linux system ancestors obscured by this sandbox's UID mapping.
+    system_ancestors = {(info.st_dev, info.st_ino) for parent in tmp_path.parents
+                        if (info := parent.stat()).st_uid == 65534}
+    original_fstat = os.fstat
+
+    def trusted_fstat(fd):
+        info = original_fstat(fd)
+        if (info.st_dev, info.st_ino) in system_ancestors:
+            fields = list(info)
+            fields[4] = 0
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(cleanup.os, "fstat", trusted_fstat)
+    return prefix, launcher, manifest
+
+
+def test_plan_is_read_only_and_ignores_environment(installation, monkeypatch, tmp_path):
+    prefix, launcher, manifest = installation
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    monkeypatch.setenv("CEREBRO_HOME", str(foreign))
+    before = manifest.read_bytes(), launcher.read_bytes()
+    plan = cleanup.build_plan()
+    assert plan.prefix == prefix
+    assert plan.launcher == launcher
+    assert len(plan.actions()) == 3
+    assert before == (manifest.read_bytes(), launcher.read_bytes())
+    assert foreign.is_dir()
+
+
+def test_remove_preserves_contacts_shell_settings_and_link_targets(installation, tmp_path):
+    prefix, launcher, _ = installation
+    profile = tmp_path / "workspace/.cerebro"
+    profile.mkdir(parents=True)
+    contacts = profile / "contacts.sqlite3"
+    contacts.write_bytes(b"contact data")
+    shell = tmp_path / ".bashrc"
+    shell.write_text("export PATH=...\n")
+    (prefix / "external-workspace").symlink_to(profile.parent, target_is_directory=True)
+    cleanup.execute_plan(cleanup.build_plan())
+    assert not prefix.exists()
+    assert not launcher.exists()
+    assert contacts.read_bytes() == b"contact data"
+    assert shell.read_text() == "export PATH=...\n"
+    assert launcher.parent.is_dir()
+
+
+@pytest.mark.parametrize("change", ["prefix", "application", "layout", "launcher", "traversal", "relative"])
+def test_tampered_manifest_cannot_select_another_target(installation, tmp_path, change):
+    prefix, launcher, manifest = installation
+    record = json.loads(manifest.read_text())
+    if change == "prefix":
+        record["prefix"] = str(tmp_path)
+    elif change == "application":
+        record["application"] = "other"
+    elif change == "layout":
+        record["layout"] = True
+    elif change == "launcher":
+        record["launcher"] = str(prefix / "bin/cerebro")
+    elif change == "traversal":
+        record["launcher"] = str(launcher.parent / "../commands/cerebro")
+    else:
+        record["launcher"] = "commands/cerebro"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+    assert prefix.is_dir() and launcher.is_file()
+
+
+@pytest.mark.parametrize("target", ["manifest", "launcher", "pyvenv", "prefix", "ancestor"])
+def test_symlinks_are_rejected_without_deletion(installation, tmp_path, target):
+    prefix, launcher, manifest = installation
+    if target in {"manifest", "launcher", "pyvenv"}:
+        path = {"manifest": manifest, "launcher": launcher, "pyvenv": prefix / "pyvenv.cfg"}[target]
+        saved = tmp_path / "saved-file"
+        path.rename(saved)
+        path.symlink_to(saved)
+    elif target == "prefix":
+        saved = tmp_path / "saved-application"
+        prefix.rename(saved)
+        prefix.symlink_to(saved, target_is_directory=True)
+    else:
+        saved = tmp_path / "saved-commands"
+        launcher.parent.rename(saved)
+        launcher.parent.symlink_to(saved, target_is_directory=True)
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+    assert saved.exists()
+
+
+@pytest.mark.parametrize("target", ["prefix", "launcher", "manifest", "ancestor"])
+def test_other_user_writable_resources_rejected(installation, target):
+    prefix, launcher, manifest = installation
+    path = {"prefix": prefix, "launcher": launcher, "manifest": manifest, "ancestor": launcher.parent}[target]
+    path.chmod(path.stat().st_mode | 0o020)
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()
+
+
+@pytest.mark.parametrize("invalid", ["missing", "malformed", "array", "fifo", "hardlink"])
+def test_invalid_manifest_fails_closed(installation, tmp_path, invalid):
+    prefix, launcher, manifest = installation
+    if invalid == "missing":
+        manifest.unlink()
+    elif invalid == "malformed":
+        manifest.write_text("{")
+    elif invalid == "array":
+        manifest.write_text("[]")
+    elif invalid == "fifo":
+        manifest.unlink()
+        os.mkfifo(manifest)
+    else:
+        os.link(manifest, tmp_path / "manifest-hardlink")
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()
+
+
+def test_modified_launcher_is_not_removed(installation):
+    prefix, launcher, _ = installation
+    launcher.write_text("#!/bin/sh\nexec other-command\n")
+    with pytest.raises(cleanup.CliUninstallError, match="launcher"):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()
+
+
+def test_profile_inside_application_blocks_removal(installation):
+    prefix, launcher, _ = installation
+    data = prefix / "workspace/.cerebro"
+    data.mkdir(parents=True)
+    (data / "contacts.sqlite3").write_bytes(b"preserve")
+    with pytest.raises(cleanup.CliUninstallError, match="Workspace data"):
+        cleanup.build_plan()
+    assert (data / "contacts.sqlite3").read_bytes() == b"preserve"
+    assert launcher.exists()
+
+
+@pytest.mark.parametrize("runtime", ["source", "not-venv", "other-interpreter", "root", "setuid"])
+def test_unsupported_runtime_rejected(installation, monkeypatch, runtime):
+    prefix, launcher, _ = installation
+    if runtime == "source":
+        monkeypatch.setattr(cleanup, "__file__", str(Path(__file__).parent / "cli_uninstall.py"))
+    elif runtime == "not-venv":
+        monkeypatch.setattr(cleanup.sys, "base_prefix", str(prefix))
+    elif runtime == "other-interpreter":
+        monkeypatch.setattr(cleanup.sys, "executable", "/usr/bin/python3")
+    elif runtime == "root":
+        monkeypatch.setattr(cleanup.os, "getuid", lambda: 0)
+        monkeypatch.setattr(cleanup.os, "geteuid", lambda: 0)
+    else:
+        monkeypatch.setattr(cleanup.os, "geteuid", lambda: os.getuid() + 1)
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()
+
+
+def test_target_replaced_after_plan_rejected(installation):
+    prefix, launcher, _ = installation
+    plan = cleanup.build_plan()
+    old_launcher = launcher.with_name("old-launcher")
+    launcher.rename(old_launcher)
+    launcher.write_text(old_launcher.read_text())
+    launcher.chmod(0o755)
+    with pytest.raises(cleanup.CliUninstallError, match="changed"):
+        cleanup.execute_plan(plan)
+    assert prefix.exists() and launcher.exists()
+
+
+def test_forged_plan_rejected(installation, tmp_path):
+    prefix, launcher, _ = installation
+    plan = replace(cleanup.build_plan(), prefix=tmp_path)
+    with pytest.raises(cleanup.CliUninstallError, match="changed"):
+        cleanup.execute_plan(plan)
+    assert prefix.exists() and launcher.exists()
+
+
+def test_partial_removal_failure_preserves_launcher(installation, monkeypatch):
+    prefix, launcher, _ = installation
+    plan = cleanup.build_plan()
+
+    def failed_removal(*args, **kwargs):
+        raise PermissionError("simulated failure")
+
+    failed_removal.avoids_symlink_attacks = True
+    monkeypatch.setattr(cleanup.shutil, "rmtree", failed_removal)
+    with pytest.raises(cleanup.CliUninstallError, match="some application files"):
+        cleanup.execute_plan(plan)
+    assert prefix.exists() and launcher.exists()
+
+
+def test_user_owned_sticky_writable_ancestor_is_rejected(installation):
+    _, launcher, _ = installation
+    launcher.parent.chmod(0o777 | stat.S_ISVTX)
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+
+
+def test_manifest_replaced_after_plan_is_rejected(installation):
+    prefix, launcher, manifest = installation
+    plan = cleanup.build_plan()
+    content = manifest.read_text()
+    manifest.rename(manifest.with_name("previous-manifest"))
+    manifest.write_text(content)
+    manifest.chmod(0o600)
+    with pytest.raises(cleanup.CliUninstallError, match="changed"):
+        cleanup.execute_plan(plan)
+    assert prefix.exists() and launcher.exists()
+
+
+def test_scan_failure_blocks_removal(installation, monkeypatch):
+    prefix, launcher, _ = installation
+
+    def failed_walk(*args, **kwargs):
+        kwargs["onerror"](PermissionError("cannot inspect application subtree"))
+        return iter(())
+
+    monkeypatch.setattr(cleanup.os, "walk", failed_walk)
+    with pytest.raises(cleanup.CliUninstallError, match="cannot inspect"):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()
+
+
+def test_nested_device_is_not_removed(installation, monkeypatch):
+    prefix, launcher, _ = installation
+    mounted = prefix / "mounted-workspace"
+    mounted.mkdir()
+    original_lstat = Path.lstat
+
+    def mounted_lstat(path):
+        info = original_lstat(path)
+        if path == mounted:
+            fields = list(info)
+            fields[2] += 1
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", mounted_lstat)
+    with pytest.raises(cleanup.CliUninstallError, match="Mounted directories"):
+        cleanup.build_plan()
+    assert mounted.exists() and prefix.exists() and launcher.exists()
+
+
+def test_foreign_owned_metadata_is_rejected(installation, monkeypatch):
+    prefix, launcher, manifest = installation
+    manifest_id = cleanup._identity(manifest.stat())
+    original_fstat = os.fstat
+
+    def foreign_fstat(fd):
+        info = original_fstat(fd)
+        if cleanup._identity(info) == manifest_id:
+            fields = list(info)
+            fields[4] = os.getuid() + 10000
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(cleanup.os, "fstat", foreign_fstat)
+    with pytest.raises(cleanup.CliUninstallError, match="Unsafe installation file"):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()

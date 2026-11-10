@@ -64,6 +64,8 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     assert str(prefix) in location.stdout
     assert str(PROJECT / "cerebro") not in location.stdout
     manifest = json.loads((prefix / "cerebro-install.json").read_text())
+    assert (prefix / "cerebro-install.json").stat().st_mode & 0o777 == 0o600
+    assert (prefix / "pyvenv.cfg").stat().st_mode & 0o777 == 0o600
     assert manifest["launcher"] == str(commands / "cerebro")
     # The new installation cannot accidentally invoke the legacy /opt cleanup flow.
     removal = subprocess.run(
@@ -101,6 +103,26 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     assert created["contact"]["name"] == "Marija"
     assert invoke_contacts("contacts", "list")["contacts"] == [created["contact"]]
     assert not marker.exists(), "Module commands executed a legacy Skill"
+
+    database = workspace / ".cerebro/contacts.sqlite3"
+    saved_database = database.read_bytes()
+    for arguments, answer in ((["--dry-run"], None), ([], "n\n")):
+        preview = subprocess.run(
+            [launcher, "uninstall", *arguments], input=answer, cwd=workspace,
+            capture_output=True, text=True, timeout=30,
+        )
+        assert preview.returncode == 0, preview.stderr
+        assert prefix.is_dir() and Path(launcher).is_file()
+        assert database.read_bytes() == saved_database
+    removed = subprocess.run(
+        [launcher, "uninstall", "--yes"], cwd=workspace,
+        capture_output=True, text=True, timeout=30,
+    )
+    assert removed.returncode == 0, removed.stderr
+    assert "CLI removed" in removed.stdout
+    assert not prefix.exists() and not Path(launcher).exists()
+    assert database.read_bytes() == saved_database
+    assert commands.is_dir()
 
 
 @pytest.mark.parametrize("conflict", ["prefix", "launcher", "dangling-launcher"])
