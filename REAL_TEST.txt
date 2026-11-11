@@ -1,109 +1,139 @@
-Cerebro pull-and-install helper acceptance test — 2026-11-10
+Current VM acceptance: Contacts search filters, PKM and lifecycle — 2026-11-11
 
-Fresh candidate bundle:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-pull-port2222-bundle-20261110
+Candidate bundle (locally built; VM acceptance pending):
+/home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-search-bundle-20261111
 
-The previous helper failed on the VM because it connected to source port 22;
-the user confirmed SSH listens on port 2222. This candidate uses 2222 and
-reports captured SSH errors concisely. A successful VM retry is still pending.
+Status: VM acceptance and positive bundle shell installation are still pending.
+Prior local evidence and environment blockers: ROADMAP.md. Procedures: WORKFLOW.md.
+Use only new synthetic workspaces/installations; preserve older applications and
+personal data. Stop if any destination already exists. Do not alter PATH or use
+the repository-root legacy service installer.
 
-Status and local check results are recorded in ROADMAP.md. VM/SSH acceptance
-has not been performed by the development agent. The existing sandbox maps
-system directory ownership to UID 65534, blocking positive installer tests.
-Do not weaken production checks to work around this environment.
+1. Transfer from the development computer, only when explicitly authorized:
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
 
-The VM address is ilija@192.168.122.86. The default development source is
-ilija@100.65.30.51 on SSH port 2222, both supplied by the user. The source project path was verified
-as /home/ilija/codex/projects/codex-cli. SSH must already work from the VM to
-the development computer. This helper does not enable SSH servers, configure
-networking, install system packages, or store
-credentials. Normal SSH host-key checks remain enabled.
+Selected SCP arguments (reference only; use the script above):
+scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-search-bundle-20261111 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
 
-1. One-time bootstrap from the development computer (stop if destination exists):
+Stop if that bundle directory already exists on the VM; never overwrite it.
 
-scp /home/ilija/codex/projects/codex-cli/scripts/pull_bundle.py ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/pull_bundle-port2222-20261110.py
-
-Alternatively, run this ON THE VM from cerebro_personal to pull the corrected
-helper directly from the development source (stop if destination exists):
-
-scp -P 2222 ilija@100.65.30.51:/home/ilija/codex/projects/codex-cli/scripts/pull_bundle.py ./pull_bundle-port2222-20261110.py
-
-This transfers only the helper once. Subsequent deliveries pull a bundle from
-the VM. The same helper is included as pull_bundle.py in every new bundle.
-The old full-bundle push method remains available as a fallback:
-
-scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-pull-port2222-bundle-20261110 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
-
-2. Connect and enter the target download workspace:
-
-ssh ilija@192.168.122.86
+2. On the VM, install and select this exact launcher:
 cd /home/ilija/profiles/ilija/cerebro_personal
+bash ./cerebro-contacts-search-bundle-20261111/install.sh --prefix /home/ilija/cerebro-contacts-search-app-20261111 --bin-dir /home/ilija/cerebro-contacts-search-bin-20261111
+CLI=/home/ilija/cerebro-contacts-search-bin-20261111/cerebro
 
-3. Pull, then decline the installation prompt with n:
+Use "$CLI" throughout this shell session, never an older bare cerebro.
+mkdir -m 700 /home/ilija/cerebro-contacts-search-test-20261111
+cd /home/ilija/cerebro-contacts-search-test-20261111
+unset HERMES_SKILLS_DIR
+"$CLI" register
+"$CLI" install contacts
 
-python3 -I pull_bundle-port2222-20261110.py
+Answer y. Inspect JSON stdout and confirmation event on stderr. Verify
+.cerebro/modules/contacts/module.json, module.py, and
+skills/cerebro-contacts/SKILL.md. Manifest module_path/associated_skill must be
+relative; installed metadata must identify this profile/skills directory.
+"$CLI" install contacts --yes
 
-Default SSH source: ilija@100.65.30.51, port 2222. Override with --source/--port.
-The source port applies to both SSH discovery and SCP download; it does not
-change the destination VM port used by the one-time bootstrap copy.
-Default remote directory: /home/ilija/codex/projects/codex-cli/dist.
-The helper must select the newest completed bundle in that directory (for this
-candidate, cerebro-pull-port2222-bundle-20261110 if no newer build has been published),
-create a fresh directory under ./cerebro-bundles, and print the manual install
-command. It must ask 'Do you want to install? [y/N]'.
+Expect idempotence and no data loss.
 
-Answer n. Verify that the downloaded bundle remains, while its proposed prefix
-and launcher were not created. Pressing Enter or EOF must likewise decline.
-You can later install it using the exact printed bash .../install.sh command.
-Do not use the legacy repository installer.
+3. Expanded fields, PKM, search, partial updates, and insights:
+"$CLI" contacts create -n Test -s Smart -p '+381600000001' --nickname Tester --email test@example.test --company Example --city 'Požarevac' --country Srbija --category Partneri --groups '["Posao"]' --tags '["posao"]' --is-favorite --social-profiles '{"test":"https://example.test"}'
+"$CLI" contacts list
+sha256sum .cerebro/contacts.sqlite3 .cerebro/profile.json
+"$CLI" modules list
+"$CLI" contacts create -n Marija --email marija@example.test --groups '["Work","Family"]' --tags '["VIP","Client"]' --relations '[{"type":"colleague","target_id":1}]'
+"$CLI" contacts find Mari
+"$CLI" contacts find Mraija
+"$CLI" contacts find VIP
+"$CLI" contacts find --help
+"$CLI" contacts find --name Test
+"$CLI" contacts find --first-name TEST
+"$CLI" contacts find --surname SMART
+"$CLI" contacts find --email TEST@
+"$CLI" contacts find --phone '381 60 000-0001'
+"$CLI" contacts find --company EXAMPLE
+"$CLI" contacts find --group POSAO
+"$CLI" contacts find --country SRBIJA
+"$CLI" contacts find --category PARTNERI
+"$CLI" contacts find --favorite
+"$CLI" contacts find --no-favorite
+"$CLI" contacts find Test --city 'POŽAREVAC' --tag posao --first-name Test --surname Smart --email test@ --phone 381600000001 --company Example --group Posao --country Srbija --category Partneri --favorite
+"$CLI" contacts find --group Pos
+"$CLI" contacts find --category Partner
+"$CLI" contacts find --favorite --city Beograd
+"$CLI" contacts find --phone abc
+"$CLI" contacts find --email
+"$CLI" contacts find --group ''
 
-4. Repeat the same pull command, then answer y:
+Expect contact 1 for each positive new text/phone/group/category/favorite filter;
+contact 2 for --no-favorite; contact 1 for the combined AND search. Partial group
+and category values and favorite + Beograd return an empty contacts array.
+Invalid phone, missing email value, and empty group return English JSON errors
+on stderr with nonzero exit. Search flags do not alter stored data. The help must
+explain AND, literal filters, fuzzy positional search, and examples.
+"$CLI" contacts get 2
+"$CLI" contacts update 1 --name Renamed
+"$CLI" contacts get 2
+"$CLI" contacts update 2 --notes 'Follow up' --tags '["VIP"]'
+"$CLI" contacts recent --limit 1
+"$CLI" contacts stats
 
-python3 -I pull_bundle-port2222-20261110.py
+Use returned IDs if different. Expect installed state; Marija in each search;
+resolved_relations reflecting Renamed; stored relations containing only type and
+target_id; unchanged email/relations after partial update; contact 2 most recent;
+stats with two contacts, Work/Family memberships, and one VIP membership.
+Results must be complete parseable JSON with English application messages.
+Also check Unicode contact text round-trips without changing its language.
 
-This creates a second independent download and a separate test installation.
-Linux, Python 3.12+, venv, ssh, scp, and trusted directory ownership are required.
-The helper must report success only after install.sh exits successfully and must
-print the full path of the installed cerebro launcher. It does not register a
-workspace or install Contacts automatically. Existing installed applications,
-previous downloads, the global cerebro launcher, shell settings, and .cerebro
-profile data must remain unchanged. No in-place update is performed.
+4. Save fresh hashes/output, then test protected module removal:
+sha256sum .cerebro/contacts.sqlite3 .cerebro/profile.json
+"$CLI" uninstall contacts --dry-run
+"$CLI" uninstall contacts
 
-5. Use the exact launcher printed in step 4, not bare cerebro:
+The JSON stderr prompt must contain exactly:
+Are you and your user sure for this deletion? If yes, type DELETE
 
-<PRINTED_LAUNCHER> --version
-<PRINTED_LAUNCHER> --help
+Answer y: cancel without deletion. Repeat with 'delete', 'DELETE ', empty input,
+and EOF: each cancels. --yes must fail as JSON without deletion. Repeat with
+exact DELETE: remove module code/manifest/seeded SKILL.md, retaining unchanged
+profile/database hashes. contacts list must fail with module_not_installed JSON
+and nonzero exit. Then:
+"$CLI" install contacts --yes
+"$CLI" contacts list
 
-Create a NEW disposable workspace outside both the checkout and app prefix:
+Expect both synthetic contacts and reseeded Skill.
 
-mkdir -m 700 /home/ilija/cerebro-pull-test-20261110
-cd /home/ilija/cerebro-pull-test-20261110
-<PRINTED_LAUNCHER> register
-<PRINTED_LAUNCHER> install contacts
-<PRINTED_LAUNCHER> contacts create -n Test -s Pull --phone '+381600000000'
-<PRINTED_LAUNCHER> contacts list
-sha256sum .cerebro/contacts.sqlite3
-<PRINTED_LAUNCHER> uninstall --dry-run
+5. Environment override in a separate NEW workspace:
+mkdir -m 700 /home/ilija/cerebro-contacts-search-env-test-20261111
+mkdir -m 700 /home/ilija/cerebro-contacts-search-env-skills-20261111
+cd /home/ilija/cerebro-contacts-search-env-test-20261111
+export HERMES_SKILLS_DIR=/home/ilija/cerebro-contacts-search-env-skills-20261111
+"$CLI" register
+"$CLI" install contacts --yes
 
-Confirm Contacts installation. All data is synthetic. Preview must preserve the
-application and database. To complete the pending uninstaller acceptance, run:
+Skill belongs under the override, not ./skills. Changing the override before
+uninstall must fail without deletion; restore it before removal. In separate
+synthetic targets, an invalid relative override or unrelated preexisting SKILL.md
+must fail safely with JSON and preserve unrelated content. Never use personal
+skills. After these checks:
+unset HERMES_SKILLS_DIR
 
-<PRINTED_LAUNCHER> uninstall
+6. Core workspace boundary and exact confirmation:
+cd /home/ilija/cerebro-contacts-search-test-20261111
+"$CLI" uninstall --dry-run
 
-First answer n and verify contacts still list; then run again and answer y.
-Verify the printed prefix and launcher are gone, the launcher directory remains,
-and the database SHA256 is unchanged. Keep the workspace for inspection.
+Expect failure without deletion: application is outside this workspace. Then:
+cd /home/ilija/cerebro-contacts-search-app-20261111
+"$CLI" uninstall --dry-run
+"$CLI" uninstall
 
-6. Failure cases, using only disposable destinations:
+First answer n: app/launcher remain. Repeat and type exact DELETE: app and only
+its launcher disappear. Launcher directory, external workspaces, database/profile,
+and external seeded skills remain. Compare saved hashes; retain synthetic data
+for inspection. Never target a source checkout or older/personal installation.
 
-From cerebro_personal, use --remote-dir /a/missing/cerebro-bundle-directory.
-The command must fail without an installation prompt or installation attempt.
-An SSH/SCP failure must never run install.sh. If the installer reports unsafe
-ownership, missing Python/venv, or another error, the helper must report failure,
-retain the downloaded bundle, and avoid claiming that it is ready for testing.
-
-7. Report actual output and results. Local mocks do not verify VM reachability,
-authentication, SCP compatibility, installer success, or real self-removal.
-feat/pull-test-bundle includes the still-unmerged uninstall feature. VM acceptance
-and explicit approval of the exact integration scope are required before merge.
-No push, merge, shell change, or production deployment was performed.
+Report actual commands, stdout/stderr, exit statuses, and preservation checks.
+Successful VM acceptance and explicit later branch merge approval are still
+required; these instructions establish no test result or deployment authorization.

@@ -1,191 +1,121 @@
-# Cerebro Product Direction
+# Cerebro product and design
 
-## Purpose
+## Purpose and architecture
 
-Cerebro is a local Linux CLI engine that connects an AI agent, initially Hermes,
-to predefined, optional modules through one globally available terminal command.
-Its purpose is to let the agent read and write structured records in module-owned
-databases instead of storing those records in Markdown files. The first module
-will be Contacts; other data domains can be added through later modules.
+Cerebro is a local Linux CLI data engine for AI agents, initially Hermes, and
+human operators. The agent interprets requests; Cerebro routes commands to
+predefined optional modules; each module owns validation, domain logic, schema,
+Skill, and profile-local SQL storage. Structured records belong in databases,
+not Markdown. Agents must request missing required data, never invent it.
+Cerebro is not an AI assistant.
 
-The agent interprets the user's request and calls Cerebro commands. Cerebro routes
-those commands to the selected module, which owns validation, domain logic, and
-database operations. Cerebro is not an AI assistant or language model itself.
-People can also invoke the same commands directly for inspection and manual use.
-The first implemented slice provides profile-bound Contacts installation,
-creation, and listing with SQLite. Broader module operations remain planned.
+The installable application works outside the source checkout without a daemon
+or systemd. Bundled modules are statically registered; a release may add modules
+without a remote registry. Workspace code snapshots and Skills are managed
+artifacts, never dynamically imported executable profile code. The packaged CLI
+ignores legacy dynamic Skill discovery; the old direct-script wrapper retains
+legacy behavior. Do not introduce a web service, generic plugin framework, or
+unrelated domain modules into this scope.
 
-The immediate problem is making Cerebro a properly installable application:
-install it once, then run `cerebro --help` from any working directory without
-requiring the source checkout. A background service is not a prerequisite for
-this first milestone.
+Delivery order was installable CLI → profile/module lifecycle → Contacts → Skill
+integration, with minimal SQLite Contacts included in the lifecycle test slice.
+Current implementation and acceptance status belong in ROADMAP.md; command and
+configuration reference belongs in README.md. The reminder-first proposal and
+HERMES_HOME-only profile targeting were superseded.
 
-`cerebro --help` is only the help command, not the whole application. The global
-CLI accepts commands and arguments from users and agents; permission to run the
-command does not imply permission to access another profile's documents.
+## Profiles and module lifecycle
 
-## Application and module behavior
+- The user selects a workspace and explicitly registers it. Registration creates
+  private metadata without modules and preserves existing Contacts data.
+  Installation requires registration; missing registration fails before prompts
+  or writes. Authorization must name the module and target; confirmation flags
+  never substitute for user consent. Repair also requires explicit authorization.
+- Data operations use the exact canonical registered workspace root, with no
+  parent-directory or global database fallback. Subdirectory, moved/copied root,
+  foreign-owner, and uninstalled-workspace access is rejected. Global help does
+  not grant data access. Skill-directory ancestor lookup is separate from this
+  data-targeting rule.
+- Each profile has independent module data. Registration and Contacts metadata
+  bind root, Linux UID, and profile identity; Contacts also records module/schema.
+  Reinstallation validates and preserves records rather than resetting storage.
+- Installation publishes a bundled code snapshot, manifest, and namespaced Skill.
+  Relative catalog paths and installed profile/path/hash receipts define managed
+  files. Modified/unrelated files must not be overwritten or removed.
+- Inventory is read-only: `installed`, `available`, `incomplete`, or `invalid`.
+  Missing/modified manifests are not installed; legacy database-only profiles
+  remain usable and are available with legacy-data information. A managed module
+  missing its database is incomplete. Listing never installs, migrates, or repairs.
+- Module removal requires exact confirmation and revalidation, disables the
+  module, and removes only managed code, manifest, and seeded Skill. Registration
+  and database persist; reinstall restores use. Application removal independently
+  validates its installed manifest/running venv and workspace boundary, removing
+  only the application and its launcher. No user-CLI/module purge or automatic
+  upgrade is implemented. See README.md for commands and removal restrictions.
 
-- A standalone test-delivery helper can pull the newest completed bundle from a
-  trusted development computer over SSH/SCP, then offer installation with a
-  default-no prompt. Declining keeps the bundle for manual installation.
-  Test installations use separate paths and do not overwrite an existing app;
-  this is not automatic in-place update or automatic module registration.
-- User CLI removal is an explicit application operation: `cerebro uninstall`
-  validates the installed bundle manifest and running virtual environment,
-  previews targets with `--dry-run`, and otherwise asks for confirmation.
-  It removes the application and launcher while preserving external workspace
-  profiles, Contacts data, and shell settings. Module/data deletion and automatic
-  upgrades are separate work; this operation has no purge option.
-- Cerebro releases include the predefined module packages. Later releases can
-  introduce more modules; no remote module registry is required.
-- Bundling a module with Cerebro does not activate it for every workspace.
-- The user chooses a directory, enters it, and runs `cerebro register` to create
-  its Cerebro profile explicitly. Registration creates private workspace metadata
-  without installing modules. Then `cerebro install contacts` initializes the
-  local SQLite database. Installation requires registration and tells an
-  unregistered user to run `cerebro register`; it never creates a profile.
-  Existing Contacts databases are preserved when registering an older workspace.
-- For example, running the command in
-  `/home/ilija/cerebro_personal/workspace` binds the module installation to the
-  project/profile rooted there. This supersedes the earlier
-  HERMES_HOME-only targeting proposal. Exact rules for recognizing the profile
-  root when running commands in subdirectories remain to be defined.
-- Module use follows the shared command interface, such as
-  `cerebro contacts --help` and `cerebro contacts create`. Contact deletion is
-  also intended; its exact command and record selection remain to be designed.
-  Installation, help, and creation are implemented; deletion remains planned.
-- Each module owns its domain behavior. The Cerebro CLI, application services,
-  and module lifecycle management have separate responsibilities.
-- Every module, including Contacts, has its own code, domain logic, Skill,
-  database schema, and local SQL database. The project defines these components.
-  Each profile has a separate instance of the module's data; a global Cerebro
-  installation must not merge databases or share private data between profiles.
-- Managed module code and persistent user data remain separate. Removing module
-  code must preserve user data; deleting data is a separate explicit operation.
-- The Contacts example demonstrates Typer commands, Rich output, help, duplicate
-  handling, search, and file error handling. Its hardcoded `/opt/cerebro/catalog`
-  storage and JSON database are illustrative legacy details, not the new storage
-  contract. Corrupt data must not silently become an empty database.
-- Human-readable output should be consistent across modules; agent-facing
-  results should be predictable and machine-readable. Exact output options
-  will be settled when the relevant step is implemented.
+## Contacts data contract
 
-## First Hermes test and command ideas — 2026-11-09
+Contacts is the first module. Each profile owns `.cerebro/contacts.sqlite3`.
+Schema **v3** uses autoincrement integer IDs, required name, optional surname,
+email/phone and expanded attributes, JSON groups/tags/relations, favorite boolean,
+and created/updated UTC millisecond timestamps. Canonical phone/email are stored
+once; `mobile_phone` and `personal_email` are computed compatibility aliases.
+No contacts are seeded. Dates remain text; notes preserve newlines; phone values
+retain digit/leading-plus formatting. Expanded attributes and CLI options are
+listed in README.md.
 
-The user asks Hermes to save a contact, for example Marija Pavlovic, and supplies
-a phone number. Hermes should directly invoke the installed Contacts module:
+- Create/list, fuzzy find, get, partial update, stats, and recent are implemented.
+  Database writes use parameterized SQL.
+  Exact name/surname/phone duplicates with a supplied phone are rejected.
+- Groups/tags are JSON string arrays, default `[]`. Relations contain only `type`
+  and `target_id`; targets must exist in the same profile and cannot be self.
+  Relation validation shares the write transaction. Reads resolve current target
+  names instead of storing duplicate names. Direct SQLite edits bypass this
+  application validation; there is no contact delete command.
+- Find uses Unicode case-insensitive substrings and approximate matches over
+  names, email, and tags when only a positional query is supplied; SQL wildcard
+  characters are literal text. Explicit filters combine with AND without fuzzy
+  matching. Name, first name, surname, personal email, company, city, country,
+  and tag filters use case-insensitive substrings. Group/category filters match
+  complete values case-insensitively; favorite filters match booleans. Mobile
+  phone filtering compares digit substrings without formatting or prefix
+  conversion. A positional query with filters adds a name/surname filter.
+- Update modifies supplied fields only; arrays replace entire lists. Optional
+  fields can be cleared; IDs/timestamps cannot be set through update options.
+- Stats reports total contacts, group/tag membership counts, and last update.
+  Recent sorts by updated time descending, then descending ID. A recognized
+  SQLite trigger maintains updated_at. Limits are 1–1,000.
+- Recognized v1/v2 schemas migrate transactionally to v3 after exact-schema,
+  ownership, and profile validation. Preserve IDs, profile identity, and expanded
+  attributes. Legacy tags become one list item unless already a JSON string
+  array; never split ambiguous commas. Earlier records receive migration-time
+  timestamps. Failed migration rolls back. Unknown schemas/triggers, corruption,
+  or foreign profiles fail without reset. Interrupted initial installation may
+  leave incomplete storage; automatic repair is not implemented.
 
-```bash
-cerebro contacts create --name Marija --surname Pavlovic --phone '+381601234567'
-cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
-```
+Operation results/errors are machine-readable JSON; help remains readable.
+Argument/domain errors must fail predictably, without corrupt data becoming an
+empty database. The older `/opt/cerebro/catalog` JSON example is not the storage
+contract. English application messages preserve Unicode user text unchanged.
 
-The phone number above is a placeholder. `--name`/`-n`, `--surname`/`-s`, and
-`--phone` are implemented in the first slice. Hermes should use the module rather
-than write a Markdown record. `cerebro contacts list` provides JSON readback for
-the first persistence test.
-Deleting contacts is a later module operation, not engine-specific domain logic.
+## Security guarantees and limits
 
-The first implementation should be a small Contacts module with `create` and
-SQLite persistence, sufficient to exercise real module installation and profile
-binding. This minimal module may be implemented as part of milestone 2's test
-slice; broader Contacts functionality remains milestone 3. Verify persisted
-records in disposable SQLite databases before the first Hermes trial.
+Enforce Linux ownership, private managed permissions, canonical paths, and safe
+file identities. Reject root module/data operations, unsafe links (including
+database hard links), foreign profiles, and cross-profile requests. Never treat
+permission to execute a global CLI as permission to access another profile.
 
-Keep `cerebro install contacts` as the working installation syntax. Alternatives
-`cerebro --install contacts` and `cerebro i contacts`, plus a possible `mini`
-installation option, are ideas only. Their syntax and meaning are undecided;
-they must not be documented as available options.
+Directory binding is routing/access validation, not agent authentication. Agents
+sharing a Linux UID can access each other's files directly; concurrent hostile
+changes by that account are outside the current guarantee. Use trusted workspace
+ancestors: registration does not validate their complete ownership chain. A brief
+hard-link publication window can make concurrent registration commands receive
+`invalid_profile`. Installer ancestor validation is stricter (README.md).
 
-The global CLI must not grant every workspace access to every module. After
-installation in `/home/ilija/cerebro_personal/workspace`, Contacts commands
-operate on that profile's database only. A separate workspace such as
-`/home/ilija/cerebro_personal2` sees only its own database if Contacts is installed
-there; otherwise its Contacts commands must fail without accessing the first
-profile. Calling from outside an installed profile must not fall back to a
-global or another profile's database. Subdirectory behavior remains undecided;
-the initial target is invocation from the bound workspace root.
+Before sensitive real data, revisit OS isolation, credentials, encryption, and
+key management. Passwords/encryption are not implemented; a password hash alone
+cannot protect database files. This is a design reminder, not a scheduled alert.
+Profile relocation, recovery tooling, and contact deletion remain future work.
+Ideas `i`, `--install`, and `mini` have no agreed semantics and are not supported.
 
-## Profile ownership and isolation
-
-- A profile represents the selected project's local workspace and its data.
-  Explicit registration records this association; later operations must target
-  that profile's module instance and the data it owns.
-- Through Cerebro, a profile may modify only its own managed documents and
-  records. Requests that would access or modify another profile's private data,
-  including through unsafe paths or links, must be rejected.
-- A directory path identifies a workspace; it does not authenticate a user or
-  agent. Implement profile authorization together with Linux filesystem
-  ownership and permissions, not merely a current-directory check.
-- Two agents running as the same Linux user normally share that user's file
-  permissions. Strict protection against direct file access between such agents
-  needs an additional isolation mechanism. Its design remains open; do not claim
-  that directory-based profiles alone provide this protection.
-- Verify profile boundaries with disposable profiles before accepting the module
-  lifecycle milestone. The first slice implements path binding and filesystem
-  checks; it does not provide strict isolation between agents sharing a UID.
-- Future design reminder: revisit password-based access, credentials or hashes,
-  and possible database encryption before claiming protection against direct
-  file access. A hash alone does not protect database files; filesystem isolation
-  and key management need separate design. These are possible future measures,
-  not selected or implemented security features. Revisit this item when designing
-  profile security and before storing sensitive real data; no automatic reminder
-  has been scheduled.
-
-## Agreed workflow
-
-Complete one milestone before starting the next:
-
-1. **Installable Cerebro application.** Build a self-contained local Linux
-   package and installation flow. Verify `cerebro --help` from outside the
-   checkout and exercise installation in disposable locations. Installation on
-   another Linux machine must be reproducible. Do not require the missing daemon
-   or systemd template just to use the CLI.
-2. **Optional module lifecycle.** Establish how bundled modules are discovered,
-   installed, and bound to a profile in a user-selected directory. Define profile
-   ownership and access enforcement. Verify workspace isolation, denial of cross-
-   profile operations, and preservation of user data using disposable directories.
-   Include a minimal Contacts `create` operation backed by SQLite to test actual
-   installation, profile binding, and persistence end to end.
-3. **Contacts.** Expand the minimal module with persistent SQLite storage,
-   help, and contact operations. Agree on the user's contact-management needs
-   before adding functionality beyond the supplied example.
-4. **Agent Skill and installation confirmation workflow.** After Contacts works,
-   create the usage Skill and its automatic installation behavior, and finalize
-   how an agent requests and passes the user's approval. The intended result is
-   that an agent receives instructions for the installed module automatically.
-
-Installation and repair still require explicit approval for the named module
-and target directory. Deferring the confirmation interface does not authorize
-an agent to invent consent or pass confirmation flags without approval.
-
-## Working agreements
-
-- Ask about the user's problem and desired experience in plain language.
-  Resolve routine technical choices within the agreed scope.
-- Build this implementation afresh; do not make progress depend on finding or
-  reusing the previous module or the former Module Manager checkout.
-- Do not introduce a web service, remote registry, generic plugin framework, or
-  additional domain modules as part of the first milestones.
-- Use disposable workspaces and databases for tests. Never use personal data.
-- Verify actual behavior before marking milestones complete. Linux checks do
-  not establish macOS or Windows support.
-- Changes to system locations require the applicable user authorization.
-
-## Current state
-
-The user resumed development on 2026-11-09. Milestone 1, the installable CLI,
-is locally verified. The user then authorized the first implementation slice:
-profile-bound module installation with minimal SQLite Contacts for a Hermes test.
-Installation, creation, and listing are implemented; see WORKFLOW.md for the flow
-and ROADMAP.md for verification. No real personal profile has been installed as
-part of development.
-
-This document records the agreed direction, not completed functionality.
-The existing code is a legacy service-management and cleanup foundation.
-The legacy service installer still depends on a missing systemd template.
-The separate CLI packaging flow is implemented and locally verified; see
-`ROADMAP.md` for checks and limitations. Broader module lifecycle operations,
-Contacts deletion/search, strict agent isolation, and the Skill workflow remain
-to be implemented.
+Linux is the supported platform; local checks do not establish Windows/macOS or
+production systemd support. Legacy service limitations are documented in README.md.

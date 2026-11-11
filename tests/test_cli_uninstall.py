@@ -299,3 +299,35 @@ def test_foreign_owned_metadata_is_rejected(installation, monkeypatch):
     with pytest.raises(cleanup.CliUninstallError, match="Unsafe installation file"):
         cleanup.build_plan()
     assert prefix.exists() and launcher.exists()
+
+
+def test_workspace_plan_rejects_runtime_outside_current_directory(installation, tmp_path):
+    outside = tmp_path / 'other-workspace'
+    outside.mkdir(mode=0o700)
+    with pytest.raises(cleanup.CliUninstallError, match='outside the current workspace'):
+        cleanup.build_workspace_plan(outside)
+    assert installation[0].is_dir()
+
+
+def test_workspace_plan_accepts_current_application(installation):
+    prefix, _, _ = installation
+    assert cleanup.build_workspace_plan(prefix).prefix == prefix
+
+
+def test_workspace_plan_requires_registration_for_containing_workspace(installation, tmp_path):
+    from cerebro.core.profiles import ProfileError, register_profile
+
+    with pytest.raises(ProfileError):
+        cleanup.build_workspace_plan(tmp_path)
+    register_profile(tmp_path)
+    assert cleanup.build_workspace_plan(tmp_path).prefix == installation[0]
+
+
+def test_workspace_removal_rechecks_boundary_after_confirmation(installation, tmp_path):
+    prefix, _, _ = installation
+    plan = cleanup.build_workspace_plan(prefix)
+    outside = tmp_path / 'other'
+    outside.mkdir(mode=0o700)
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.execute_workspace_plan(outside, plan)
+    assert prefix.is_dir()

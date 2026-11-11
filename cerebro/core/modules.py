@@ -1,0 +1,425 @@
+"""Module installation, skill seeding, and bounded file removal."""
+
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+from uuid import uuid4
+
+from .paths import get_skills_dir, validate_skills_path
+from .profiles import ProfileError, _check_directory, _read_registration, _workspace_directory
+
+
+CATALOG = Path(__file__).resolve().parents[1] / "modules" / "catalog"
+MODULE_SOURCES = {"contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py"}
+MAX_FILE_SIZE = 1024 * 1024
+
+
+def _error(message, code="invalid_module"):
+    raise ProfileError(message, code)
+
+
+def _digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def _descriptor(name):
+    """Read manifests only from the predefined module catalog."""
+    if not isinstance(name, str) or name not in MODULE_SOURCES:
+        _error(f"Unknown module: {name}. Available modules: contacts.", "unknown_module")
+    folder = CATALOG / name
+    try:
+        if folder.resolve() != folder:
+            _error("Bundled module directory must not contain symbolic links.")
+        descriptor = json.loads(_package_file(folder / "module.json"))
+    except (OSError, ValueError, UnicodeError, RecursionError) as exc:
+        raise ProfileError("Bundled module manifest is missing or invalid.", "invalid_module") from exc
+    if descriptor != {"module_path": "module.py", "associated_skill": "SKILL.md"}:
+        _error("Bundled module manifest has unsupported or unsafe paths.")
+    return descriptor
+
+
+def _package_file(path):
+    """Read a regular packaged file without following symbolic links."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_FILE_SIZE:
+            _error("Bundled module files must be bounded regular files.")
+        content = stream.read(MAX_FILE_SIZE + 1)
+        if len(content) > MAX_FILE_SIZE:
+            _error("Bundled module file is too large.")
+        return content
+
+
+def _read_file(directory_fd, name, *, missing=False):
+    """Read a private file through a pinned directory and verify its identity."""
+    try:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+    except FileNotFoundError:
+        if missing:
+            return None
+        _error(f"Module file is missing: {name}.", "module_not_installed")
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                or info.st_mode & 0o077 or info.st_size > MAX_FILE_SIZE):
+            _error(f"Module file is unsafe: {name}.", "unsafe_module")
+        content = stream.read(MAX_FILE_SIZE + 1)
+        if len(content) > MAX_FILE_SIZE:
+            _error(f"Module file is too large: {name}.", "unsafe_module")
+        return content, (info.st_dev, info.st_ino, _digest(content))
+
+
+def _write_file(directory_fd, name, content):
+    """Publish a new private file without overwriting an existing file."""
+    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=directory_fd)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _replace_file(directory_fd, name, content):
+    """Atomically replace a previously validated managed manifest."""
+    temporary = f".module-{uuid4()}.tmp"
+    _write_file(directory_fd, temporary, content)
+    try:
+        os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+    finally:
+        try:
+            os.unlink(temporary, dir_fd=directory_fd)
+        except FileNotFoundError:
+            pass
+
+
+def _json(content):
+    return (json.dumps(content, sort_keys=True, ensure_ascii=False) + "\n").encode()
+
+
+@contextmanager
+def _child(parent_fd, name, *, create=False, missing=False):
+    """Open a private subdirectory without following links."""
+    if create:
+        try:
+            os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+        except FileExistsError:
+            pass
+    try:
+        descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    except FileNotFoundError:
+        if missing:
+            yield None
+            return
+        _error(f"Module directory is missing: {name}.", "module_not_installed")
+    try:
+        _check_directory(os.fstat(descriptor), private=True)
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _storage(root, *, create=False, missing=False):
+    """Lock installations only within the registered workspace."""
+    with _workspace_directory(Path(root)) as (canonical, workspace_fd):
+        profile = _read_registration(workspace_fd, canonical)
+        with _child(workspace_fd, "modules", create=create, missing=missing) as modules_fd:
+            if modules_fd is not None:
+                fcntl.flock(modules_fd, fcntl.LOCK_EX)
+            yield canonical, profile, modules_fd
+
+
+@contextmanager
+def _skills(base, name, *, create=False):
+    """Open the skill destination through descriptors without following links."""
+    validate_skills_path(base)
+    descriptor = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in base.parts[1:]:
+            if create:
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=descriptor)
+                except FileExistsError:
+                    pass
+            try:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            except FileNotFoundError:
+                yield None
+                return
+            os.close(descriptor)
+            descriptor = child
+        validate_skills_path(base)
+        with _child(descriptor, f"cerebro-{name}", create=create, missing=not create) as skill_fd:
+            yield skill_fd
+    finally:
+        os.close(descriptor)
+
+
+def _receipt(module_fd, descriptor, root, profile, skills_dir):
+    """Verify that the manifest describes only the current profile installation."""
+    record = _read_file(module_fd, "module.json", missing=True)
+    if record is None:
+        return None
+    try:
+        receipt = json.loads(record[0])
+    except (ValueError, UnicodeError, RecursionError) as exc:
+        raise ProfileError("Installed module manifest is invalid.", "invalid_module") from exc
+    required = {*descriptor, "root", "profile_id", "skills_dir", "module_hash", "skill_hash", "state"}
+    if (not isinstance(receipt, dict) or set(receipt) != required
+            or receipt.get("module_path") != descriptor["module_path"]
+            or receipt.get("associated_skill") != descriptor["associated_skill"]
+            or receipt.get("root") != str(root) or receipt.get("profile_id") != profile["profile_id"]
+            or receipt.get("state") not in ("installing", "installed")
+            or any(not isinstance(receipt.get(key), str) or len(receipt[key]) != 64
+                   or any(char not in "0123456789abcdef" for char in receipt[key])
+                   for key in ("module_hash", "skill_hash"))):
+        _error("Installed module manifest does not match this profile.", "invalid_module")
+    if receipt.get("skills_dir") != str(skills_dir):
+        _error("Skills directory changed; restore the original HERMES_SKILLS_DIR/profile before changing this installation.", "skills_path_mismatch")
+    return receipt, record[1]
+
+
+def _marker(modules_fd, name, root, profile, *, create=False):
+    """Use a profile-bound marker to prevent access to a partially removed module."""
+    expected = _json({"module": name, "root": str(root), "profile_id": profile["profile_id"]})
+    record = _read_file(modules_fd, f"{name}.disabled", missing=True)
+    if record is not None and record[0] != expected:
+        _error("Module activation marker does not match this profile.", "unsafe_module")
+    if create and record is None:
+        _write_file(modules_fd, f"{name}.disabled", expected)
+    return record is not None
+
+
+def ensure_module_enabled(root, name):
+    """Reject disabled modules while retaining compatibility with legacy installations."""
+    _descriptor(name)
+    with _storage(root, missing=True) as (canonical, profile, modules_fd):
+        if modules_fd is not None and _marker(modules_fd, name, canonical, profile):
+            _error(f"Module {name} is uninstalled or incomplete; run cerebro install {name}.", "module_not_installed")
+
+
+def _check_content(directory_fd, filename, expected_hash):
+    record = _read_file(directory_fd, filename, missing=True) if directory_fd is not None else None
+    if record is not None and record[1][2] != expected_hash:
+        _error(f"Managed file was modified and will be preserved: {filename}.", "modified_module")
+    return record
+
+
+def install_module(root, name):
+    """Install code, database, and skill without overwriting unmanaged files."""
+    descriptor = _descriptor(name)
+    code = _package_file(MODULE_SOURCES[name])
+    skill = _package_file(CATALOG / name / descriptor["associated_skill"])
+    skills_dir = get_skills_dir(Path(root))
+    try:
+        with _storage(root, create=True) as (canonical, profile, modules_fd):
+            _marker(modules_fd, name, canonical, profile)
+            with _child(modules_fd, name, create=True) as module_fd:
+                previous = _receipt(module_fd, descriptor, canonical, profile, skills_dir)
+                with _skills(skills_dir, name, create=False) as skill_fd:
+                    existing_code = _read_file(module_fd, descriptor["module_path"], missing=True)
+                    existing_skill = (_read_file(skill_fd, descriptor["associated_skill"], missing=True)
+                                      if skill_fd is not None else None)
+                    if previous is None and (existing_code is not None or existing_skill is not None):
+                        _error("Unmanaged module or skill already exists; it was preserved.", "module_conflict")
+                    if previous is not None:
+                        receipt = previous[0]
+                        _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
+                        _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
+                        if receipt["module_hash"] != _digest(code) or receipt["skill_hash"] != _digest(skill):
+                            _error("Installed module differs from this release; uninstall it before installing a different version.", "module_conflict")
+                receipt = {**descriptor, "root": str(canonical), "profile_id": profile["profile_id"],
+                           "skills_dir": str(skills_dir), "module_hash": _digest(code),
+                           "skill_hash": _digest(skill), "state": "installing"}
+                _marker(modules_fd, name, canonical, profile, create=True)
+                if previous is None:
+                    _write_file(module_fd, "module.json", _json(receipt))
+                else:
+                    _replace_file(module_fd, "module.json", _json(receipt))
+                if existing_code is None:
+                    _write_file(module_fd, descriptor["module_path"], code)
+                with _skills(skills_dir, name, create=True) as skill_fd:
+                    if existing_skill is None:
+                        _write_file(skill_fd, descriptor["associated_skill"], skill)
+                from cerebro.modules.contacts import install_contacts
+                result = install_contacts(canonical)
+                receipt["state"] = "installed"
+                _replace_file(module_fd, "module.json", _json(receipt))
+                os.unlink(f"{name}.disabled", dir_fd=modules_fd)
+                return {**result, "status": "already_installed" if previous else "installed",
+                        "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
+                        "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
+                        "skills_dir": str(skills_dir)}
+    except OSError as exc:
+        raise ProfileError("Module installation stopped; existing data was preserved. Retry with the same paths to complete it.", "module_install_failed") from exc
+
+
+def _plan(canonical, profile, modules_fd, name, descriptor, skills_dir):
+    with _child(modules_fd, name) as module_fd:
+        record = _receipt(module_fd, descriptor, canonical, profile, skills_dir)
+        if record is None:
+            _error("Module manifest is missing; no removal was attempted.", "module_not_installed")
+        receipt, manifest_id = record
+        code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
+        with _skills(skills_dir, name) as skill_fd:
+            skill = _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
+        return {"module": name, "root": str(canonical), "profile_id": profile["profile_id"],
+                "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
+                "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
+                "manifest": str(canonical / ".cerebro/modules" / name / "module.json"),
+                "manifest_identity": list(manifest_id),
+                "module_identity": list(code[1]) if code else None,
+                "skill_identity": list(skill[1]) if skill else None}
+
+
+def build_module_plan(root, name):
+    """Prepare a removal plan without writing or deleting files."""
+    descriptor = _descriptor(name)
+    skills_dir = get_skills_dir(Path(root))
+    try:
+        with _storage(root) as (canonical, profile, modules_fd):
+            _marker(modules_fd, name, canonical, profile)
+            return _plan(canonical, profile, modules_fd, name, descriptor, skills_dir)
+    except OSError as exc:
+        raise ProfileError("Module removal targets cannot be safely inspected.", "unsafe_module") from exc
+
+
+def execute_module_plan(root, name, plan):
+    """Revalidate the plan and delete only the three managed module files."""
+    descriptor = _descriptor(name)
+    skills_dir = get_skills_dir(Path(root))
+    try:
+        with _storage(root) as (canonical, profile, modules_fd):
+            if _plan(canonical, profile, modules_fd, name, descriptor, skills_dir) != plan:
+                _error("Module installation changed after the removal plan was displayed.", "module_changed")
+            _marker(modules_fd, name, canonical, profile, create=True)
+            with _child(modules_fd, name) as module_fd:
+                with _skills(skills_dir, name) as skill_fd:
+                    # Verify identities through the same descriptors used for deletion.
+                    code = _read_file(module_fd, descriptor["module_path"], missing=True)
+                    skill = (_read_file(skill_fd, descriptor["associated_skill"], missing=True)
+                             if skill_fd is not None else None)
+                    manifest = _read_file(module_fd, "module.json")
+                    if (list(code[1]) if code else None) != plan["module_identity"]:
+                        _error("Module code changed immediately before removal.", "module_changed")
+                    if (list(skill[1]) if skill else None) != plan["skill_identity"]:
+                        _error("Associated skill changed immediately before removal.", "module_changed")
+                    if list(manifest[1]) != plan["manifest_identity"]:
+                        _error("Module manifest changed immediately before removal.", "module_changed")
+                    try:
+                        if code is not None:
+                            os.unlink(descriptor["module_path"], dir_fd=module_fd)
+                        if skill is not None:
+                            os.unlink(descriptor["associated_skill"], dir_fd=skill_fd)
+                        os.unlink("module.json", dir_fd=module_fd)
+                    except OSError as exc:
+                        raise ProfileError(
+                            "Module removal stopped; some managed files may already be removed. Database and profile were preserved.",
+                            "module_uninstall_failed",
+                        ) from exc
+            try:
+                os.rmdir(name, dir_fd=modules_fd)
+            except OSError:
+                pass
+            return {"status": "uninstalled", "module": name, "root": str(canonical),
+                    "preserved": ["contacts.sqlite3", "profile.json"]}
+    except OSError as exc:
+        raise ProfileError("Module removal stopped; some managed files may already be removed. Database and profile were preserved.", "module_uninstall_failed") from exc
+
+
+def _inventory_receipt(module_fd, descriptor, root, profile):
+    """Proverava izvornu putanju veštine iz manifesta nezavisno od tekućeg okruženja."""
+    record = _read_file(module_fd, "module.json", missing=True)
+    if record is None:
+        return None
+    try:
+        receipt = json.loads(record[0])
+    except (ValueError, UnicodeError, RecursionError) as exc:
+        raise ProfileError("Installed module manifest is invalid.", "invalid_module") from exc
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("skills_dir"), str):
+        _error("Installed module manifest has no valid skills directory.", "invalid_module")
+    skills_dir = validate_skills_path(Path(receipt["skills_dir"]))
+    return _receipt(module_fd, descriptor, root, profile, skills_dir), skills_dir
+
+
+def _inventory_entry(root, profile, modules_fd, name, local_names):
+    """Određuje stanje podržanog modula bez menjanja instalacije ili baze."""
+    entry = {"name": name, "status": "available"}
+    descriptor = _descriptor(name)
+    database = root / ".cerebro" / f"{name}.sqlite3"
+    try:
+        data_present = stat.S_ISREG(database.lstat().st_mode)
+    except FileNotFoundError:
+        data_present = False
+    if data_present:
+        entry["data_present"] = True
+    if modules_fd is None:
+        if data_present:
+            entry["legacy_database"] = True
+        return entry
+    disabled = _marker(modules_fd, name, root, profile)
+    if disabled:
+        entry["disabled"] = True
+    if name not in local_names:
+        if data_present and not disabled:
+            entry["legacy_database"] = True
+        return entry
+    with _child(modules_fd, name) as module_fd:
+        inspected = _inventory_receipt(module_fd, descriptor, root, profile)
+        if inspected is None:
+            return {**entry, "status": "incomplete", "error": "Installed module manifest is missing.",
+                    "code": "module_not_installed"}
+        (receipt, _), skills_dir = inspected
+        code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
+        with _skills(skills_dir, name) as skill_fd:
+            skill = _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
+        missing = []
+        if not data_present:
+            missing.append("database")
+        if code is None:
+            missing.append("module_code")
+        if skill is None:
+            missing.append("associated_skill")
+        entry.update({"module_path": str(root / ".cerebro/modules" / name / descriptor["module_path"]),
+                      "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
+                      "manifest": str(root / ".cerebro/modules" / name / "module.json")})
+        if missing:
+            entry["missing"] = missing
+        entry["status"] = ("incomplete" if missing or disabled or receipt["state"] != "installed"
+                           else "installed")
+        return entry
+
+
+def list_modules(root):
+    """Prikazuje dostupnost kataloga i proverava lokalne instalacije modula u profilu."""
+    with _storage(root, missing=True) as (canonical, profile, modules_fd):
+        local_names = set(os.listdir(modules_fd)) if modules_fd is not None else set()
+        names = set(MODULE_SOURCES)
+        try:
+            for entry in os.scandir(CATALOG):
+                if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
+                    names.add(entry.name)
+        except FileNotFoundError:
+            pass
+        for name in local_names:
+            if name.startswith("."):
+                continue
+            names.add(name.removesuffix(".disabled"))
+        entries = []
+        for name in sorted(names):
+            try:
+                if name not in MODULE_SOURCES:
+                    _error("Module is not registered in the bundled catalog.", "unknown_module")
+                result = _inventory_entry(canonical, profile, modules_fd, name, local_names)
+            except ProfileError as exc:
+                result = {"name": name, "status": "invalid", "error": str(exc), "code": exc.code}
+            except (OSError, ValueError, UnicodeError, RecursionError, TypeError):
+                result = {"name": name, "status": "invalid",
+                          "error": "Module installation cannot be safely inspected.", "code": "unsafe_module"}
+            entries.append(result)
+        return entries

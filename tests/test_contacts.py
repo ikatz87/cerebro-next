@@ -313,4 +313,253 @@ def test_unexpected_sqlite_prefixed_trigger_is_rejected_before_writes(workspace)
     assert database(workspace).read_bytes() == before
     with sqlite3.connect(database(workspace)) as connection:
         connection.row_factory = sqlite3.Row
-        assert [dict(row) for row in connection.execute("SELECT * FROM contacts")] == [contact]
+        assert [decoded_stored_contact(row) for row in connection.execute("SELECT * FROM contacts")] == [
+            stored_contact(contact)
+        ]
+
+
+CONTACT_FIELDS = {
+    "id", "name", "surname", "nickname", "dob", "gender", "photo_path", "mobile_phone",
+    "fixed_phone", "additional_phone", "business_phone", "personal_email", "business_email",
+    "other_email", "street", "city", "country", "category", "is_favorite", "notes", "tags",
+    "company", "position", "middle_name", "name_day", "anniversary", "website",
+    "social_profiles", "preferred_contact_method", "language", "timezone", "meeting_details", "phone",
+    "email", "groups", "relations", "created_at", "updated_at",
+}
+
+
+def stored_contact(contact):
+    """Convert output aliases and JSON arrays to their stored representation."""
+    return {key: value for key, value in contact.items() if key not in {"mobile_phone", "personal_email"}}
+
+
+def decoded_stored_contact(row):
+    """Compare JSON column semantics independently of encoder whitespace."""
+    stored = dict(row)
+    for field in ("groups", "tags", "relations"):
+        stored[field] = json.loads(stored[field])
+    return stored
+
+
+def legacy_database(root):
+    """Prepare the actual legacy schema with two synthetic contacts."""
+    register_profile(root)
+    with sqlite3.connect(database(root)) as connection:
+        connection.execute(
+            "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
+            "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
+            "schema_version INTEGER NOT NULL, module TEXT NOT NULL)"
+        )
+        connection.execute(
+            "CREATE TABLE contacts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
+            "surname TEXT NOT NULL, phone TEXT NOT NULL, UNIQUE (name, surname, phone))"
+        )
+        connection.execute(
+            "INSERT INTO profile VALUES (1, ?, ?, ?, 1, 'contacts')",
+            (str(root.resolve()), os.getuid(), "58e94ec0-066b-4d57-b05b-2a71337df900"),
+        )
+        connection.executemany(
+            "INSERT INTO contacts VALUES (?, ?, ?, ?)",
+            [(3, "Ana", "Jović", "+381 60 111-222"), (41, "Robert');--", "O'Connor", "011 123-456")],
+        )
+    database(root).chmod(0o600)
+
+
+def test_cli_all_contact_fields_persist_and_list_as_complete_json(workspace, monkeypatch):
+    register_profile(workspace)
+    install_contacts(workspace)
+    monkeypatch.chdir(workspace)
+    fields = {
+        "nickname": "Maki", "dob": "1990-02-03", "gender": "female", "photo_path": "/images/test.png",
+        "fixed_phone": "011 123-456", "additional_phone": "+381601234568", "business_phone": "+381601234569",
+        "personal_email": "marija@example.test", "business_email": "marija@business.test",
+        "other_email": "other@example.test", "street": "Test Street 5", "city": "Belgrade", "country": "Serbia",
+        "category": "friends", "notes": "Robert'); DROP TABLE contacts;--", "tags": ["friend", "work"],
+        "company": "Example", "position": "Engineer", "middle_name": "Ana", "name_day": "05-06",
+        "anniversary": "2015-07-08", "website": "https://example.test",
+        "social_profiles": '{"mastodon":"https://example.test/@marija"}',
+        "preferred_contact_method": "email", "language": "sr", "timezone": "Europe/Belgrade",
+        "meeting_details": "Met at a test conference",
+    }
+    args = ["contacts", "create", "-n", "Marija", "-s", "Pavlović", "-p", "+381601234567", "-f"]
+    for field, value in fields.items():
+        args.extend(["--" + field.replace("_", "-"), json.dumps(value) if field == "tags" else value])
+    runner = CliRunner()
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    contact = json.loads(result.stdout)["contact"]
+    assert set(contact) == CONTACT_FIELDS
+    assert all(contact[key] == value for key, value in fields.items())
+    assert contact["is_favorite"] is True
+    assert contact["mobile_phone"] == contact["phone"] == "+381601234567"
+    listed = runner.invoke(cli.app, ["contacts", "list"])
+    assert listed.exit_code == 0, listed.output
+    assert listed.stderr == ""
+    assert json.loads(listed.stdout) == {"status": "success", "contacts": [contact]}
+    with sqlite3.connect(database(workspace)) as connection:
+        connection.row_factory = sqlite3.Row
+        stored = decoded_stored_contact(connection.execute("SELECT * FROM contacts").fetchone())
+        assert set(stored) == CONTACT_FIELDS - {"mobile_phone", "personal_email"}
+        assert all(stored[key] == value for key, value in stored_contact(contact).items())
+        assert stored["is_favorite"] == 1
+        column_types = {row[1]: row[2] for row in connection.execute("PRAGMA table_info(contacts)")}
+        assert column_types["is_favorite"] == "BOOLEAN"
+        assert column_types["dob"] == "TEXT"
+
+
+@pytest.mark.parametrize("phone_flag", ["-p", "--phone", "--mobile-phone", "--mobile_phone"])
+@pytest.mark.parametrize("email_flag", ["-e", "--email", "--personal-email", "--personal_email"])
+def test_cli_phone_email_aliases_and_minimal_defaults(workspace, monkeypatch, phone_flag, email_flag):
+    register_profile(workspace)
+    install_contacts(workspace)
+    monkeypatch.chdir(workspace)
+    result = CliRunner().invoke(cli.app, [
+        "contacts", "create", "-n", "Ana", "-s", "Jović", phone_flag, "+381601234567",
+        email_flag, "ana@example.test", "--nickname", "Anči",
+    ])
+    assert result.exit_code == 0, result.output
+    contact = json.loads(result.stdout)["contact"]
+    assert set(contact) == CONTACT_FIELDS
+    assert contact["personal_email"] == "ana@example.test"
+    assert contact["nickname"] == "Anči"
+    assert contact["is_favorite"] is False
+    assert all(value is None for key, value in contact.items() if key not in {
+        "id", "name", "surname", "phone", "mobile_phone", "personal_email", "nickname", "is_favorite", "email", "groups", "tags", "relations", "created_at", "updated_at",
+    })
+
+
+def test_cli_only_required_fields_have_complete_json_defaults(workspace, monkeypatch):
+    register_profile(workspace)
+    install_contacts(workspace)
+    monkeypatch.chdir(workspace)
+    result = CliRunner().invoke(cli.app, ["contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123"])
+    assert result.exit_code == 0, result.output
+    contact = json.loads(result.stdout)["contact"]
+    assert set(contact) == CONTACT_FIELDS
+    assert contact["is_favorite"] is False
+    assert all(value is None for key, value in contact.items() if key not in {
+        "id", "name", "surname", "phone", "mobile_phone", "is_favorite", "groups", "tags", "relations", "created_at", "updated_at",
+    })
+
+
+@pytest.mark.parametrize("args", [
+    ["contacts", "create"],
+    ["contacts", "create", "-s", "Jović"],
+    ["contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123", "--unknown"],
+    ["contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123", "--nickname"],
+    ["contacts", "list", "--unknown"],
+])
+def test_cli_argument_errors_are_json_without_writes(workspace, monkeypatch, args):
+    register_profile(workspace)
+    install_contacts(workspace)
+    monkeypatch.chdir(workspace)
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code != 0
+    assert result.stdout == ""
+    error = json.loads(result.stderr)
+    assert error["status"] == "error"
+    assert error["code"] == "invalid_arguments"
+    assert list_contacts(workspace) == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"fixed_phone": "not a phone"}, {"business_phone": "12\n3"}, {"additional_phone": "+++"},
+    {"social_profiles": "{"}, {"social_profiles": '"not an object"'}, {"social_profiles": "null"},
+    {"nickname": "bad\x00name"}, {"is_favorite": "true"}, {"unknown_column": "value"},
+])
+def test_invalid_expanded_fields_rejected_without_writes(workspace, fields):
+    register_profile(workspace)
+    install_contacts(workspace)
+    with pytest.raises(ProfileError) as error:
+        create_contact(workspace, "Ana", "Jović", "123", **fields)
+    assert error.value.code == "invalid_contact"
+    assert list_contacts(workspace) == []
+
+
+@pytest.mark.parametrize("operation", ["install", "list", "create"])
+def test_legacy_migration_preserves_ids_metadata_and_records(workspace, operation):
+    legacy_database(workspace)
+    original_registration = (workspace / ".cerebro/profile.json").read_bytes()
+    with sqlite3.connect(database(workspace)) as connection:
+        original_profile = connection.execute("SELECT * FROM profile").fetchone()
+    if operation == "install":
+        assert install_contacts(workspace)["status"] == "already_installed"
+    elif operation == "list":
+        assert len(list_contacts(workspace)) == 2
+    else:
+        assert create_contact(workspace, "Milan", "Novi", "456")["id"] == 42
+    contacts = list_contacts(workspace)
+    assert [(row["id"], row["name"], row["surname"], row["mobile_phone"]) for row in contacts[:2]] == [
+        (3, "Ana", "Jović", "+381 60 111-222"), (41, "Robert');--", "O'Connor", "011 123-456"),
+    ]
+    assert set(contacts[0]) == CONTACT_FIELDS
+    assert contacts[0]["nickname"] is None
+    assert contacts[0]["is_favorite"] is False
+    assert contacts[0]["phone"] == contacts[0]["mobile_phone"]
+    with sqlite3.connect(database(workspace)) as connection:
+        current_profile = connection.execute("SELECT * FROM profile").fetchone()
+        assert current_profile == (*original_profile[:4], 3, original_profile[5])
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert (workspace / ".cerebro/profile.json").read_bytes() == original_registration
+    assert install_contacts(workspace)["profile_id"] == original_profile[3]
+    assert list_contacts(workspace) == contacts
+
+
+@pytest.mark.parametrize("tampering", ["root", "uid", "version", "trigger", "column"])
+@pytest.mark.parametrize("operation", [install_contacts, list_contacts])
+def test_legacy_migration_rejects_unrecognized_profile_without_changes(workspace, tampering, operation):
+    legacy_database(workspace)
+    with sqlite3.connect(database(workspace)) as connection:
+        if tampering == "root":
+            connection.execute("UPDATE profile SET root = '/unrelated/workspace'")
+        elif tampering == "uid":
+            connection.execute("UPDATE profile SET uid = ?", (os.getuid() + 1,))
+        elif tampering == "version":
+            connection.execute("UPDATE profile SET schema_version = 999")
+        elif tampering == "trigger":
+            connection.execute("CREATE TRIGGER evil AFTER INSERT ON contacts BEGIN DELETE FROM contacts; END")
+        else:
+            connection.execute("ALTER TABLE contacts ADD COLUMN surprise TEXT")
+    before = database(workspace).read_bytes()
+    with pytest.raises(ProfileError):
+        operation(workspace)
+    assert database(workspace).read_bytes() == before
+
+
+def test_migration_failure_rolls_back_original_schema_and_records(workspace, monkeypatch):
+    from cerebro.modules import contacts
+
+    legacy_database(workspace)
+    before = database(workspace).read_bytes()
+    validate = contacts._validate_profile
+
+    def fail_final_validation(connection, root, schema, version):
+        result = validate(connection, root, schema, version)
+        if version == 3:
+            raise ProfileError("Simulated migration validation failure.", "database_error")
+        return result
+
+    monkeypatch.setattr(contacts, "_validate_profile", fail_final_validation)
+    with pytest.raises(ProfileError):
+        list_contacts(workspace)
+    assert database(workspace).read_bytes() == before
+    monkeypatch.setattr(contacts, "_validate_profile", validate)
+    assert [contact["id"] for contact in list_contacts(workspace)] == [3, 41]
+
+
+def test_json_recursion_error_returns_profile_error_without_writes(workspace, monkeypatch):
+    from cerebro.modules import contacts
+
+    register_profile(workspace)
+    install_contacts(workspace)
+
+    def recursive_json(value, **kwargs):
+        raise RecursionError("Simulated JSON decoder recursion limit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(contacts.json, "loads", recursive_json)
+        with pytest.raises(ProfileError) as error:
+            create_contact(workspace, "Ana", "Jović", "123", social_profiles="[]")
+        assert error.value.code == "invalid_contact"
+    assert list_contacts(workspace) == []

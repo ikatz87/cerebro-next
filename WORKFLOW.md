@@ -1,81 +1,84 @@
-# First module delivery workflow
+# Development and release workflow
 
-## Goal and ownership
+Use the smallest applicable mode; RELEASE requires an explicit request. Commands:
+README.md. Requirements: PRODUCT.md. Pending verification: ROADMAP.md.
 
-Hermes calls the global Cerebro CLI to store structured contacts in a workspace's
-SQLite database instead of Markdown files. The CLI routes operations; Contacts
-owns its schema, validation, and records. Other future modules will own separate
-databases. This workflow implements the first slice of milestones 2 and 3, not
-automatic Skill installation or strict isolation between same-user agents.
+## QUICK
 
-Implementation ownership: backend owns profile validation and Contacts storage;
-the orchestrator owns CLI integration and documentation; QA owns module regression
-tests and independent verification; Security reviews the actual profile boundary.
-Existing contributor changes must be preserved. No system installation or real
-personal contacts are used during development.
+For isolated fixes: inspect relevant files/Git state, define acceptance criteria,
+make the smallest change on a task branch, preserve existing work, and review
+the diff with focused checks. Documentation needs content/link/consistency and
+whitespace checks, not application tests.
 
-## User and agent flow
+## STANDARD
 
-1. The user authorizes Contacts installation in a named workspace.
-2. Hermes enters that workspace and invokes `cerebro register` to create the
-   profile explicitly, without installing a module. Repeated registration
-   preserves existing metadata and Contacts data. Then Hermes invokes
-   `cerebro install contacts`. Without registration the CLI returns
-   `profile_not_registered` and instructs the user to run `cerebro register`;
-   it does not create files or prompt for installation. With registration,
-   the CLI displays the resolved target and asks for confirmation. `--yes` is
-   available for a previously authorized target and disposable automated tests;
-   it does not replace the user's authorization.
-3. Cerebro creates `.cerebro/contacts.sqlite3`, with private filesystem
-   permissions and installation metadata bound to the canonical workspace path
-   and Linux user. Reinstallation validates the existing database and preserves
-   records. No global database or automatic parent-directory search is used.
-4. The user supplies a name, surname, and phone number. Hermes calls:
+For normal development, follow QUICK plus:
 
-   ```bash
-   cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
-   ```
+- Add/update behavior tests where logic changes. Start with affected functions,
+  modules, and direct dependencies; broaden for shared components, integrations,
+  critical behavior, or unresolved failures. Avoid rerunning unchanged checks.
+- Run relevant pytest, Ruff, and shell checks (README.md). No coverage threshold
+  is defined; expand output only to diagnose failures.
+- Installation checks use disposable directories, offline wheelhouses, mocked
+  services, and installed CLI execution outside checkout. Never test real service
+  cleanup or use personal profiles/data/system destinations.
+- Security-sensitive changes always require adversarial verification. Obtain
+  QA/Security/DevOps review when requested or genuinely needed for risk/complexity,
+  not automatically. Review actual changes/evidence without silently editing
+  production code. Confirmed HIGH/CRITICAL findings block acceptance.
 
-   The number is illustrative. Missing data must be requested, not invented.
-5. Contacts validates the input, writes through parameterized SQL, and returns a
-   JSON result with the persisted record ID. Exact duplicates are rejected.
-6. Hermes can call `cerebro contacts list` to verify persistence. Another
-   workspace has independent records if installed, or receives an error if not.
+## RELEASE (explicit request only)
 
-Only invocation from the installed workspace root is supported initially.
-Standard command help is globally visible; data access requires installation in
-the current workspace. Module removal, contact deletion, search, aliases `i` and
-`--install`, `mini`, and agent Skill automation are deferred.
+1. Complete applicable reviews, full-suite, lint, shell, and installation checks.
+   Report failures/environment blockers; never weaken tests or security checks.
+2. Build a fresh bundle in a new directory with `scripts/build_bundle.py`.
+   Include CLI `install.sh`, `install_cli.py`, application/runtime wheels,
+   hash-checked requirements, and the standalone pull helper. After successful
+   build/local verification, move previous top-level dist entries to dist/history,
+   keeping only the new bundle and history directly in dist. Move whole directories;
+   never move history into itself, delete old bundles, or overwrite archive names.
+   Stop on collisions. A failed build must not replace the current delivery.
+3. Verify shell installation in disposable destinations and affected commands
+   outside checkout. Record artifact/results; wheel-only checks do not verify
+   shell installation.
+4. Only when preparing this new delivery, update REAL_TEST.txt with its exact
+   artifact/acceptance commands. copy_to_vm.sh automatically selects the single
+   top-level bundle, excluding history; zero/multiple bundles or incomplete inputs
+   fail before SCP. No script path edits or mtime selection are needed. Keep
+   kopiranje-vm.txt generic and the transfer destination
+   `ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/`
+   unless the user changes it. Syntax-check copy_to_vm.sh and verify SCP arguments
+   using a local stub. It is the sole user transfer entry point, run on the
+   development computer. SSH/SCP execution requires an explicit request; stop if
+   the bundle already exists on the VM. Do not change PATH or personal installs.
+5. Obtain actual user VM/Hermes acceptance results using REAL_TEST.txt; fix and
+   retest affected behavior. Local checks, transfer, and direct wheel installation
+   are distinct from VM acceptance. Never invent Hermes review results.
+6. After successful acceptance, obtain explicit approval for merging the identified
+   branch. Integrate only complete, reviewed, committed changes; resolve conflicts
+   manually and repeat relevant checks. Push/publication/deployment need separate
+   approval. Documentation-only integration needs no bundle or VM test, but still
+   requires merge approval.
 
-## Delivery and acceptance gates
+## Commits and reporting
 
-1. Agree on the root binding and database contract before integration.
-2. Implement private local storage, transactional initialization, schema checks,
-   idempotent installation, input validation, create, and list.
-3. Integrate static bundled commands and JSON operation results. New module
-   commands must bypass legacy dynamic Skill discovery.
-4. Run regression tests in disposable directories: persistence, separate
-   profiles, absent installation, root mismatch after copying, nested directory
-   denial, invalid input, duplicates, corruption, unsafe permissions, and links.
-5. Build a fresh CLI bundle including the user `install.sh` and install it with
-   `bash /path/to/bundle/install.sh` into disposable directories; run the new
-   commands outside the checkout. Run full pytest, Ruff, and shell syntax checks.
-6. Complete independent QA and Security review; resolve blocking findings and
-   repeat relevant checks before reporting VERIFIED.
-7. Update `REAL_TEST.txt` with the fresh bundle path, transfer, installation, and
-   test commands for each manual test delivery. Give Hermes the command
-   instructions for a user-authorized trial. Production
-   deployment and installation into a real personal workspace are separate steps.
+Use Git throughout work. Reuse a branch for related work; use a new branch for
+independent work. Autonomously commit coherent, checked milestones, including
+small fixes. Before risky refactoring, commit a verified baseline only if all
+included changes belong to the task. Review full/staged diffs before each commit;
+stage explicit task paths/hunks, never `git add .` or `git add -A`. If existing
+changes cannot be separated reliably, preserve them and explain the deferred
+commit. Use imperative English subjects. Keep incomplete work on task branches;
+main/master is the accepted version. Never discard work or rewrite shared history.
 
-## Security limits and follow-up
+PRs describe problem, behavior, checks, limitations, issues, and screenshots for
+visible UI changes. Report scope, branch/commits, actual checks/reviews, agents
+(if any), risks, and pending approvals. Completion statuses:
 
-Root binding prevents accidental cross-profile selection through Cerebro. Linux
-ownership and private managed paths protect against other ordinary users; they
-do not authenticate separate agents running under the same Linux account. Such
-agents may access files directly or alter local metadata. Do not claim otherwise.
+- **IMPLEMENTED**: change exists; required verification is incomplete.
+- **VERIFIED**: task-specific checks and applicable blocking reviews passed.
+- **BLOCKED**: dependency, environment, permission, or decision prevents completion.
+- **REJECTED**: verification found unresolved blocking defects.
 
-Before sensitive real data is stored, revisit OS-level agent isolation, access
-credentials, encryption, and key handling. A password hash alone does not protect
-database files. Concurrent malicious replacement of paths by the same account is
-outside the first slice's isolation guarantee. Keep this item in the roadmap;
-no automatic notification has been scheduled.
+A documentation VERIFIED status does not certify the application or VM delivery.
+Hermes is a future external reviewer; no integration or review may be assumed.

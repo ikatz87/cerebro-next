@@ -3,7 +3,6 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-bundle_dir="$project_dir/dist/cerebro-language-policy-bundle-20261111"
 vm_destination='ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/'
 
 case "${1-}" in
@@ -13,6 +12,27 @@ esac
 if [ "$#" -gt 1 ]; then
     printf 'Usage: %s [--print]\n' "$0" >&2
     exit 2
+fi
+
+bundle_dir=''
+for candidate in "$project_dir"/dist/*; do
+    [ "$candidate" != "$project_dir/dist/history" ] || continue
+    if [ ! -e "$candidate" ] && [ ! -L "$candidate" ]; then
+        continue
+    fi
+    if [ -L "$candidate" ] || [ ! -d "$candidate" ]; then
+        printf 'Unexpected entry in dist (expected one bundle and history): %s\n' "$candidate" >&2
+        exit 1
+    fi
+    if [ -n "$bundle_dir" ]; then
+        printf 'Multiple bundles in dist; move older bundles to dist/history first.\n' >&2
+        exit 1
+    fi
+    bundle_dir="$candidate"
+done
+if [ -z "$bundle_dir" ]; then
+    printf 'No current delivery bundle in dist.\n' >&2
+    exit 1
 fi
 
 for file in install.sh install_cli.py requirements.txt; do

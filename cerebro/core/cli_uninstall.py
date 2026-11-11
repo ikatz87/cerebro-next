@@ -174,3 +174,25 @@ def execute_plan(plan: CliUninstallPlan) -> None:
             os.unlink(plan.launcher.name, dir_fd=launcher_parent)
     except OSError as exc:
         raise CliUninstallError(f"Removal stopped; some application files may already be removed: {exc}") from exc
+
+
+def build_workspace_plan(root: Path) -> CliUninstallPlan:
+    """Restrict application removal to the current installation or registered workspace."""
+    from .profiles import require_registration
+
+    canonical = root.absolute()
+    if canonical == Path('/') or canonical.resolve() != canonical:
+        raise CliUninstallError('Use a canonical application directory or registered workspace.')
+    plan = build_plan()
+    if plan.prefix != canonical:
+        if canonical not in plan.prefix.parents:
+            raise CliUninstallError('The running Cerebro installation is outside the current workspace.')
+        require_registration(canonical)
+    return plan
+
+
+def execute_workspace_plan(root: Path, plan: CliUninstallPlan) -> None:
+    """Revalidate workspace boundaries immediately before removal."""
+    if build_workspace_plan(root) != plan:
+        raise CliUninstallError('The workspace installation changed after confirmation.')
+    execute_plan(plan)
