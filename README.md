@@ -105,6 +105,22 @@ legacy installation or uninstallation on a personal workstation as a test.
 - `install.sh`: legacy system service installer; not the CLI installation flow.
 - `tests/`: lifecycle and CLI installation regression tests.
 
+## Copy the current delivery to the VM
+
+From the development computer, run the maintained transfer script:
+
+```bash
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
+```
+
+Use `--print` to inspect the selected SCP command without a network connection.
+The script pins the current delivery bundle and copies it to
+`ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/`.
+Each new delivery updates this script, `kopiranje-vm.txt`, and `REAL_TEST.txt`.
+Do not reuse an old version-specific SCP command or overwrite a bundle already
+present on the VM. Transfer and installation are separate actions; follow
+`REAL_TEST.txt` for the current installation and acceptance commands.
+
 ## Build and install the CLI
 
 Build a transferable bundle containing the application wheel, pinned runtime

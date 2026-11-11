@@ -38,6 +38,21 @@ install into personal profiles, modify shell configuration, or overwrite an
 existing installation. This delivery rule applies to manual acceptance tests;
 ordinary unit-test runs do not require a separately published bundle.
 
+## Current VM Transfer Script
+
+Keep the repository-root `copy_to_vm.sh` as the single user entry point for
+transferring the current delivery bundle to the test VM. After each application
+change, distribution rebuild, or new version delivered for testing, build and
+verify a fresh bundle and update the script's explicit bundle path. Keep
+`REAL_TEST.txt` and `kopiranje-vm.txt` synchronized with that same delivery.
+Never leave an older bundle selected or choose an arbitrary directory by mtime.
+Validate the shell script and verify its SCP arguments with a local stub; do not
+perform an SSH/SCP transfer unless the user explicitly requests execution.
+The script must retain this destination unless the user changes it:
+`ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/`.
+Run it from the development computer. Preserve earlier bundles and applications;
+if the same bundle already exists on the VM, stop rather than recopying over it.
+
 ## Commit & Pull Request Guidelines
 
 Use Git throughout development, not only for large changes. Inspect

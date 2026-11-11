@@ -1,10 +1,18 @@
-Current registration test bundle transfer (run on the source computer):
+Current bundle transfer (run on the development computer):
 
-scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-register-bundle-20261110-hardened ilija@192.168.122.86:/home/ilija/
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
 
-See REAL_TEST.txt for side-by-side installation and acceptance commands.
-The existing VM application must not be overwritten.
+Print the selected SCP command without connecting:
 
-Earlier Contacts test bundle transfer (historical reference):
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
 
-scp -r /home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-bundle ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
+Current bundle:
+/home/ilija/codex/projects/codex-cli/dist/cerebro-language-policy-bundle-20261111
+
+Destination:
+ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
+
+Do not recopy over an existing VM bundle directory. Old bundles and installed
+applications are preserved. See REAL_TEST.txt for the current installation and
+acceptance commands. The transfer script is updated for every new delivery;
+reuse the script command instead of saving a version-specific SCP command.
