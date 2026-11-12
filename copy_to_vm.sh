@@ -3,7 +3,7 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-vm_destination='ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/'
+vm_destination='ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/'
 
 case "${1-}" in
     ''|--print) ;;
@@ -47,7 +47,7 @@ if [ ! -d "$bundle_dir/wheels" ]; then
 fi
 
 if [ "${1-}" = '--print' ]; then
-    printf 'scp -r %s %s\n' "$bundle_dir" "$vm_destination"
+    printf 'scp -r %s %s\n' "$bundle_dir/." "$vm_destination"
     exit 0
 fi
-exec scp -r "$bundle_dir" "$vm_destination"
+exec scp -r "$bundle_dir/." "$vm_destination"
