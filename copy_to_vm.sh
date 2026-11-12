@@ -3,7 +3,10 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-vm_destination='ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/'
+vm_host='ilija@192.168.122.86'
+vm_directory='/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing'
+vm_destination="$vm_host:$vm_directory/"
+remote_prepare="umask 077 && mkdir -p -- '${vm_directory%/*}' && mkdir -- '$vm_directory'"
 
 case "${1-}" in
     ''|--print) ;;
@@ -47,7 +50,12 @@ if [ ! -d "$bundle_dir/wheels" ]; then
 fi
 
 if [ "${1-}" = '--print' ]; then
+    printf 'ssh %s "%s"\n' "$vm_host" "$remote_prepare"
     printf 'scp -r %s %s\n' "$bundle_dir/." "$vm_destination"
     exit 0
+fi
+if ! ssh "$vm_host" "$remote_prepare"; then
+    printf 'Cannot create VM bundle directory: %s. Check SSH access and parent permissions; an existing destination will not be overwritten.\n' "$vm_directory" >&2
+    exit 1
 fi
 exec scp -r "$bundle_dir/." "$vm_destination"

@@ -2,7 +2,7 @@ Current bundle transfer (run on the development computer):
 
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
 
-Print the selected SCP command without connecting:
+Print the selected SSH preparation and SCP commands without connecting:
 
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
 
@@ -12,7 +12,12 @@ excluded. Keep older bundles in dist/history/. Missing, multiple, or incomplete
 bundles cause refusal before SCP. No script edit is needed for a new delivery.
 
 Destination:
-ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/
+ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
+
+The script creates missing parent directories over SSH, then creates a new
+bundle_for_testing directory before SCP. If that destination already exists or
+SSH preparation fails, transfer stops without overwriting it. A failed SCP may
+leave a partial directory; inspect and preserve it before retrying.
 
 Do not recopy over an existing VM bundle directory. Old bundles and installed
 applications are preserved. See REAL_TEST.txt for the current installation and
