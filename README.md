@@ -157,8 +157,7 @@ setting before removal; changing it cannot redirect deletion.
 ```bash
 cerebro uninstall contacts --dry-run
 cerebro uninstall contacts
-# To remove a disposable bundle installation:
-cd /path/to/installed-application
+# To remove the running bundle installation from any directory:
 /path/to/launcher/cerebro uninstall --dry-run
 /path/to/launcher/cerebro uninstall
 ```
@@ -174,8 +173,8 @@ registration, database, shared directories, and unrelated files. Reinstallation
 restores access and the Skill. Legacy database-only profiles remain readable;
 install this version's module manifest before manifest-backed removal.
 
-Core removal binds to the running venv/manifest, not `CEREBRO_HOME`. The app must
-be cwd or inside the current registered workspace. Source/pip layouts, foreign
+Core removal binds to the running venv/manifest, not `CEREBRO_HOME` or the current
+directory; no workspace registration is required. Source/pip layouts, foreign
 installs, modified launchers, and unsafe paths are rejected. It preserves external
 profiles/databases/Skills, launcher directory, other commands, PATH, and shell
 settings. Internal `.cerebro` data, unreadable subtrees, and cross-device directories

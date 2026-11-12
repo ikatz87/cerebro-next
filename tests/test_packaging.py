@@ -120,18 +120,19 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     saved_database = database.read_bytes()
     for arguments, answer in ((["--dry-run"], None), ([], "n\n")):
         preview = subprocess.run(
-            [launcher, "uninstall", *arguments], input=answer, cwd=workspace,
+            [launcher, "uninstall", *arguments], input=answer, cwd=elsewhere,
             capture_output=True, text=True, timeout=30,
         )
         assert preview.returncode == 0, preview.stderr
+        assert json.loads(preview.stdout)["status"] == ("preview" if arguments else "cancelled")
         assert prefix.is_dir() and Path(launcher).is_file()
         assert database.read_bytes() == saved_database
     removed = subprocess.run(
-        [launcher, "uninstall", "--yes"], cwd=workspace,
+        [launcher, "uninstall"], input="DELETE\n", cwd=elsewhere,
         capture_output=True, text=True, timeout=30,
     )
     assert removed.returncode == 0, removed.stderr
-    assert "CLI removed" in removed.stdout
+    assert json.loads(removed.stdout)["data_preserved"] is True
     assert not prefix.exists() and not Path(launcher).exists()
     assert database.read_bytes() == saved_database
     assert commands.is_dir()

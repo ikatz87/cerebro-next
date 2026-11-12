@@ -301,33 +301,41 @@ def test_foreign_owned_metadata_is_rejected(installation, monkeypatch):
     assert prefix.exists() and launcher.exists()
 
 
-def test_workspace_plan_rejects_runtime_outside_current_directory(installation, tmp_path):
-    outside = tmp_path / 'other-workspace'
-    outside.mkdir(mode=0o700)
-    with pytest.raises(cleanup.CliUninstallError, match='outside the current workspace'):
-        cleanup.build_workspace_plan(outside)
-    assert installation[0].is_dir()
+@pytest.mark.parametrize("working_directory", ["application", "unregistered", "registered", "root"])
+def test_cli_removal_from_any_directory_preserves_workspace_data(installation, tmp_path, monkeypatch, working_directory):
+    from typer.testing import CliRunner
 
+    from cerebro.core import main_router as cli
+    from cerebro.core.profiles import register_profile
 
-def test_workspace_plan_accepts_current_application(installation):
-    prefix, _, _ = installation
-    assert cleanup.build_workspace_plan(prefix).prefix == prefix
+    prefix, launcher, _ = installation
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    register_profile(workspace)
+    data = workspace / ".cerebro/contacts.sqlite3"
+    data.write_bytes(b"preserve database")
+    notes = workspace / "notes.txt"
+    notes.write_text("preserve user files")
+    unregistered = tmp_path / "elsewhere"
+    unregistered.mkdir(mode=0o700)
+    untouched = unregistered / "unrelated.sqlite3"
+    untouched.write_bytes(b"preserve unrelated database")
+    snapshots = {path: path.read_bytes() for root in (workspace, unregistered)
+                 for path in root.rglob("*") if path.is_file()}
+    cwd = {"application": prefix, "unregistered": unregistered,
+           "registered": workspace, "root": Path("/")}[working_directory]
+    monkeypatch.chdir(cwd)
+    monkeypatch.setenv("CEREBRO_HOME", str(workspace))
+    runner = CliRunner()
 
+    preview = runner.invoke(cli.app, ["uninstall", "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert json.loads(preview.stdout)["targets"] == {"application": str(prefix), "launcher": str(launcher)}
+    assert prefix.is_dir() and launcher.is_file()
+    assert all(path.read_bytes() == content for path, content in snapshots.items())
 
-def test_workspace_plan_requires_registration_for_containing_workspace(installation, tmp_path):
-    from cerebro.core.profiles import ProfileError, register_profile
-
-    with pytest.raises(ProfileError):
-        cleanup.build_workspace_plan(tmp_path)
-    register_profile(tmp_path)
-    assert cleanup.build_workspace_plan(tmp_path).prefix == installation[0]
-
-
-def test_workspace_removal_rechecks_boundary_after_confirmation(installation, tmp_path):
-    prefix, _, _ = installation
-    plan = cleanup.build_workspace_plan(prefix)
-    outside = tmp_path / 'other'
-    outside.mkdir(mode=0o700)
-    with pytest.raises(cleanup.CliUninstallError):
-        cleanup.execute_workspace_plan(outside, plan)
-    assert prefix.is_dir()
+    removed = runner.invoke(cli.app, ["uninstall"], input="DELETE\n")
+    assert removed.exit_code == 0, removed.output
+    assert json.loads(removed.stdout)["data_preserved"] is True
+    assert not prefix.exists() and not launcher.exists()
+    assert all(path.read_bytes() == content for path, content in snapshots.items())

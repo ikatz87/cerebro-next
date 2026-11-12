@@ -43,7 +43,7 @@ def test_exact_delete_executes_validated_plan(removal):
     _, execute, plan = removal
     result = CliRunner().invoke(cli.app, ['uninstall'], input='DELETE\n')
     assert result.exit_code == 0, result.output
-    execute.assert_called_once_with(Path.cwd(), plan)
+    execute.assert_called_once_with(plan)
     assert json.loads(result.stdout)['status'] == 'success'
 
 

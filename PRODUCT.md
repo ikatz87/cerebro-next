@@ -48,8 +48,8 @@ HERMES_HOME-only profile targeting were superseded.
 - Module removal requires exact confirmation and revalidation, disables the
   module, and removes only managed code, manifest, and seeded Skill. Registration
   and database persist; reinstall restores use. Application removal independently
-  validates its installed manifest/running venv and workspace boundary, removing
-  only the application and its launcher. No user-CLI/module purge or automatic
+  validates its installed manifest/running venv regardless of the current directory,
+  removing only the application and its launcher. No user-CLI/module purge or automatic
   upgrade is implemented. See README.md for commands and removal restrictions.
 
 ## Contacts data contract

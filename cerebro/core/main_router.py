@@ -15,8 +15,8 @@ from rich.table import Table
 
 if __package__:
     from .cli_uninstall import (
-        CliUninstallError, build_workspace_plan as build_cli_plan,
-        execute_workspace_plan as execute_cli_plan,
+        CliUninstallError, build_plan as build_cli_plan,
+        execute_plan as execute_cli_plan,
     )
     from .modules import (
         install_module as install_workspace_module, build_module_plan, execute_module_plan, list_modules,
@@ -82,16 +82,16 @@ def confirm_operation(message: str, expected: set[str], **details) -> bool:
 
 @app.command("uninstall", cls=JsonCommand)
 def uninstall_cli(
-    module: Annotated[str | None, typer.Argument(help="Module to remove; omit to remove the workspace CLI.")] = None,
+    module: Annotated[str | None, typer.Argument(help="Module to remove; omit to remove the running CLI installation.")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate and return targets without deleting.")] = False,
 ) -> None:
     """Remove a validated module or application only after an exact DELETE response."""
-    root = Path.cwd()
     try:
         if module is None:
-            plan = build_cli_plan(root)
+            plan = build_cli_plan()
             targets = {"application": str(plan.prefix), "launcher": str(plan.launcher)}
         else:
+            root = Path.cwd()
             plan = build_module_plan(root, module)
             targets = plan
         if dry_run:
@@ -101,7 +101,7 @@ def uninstall_cli(
             typer.echo(json.dumps({"status": "cancelled", "module": module}))
             return
         if module is None:
-            execute_cli_plan(root, plan)
+            execute_cli_plan(plan)
         else:
             execute_module_plan(root, module, plan)
     except (CliUninstallError, ProfileError, OSError) as exc:
