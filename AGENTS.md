@@ -16,10 +16,17 @@
   only when explicitly requested; procedures are in WORKFLOW.md. Run focused
   checks, expanding for shared/critical behavior or unresolved failures.
   Documentation-only work needs content/diff checks, no application tests.
-- Do not automatically build bundles, update VM delivery files, run full QA or
-  Security reviews, or invoke agents. Use additional agents only when explicitly
-  requested or genuinely necessary. Security-sensitive changes always need
-  appropriate verification, including specialist review when needed.
+- Standing user instruction: after changes affecting the application, installation,
+  or delivered bundle contents, prepare and verify a fresh local VM candidate before
+  reporting completion. Follow WORKFLOW.md's VM delivery procedure; keep exactly
+  one current bundle in dist/, archive predecessors without overwriting, update
+  REAL_TEST.txt, and confirm copy_to_vm.sh --print selects the new candidate.
+  Documentation-only workflow changes do not require rebuilding unchanged payloads.
+  Report build/verification blockers explicitly; never imply an old bundle is current.
+- Do not automatically run full QA or Security reviews, or invoke agents. Use
+  additional agents only when explicitly requested or genuinely necessary.
+  Security-sensitive changes always need appropriate verification, including
+  specialist review when needed.
 - Never trade correctness, security, or required verification for token savings.
   Report actual checks, failures, skipped/unavailable checks, and limitations.
 - Recommend a fresh session with a short handoff when irrelevant context makes

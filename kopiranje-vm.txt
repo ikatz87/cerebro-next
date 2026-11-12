@@ -23,3 +23,10 @@ Do not recopy over an existing VM bundle directory. Old bundles and installed
 applications are preserved. See REAL_TEST.txt for the current installation and
 acceptance commands. Reuse the script command for every delivery; its selected
 bundle follows the dist/ layout. Never overwrite an existing history entry when archiving.
+
+Standing development rule:
+After each application/install or delivered-content change, prepare and verify a
+fresh local candidate, archive its predecessor, update REAL_TEST.txt, and confirm
+copy_to_vm.sh --print selects it. Workflow-only documentation changes do not
+require rebuilding unchanged payloads. Building a candidate does not transfer it
+or authorize deleting an existing VM destination.

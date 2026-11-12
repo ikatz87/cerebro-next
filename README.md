@@ -236,7 +236,9 @@ append `--no-index --find-links /path/to/wheels`. Installation tests require run
 wheels in `.artifacts/wheels/` or `CEREBRO_TEST_WHEEL_SOURCE`; missing wheels fail,
 not skip. `.venv/`, `.artifacts/`, and `dist/` are local generated artifacts.
 
-For an explicitly requested RELEASE, choose a NEW output directory. After
+For each application/install change, prepare a fresh local VM candidate as described
+in WORKFLOW.md; a full RELEASE still requires an explicit request. Choose a NEW
+output directory. After
 successful verification, archive previous bundles in `dist/history/` so `dist/`
 contains only the current bundle and `history/`; follow WORKFLOW.md. The transfer
 script discovers that sole bundle without edits and refuses ambiguous layouts:

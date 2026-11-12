@@ -27,6 +27,30 @@ For normal development, follow QUICK plus:
   not automatically. Review actual changes/evidence without silently editing
   production code. Confirmed HIGH/CRITICAL findings block acceptance.
 
+## VM candidate delivery (standing user authorization)
+
+After each change affecting application behavior, installation, or delivered bundle
+contents, prepare the latest local VM candidate as part of the task. No separate
+user reminder or RELEASE request is needed for this local preparation. Workflow-only
+documentation changes do not require rebuilding unchanged payloads.
+
+- Build offline from the current reviewed source into a new, unique directory using
+  `scripts/build_bundle.py` and `.artifacts/wheels`. Never overwrite any candidate.
+- Verify included scripts and application wheel against the current source, check
+  pinned wheel hashes, and run relevant checks plus disposable installation smoke
+  checks. Report environment blockers and distinguish modeled checks from actual
+  shell/VM acceptance; do not weaken ownership validation to obtain a pass.
+- Only after a successful build and applicable verification, archive the previous
+  top-level bundle into `dist/history/` without overwriting. Keep one current bundle
+  and history directly under dist/. A failed build must leave the prior selection.
+- Update REAL_TEST.txt with this candidate, current VM destination, acceptance
+  commands, and outstanding verification. Confirm `bash copy_to_vm.sh --print`
+  selects the new candidate and check SSH/SCP arguments using local stubs when
+  transfer behavior changes. A stale candidate is not a completed delivery.
+- Report the selected bundle and limitations. Local preparation does not authorize
+  SSH/SCP, VM destination deletion/overwrite, merge, push, publication, or deployment.
+  The user runs `./copy_to_vm.sh`; an existing VM destination still causes refusal.
+
 ## RELEASE (explicit request only)
 
 1. Complete applicable reviews, full-suite, lint, shell, and installation checks.
@@ -46,7 +70,7 @@ For normal development, follow QUICK plus:
    top-level bundle, excluding history; zero/multiple bundles or incomplete inputs
    fail before SCP. No script path edits or mtime selection are needed. Keep
    kopiranje-vm.txt generic and the transfer destination
-   `ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/`
+   `ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/`
    unless the user changes it. Syntax-check copy_to_vm.sh and verify SCP arguments
    using a local stub. It is the sole user transfer entry point, run on the
    development computer. SSH/SCP execution requires an explicit request; stop if
