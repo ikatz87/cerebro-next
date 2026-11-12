@@ -30,11 +30,11 @@ HERMES_HOME-only profile targeting were superseded.
   Installation requires registration; missing registration fails before prompts
   or writes. Authorization must name the module and target; confirmation flags
   never substitute for user consent. Repair also requires explicit authorization.
-- Data operations use the exact canonical registered workspace root, with no
-  parent-directory or global database fallback. Subdirectory, moved/copied root,
-  foreign-owner, and uninstalled-workspace access is rejected. Global help does
-  not grant data access. Skill-directory ancestor lookup is separate from this
-  data-targeting rule.
+- Data operations resolve the nearest registered workspace from cwd and its
+  ancestors. An invalid nearest registration fails without fallback. Moved/copied
+  root, foreign-owner, and uninstalled-workspace access is rejected. No global
+  profile registry or database fallback exists. Skills must remain within that
+  same workspace; global/home/system Skills fallback is unsupported.
 - Each profile has independent module data. Registration and Contacts metadata
   bind root, Linux UID, and profile identity; Contacts also records module/schema.
   Reinstallation validates and preserves records rather than resetting storage.
@@ -49,8 +49,11 @@ HERMES_HOME-only profile targeting were superseded.
   module, and removes only managed code, manifest, and seeded Skill. Registration
   and database persist; reinstall restores use. Application removal independently
   validates its installed manifest/running venv regardless of the current directory,
-  removing only the application and its launcher. No user-CLI/module purge or automatic
-  upgrade is implemented. See README.md for commands and removal restrictions.
+  removing only the application and its launcher without discovering profiles.
+  Engine updates compare numeric release versions, prepare and verify a candidate,
+  and restore the previous Engine if activation fails. Workspace configuration,
+  installed modules, and databases remain outside the Engine. No user-CLI/module
+  purge is implemented. See README.md for commands and removal restrictions.
 
 ## Contacts data contract
 

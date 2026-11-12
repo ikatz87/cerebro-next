@@ -61,7 +61,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
-    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.1.0"), (["service", "--help"], "status")):
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.2.0"), (["service", "--help"], "status")):
         result = subprocess.run(
             [str(commands / "cerebro"), *arguments], cwd=elsewhere,
             capture_output=True, text=True, check=False, timeout=30,

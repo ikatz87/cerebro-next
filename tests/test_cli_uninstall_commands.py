@@ -71,18 +71,20 @@ def test_failures_do_not_claim_success(removal, phase):
 
 
 def test_module_uninstall_confirmation_and_json_plan(monkeypatch, removal):
+    workspace = Path('/disposable/workspace')
     plan = {'module_path': '/disposable/module.py', 'associated_skill': '/disposable/SKILL.md'}
     build = Mock(return_value=plan)
     execute = Mock()
     monkeypatch.setattr(cli, 'build_module_plan', build)
     monkeypatch.setattr(cli, 'execute_module_plan', execute)
+    monkeypatch.setattr(cli, 'resolve_workspace', Mock(return_value=workspace))
     runner = CliRunner()
     cancelled = runner.invoke(cli.app, ['uninstall', 'contacts'], input='y\n')
     assert json.loads(cancelled.stdout)['status'] == 'cancelled'
     execute.assert_not_called()
     result = runner.invoke(cli.app, ['uninstall', 'contacts'], input='DELETE\n')
     assert result.exit_code == 0, result.output
-    execute.assert_called_once_with(Path.cwd(), 'contacts', plan)
+    execute.assert_called_once_with(workspace, 'contacts', plan)
     assert json.loads(result.stdout)['data_preserved'] is True
     removal[0].assert_not_called()
 

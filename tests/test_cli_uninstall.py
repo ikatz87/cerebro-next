@@ -9,6 +9,7 @@ import stat
 import pytest
 
 from cerebro.core import cli_uninstall as cleanup
+from scripts.install_cli import _inventory
 
 
 @pytest.fixture
@@ -52,6 +53,9 @@ def installation(tmp_path, monkeypatch):
         return info
 
     monkeypatch.setattr(cleanup.os, "fstat", trusted_fstat)
+    record = json.loads(manifest.read_text())
+    record["entries"] = _inventory(prefix)
+    manifest.write_text(json.dumps(record))
     return prefix, launcher, manifest
 
 
@@ -77,7 +81,11 @@ def test_remove_preserves_contacts_shell_settings_and_link_targets(installation,
     contacts.write_bytes(b"contact data")
     shell = tmp_path / ".bashrc"
     shell.write_text("export PATH=...\n")
-    (prefix / "external-workspace").symlink_to(profile.parent, target_is_directory=True)
+    (prefix / "lib/external-workspace").symlink_to(profile.parent, target_is_directory=True)
+    manifest = prefix / "cerebro-install.json"
+    record = json.loads(manifest.read_text())
+    record["entries"] = _inventory(prefix)
+    manifest.write_text(json.dumps(record))
     cleanup.execute_plan(cleanup.build_plan())
     assert not prefix.exists()
     assert not launcher.exists()
@@ -171,7 +179,7 @@ def test_profile_inside_application_blocks_removal(installation):
     data = prefix / "workspace/.cerebro"
     data.mkdir(parents=True)
     (data / "contacts.sqlite3").write_bytes(b"preserve")
-    with pytest.raises(cleanup.CliUninstallError, match="Workspace data"):
+    with pytest.raises(cleanup.CliUninstallError, match="Unrecognized"):
         cleanup.build_plan()
     assert (data / "contacts.sqlite3").read_bytes() == b"preserve"
     assert launcher.exists()
@@ -244,40 +252,48 @@ def test_manifest_replaced_after_plan_is_rejected(installation):
     manifest.rename(manifest.with_name("previous-manifest"))
     manifest.write_text(content)
     manifest.chmod(0o600)
-    with pytest.raises(cleanup.CliUninstallError, match="changed"):
+    with pytest.raises(cleanup.CliUninstallError, match="changed|Unrecognized"):
         cleanup.execute_plan(plan)
     assert prefix.exists() and launcher.exists()
 
 
-def test_scan_failure_blocks_removal(installation, monkeypatch):
+def test_unknown_profile_directory_is_never_entered(installation, monkeypatch):
     prefix, launcher, _ = installation
+    foreign = prefix / "unknown-profile"
+    foreign.mkdir()
+    (foreign / ".cerebro").mkdir()
+    original_open = os.open
 
-    def failed_walk(*args, **kwargs):
-        kwargs["onerror"](PermissionError("cannot inspect application subtree"))
-        return iter(())
+    def guarded_open(path, *args, **kwargs):
+        assert path != "unknown-profile", "Removal entered an unknown profile"
+        return original_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(cleanup.os, "walk", failed_walk)
-    with pytest.raises(cleanup.CliUninstallError, match="cannot inspect"):
+    monkeypatch.setattr(cleanup.os, "open", guarded_open)
+    with pytest.raises(cleanup.CliUninstallError, match="Unrecognized"):
         cleanup.build_plan()
     assert prefix.exists() and launcher.exists()
 
 
 def test_nested_device_is_not_removed(installation, monkeypatch):
     prefix, launcher, _ = installation
-    mounted = prefix / "mounted-workspace"
+    mounted = prefix / "lib/mounted-workspace"
     mounted.mkdir()
-    original_lstat = Path.lstat
+    manifest = prefix / "cerebro-install.json"
+    record = json.loads(manifest.read_text())
+    record["entries"] = _inventory(prefix)
+    manifest.write_text(json.dumps(record))
+    original_stat = os.stat
 
-    def mounted_lstat(path):
-        info = original_lstat(path)
-        if path == mounted:
+    def mounted_stat(path, *args, **kwargs):
+        info = original_stat(path, *args, **kwargs)
+        if path == "mounted-workspace":
             fields = list(info)
             fields[2] += 1
             return os.stat_result(fields)
         return info
 
-    monkeypatch.setattr(Path, "lstat", mounted_lstat)
-    with pytest.raises(cleanup.CliUninstallError, match="Mounted directories"):
+    monkeypatch.setattr(cleanup.os, "stat", mounted_stat)
+    with pytest.raises(cleanup.CliUninstallError, match="Unsafe Engine inventory"):
         cleanup.build_plan()
     assert mounted.exists() and prefix.exists() and launcher.exists()
 
@@ -339,3 +355,19 @@ def test_cli_removal_from_any_directory_preserves_workspace_data(installation, t
     assert json.loads(removed.stdout)["data_preserved"] is True
     assert not prefix.exists() and not launcher.exists()
     assert all(path.read_bytes() == content for path, content in snapshots.items())
+
+
+@pytest.mark.parametrize("entries", [None, {}, [], {"bin": []}, {"bin": {}}, {"../foreign": "directory"}])
+def test_missing_or_malformed_inventory_never_scans(installation, monkeypatch, entries):
+    prefix, launcher, manifest = installation
+    record = json.loads(manifest.read_text())
+    record["entries"] = entries
+    manifest.write_text(json.dumps(record))
+
+    def forbidden_walk(*args, **kwargs):
+        pytest.fail("Invalid inventory triggered filesystem discovery")
+
+    monkeypatch.setattr(cleanup.os, "walk", forbidden_walk)
+    with pytest.raises(cleanup.CliUninstallError):
+        cleanup.build_plan()
+    assert prefix.exists() and launcher.exists()

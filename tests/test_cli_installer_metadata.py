@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from unittest.mock import Mock
+import subprocess
 import venv
 
 from scripts import install_cli
@@ -24,7 +25,7 @@ def test_installer_explicitly_protects_metadata(tmp_path, monkeypatch):
     # to this unit test and is covered by the installed-bundle tests.
     builder = venv.EnvBuilder(with_pip=False)
     monkeypatch.setattr(install_cli.venv, "EnvBuilder", lambda **kwargs: builder)
-    monkeypatch.setattr(install_cli.subprocess, "run", Mock())
+    monkeypatch.setattr(install_cli.subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0, "Cerebro 0.1.0\n", "")))
     bundle = tmp_path / "bundle"
     (bundle / "wheels").mkdir(parents=True)
     (bundle / "wheels/cerebro_engine-0.1.0-py3-none-any.whl").touch()

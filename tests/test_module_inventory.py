@@ -88,7 +88,7 @@ def test_changed_environment_does_not_hide_valid_installed_module(workspace, tmp
 
 
 def test_inventory_uses_original_environment_seed_location(workspace, tmp_path, monkeypatch):
-    original = tmp_path / "original-skills"
+    original = workspace / "original-skills"
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(original))
     modules.install_module(workspace, "contacts")
     monkeypatch.delenv("HERMES_SKILLS_DIR")

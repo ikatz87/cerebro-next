@@ -9,13 +9,14 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 | Milestone | Implementation | Acceptance |
 | --- | --- | --- |
 | Installable Linux CLI | Wheel, offline bundle, isolated user venv/launcher | Initial CLI locally verified; hardened shell installer still needs a positive run |
-| Profile/module lifecycle | Explicit registration, exact-root binding, manifests, inventory, install/remove, retained data | Focused checks recorded; current VM acceptance pending |
+| Profile/module lifecycle | Explicit registration, nearest-workspace resolution, manifests, inventory, install/remove, retained data | Focused checks recorded; current VM acceptance pending |
 | Contacts PKM | Schema v3; expanded fields, create/list/find/get/update/stats/recent, relations, v1/v2 migrations | Focused checks/wheel smoke recorded; current VM acceptance pending |
 | Agent Skill integration | Bundled Skill, automatic seeding, path resolution, protected removal | Local checks recorded; live Hermes trial pending |
 
 No longer pending: search, partial updates, schema migration, module removal,
 or automatic Skill seeding. These do not imply completion of all product work.
-Subdirectory data access is rejected by design, not an undecided lookup rule.
+Subdirectory data access resolves only the nearest registered workspace; invalid
+nearest registrations fail without a global or previous-workspace fallback.
 
 ## Pending work and limitations
 
@@ -23,21 +24,23 @@ Subdirectory data access is rejected by design, not an undecided lookup rule.
   Contacts/Skill lifecycle, DELETE protection, and preservation checks. Obtain
   actual Hermes results before claiming agent acceptance or requesting merge.
 - Resolve installer integration failures in an environment with ordinary system
-  ownership. Current full suite: **600 passed, 9 failed**; the nine known failures
-  encounter `/` or `/tmp` mapped to UID 65534. Production ancestry checks reject
+  ownership. Latest full run: **641 passed, 9 failed**; additional source-bootstrap
+  checks passed (2), and installer/inventory checks passed (50). The nine known
+  integration failures encounter mapped system ownership or unsafe permissions. Production ancestry checks reject
   that ownership; checks/tests were not weakened. Wheel-only smoke success does
   not establish shell installation success.
 - Actual reverse SSH/SCP pull with source port 2222 remains unverified. The user
   observed connection refusal on port 22 (SSH exit 255); that does not prove the
   source service is stopped. Source and destination host/port roles are distinct.
-- Contact deletion, profile relocation, automatic repair/recovery, and in-place
-  application upgrades are not implemented. Interrupted initialization is rejected
-  without reset. Unsupported command ideas remain recorded in PRODUCT.md.
+- Contact deletion, profile relocation, and automatic module repair/recovery
+  are not implemented. Engine 0.2.0 supports verified candidate/rollback
+  upgrades. Interrupted module initialization is rejected without reset. Unsupported command ideas remain recorded in PRODUCT.md.
 - Before sensitive data, design stronger same-UID agent isolation, credentials,
   encryption, and key handling. Current guarantees and two registration limitations
   (trusted ancestors and transient `invalid_profile`) are in PRODUCT.md.
 - Legacy work: obtain daemon/template, confirm real configuration/memory/log paths,
-  and verify Python 3.14/systemd install → status → uninstall in a disposable VM.
+  and verify retained systemd status/removal in a disposable VM. The old system
+  installer has been replaced with the offline per-user Engine installer.
   No second-machine acceptance, real privilege-drop verification, online dependency
   vulnerability scan, or production deployment is established by local history.
 - Actual VM results and explicit approval for the identified branch remain merge
@@ -50,7 +53,7 @@ Candidate: `dist/cerebro-contacts-search-bundle-20261111` on branch
 inventory, documentation, and deterministic search filters before import/export.
 The previous active bundle is preserved in `dist/history/`; `copy_to_vm.sh`
 selects the sole active bundle without a hardcoded version. Application package
-version remains 0.1.0; the bundle directory identifies this source snapshot.
+version at that milestone was 0.1.0; the lifecycle implementation now uses 0.2.0.
 
 Current local evidence:
 

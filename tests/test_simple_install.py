@@ -50,8 +50,8 @@ def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
     database = workspace / ".cerebro/contacts.sqlite3"
     original = database.read_bytes()
     repeated = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=30)
-    assert repeated.returncode == 1
-    assert "must not already exist" in repeated.stderr
+    assert repeated.returncode == 0
+    assert "already_installed" in repeated.stdout
     assert database.read_bytes() == original
 
 

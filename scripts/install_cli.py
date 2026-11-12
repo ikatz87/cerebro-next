@@ -1,7 +1,9 @@
 """Install a Cerebro CLI bundle without root, a package index, or systemd."""
 
 import argparse
+import fcntl
 import json
+import re
 import os
 from pathlib import Path
 import shlex
@@ -9,6 +11,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
+from uuid import uuid4
 import venv
 
 
@@ -47,83 +51,282 @@ def create_private_directory(path: Path) -> None:
         _validate_directory(candidate, candidate.lstat())
 
 
-def install(bundle: Path, prefix: Path, bin_dir: Path) -> None:
+def _version(value: str) -> tuple[int, int, int]:
+    """Support the project's plain major.minor.patch releases, fail closed otherwise."""
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
+        raise ValueError(f"Unsupported release version (expected major.minor.patch): {value}")
+    return tuple(int(part) for part in value.split("."))
+
+
+def _launcher_content(prefix: Path) -> str:
+    return (
+        "#!/bin/sh\n# Cerebro user CLI launcher v1\n"
+        "unset CEREBRO_SKILLS_DIR\n"
+        f"export CEREBRO_HOME={shlex.quote(str(prefix))}\n"
+        f"exec {shlex.quote(str(prefix / 'bin/python'))} -I -B -m cerebro \"$@\"\n"
+    )
+
+
+def _run(prefix: Path, *arguments: str) -> subprocess.CompletedProcess:
+    environment = {**os.environ, "CEREBRO_HOME": str(prefix)}
+    environment.pop("CEREBRO_SKILLS_DIR", None)
+    return subprocess.run(
+        [str(prefix / "bin/python"), "-I", "-B", "-m", "cerebro", *arguments],
+        check=True, cwd=prefix.parent, env=environment, capture_output=True, text=True,
+    )
+
+
+def _inventory(prefix: Path) -> dict[str, str]:
+    """Record only files created in this fresh runtime, without profile metadata."""
+    result = {}
+    for root, directories, files in os.walk(prefix, followlinks=False):
+        for name in (*directories, *files):
+            path = Path(root) / name
+            if name == "cerebro-install.json":
+                continue
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode & ~0o022)
+            kind = "link" if path.is_symlink() else "directory" if path.is_dir() else "file"
+            result[str(path.relative_to(prefix))] = kind
+    return result
+
+
+def _relocate_scripts(staging: Path, prefix: Path) -> None:
+    # Entry points contain absolute shebangs. Python itself finds the venv from
+    # pyvenv.cfg; rewrite generated text scripts before publishing the candidate.
+    for path in (staging / "bin").iterdir():
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeError:
+            continue
+        path.write_text(text.replace(str(staging), str(prefix)), encoding="utf-8")
+
+
+def install(bundle: Path, prefix: Path, bin_dir: Path) -> str:
+    """Serialize Engine updates without any shared profile state."""
+    if os.getuid() != os.geteuid() or os.geteuid() == 0:
+        raise ValueError("Run the CLI installer as an ordinary user, without sudo.")
+    for path in (prefix, bin_dir):
+        validate_path(path)
+    if prefix == Path("/") or prefix == bin_dir or prefix in bin_dir.parents or bin_dir in prefix.parents:
+        raise ValueError("The command directory must be outside the installation prefix.")
+    if not (bundle / "requirements.txt").is_file() or not (bundle / "wheels").is_dir():
+        raise ValueError("The bundle must contain requirements.txt and wheels/cerebro_engine-*.whl.")
+    create_private_directory(prefix.parent)
+    lock = prefix.parent / f".{prefix.name}-install.lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError("Unsafe Engine installation lock; no installation changed.")
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return _install(bundle, prefix, bin_dir)
+    finally:
+        os.close(fd)
+
+
+def _install(bundle: Path, prefix: Path, bin_dir: Path) -> str:
     if sys.platform != "linux" or sys.version_info < (3, 12):
         raise ValueError("Cerebro requires Linux and Python 3.12 or later.")
     if os.getuid() != os.geteuid() or os.geteuid() == 0:
         raise ValueError("Run the CLI installer as an ordinary user, without sudo.")
     for path in (prefix, bin_dir):
         validate_path(path)
-    if prefix == Path("/") or prefix == bin_dir or prefix in bin_dir.parents:
+    if prefix == Path("/") or prefix == bin_dir or prefix in bin_dir.parents or bin_dir in prefix.parents:
         raise ValueError("The command directory must be outside the installation prefix.")
     launcher = bin_dir / "cerebro"
-    if prefix.exists() or launcher.exists() or launcher.is_symlink():
-        raise ValueError("The installation prefix and cerebro launcher must not already exist.")
     requirements = bundle / "requirements.txt"
     wheels = bundle / "wheels"
-    if not requirements.is_file() or not wheels.is_dir() or not tuple(wheels.glob("cerebro_engine-*.whl")):
+    applications = tuple(wheels.glob("cerebro_engine-*.whl"))
+    if not requirements.is_file() or not wheels.is_dir() or len(applications) != 1:
         raise ValueError("The bundle must contain requirements.txt and wheels/cerebro_engine-*.whl.")
-    # Prepare destinations only after validating the requested layout and bundle.
+    incoming = applications[0].name.split("-")[1]
+    incoming_version = _version(incoming)
+    previous = None
+    legacy = False
+    if prefix.exists() or launcher.exists() or launcher.is_symlink():
+        # Never execute an unrelated interpreter or command. Check the private
+        # installer receipt and exact launcher before asking the runtime to verify.
+        prefix_info = prefix.lstat() if prefix.exists() else None
+        if prefix_info is None or prefix_info.st_uid != os.getuid() or prefix_info.st_mode & 0o022:
+            raise ValueError("Unverified targets must not already exist; existing files were preserved.")
+        manifest = prefix / "cerebro-install.json"
+        for path in (manifest, launcher, prefix / "pyvenv.cfg"):
+            info = path.lstat() if path.exists() or path.is_symlink() else None
+            if (info is None or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o022 or info.st_nlink != 1):
+                raise ValueError("Unverified targets must not already exist; existing files were preserved.")
+        if manifest.stat().st_size > 4 * 1024 * 1024:
+            raise ValueError("The installation manifest is too large.")
+        record = json.loads(manifest.read_text(encoding="utf-8"))
+        if (not isinstance(record, dict) or record.get("application") != "cerebro-engine"
+                or record.get("prefix") != str(prefix) or record.get("launcher") != str(launcher)
+                or type(record.get("layout")) is not int or record["layout"] != 1 or launcher.read_text() not in (_launcher_content(prefix), _launcher_content(prefix).replace(" -I -B -m", " -I -m"))):
+            raise ValueError("Unverified targets must not already exist; existing files were preserved.")
+        legacy = "entries" not in record
+        if not legacy:
+            preview = json.loads(_run(prefix, "uninstall", "--dry-run").stdout)
+            if preview.get("targets") != {"application": str(prefix), "launcher": str(launcher)}:
+                raise ValueError("The existing installation could not be verified.")
+        previous = _run(prefix, "--version").stdout.strip().removeprefix("Cerebro ")
+        if incoming_version < _version(previous):
+            raise ValueError(f"Downgrade rejected: installed {previous}, incoming {incoming}.")
+        if incoming_version == _version(previous):
+            return "already_installed"
     for directory in (prefix.parent, bin_dir):
         create_private_directory(directory)
     for parent in (prefix.parent, bin_dir):
         info = parent.stat()
         if info.st_uid != os.getuid() or info.st_mode & 0o022:
             raise ValueError(f"Destination parent must be owned by you and not writable by other users: {parent}")
-    prefix.mkdir(mode=0o700)
-    created_prefix = prefix.stat()
+    staging = Path(tempfile.mkdtemp(prefix=".cerebro-candidate-", dir=prefix.parent))
+    backup = prefix.with_name(f".cerebro-previous-{uuid4()}")
+    activated = False
     created_launcher = None
     try:
-        venv.EnvBuilder(with_pip=True).create(prefix)
-        (prefix / "pyvenv.cfg").chmod(0o600)
-        interpreter = prefix / "bin/python"
+        venv.EnvBuilder(with_pip=True).create(staging)
+        (staging / "pyvenv.cfg").chmod(0o600)
         subprocess.run(
-            [str(interpreter), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
+            [str(staging / "bin/python"), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
              "install", "--no-cache-dir", "--no-index", "--only-binary=:all:", "--require-hashes",
              "--find-links", str(wheels), "-r", str(requirements)],
             check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
         )
-        smoke_environment = {**os.environ, "CEREBRO_HOME": str(prefix)}
-        smoke_environment.pop("CEREBRO_SKILLS_DIR", None)
-        subprocess.run(
-            [str(interpreter), "-I", "-m", "cerebro", "--version"],
-            check=True, cwd=prefix, env=smoke_environment,
-        )
-        manifest = {"application": "cerebro-engine", "layout": 1, "prefix": str(prefix), "launcher": str(launcher)}
-        (prefix / "cerebro-install.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        (prefix / "cerebro-install.json").chmod(0o600)
-        # The new installation must not inherit legacy Skills or target /opt on uninstall.
-        content = (
-            "#!/bin/sh\n# Cerebro user CLI launcher v1\n"
-            "unset CEREBRO_SKILLS_DIR\n"
-            f"export CEREBRO_HOME={shlex.quote(str(prefix))}\n"
-            f"exec {shlex.quote(str(interpreter))} -I -m cerebro \"$@\"\n"
-        )
-        with launcher.open("x", encoding="utf-8") as stream:
-            created_launcher = os.fstat(stream.fileno())
-            stream.write(content)
-            os.fchmod(stream.fileno(), 0o755)
+        reported = _run(staging, "--version").stdout.strip()
+        if reported != f"Cerebro {incoming}":
+            raise ValueError(f"Candidate version mismatch: expected {incoming}, received {reported!r}.")
+        _run(staging, "--help")
+        _relocate_scripts(staging, prefix)
+        manifest = {"application": "cerebro-engine", "layout": 1, "version": incoming,
+                    "prefix": str(prefix), "launcher": str(launcher), "entries": _inventory(staging)}
+        (staging / "cerebro-install.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        (staging / "cerebro-install.json").chmod(0o600)
+        if previous is not None:
+            # The active Engine remains in place until the candidate passes checks.
+            if not legacy:
+                _run(prefix, "uninstall", "--dry-run")
+            prefix.rename(backup)
+        elif prefix.exists() or launcher.exists() or launcher.is_symlink():
+            raise ValueError("Installation targets appeared during preparation; nothing was replaced.")
+        staging.rename(prefix)
+        activated = True
+        _run(prefix, "--help")
+        if previous is None:
+            with launcher.open("x", encoding="utf-8") as stream:
+                created_launcher = os.fstat(stream.fileno())
+                stream.write(_launcher_content(prefix))
+                os.fchmod(stream.fileno(), 0o755)
+        _run(prefix, "uninstall", "--dry-run")
     except BaseException:
         if created_launcher and launcher.exists() and launcher.lstat().st_ino == created_launcher.st_ino:
             launcher.unlink()
-        if prefix.exists() and not prefix.is_symlink() and prefix.stat().st_ino == created_prefix.st_ino:
+        if activated:
             shutil.rmtree(prefix)
+        if backup.exists():
+            backup.rename(prefix)
         raise
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+    if backup.exists():
+        if legacy:
+            # Old receipts cannot establish ownership of their entire contents.
+            # Preserve them without traversing or deleting unknown user data.
+            print(f"Legacy Engine backup preserved (not inventoried): {backup}")
+        else:
+            shutil.rmtree(backup)
+    return "upgraded" if previous else "installed"
+
+
+def _prepare_source(source: Path, temporary: Path) -> Path:
+    """Build an ephemeral offline bundle from a checkout using local build wheels."""
+    wheels = source / ".artifacts/wheels"
+    if not wheels.is_dir():
+        raise ValueError("Offline wheels are missing: .artifacts/wheels. Use a prepared Cerebro bundle.")
+    bootstrap = temporary / "builder"
+    venv.EnvBuilder(with_pip=True).create(bootstrap)
+    interpreter = bootstrap / "bin/python"
+    subprocess.run(
+        [str(interpreter), "-I", "-m", "pip", "--isolated", "install", "--no-index", "--no-cache-dir",
+         "--only-binary=:all:", "--find-links", str(wheels), "setuptools==82.0.1", "wheel==0.46.3"],
+        check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
+    )
+    bundle = temporary / "bundle"
+    subprocess.run([str(interpreter), "-I", str(source / "scripts/build_bundle.py"),
+                    "--output", str(bundle), "--wheel-source", str(wheels)], check=True)
+    return bundle
+
+
+def _path_updates(bin_dir: Path) -> list[tuple[Path, str]]:
+    """Validate every shell destination before installing or changing any file."""
+    if str(bin_dir) in os.environ.get("PATH", "").split(os.pathsep):
+        return []
+    block = ("\n# Cerebro CLI PATH\n"
+             f"export PATH={shlex.quote(str(bin_dir))}:\"$PATH\"\n")
+    shell = Path(os.environ.get("SHELL", "/bin/bash")).name
+    if shell not in {"bash", "zsh", "sh", "dash"}:
+        raise ValueError("Automatic PATH setup supports sh, bash, and zsh; choose --bin-dir already on PATH.")
+    login = ".profile"
+    if shell == "bash":
+        login = next((name for name in (".bash_profile", ".bash_login")
+                      if (Path.home() / name).exists() or (Path.home() / name).is_symlink()), login)
+    names = {login, ".zshrc" if shell == "zsh" else ".bashrc"}
+    updates = []
+    for name in sorted(names):
+        path = Path.home() / name
+        validate_path(path.parent)
+        if path.exists() or path.is_symlink():
+            info = path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o022 or info.st_nlink != 1):
+                raise ValueError(f"Cannot safely add Cerebro to shell PATH: {path}")
+            if block in path.read_text(encoding="utf-8"):
+                continue
+        updates.append((path, block))
+    return updates
+
+
+def configure_path(bin_dir: Path) -> bool:
+    """Append an idempotent managed PATH block, preserving existing settings."""
+    updates = _path_updates(bin_dir)
+    for path, block in updates:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(block)
+    return bool(updates)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, default=Path(__file__).resolve().parent, help="Prepared bundle directory.")
-    parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro", help="New installation directory.")
+    parser.add_argument("--bundle", type=Path, default=Path(__file__).resolve().parent, help="Prepared bundle directory or source checkout.")
+    parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro", help="User Engine installation directory.")
     parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin", help="Command directory.")
     args = parser.parse_args()
     try:
-        install(args.bundle.resolve(), args.prefix, args.bin_dir)
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        if sys.platform != "linux" or sys.version_info < (3, 12):
+            raise ValueError("Cerebro requires Linux and Python 3.12 or later.")
+        if os.getuid() != os.geteuid() or os.geteuid() == 0:
+            raise ValueError("Run the CLI installer as an ordinary user, without sudo.")
+        _path_updates(args.bin_dir)
+        with tempfile.TemporaryDirectory(prefix="cerebro-install-") as temporary:
+            bundle = args.bundle.resolve()
+            if (bundle / "pyproject.toml").is_file():
+                bundle = _prepare_source(bundle, Path(temporary))
+            result = install(bundle, args.prefix, args.bin_dir)
+    except (OSError, ValueError, RecursionError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"CLI installation failed: {exc}\n")
-    print(f"Cerebro installed: {args.bin_dir / 'cerebro'}")
+    try:
+        path_changed = configure_path(args.bin_dir)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Engine {result}; PATH configuration failed: {exc}. Launcher: {args.bin_dir / 'cerebro'}\n")
+    print(f"Cerebro {result}: {args.bin_dir / 'cerebro'}")
     print(f"Run: {shlex.quote(str(args.bin_dir / 'cerebro'))} --help")
-    print(f"To use 'cerebro' in this terminal: export PATH={shlex.quote(str(args.bin_dir))}:\"$PATH\"")
+    if path_changed:
+        print("PATH configured for new terminals. Open a new terminal to run cerebro by name.")
+        print(f"For this existing terminal: export PATH={shlex.quote(str(args.bin_dir))}:\"$PATH\"")
 
 
 if __name__ == "__main__":

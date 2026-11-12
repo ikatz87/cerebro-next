@@ -58,7 +58,7 @@ def test_install_seeds_code_skill_and_complete_manifest(workspace):
 
 
 def test_seeding_honors_environment_without_writing_default(workspace, tmp_path, monkeypatch):
-    skills = tmp_path / "custom-skills"
+    skills = workspace / "custom-skills"
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(skills))
     install_module(workspace, "contacts")
     assert (skills / "cerebro-contacts/SKILL.md").is_file()
@@ -281,7 +281,7 @@ def test_missing_or_invalid_bundled_manifest_fails_without_writes(workspace, tmp
 
 
 def test_second_profile_cannot_adopt_shared_seeded_skill(workspace, tmp_path, monkeypatch):
-    shared_skills = tmp_path / "shared-skills"
+    shared_skills = workspace / "shared-skills"
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(shared_skills))
     install_module(workspace, "contacts")
     original_skill = (shared_skills / "cerebro-contacts/SKILL.md").read_bytes()
@@ -290,7 +290,7 @@ def test_second_profile_cannot_adopt_shared_seeded_skill(workspace, tmp_path, mo
     register_profile(other)
     with pytest.raises(ProfileError) as error:
         install_module(other, "contacts")
-    assert error.value.code == "module_conflict"
+    assert error.value.code == "invalid_skills_path"
     assert (shared_skills / "cerebro-contacts/SKILL.md").read_bytes() == original_skill
     assert not database_file(other).exists()
     assert build_module_plan(workspace, "contacts")["module"] == "contacts"
@@ -333,7 +333,7 @@ def test_modified_activation_marker_is_not_silently_replaced(workspace):
 def test_skill_directory_swap_before_final_open_preserves_both_skills(workspace, tmp_path, monkeypatch):
     from cerebro.core import modules
 
-    shared = tmp_path / "shared-parent"
+    shared = workspace / "shared-parent"
     shared.mkdir(mode=0o700)
     shared.chmod(0o777)
     selected = shared / "selected"

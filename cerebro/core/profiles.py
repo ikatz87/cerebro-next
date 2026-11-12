@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import sys
 from typing import Iterator
 from uuid import UUID, uuid4
 
@@ -113,8 +114,30 @@ def require_registration(root: Path) -> dict:
         return _read_registration(directory_fd, canonical)
 
 
+def resolve_workspace(root: Path | None = None) -> Path:
+    """Resolve only the current directory and its nearest local registration."""
+    try:
+        current = (Path.cwd() if root is None else Path(root)).absolute()
+        if current.resolve(strict=True) != current:
+            raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
+        for candidate in (current, *current.parents):
+            try:
+                (candidate / ".cerebro").lstat()
+            except FileNotFoundError:
+                continue
+            # An invalid nearest registration must never fall back to a parent.
+            require_registration(candidate)
+            return candidate
+        raise ProfileError(REGISTRATION_REQUIRED, "profile_not_registered")
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ProfileError("Cannot safely resolve the current workspace.", "unsafe_path") from exc
+
+
 def register_profile(root: Path) -> dict:
     """Register this exact workspace once, preserving existing module data."""
+    engine = Path(sys.prefix)
+    if root.absolute().is_relative_to(engine) and (engine / "cerebro-install.json").exists():
+        raise ProfileError("Register workspaces outside the Cerebro Engine installation.", "unsafe_path")
     with _workspace_directory(root, register=True) as (canonical, directory_fd):
         try:
             profile = _read_registration(directory_fd, canonical)

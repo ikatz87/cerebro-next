@@ -1,6 +1,7 @@
 """Cerebro CLI; lifecycle commands never discover or execute skills."""
 
 import importlib.util
+from importlib.metadata import PackageNotFoundError, version as package_version
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,7 @@ if __package__:
     from .modules import (
         install_module as install_workspace_module, build_module_plan, execute_module_plan, list_modules,
     )
-    from .profiles import ProfileError, register_profile, require_registration
+    from .profiles import ProfileError, register_profile, require_registration, resolve_workspace
     from ..modules.contacts import (
         create_contact, install_contacts, list_contacts, get_contact, find_contacts,
         update_contact, contacts_stats as get_contacts_stats, recent_contacts,
@@ -36,7 +37,7 @@ else:
     def unavailable_module(*args, **kwargs):
         raise ProfileError("Module commands require the packaged Cerebro CLI; legacy service wrappers are unsupported.")
 
-    create_contact = install_contacts = list_contacts = register_profile = require_registration = unavailable_module
+    create_contact = install_contacts = list_contacts = register_profile = require_registration = resolve_workspace = unavailable_module
 
     CliUninstallError = UninstallError
     build_cli_plan = execute_cli_plan = unavailable_module
@@ -91,7 +92,7 @@ def uninstall_cli(
             plan = build_cli_plan()
             targets = {"application": str(plan.prefix), "launcher": str(plan.launcher)}
         else:
-            root = Path.cwd()
+            root = resolve_workspace()
             plan = build_module_plan(root, module)
             targets = plan
         if dry_run:
@@ -116,8 +117,8 @@ def install_module(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm module and skill installation.")] = False,
 ) -> None:
     """Install a module and its associated skill in the selected registered workspace."""
-    root = Path.cwd()
     try:
+        root = resolve_workspace()
         require_registration(root)
         if module is None:
             raise ProfileError("Choose a module to install. Run cerebro install contacts.", "module_required")
@@ -181,7 +182,7 @@ def contacts_create(
     """Upisuje kontakt u bazu tekućeg profila i vraća JSON."""
     fields = locals()
     try:
-        contact = create_contact(Path.cwd(), **fields)
+        contact = create_contact(resolve_workspace(), **fields)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
@@ -191,7 +192,7 @@ def contacts_create(
 def contacts_list() -> None:
     """Vraća potpune kontakte tekućeg profila kao JSON."""
     try:
-        contacts = list_contacts(Path.cwd())
+        contacts = list_contacts(resolve_workspace())
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
@@ -201,7 +202,7 @@ def contacts_list() -> None:
 def modules_list() -> None:
     """Prikazuje stanje modula tekućeg profila i raspoloživog kataloga kao JSON."""
     try:
-        modules = list_modules(Path.cwd())
+        modules = list_modules(resolve_workspace())
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "modules": modules}, ensure_ascii=False))
@@ -211,7 +212,7 @@ def modules_list() -> None:
 def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID.")]) -> None:
     """Vraća kontakt i izvedena imena njegovih povezanih kontakata."""
     try:
-        contact = get_contact(Path.cwd(), contact_id)
+        contact = get_contact(resolve_workspace(), contact_id)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
@@ -245,7 +246,7 @@ def contacts_find(
     """Pretražuje kontakte i vraća JSON sa ograničenim brojem rezultata."""
     try:
         contacts = find_contacts(
-            Path.cwd(), query, limit=limit, name=name, city=city, tag=tag,
+            resolve_workspace(), query, limit=limit, name=name, city=city, tag=tag,
             first_name=first_name, surname=surname, email=email, phone=phone, company=company,
             group=group, country=country, category=category, favorite=favorite,
         )
@@ -302,7 +303,7 @@ def contacts_update(
             if field in fields:
                 raise ProfileError(f"Cannot set and clear the same field: {field}.", "invalid_contact")
             fields[field] = None
-        contact = update_contact(Path.cwd(), contact_id, **fields)
+        contact = update_contact(resolve_workspace(), contact_id, **fields)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
@@ -312,7 +313,7 @@ def contacts_update(
 def contacts_statistics() -> None:
     """Vraća ukupan broj kontakata i raspodelu grupa i tagova."""
     try:
-        stats = get_contacts_stats(Path.cwd())
+        stats = get_contacts_stats(resolve_workspace())
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "stats": stats}, ensure_ascii=False))
@@ -324,7 +325,7 @@ def contacts_recent(
 ) -> None:
     """Vraća nedavno kreirane ili izmenjene kontakte po vremenu poslednje promene."""
     try:
-        contacts = recent_contacts(Path.cwd(), limit=limit)
+        contacts = recent_contacts(resolve_workspace(), limit=limit)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
@@ -336,7 +337,12 @@ app.add_typer(modules_app, name="modules")
 
 def print_version(value: bool) -> None:
     if value:
-        console.print("Cerebro 0.1.0")
+        try:
+            installed_version = package_version("cerebro-engine")
+        except PackageNotFoundError:
+            from cerebro import __version__
+            installed_version = __version__
+        console.print(f"Cerebro {installed_version}")
         raise typer.Exit()
 
 

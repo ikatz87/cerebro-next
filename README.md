@@ -8,35 +8,47 @@ current VM acceptance instructions.
 
 ## Install and start
 
-Requires Linux, Python 3.12+, `venv`, and pip. Python/venv are host prerequisites,
-not included in bundles. Obtain a trusted bundle and run as an ordinary user:
+Requires Linux and Python 3.12+ with `venv`/pip support. Run as an ordinary
+user, without sudo, Docker, systemd, or manual environment activation:
 
 ```bash
+./install.sh                       # checkout with .artifacts/wheels
+# Or use a prepared offline bundle:
 bash /path/to/bundle/install.sh
-# Only if the default command directory is not already on PATH:
-export PATH="$HOME/.local/bin:$PATH"
 cerebro --help
 cerebro --version
 ```
 
-Defaults: application `~/.local/share/cerebro`, launcher `~/.local/bin/cerebro`.
-Use `--prefix /new/application` and `--bin-dir /command/directory` to override.
-`python3 -I /path/to/bundle/install_cli.py` is also supported. The bundle shell
-entry point works from any directory and forwards installer flags. Do not use
-repository-root `install.sh`: it is the separate legacy service installer.
+The checkout installer automatically prepares a temporary bundle using existing
+local build/runtime wheels. Prepared bundles need no build tools. No package index
+is contacted. Defaults: Engine `~/.local/share/cerebro`, launcher
+`~/.local/bin/cerebro`. `--prefix` and `--bin-dir` select explicit destinations.
+If the command directory is missing from PATH, the installer appends a managed
+PATH line to the user's login configuration and bash/zsh startup file, preserving
+existing content. Open a new terminal afterward; a child process cannot change
+an already running parent shell's environment. A command directory already on
+PATH needs no shell changes. Unsafe or linked shell files are rejected before
+installation; supported automatic shell setup covers sh, bash, and zsh.
 
-Installation uses only bundled hash-checked wheels, creates a private venv, and
-requires new application/launcher paths; existing files and symlink destinations
-are rejected. It checks existing ancestors before writes and rechecks components
-while creating directories: owners must be your UID or UID 0, without group/other
-write permissions, except root-owned sticky directories such as `/tmp`. Review
-existing directory permissions; `mkdir -m` does not change existing directories.
-Namespaces mapping system ownership to UID 65534 are currently rejected.
+Version `0.2.0` supports numeric `major.minor.patch` release comparisons. Repeating
+the same version reports `already_installed` without replacing the Engine. A newer
+version is prepared in a separate private venv, checked, and activated only after
+verification. Caught preparation/activation failures preserve or restore the
+previous Engine; downgrades are rejected before changes to it. Engine activation
+and removal share an advisory lock. Upgrading an old receipt without an Engine
+file inventory preserves the complete previous Engine as a reported backup,
+without scanning or deleting its unknown contents. New-format verified backups
+are removed after successful activation. Configuration, module installations, and
+data live outside the Engine in individual workspaces and survive upgrades/removal.
 
-The launcher uses Python `-I`, clears legacy Skill discovery, and is independent
-of the checkout. The installer does not edit shell configuration. Do not move an
-installed venv; install the bundle into a new destination instead. Automatic
-upgrades are unavailable. Hashes detect corruption, not an untrusted publisher.
+Installation uses hash-checked offline wheels and rejects unrelated existing
+files and symlink destinations. Existing ancestors must belong to your UID or
+root, without group/other write permissions, except root-owned sticky directories
+such as `/tmp`. Namespaces mapping system ownership to UID 65534 are rejected.
+The launcher uses Python `-I -B`, clears legacy Skill discovery, and works outside
+the checkout. Do not move an installed venv. Hashes detect corruption, not an
+untrusted publisher. See [CEREBRO_DOCUMENTATION.md](CEREBRO_DOCUMENTATION.md) for
+the complete application reference in Serbian.
 
 Use a NEW disposable workspace within trusted, non-writable-by-others ancestors:
 
@@ -54,9 +66,9 @@ be accepted with `--yes`/`-y` for an already authorized target. Registration is
 explicit and idempotent; it creates `.cerebro/profile.json` without modules.
 Unregistered installation fails with `profile_not_registered` before writing or
 prompting. Register older Contacts workspaces once; their database is preserved.
-Data commands require the exact registered root, not a subdirectory or copied/
-moved profile. Profiles have no shared/global Contacts database. Security and
-same-UID isolation limits are defined in PRODUCT.md.
+Data commands resolve cwd or its nearest registered ancestor; invalid nearest
+registrations and copied/moved profiles are rejected without fallback. Profiles
+have no shared/global Contacts database. Security and same-UID isolation limits are defined in PRODUCT.md.
 
 ## Command reference
 
@@ -139,18 +151,14 @@ directory. Catalog `module_path`/`associated_skill` are relative paths; installe
 receipts include profile, skills directory, and hashes. Only bundled modules run;
 writable snapshots/Skills are never dynamically imported.
 
-Read-only `get_skills_dir()` resolution order:
-
-1. Absolute `HERMES_SKILLS_DIR`, with `~` expansion.
-2. Nearest registered profile's `skills`, or nearest ancestor directly under
-   `profiles/` for a Hermes profile.
-3. `~/.hermes/skills`; if `~/.hermes` is absent and `/opt/data/hermes` exists,
-   `/opt/data/hermes/skills`.
-
-Invalid explicit paths fail without fallback. Links, traversal, unsafe permissions,
-and non-directory components are rejected. Existing unrelated/modified files are
-preserved. Reinstall is idempotent. Restore the installed `HERMES_SKILLS_DIR`
-setting before removal; changing it cannot redirect deletion.
+Module operations resolve the nearest registered workspace from the current
+directory and its ancestors. Invalid nearest registrations fail without fallback.
+Skills default to `<workspace>/skills`. An absolute `HERMES_SKILLS_DIR` override
+(with `~` expansion) must remain within that same workspace, outside nested
+registered workspaces. No home/system fallback or global profile registry exists.
+Invalid, external, linked, traversal, unsafe, or non-directory paths are rejected.
+Existing unrelated/modified files are preserved. Restore the original local
+Skills setting before module removal; changing it cannot redirect deletion.
 
 ### Removal
 
@@ -177,12 +185,13 @@ Core removal binds to the running venv/manifest, not `CEREBRO_HOME` or the curre
 directory; no workspace registration is required. Source/pip layouts, foreign
 installs, modified launchers, and unsafe paths are rejected. It preserves external
 profiles/databases/Skills, launcher directory, other commands, PATH, and shell
-settings. Internal `.cerebro` data, unreadable subtrees, and cross-device directories
-block removal. Use an app directory without user files or mounts; same-filesystem
-bind mounts and hostile same-UID changes are outside the guarantee. Descriptor-
+settings. Missing Engine inventories, unknown files, unreadable entries, and
+cross-device directories block removal before entering unknown directories. Use an
+app directory without user files or mounts; same-filesystem bind mounts and hostile same-UID changes are outside the guarantee. Descriptor-
 based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
-purge. A new bundle does not update or authorize removal of older installations.
+purge. Older receipt formats without a file inventory cannot be removed by this
+uninstaller; the prior working installer/uninstaller remains independent.
 
 ## Development commands
 
@@ -270,7 +279,7 @@ still pending (ROADMAP.md).
 - `cerebro/core/service_manager.py`, `uninstall.py`: legacy service/cleanup.
 - `scripts/`: bundle builder, user installer, and pull helper.
 - `tests/`: isolated behavior, regression, and installation tests.
-- `install.sh`: legacy system service installer.
+- `install.sh`: offline per-user Engine installer for the checkout.
 
 ## Legacy service reference
 
@@ -296,12 +305,7 @@ Safe recursive removal support is checked before system changes. Cleanup stops
 at first failure, removing the wrapper after the tree. It is not transactional;
 earlier service/data deletion is not rolled back. Recovery may require backups.
 
-Legacy deployment remains unverified: the service template
-`cerebro/templates/cerebro.service.template` and daemon entry point are missing;
-installation fails before system writes. This installer requires
-`/usr/bin/python3.14`, its pip, and bundled Typer/Rich; its wrapper uses `-I -S`
-with only installed `core/` and `lib/`, quoted shell values, and cwd as source root.
-Old wrappers need replacement before privileged use; router changes alone cannot
-fix inherited imports. Reproducible dependencies, safe destination handling,
-transactional upgrades, service security, and real systemd lifecycle still need
-verification in a disposable VM. Never test this on a personal workstation.
+Legacy service control and removal remain for old installations; the repository
+no longer provides the former sudo/systemd installer. The old service template
+and daemon entry point are absent. Real systemd lifecycle acceptance and service
+security remain unverified; none is required by the user Engine installation.

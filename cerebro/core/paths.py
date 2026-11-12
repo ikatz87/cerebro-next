@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import stat
 
-from .profiles import ProfileError, require_registration
+from .profiles import ProfileError, resolve_workspace
 
 
 def _validate_skills_path(path: Path) -> Path:
@@ -12,8 +12,14 @@ def _validate_skills_path(path: Path) -> Path:
     if (not path.is_absolute() or '..' in path.parts or path == Path('/')
             or any(char in str(path) for char in '\x00\n\r')):
         raise ProfileError('Skills directory must be an absolute, non-root path without traversal.', 'invalid_skills_path')
-    if path.resolve() != path:
-        raise ProfileError('Skills directory must not contain symbolic links.', 'invalid_skills_path')
+    # Check ancestors before descending, without resolving a link into another profile.
+    for candidate in reversed((path, *path.parents)):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            raise ProfileError('Skills path components must be directories without symbolic links.', 'invalid_skills_path')
     for candidate in (path, *path.parents):
         try:
             info = candidate.lstat()
@@ -36,27 +42,33 @@ def validate_skills_path(path: Path) -> Path:
         raise ProfileError('Cannot safely resolve the skills directory.', 'invalid_skills_path') from exc
 
 
+def workspace_skills_path(root: Path, path: Path) -> Path:
+    """Validate containment before inspecting any configured skill directory."""
+    workspace = resolve_workspace(root)
+    # Compare lexical paths first: never inspect a path outside this workspace.
+    if (not path.is_absolute() or ".." in path.parts or path == workspace
+            or not path.is_relative_to(workspace)):
+        raise ProfileError("Skills directory must be inside the current registered workspace.", "invalid_skills_path")
+    if any(char in str(path) for char in "\x00\n\r"):
+        raise ProfileError("Skills directory contains an invalid character.", "invalid_skills_path")
+    validate_skills_path(path)
+    for candidate in (path, *path.parents):
+        if candidate == workspace:
+            break
+        if (candidate / ".cerebro").exists() or (candidate / ".cerebro").is_symlink():
+            raise ProfileError("Skills directory must not enter another registered workspace.", "invalid_skills_path")
+    return path
+
+
 def _get_skills_dir(root: Path | None = None) -> Path:
-    """Select an explicit path, the active profile, then a standard Hermes directory."""
+    """Select skills only within the current explicitly registered workspace."""
+    current = resolve_workspace(root)
     override = os.environ.get('HERMES_SKILLS_DIR')
     if override is not None:
         if not override.strip():
             raise ProfileError('HERMES_SKILLS_DIR must not be empty.', 'invalid_skills_path')
-        return validate_skills_path(Path(override).expanduser())
-    current = Path.cwd() if root is None else Path(root).absolute()
-    if current.resolve() != current:
-        raise ProfileError('Use a canonical profile directory without symbolic links.', 'unsafe_path')
-    for candidate in (current, *current.parents):
-        if (candidate / '.cerebro').exists() or (candidate / '.cerebro').is_symlink():
-            require_registration(candidate)
-            return validate_skills_path(candidate / 'skills')
-        if candidate.parent.name == 'profiles':
-            return validate_skills_path(candidate / 'skills')
-    default = Path.home() / '.hermes' / 'skills'
-    system_home = Path('/opt/data/hermes')
-    if not default.parent.exists() and system_home.is_dir():
-        default = system_home / 'skills'
-    return validate_skills_path(default)
+        return workspace_skills_path(current, Path(override).expanduser())
+    return workspace_skills_path(current, current / 'skills')
 
 
 def get_skills_dir(root: Path | None = None) -> Path:

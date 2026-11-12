@@ -19,7 +19,7 @@ def test_installer_shell_syntax():
     assert result.returncode == 0, result.stderr
 
 
-def test_missing_template_aborts_before_privileged_commands(tmp_path):
+def test_missing_python_aborts_before_mutating_commands(tmp_path):
     source = tmp_path / "source"
     (source / "cerebro" / "core").mkdir(parents=True)
     commands = tmp_path / "commands"
@@ -49,6 +49,16 @@ def test_missing_template_aborts_before_privileged_commands(tmp_path):
         check=False,
     )
     assert result.returncode != 0
-    assert "cerebro.service.template" in result.stderr
+    assert "Python 3.12" in result.stderr
     assert not calls.exists(), "Incomplete installer invoked a mutating command"
     assert not target.exists()
+
+
+def test_repository_installer_help_runs_from_unrelated_directory(tmp_path):
+    result = subprocess.run(
+        [str(PROJECT_ROOT / "install.sh"), "--help"], cwd=tmp_path,
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--prefix" in result.stdout
+    assert list(tmp_path.iterdir()) == []

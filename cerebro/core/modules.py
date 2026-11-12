@@ -9,7 +9,7 @@ from pathlib import Path
 import stat
 from uuid import uuid4
 
-from .paths import get_skills_dir, validate_skills_path
+from .paths import get_skills_dir, validate_skills_path, workspace_skills_path
 from .profiles import ProfileError, _check_directory, _read_registration, _workspace_directory
 
 
@@ -343,7 +343,7 @@ def _inventory_receipt(module_fd, descriptor, root, profile):
         raise ProfileError("Installed module manifest is invalid.", "invalid_module") from exc
     if not isinstance(receipt, dict) or not isinstance(receipt.get("skills_dir"), str):
         _error("Installed module manifest has no valid skills directory.", "invalid_module")
-    skills_dir = validate_skills_path(Path(receipt["skills_dir"]))
+    skills_dir = workspace_skills_path(root, Path(receipt["skills_dir"]))
     return _receipt(module_fd, descriptor, root, profile, skills_dir), skills_dir
 
 

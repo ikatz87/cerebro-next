@@ -13,11 +13,11 @@ def isolated_environment(monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
 
 
-def test_environment_override_precedes_active_profile(tmp_path, monkeypatch):
+def test_workspace_local_environment_override_precedes_default(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     workspace.mkdir(mode=0o700)
     register_profile(workspace)
-    override = tmp_path / "explicit-skills"
+    override = workspace / "explicit-skills"
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(override))
     assert get_skills_dir(workspace) == override
     assert not override.exists()
@@ -36,38 +36,20 @@ def test_registered_ancestor_profile_resolves_from_nested_directory(tmp_path, mo
     assert not (workspace / "skills").exists()
 
 
-def test_hermes_profile_layout_resolves_without_cerebro_registration(tmp_path):
-    profile = tmp_path / "profiles" / "cerebro_personal"
-    nested = profile / "documents"
-    nested.mkdir(parents=True, mode=0o700)
-    profile.chmod(0o700)
-    assert get_skills_dir(nested) == profile / "skills"
-    assert not (profile / "skills").exists()
-
-
-def test_home_fallback_is_deterministic_and_read_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("layout", ["profiles-layout", "home-fallback", "system-fallback"])
+def test_unregistered_paths_never_fall_back(tmp_path, monkeypatch, layout):
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     (home / ".hermes").mkdir(mode=0o700)
     monkeypatch.setattr(Path, "home", lambda: home)
-    assert get_skills_dir(tmp_path) == home / ".hermes" / "skills"
+    profile = tmp_path / "profiles" / "cerebro_personal"
+    nested = profile / "documents"
+    nested.mkdir(parents=True, mode=0o700)
+    with pytest.raises(ProfileError) as error:
+        get_skills_dir(nested if layout == "profiles-layout" else tmp_path)
+    assert error.value.code == "profile_not_registered"
+    assert not (profile / "skills").exists()
     assert not (home / ".hermes" / "skills").exists()
-
-
-def test_system_fallback_when_standard_hermes_home_exists(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    home.mkdir(mode=0o700)
-    monkeypatch.setattr(Path, "home", lambda: home)
-    original_is_dir = Path.is_dir
-
-    def system_directory(path):
-        return path == Path("/opt/data/hermes") or original_is_dir(path)
-
-    monkeypatch.setattr(Path, "is_dir", system_directory)
-    checked = []
-    monkeypatch.setattr("cerebro.core.paths.validate_skills_path", lambda path: checked.append(path) or path)
-    assert get_skills_dir(tmp_path) == Path("/opt/data/hermes/skills")
-    assert checked == [Path("/opt/data/hermes/skills")]
 
 
 @pytest.mark.parametrize("value", ["", "  ", "relative/skills", "/", "/tmp/../skills", "/tmp/bad\npath"])
@@ -130,6 +112,7 @@ def test_embedded_null_path_is_rejected():
 
 
 def test_unknown_user_home_override_returns_profile_error(tmp_path, monkeypatch):
+    register_profile(tmp_path)
     monkeypatch.setenv("HERMES_SKILLS_DIR", "~cerebro-user-that-does-not-exist/skills")
     with pytest.raises(ProfileError) as error:
         get_skills_dir(tmp_path)
@@ -148,4 +131,4 @@ def test_profile_resolution_failure_returns_profile_error(tmp_path, monkeypatch,
     monkeypatch.setattr(Path, "resolve", fail_profile_resolution)
     with pytest.raises(ProfileError) as error:
         get_skills_dir(tmp_path)
-    assert error.value.code == "invalid_skills_path"
+    assert error.value.code == "unsafe_path"
