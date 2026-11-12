@@ -371,3 +371,69 @@ def test_missing_or_malformed_inventory_never_scans(installation, monkeypatch, e
     with pytest.raises(cleanup.CliUninstallError):
         cleanup.build_plan()
     assert prefix.exists() and launcher.exists()
+
+
+@pytest.fixture
+def path_receipt(installation, tmp_path, monkeypatch):
+    import shlex
+
+    prefix, launcher, manifest = installation
+    monkeypatch.setenv("HOME", str(tmp_path))
+    rc = tmp_path / ".bashrc"
+    quoted = shlex.quote(str(launcher.parent))
+    block = ("\n# Cerebro CLI PATH\n"
+             f'case ":$PATH:" in\n    *:{quoted}:*) ;;\n'
+             f'    *) export PATH={quoted}:"$PATH" ;;\nesac\n')
+    rc.write_text("# user settings\n" + block)
+    rc.chmod(0o600)
+    record = json.loads(manifest.read_text())
+    record.update(path_modified=True, path_config_files=[str(rc)], path_updates=[{"file": str(rc), "block": block}])
+    manifest.write_text(json.dumps(record))
+    return rc, block
+
+
+@pytest.mark.parametrize("change", ["foreign-file", "foreign-block", "symlink", "hardlink"])
+def test_untrusted_path_receipt_never_changes_shell_files(installation, path_receipt, tmp_path, change):
+    _, _, manifest = installation
+    rc, block = path_receipt
+    record = json.loads(manifest.read_text())
+    foreign = tmp_path / "user-notes"
+    foreign.write_text(rc.read_text())
+    foreign.chmod(0o600)
+    if change == "foreign-file":
+        record["path_updates"][0]["file"] = str(foreign)
+    elif change == "foreign-block":
+        record["path_updates"][0]["block"] = "# user settings\n"
+    else:
+        rc.unlink()
+        if change == "symlink":
+            rc.symlink_to(foreign)
+        else:
+            os.link(foreign, rc)
+    manifest.write_text(json.dumps(record))
+    before = foreign.read_bytes(), rc.read_bytes()
+    with pytest.raises((cleanup.CliUninstallError, OSError)):
+        cleanup.remove_path_configuration(cleanup.build_plan())
+    assert before == (foreign.read_bytes(), rc.read_bytes())
+
+
+def test_path_removal_replace_failure_preserves_original(installation, path_receipt, monkeypatch):
+    rc, _ = path_receipt
+    original = rc.read_bytes()
+
+    def failed_replace(*args, **kwargs):
+        raise OSError("simulated replace failure")
+
+    monkeypatch.setattr(cleanup.os, "replace", failed_replace)
+    with pytest.raises(OSError, match="simulated replace failure"):
+        cleanup.remove_path_configuration(cleanup.build_plan())
+    assert rc.read_bytes() == original
+    assert not list(rc.parent.glob(".cerebro-path-*"))
+
+
+def test_user_edited_path_block_is_preserved(installation, path_receipt):
+    rc, block = path_receipt
+    rc.write_text(rc.read_text().replace(block, block + "# additional user PATH\n").replace("export PATH=", "export PATH=/custom:"))
+    before = rc.read_bytes()
+    cleanup.remove_path_configuration(cleanup.build_plan())
+    assert rc.read_bytes() == before

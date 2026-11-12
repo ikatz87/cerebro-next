@@ -11,6 +11,7 @@ import shutil
 import stat
 import sys
 from typing import Iterator
+from uuid import uuid4
 
 
 class CliUninstallError(Exception):
@@ -24,12 +25,13 @@ class CliUninstallPlan:
     prefix_identity: tuple[int, int]
     launcher_identity: tuple[int, int]
     manifest_identity: tuple[int, int]
+    path_updates: tuple[tuple[str, str], ...] = ()
 
     def actions(self) -> tuple[str, ...]:
         return (
             f"Recursively remove CLI application: {self.prefix}",
             f"Remove CLI launcher: {self.launcher}",
-            "Preserve workspace .cerebro directories, contacts, PATH, and shell configuration",
+            "Preserve workspace .cerebro directories, contacts, and unrelated shell configuration",
         )
 
 
@@ -189,7 +191,13 @@ def _build_plan() -> CliUninstallPlan:
             content, launcher_id = _read_file(launcher_parent, launcher.name)
             if not _valid_launcher(content, prefix):
                 raise CliUninstallError("The launcher is modified or belongs to another installation.")
-        return CliUninstallPlan(prefix, launcher, _identity(prefix_info), launcher_id, manifest_id)
+        updates = manifest.get("path_updates", [])
+        if (not isinstance(updates, list) or any(
+                not isinstance(item, dict) or set(item) != {"file", "block"}
+                or not all(isinstance(value, str) for value in item.values()) for item in updates)):
+            raise CliUninstallError("Invalid PATH configuration receipt.")
+        return CliUninstallPlan(prefix, launcher, _identity(prefix_info), launcher_id, manifest_id,
+                                tuple((item["file"], item["block"]) for item in updates))
 
 
 def build_plan() -> CliUninstallPlan:
@@ -238,3 +246,43 @@ def _execute_plan(plan: CliUninstallPlan) -> None:
             os.unlink(plan.launcher.name, dir_fd=launcher_parent)
     except OSError as exc:
         raise CliUninstallError(f"Removal stopped; some application files may already be removed: {exc}") from exc
+
+
+def remove_path_configuration(plan: CliUninstallPlan) -> None:
+    """Remove only exact, installer-owned blocks from trusted shell startup files."""
+    if build_plan() != plan:
+        raise CliUninstallError("The installation changed before PATH removal.")
+    allowed = {Path.home() / name for name in (".profile", ".bash_profile", ".bash_login", ".bashrc", ".zshrc")}
+    quoted = shlex.quote(str(plan.launcher.parent))
+    expected = ("\n# Cerebro CLI PATH\n"
+                f'case ":$PATH:" in\n    *:{quoted}:*) ;;\n'
+                f'    *) export PATH={quoted}:"$PATH" ;;\nesac\n')
+    for value, block in plan.path_updates:
+        path = _absolute(value)
+        if path not in allowed or block != expected:
+            raise CliUninstallError("Untrusted PATH configuration receipt; shell settings preserved.")
+        try:
+            with _directory(path.parent) as parent:
+                content, identity = _read_file(parent, path.name, maximum=4 * 1024 * 1024)
+                if content.count(block) != 1:
+                    continue  # Missing or edited blocks belong to the user now.
+                temporary = f".cerebro-path-{uuid4()}"
+                try:
+                    info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 stat.S_IMODE(info.st_mode), dir_fd=parent)
+                    with os.fdopen(fd, "wb") as stream:
+                        stream.write(content.replace(block, "", 1).encode("utf-8"))
+                        stream.flush()
+                        os.fchmod(stream.fileno(), stat.S_IMODE(info.st_mode))
+                    current, current_id = _read_file(parent, path.name, maximum=4 * 1024 * 1024)
+                    if current_id != identity or current != content:
+                        raise CliUninstallError("Shell configuration changed before PATH removal.")
+                    os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                finally:
+                    try:
+                        os.unlink(temporary, dir_fd=parent)
+                    except FileNotFoundError:
+                        pass
+        except FileNotFoundError:
+            continue

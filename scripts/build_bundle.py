@@ -43,6 +43,8 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
         )
         shutil.copyfile(SOURCE / "scripts/install_cli.py", staging / "install_cli.py")
         shutil.copyfile(SOURCE / "scripts/install_bundle.sh", staging / "install.sh")
+        if (SOURCE / "uninstall.sh").is_file():
+            shutil.copyfile(SOURCE / "uninstall.sh", staging / "uninstall.sh")
         shutil.copyfile(SOURCE / "scripts/pull_bundle.py", staging / "pull_bundle.py")
         (staging / "install.sh").chmod(0o755)
         # Publishing happens only after every dependency and wheel is available.

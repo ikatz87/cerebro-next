@@ -91,3 +91,106 @@ def test_bash_login_file_and_zsh_startup_are_supported(shell_home, monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/zsh")
     assert install_cli.configure_path(shell_home / "bin")
     assert (shell_home / ".zshrc").is_file()
+
+
+@pytest.mark.parametrize("failure", ["module", "ensurepip", "system_exit", "pip"])
+def test_dependency_probe_explains_missing_venv_and_leaves_home_untouched(shell_home, monkeypatch, failure):
+    import subprocess
+
+    if failure == "module":
+        monkeypatch.setattr(install_cli, "venv", None)
+    elif failure == "system_exit":
+        monkeypatch.setattr(install_cli.venv, "EnvBuilder", Mock(side_effect=SystemExit(1)))
+    elif failure == "ensurepip":
+        monkeypatch.setattr(install_cli.venv, "EnvBuilder", Mock(side_effect=ValueError(
+            "The virtual environment was not created successfully because ensurepip is not available.")))
+    else:
+        monkeypatch.setattr(install_cli.subprocess, "run", Mock(side_effect=subprocess.CalledProcessError(
+            1, ["pip"], stderr="No module named pip")))
+    with pytest.raises(ValueError, match="sudo apt install python3-venv"):
+        install_cli.check_dependencies()
+    assert list(shell_home.iterdir()) == []
+
+
+@pytest.mark.parametrize("answer,accepted", [("y", True), ("yes", True), ("n", False), ("", False)])
+def test_path_setup_requires_explicit_consent(shell_home, monkeypatch, answer, accepted):
+    monkeypatch.setattr("builtins.input", lambda: answer)
+    assert install_cli._confirm_path(install_cli._path_updates(shell_home / "bin")) is accepted
+    assert list(shell_home.iterdir()) == []
+
+
+def test_path_eof_declines(shell_home, monkeypatch):
+    monkeypatch.setattr("builtins.input", Mock(side_effect=EOFError))
+    assert not install_cli._confirm_path(install_cli._path_updates(shell_home / "bin"))
+
+
+@pytest.mark.parametrize("entry", ['export PATH="$HOME/.local/bin:$PATH"',
+                                   'PATH="${HOME}/.local/bin:$PATH"', 'export PATH=~/.local/bin:$PATH'])
+def test_existing_user_path_line_is_not_duplicated(shell_home, entry):
+    for name in (".profile", ".bashrc"):
+        (shell_home / name).write_text(entry + "\n")
+        (shell_home / name).chmod(0o600)
+    assert not install_cli.configure_path(shell_home / ".local/bin")
+    assert (shell_home / ".bashrc").read_text() == entry + "\n"
+
+
+def test_partial_path_configuration_rolls_back(shell_home, monkeypatch):
+    rc = shell_home / ".bashrc"
+    rc.write_text("# user configuration\n")
+    rc.chmod(0o600)
+    original_open = os.open
+
+    def fail_second(path, *args, **kwargs):
+        if path == shell_home / ".profile":
+            raise OSError("simulated shell write failure")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(install_cli.os, "open", fail_second)
+    with pytest.raises(OSError, match="simulated"):
+        install_cli.configure_path(shell_home / "bin")
+    assert rc.read_text() == "# user configuration\n"
+    assert not (shell_home / ".profile").exists()
+
+
+def test_rollback_removes_only_partial_block_written_by_attempt(shell_home):
+    rc = shell_home / ".bashrc"
+    original = "# user settings\n"
+    block = "\n# Cerebro CLI PATH\nexport PATH=/example:$PATH\n"
+    rc.write_text(original + block[:12])
+    rc.chmod(0o600)
+    info = rc.stat()
+    install_cli._rollback_path_updates([(rc, block, original, True, (info.st_dev, info.st_ino))])
+    assert rc.read_text() == original
+    assert rc.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+def test_sourcing_path_block_twice_does_not_duplicate_entry(shell_home, monkeypatch, shell):
+    import shlex
+    import shutil
+    import subprocess
+
+    executable = shutil.which(shell)
+    if executable is None:
+        pytest.skip(f"{shell} is unavailable")
+    monkeypatch.setenv("SHELL", f"/bin/{shell}")
+    commands = shell_home / "commands with ' quote"
+    install_cli.configure_path(commands)
+    rc = shell_home / (".bashrc" if shell == "bash" else ".zshrc")
+    result = subprocess.run([executable, "-c", f'. {shlex.quote(str(rc))}; . {shlex.quote(str(rc))}; printf "%s" "$PATH"'],
+                            check=True, capture_output=True, text=True)
+    assert result.stdout.split(":").count(str(commands)) == 1
+
+
+def test_main_missing_ensurepip_reports_recovery_without_installing(shell_home, monkeypatch, capsys):
+    engine = Mock()
+    monkeypatch.setattr(install_cli, "install", engine)
+    monkeypatch.setattr(install_cli.venv, "EnvBuilder", Mock(side_effect=SystemExit(1)))
+    monkeypatch.setattr("builtins.input", lambda: "n")
+    monkeypatch.setattr(install_cli.sys, "argv", ["install_cli.py", "--bundle", str(shell_home)])
+    with pytest.raises(SystemExit) as error:
+        install_cli.main()
+    assert error.value.code == 1
+    assert "sudo apt install python3-venv" in capsys.readouterr().err
+    engine.assert_not_called()
+    assert list(shell_home.iterdir()) == []

@@ -371,3 +371,96 @@ def test_historical_release_upgrade_preserves_uninventoried_engine_files(
     assert not prefix.exists() and not (commands / "cerebro").exists()
     assert (backups[0] / sentinel.name).read_bytes() == sentinel_bytes
     assert [_snapshots(root) for root in roots] == snapshots
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+@pytest.mark.parametrize("remove_path", [True, False])
+def test_manifest_tracks_path_and_installed_cli_offers_cleanup(releases, lifecycle, monkeypatch, shell, remove_path):
+    original, newer = releases
+    prefix, commands, home, invoke = lifecycle
+    monkeypatch.setenv("SHELL", f"/bin/{shell}")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    rc = home / (".bashrc" if shell == "bash" else ".zshrc")
+    rc.write_text("# user settings\n")
+    rc.chmod(0o600)
+    updates = install_cli._path_updates(commands)
+    install_cli.install(original, prefix, commands, path_updates=updates)
+    record = json.loads((prefix / "cerebro-install.json").read_text())
+    assert record["path_modified"] is True
+    assert str(rc) in record["path_config_files"]
+    assert record["version"] == _release_version(original)
+    assert record["prefix"] == str(prefix)
+    assert record["launcher"] == str(commands / "cerebro")
+    assert not install_cli._path_updates(commands)
+    install_cli.install(newer, prefix, commands)
+    assert json.loads((prefix / "cerebro-install.json").read_text())["path_updates"] == record["path_updates"]
+    # Execute from inside the installed runtime: no post-removal imports may be required.
+    result = invoke("uninstall", cwd=prefix, answer="DELETE\n" + ("y\n" if remove_path else "n\n"))
+    assert json.loads(result.stdout)["status"] == "success"
+    assert "Remove installer-added PATH" in result.stderr
+    assert not prefix.exists() and not (commands / "cerebro").exists()
+    if remove_path:
+        assert rc.read_text() == "# user settings\n"
+    else:
+        assert "# Cerebro CLI PATH" in rc.read_text()
+    assert install_cli.install(original, prefix, commands) == "installed"
+
+
+@pytest.mark.parametrize("remaining", ["prefix", "launcher"])
+def test_orphan_targets_are_preserved(releases, lifecycle, remaining):
+    original, _ = releases
+    prefix, commands, _, _ = lifecycle
+    install_cli.install(original, prefix, commands)
+    launcher = commands / "cerebro"
+    if remaining == "prefix":
+        launcher.unlink()
+        snapshot = _snapshots(prefix)
+    else:
+        shutil.rmtree(prefix)
+        snapshot = launcher.read_bytes()
+    with pytest.raises(ValueError, match="Unverified targets"):
+        install_cli.install(original, prefix, commands)
+    if remaining == "prefix":
+        assert _snapshots(prefix) == snapshot
+    else:
+        assert launcher.read_bytes() == snapshot
+
+
+def test_ensurepip_failure_cleans_candidate_and_allows_retry(releases, lifecycle, monkeypatch):
+    original, _ = releases
+    prefix, commands, _, invoke = lifecycle
+    builder = install_cli.venv.EnvBuilder
+
+    class FailedBuilder:
+        def create(self, destination):
+            (destination / "partial-file").touch()
+            raise ValueError("ensurepip is not available")
+
+    monkeypatch.setattr(install_cli.venv, "EnvBuilder", lambda **kwargs: FailedBuilder())
+    with pytest.raises(ValueError, match="ensurepip"):
+        install_cli.install(original, prefix, commands)
+    assert not prefix.exists() and not (commands / "cerebro").exists()
+    assert not list(prefix.parent.glob(".cerebro-candidate-*"))
+    monkeypatch.setattr(install_cli.venv, "EnvBuilder", builder)
+    assert install_cli.install(original, prefix, commands) == "installed"
+    assert invoke("--version").returncode == 0
+
+
+def test_path_receipt_failure_rolls_back_install_and_shell(releases, lifecycle, monkeypatch):
+    original, _ = releases
+    prefix, commands, home, _ = lifecycle
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    updates = install_cli._path_updates(commands)
+    original_replace = Path.replace
+
+    def failed_receipt(path, target):
+        if path.name.startswith(".path-receipt-"):
+            raise OSError("receipt publication failed")
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", failed_receipt)
+    with pytest.raises(OSError, match="receipt publication failed"):
+        install_cli.install(original, prefix, commands, path_updates=updates)
+    assert not prefix.exists() and not (commands / "cerebro").exists()
+    assert not (home / ".bashrc").exists() and not (home / ".profile").exists()

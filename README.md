@@ -12,7 +12,7 @@ Requires Linux and Python 3.12+ with `venv`/pip support. Run as an ordinary
 user, without sudo, Docker, systemd, or manual environment activation:
 
 ```bash
-./install.sh                       # checkout with .artifacts/wheels
+bash install.sh                   # checkout with .artifacts/wheels
 # Or use a prepared offline bundle:
 bash /path/to/bundle/install.sh
 cerebro --help
@@ -23,12 +23,26 @@ The checkout installer automatically prepares a temporary bundle using existing
 local build/runtime wheels. Prepared bundles need no build tools. No package index
 is contacted. Defaults: Engine `~/.local/share/cerebro`, launcher
 `~/.local/bin/cerebro`. `--prefix` and `--bin-dir` select explicit destinations.
-If the command directory is missing from PATH, the installer appends a managed
-PATH line to the user's login configuration and bash/zsh startup file, preserving
-existing content. Open a new terminal afterward; a child process cannot change
-an already running parent shell's environment. A command directory already on
-PATH needs no shell changes. Unsafe or linked shell files are rejected before
-installation; supported automatic shell setup covers sh, bash, and zsh.
+Before installing, a disposable venv checks Python/venv/ensurepip and pip. Missing
+venv support reports `sudo apt install python3-venv` (and the version-specific
+package) for Debian/Ubuntu; the installer never runs sudo or changes system packages.
+A failed attempt removes its candidate runtime and launcher, allowing a retry.
+Existing unverified prefixes or launchers, including orphaned pairs, are preserved
+and reported rather than adopted or removed.
+
+If the command directory is missing from PATH, the installer **asks** before adding
+a managed block to the user's login configuration and Bash/Zsh startup file.
+Enter, refusal, or EOF leaves shell settings unchanged and prints a manual export.
+Existing content and recognizable user PATH entries are preserved; managed blocks
+are idempotent even when sourced repeatedly. Open a new terminal afterward; a child
+process cannot change the parent shell's environment. A directory already on PATH
+needs no shell changes. Unsafe or linked shell files are rejected before installation;
+automatic shell setup supports sh, Bash, and Zsh.
+
+The existing private `cerebro-install.json` records the application version, absolute
+prefix and launcher paths, runtime inventory, `path_modified`, `path_config_files`,
+and the exact owned `path_updates` blocks. Upgrades retain this PATH ownership.
+PATH writes and receipt publication roll back on caught installation failures.
 
 Version `0.2.0` supports numeric `major.minor.patch` release comparisons. Repeating
 the same version reports `already_installed` without replacing the Engine. A newer
@@ -184,8 +198,14 @@ install this version's module manifest before manifest-backed removal.
 Core removal binds to the running venv/manifest, not `CEREBRO_HOME` or the current
 directory; no workspace registration is required. Source/pip layouts, foreign
 installs, modified launchers, and unsafe paths are rejected. It preserves external
-profiles/databases/Skills, launcher directory, other commands, PATH, and shell
-settings. Missing Engine inventories, unknown files, unreadable entries, and
+profiles/databases/Skills, launcher directory, other commands, and unrelated shell
+settings. After the exact `DELETE` confirmation, it separately offers to remove
+installer-owned PATH blocks. Enter, refusal, or EOF preserves them. Only exact,
+unchanged blocks in verified shell files can be removed; user edits are preserved.
+Shell updates use atomic replacement. Old receipts without PATH ownership never
+authorize shell changes. `bash /path/to/uninstall.sh` delegates to the default
+installed launcher; custom installations use their absolute launcher path.
+Missing Engine inventories, unknown files, unreadable entries, and
 cross-device directories block removal before entering unknown directories. Use an
 app directory without user files or mounts; same-filesystem bind mounts and hostile same-UID changes are outside the guarantee. Descriptor-
 based removal avoids symlink targets. Tree removal precedes launcher removal;
@@ -208,7 +228,7 @@ python3 -m venv .venv
 # Full suite/lint when applicable:
 .venv/bin/python -m pytest -q
 .venv/bin/python -m ruff check
-bash -n install.sh
+bash -n install.sh uninstall.sh scripts/install_bundle.sh
 ```
 
 Dependencies need a package index or trusted wheels. For offline pip operations,
@@ -280,6 +300,7 @@ still pending (ROADMAP.md).
 - `scripts/`: bundle builder, user installer, and pull helper.
 - `tests/`: isolated behavior, regression, and installation tests.
 - `install.sh`: offline per-user Engine installer for the checkout.
+- `uninstall.sh`: optional wrapper for removing the default installed CLI.
 
 ## Legacy service reference
 

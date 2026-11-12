@@ -17,7 +17,7 @@ from rich.table import Table
 if __package__:
     from .cli_uninstall import (
         CliUninstallError, build_plan as build_cli_plan,
-        execute_plan as execute_cli_plan,
+        execute_plan as execute_cli_plan, remove_path_configuration,
     )
     from .modules import (
         install_module as install_workspace_module, build_module_plan, execute_module_plan, list_modules,
@@ -102,6 +102,11 @@ def uninstall_cli(
             typer.echo(json.dumps({"status": "cancelled", "module": module}))
             return
         if module is None:
+            if plan.path_updates and confirm_operation(
+                "Remove installer-added PATH configuration? [y/N]", {"y", "Y", "yes", "YES"},
+                files=[path for path, _ in plan.path_updates],
+            ):
+                remove_path_configuration(plan)
             execute_cli_plan(plan)
         else:
             execute_module_plan(root, module, plan)
