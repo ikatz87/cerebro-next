@@ -3,7 +3,7 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-vm_destination='ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/'
+vm_destination='ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/'
 
 case "${1-}" in
     ''|--print) ;;
