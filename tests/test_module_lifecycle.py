@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -41,7 +42,23 @@ def snapshot(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
-def test_install_seeds_code_skill_and_complete_manifest(workspace):
+def seed_legacy(root):
+    """Model an installation receipt and Skill created by the pre-CLI-skill release."""
+    from cerebro.core.modules import CATALOG
+
+    install_module(root, "contacts")
+    manifest = module_directory(root) / "module.json"
+    receipt = json.loads(manifest.read_text())
+    receipt.pop("skill_mode")
+    manifest.write_text(json.dumps(receipt))
+    path = Path(receipt["skills_dir"]) / "cerebro-contacts/SKILL.md"
+    path.parent.mkdir(parents=True, mode=0o700)
+    path.parent.parent.chmod(0o700)
+    path.write_bytes((CATALOG / "contacts/SKILL.md").read_bytes())
+    path.chmod(0o600)
+
+
+def test_install_code_cli_skill_and_complete_manifest(workspace):
     result = install_module(workspace, "contacts")
     assert result["status"] == "installed"
     manifest = json.loads((module_directory(workspace) / "module.json").read_text())
@@ -51,8 +68,8 @@ def test_install_seeds_code_skill_and_complete_manifest(workspace):
     assert manifest["skills_dir"] == str(workspace / "skills")
     assert manifest["profile_id"]
     assert (module_directory(workspace) / "module.py").is_file()
-    assert skill_file(workspace).is_file()
-    assert "contacts create" in skill_file(workspace).read_text()
+    assert not skill_file(workspace).exists()
+    assert manifest["skill_mode"] == "cli"
     assert database_file(workspace).is_file()
     ensure_module_enabled(workspace, "contacts")
 
@@ -61,7 +78,7 @@ def test_seeding_honors_environment_without_writing_default(workspace, tmp_path,
     skills = workspace / "custom-skills"
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(skills))
     install_module(workspace, "contacts")
-    assert (skills / "cerebro-contacts/SKILL.md").is_file()
+    assert not (skills / "cerebro-contacts/SKILL.md").exists()
     assert not (workspace / "skills").exists()
     manifest = json.loads((module_directory(workspace) / "module.json").read_text())
     assert manifest["skills_dir"] == str(skills)
@@ -77,16 +94,15 @@ def test_repeated_install_preserves_contacts_and_artifacts(workspace):
     assert list_contacts(workspace) == [contact]
 
 
-def test_preexisting_foreign_skill_is_preserved_on_install_failure(workspace):
+def test_preexisting_foreign_skill_is_preserved_on_install(workspace):
     skill = skill_file(workspace)
     skill.parent.mkdir(parents=True, mode=0o700)
     skill.parent.parent.chmod(0o700)
     skill.write_text("Foreign skill must remain intact")
     skill.chmod(0o600)
-    with pytest.raises(ProfileError):
-        install_module(workspace, "contacts")
+    install_module(workspace, "contacts")
     assert skill.read_text() == "Foreign skill must remain intact"
-    assert not (module_directory(workspace) / "module.json").exists()
+    assert (module_directory(workspace) / "module.json").exists()
 
 
 def test_plan_is_json_serializable_and_read_only(workspace):
@@ -104,7 +120,8 @@ def test_remove_only_owned_artifacts_preserving_data_and_unrelated_skill(workspa
     registration = workspace / ".cerebro/profile.json"
     registration_before = registration.read_bytes()
     unrelated = workspace / "skills/unrelated"
-    unrelated.mkdir(mode=0o700)
+    unrelated.mkdir(parents=True, mode=0o700)
+    unrelated.parent.chmod(0o700)
     (unrelated / "SKILL.md").write_text("Unrelated skill")
     plan = build_module_plan(workspace, "contacts")
     result = execute_module_plan(workspace, "contacts", plan)
@@ -133,7 +150,7 @@ def test_remove_only_owned_artifacts_preserving_data_and_unrelated_skill(workspa
     ("root", "/tmp/unrelated-workspace"),
     ("profile_id", "not-this-profile"),
     ("module_hash", "0" * 64),
-    ("skill_hash", "0" * 64),
+    ("skill_mode", "unsafe"),
 ])
 def test_tampered_manifest_never_deletes_files(workspace, field, value):
     install_module(workspace, "contacts")
@@ -149,7 +166,7 @@ def test_tampered_manifest_never_deletes_files(workspace, field, value):
 
 @pytest.mark.parametrize("target", ["code", "skill", "manifest"])
 def test_changed_target_after_plan_is_preserved(workspace, target):
-    install_module(workspace, "contacts")
+    seed_legacy(workspace)
     plan = build_module_plan(workspace, "contacts")
     path = {
         "code": module_directory(workspace) / "module.py",
@@ -180,7 +197,7 @@ def test_changed_environment_cannot_redirect_deletion(workspace, tmp_path, monke
 @pytest.mark.parametrize("target", ["code", "skill", "manifest"])
 @pytest.mark.parametrize("link", ["symlink", "hardlink"])
 def test_linked_artifacts_are_rejected_and_targets_preserved(workspace, tmp_path, target, link):
-    install_module(workspace, "contacts")
+    seed_legacy(workspace)
     path = {
         "code": module_directory(workspace) / "module.py",
         "skill": skill_file(workspace),
@@ -217,18 +234,16 @@ def test_missing_manifest_cannot_authorize_deletion(workspace):
     assert snapshot(workspace) == before
 
 
-def test_reinstall_restores_missing_owned_skill(workspace):
+def test_reinstall_does_not_generate_skill(workspace):
     install_module(workspace, "contacts")
-    original = skill_file(workspace).read_bytes()
-    skill_file(workspace).unlink()
     install_module(workspace, "contacts")
-    assert skill_file(workspace).read_bytes() == original
+    assert not skill_file(workspace).exists()
 
 
 def test_partial_removal_keeps_manifest_and_disables_module_until_retry(workspace, monkeypatch):
     from cerebro.core import modules
 
-    install_module(workspace, "contacts")
+    seed_legacy(workspace)
     database_before = database_file(workspace).read_bytes()
     plan = build_module_plan(workspace, "contacts")
     original_unlink = os.unlink
@@ -284,7 +299,11 @@ def test_second_profile_cannot_adopt_shared_seeded_skill(workspace, tmp_path, mo
     shared_skills = workspace / "shared-skills"
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(shared_skills))
     install_module(workspace, "contacts")
-    original_skill = (shared_skills / "cerebro-contacts/SKILL.md").read_bytes()
+    legacy = shared_skills / "cerebro-contacts/SKILL.md"
+    legacy.parent.mkdir(parents=True, mode=0o700)
+    shared_skills.chmod(0o700)
+    legacy.write_text("Preserved user guidance")
+    original_skill = legacy.read_bytes()
     other = tmp_path / "other-workspace"
     other.mkdir(mode=0o700)
     register_profile(other)
@@ -345,7 +364,7 @@ def test_skill_directory_swap_before_final_open_preserves_both_skills(workspace,
     victim_skill.write_text("Unrelated victim document")
     victim_skill.chmod(0o600)
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(selected))
-    install_module(workspace, "contacts")
+    seed_legacy(workspace)
     managed_skill = selected / "cerebro-contacts" / "SKILL.md"
     original_skill = managed_skill.read_bytes()
     original_code = (module_directory(workspace) / "module.py").read_bytes()

@@ -1,98 +1,65 @@
-Current VM acceptance: Contacts list detail levels — 2026-11-13
+Current VM acceptance: Contacts safe delete and CLI skills — 2026-11-13
 
-Candidate bundle (locally prepared; shell installation/VM acceptance pending):
-/home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-list-bundle-20261113-01
+Candidate (locally built/verified; actual shell installation and VM acceptance pending):
+/home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-safe-delete-bundle-20261113-01
 
-Source: feat/contacts-list-detail; see Git log for implementation commit.
-Contacts/workspace/modules regression suite: 360 passed.
-Additional CLI/packaging run: 29 passed, 1 failed. The packaging installer test
-failed on /tmp ownership (UID 65534); the actual disposable shell installer
-also refused destination ancestry at /home. These are existing environment
-blockers; no ownership validation was changed. Full suite was not run.
-Ruff, shell syntax and diff whitespace checks passed.
-Candidate verification: all application/catalog/Skill wheel bytes match source,
-included installer/pull/removal scripts match source, and every pinned wheel
-hash passed. Disposable offline wheel installation and installed CLI execution
-outside checkout passed: empty list, all three levels, help, invalid values,
-Unicode, structured relations, false preservation, unchanged database bytes,
-and get/find/update. Wheel checks do not certify shell installation or VM acceptance.
-No additional agents, independent specialist review or Hermes review were used.
+Source branch: feat/contacts-safe-delete-skills; see Git log for implementation commit.
+Application version remains 0.2.0. Application wheel SHA-256:
+98319aadddd2539c08839bc4c70712871d9ae44f04f1dde9a9b4a9b5316c0c0a
 
-Use only NEW synthetic workspaces and clean disposable installation destinations.
-Never overwrite a prior installation or VM bundle. Version remains 0.2.0;
-same-version installation is idempotent and does not update old code. Use a new
-disposable OS user or an explicitly authorized clean installation.
+Local verification:
+- Full automated suite: 765 passed, 9 failed (139.46 seconds).
+  All nine failures are existing packaging/simple-install integration checks
+  rejected by sandbox ancestry ownership (UID 65534 at /tmp). Installer validation
+  was not changed or bypassed. No new feature failure remains unresolved.
+- After final legacy-routing, guidance/error-doc and rollback test changes:
+  final focused Contacts/skills/module/workspace suite: 136 passed (10.83 seconds).
+  This includes the final tests added after the full-suite collection.
+- Full Ruff, shell syntax and Git whitespace checks passed.
+- Independent local QA: 108 focused checks passed at review time; legacy Skill
+  availability defect fixed. Security: 41 checks passed at review time; partial
+  pipe blocking fixed and an unnecessary unsafe upgrade path removed. No remaining
+  confirmed HIGH/CRITICAL finding in reviewed scope. Imported prose remains
+  untrusted; text filtering cannot establish semantic safety.
+- Bundle: 15 package source files and four delivery scripts match the source;
+  every pinned wheel hash verified. Offline hash-checked wheel installation in a
+  disposable venv and 40 installed CLI checks outside checkout passed, including
+  three-workspace SQLite integrity, soft delete/restore/audit and skill transfer.
+- Actual disposable shell installation was attempted and refused destination
+  ancestry at /home. No installation validation was weakened. Wheel installation
+  does not certify shell installation. Actual VM/Hermes acceptance is unexecuted.
+- Prior candidate archived without overwrite:
+  dist/history/cerebro-contacts-list-bundle-20261113-01
+- bash copy_to_vm.sh --print selects the new sole top-level candidate.
+  No SSH/SCP, merge, push, publication or deployment was executed.
 
-1. On the development computer:
-./copy_to_vm.sh --print
-./copy_to_vm.sh
-
-The print command must select cerebro-contacts-list-bundle-20261113-01.
-The transfer destination remains:
+VM destination remains:
 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
-Existing destinations cause refusal. No SSH/SCP was executed during preparation.
 
-2. On the VM, with clean default installation destinations:
+1. On the development computer, inspect the selected new candidate:
+./copy_to_vm.sh --print
+# User transfer (not executed during local preparation):
+./copy_to_vm.sh
+# Existing VM destinations cause refusal; never delete/overwrite them automatically.
+
+2. On the VM, use an explicitly authorized clean disposable installation/user.
+Stop if either installation destination already exists. Same-version installation
+is idempotent and does not update existing code; do not reuse an old 0.2.0 install.
 cd /home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
 ls -ld "$HOME/.local/share/cerebro" "$HOME/.local/bin/cerebro"
-# Stop if either destination exists; do not delete personal installations.
+# Only if both are absent:
 bash install.sh
-CLI="$HOME/.local/bin/cerebro"
-"$CLI" --version
-"$CLI" --help
-# Root contacts/register/install remain removed; use modules contacts.
+"$HOME/.local/bin/cerebro" --version
+"$HOME/.local/bin/cerebro" --help
 
-3. Create a NEW synthetic workspace; stop on name collisions:
-mkdir -m 700 "$HOME/cerebro-contacts-list-test-20261113-01"
-cd "$HOME/cerebro-contacts-list-test-20261113-01"
-"$CLI" modules install contacts
-# Confirm the displayed workspace explicitly when prompted.
-"$CLI" modules contacts list
-# Expect {"status":"success","contacts":[]}.
-"$CLI" modules contacts create -n Ilija
-"$CLI" modules contacts create -n Marko -s 'Petrović' --email marko@example.test \
-  --company Example --groups '["Work"]' --tags '["VIP"]' \
-  --notes 'Synthetic long notes' --relations '[{"type":"friend","target_id":1}]'
-# IDs 1 and 2 apply only to this newly created empty database; verify creation results.
-sha256sum .cerebro/profile.json .cerebro/contacts.sqlite3 > before.sha256
-"$CLI" modules contacts list --help
-"$CLI" modules contacts list
-"$CLI" modules contacts list short
-# Default and short must match: ID/name, optional surname and structured relations.
-# No null fields, empty arrays/objects, phone/email, favorite, notes or timestamps.
-"$CLI" modules contacts list standard
-# Adds canonical phone/email fields, names, company/position, false favorite,
-# groups/tags where present. No duplicate phone/email aliases, notes or timestamps.
-"$CLI" modules contacts list full
-# All available fields, including notes, timestamps and existing aliases;
-# null fields and empty collections omitted, meaningful false/0 retained.
-"$CLI" modules contacts list abc
-printf 'exit=%s\n' "$?"
-"$CLI" modules contacts list 4
-printf 'exit=%s\n' "$?"
-"$CLI" modules contacts list 1
-printf 'exit=%s\n' "$?"
-# Each invalid value returns JSON on stderr, nonzero exit, valid names in error.
-sha256sum --check before.sha256
-# Registration and database bytes must remain unchanged after listing/errors.
+3. New-feature-only Hermes acceptance plan:
+/home/ilija/codex/projects/codex-cli/HERMES_TEST_PLAN.md
+The plan is repository documentation, not a bundled application asset. Supply
+that document to Hermes separately. It contains exact commands, isolated setup,
+positive/negative cases and the PASS/FAIL/SKIPPED checklist. It was created and
+statically reviewed, not executed. Use only fresh synthetic workspaces. Never
+modify real user contacts, Hermes configuration or personal profile data.
 
-4. Verify other Contacts behavior remains unchanged:
-"$CLI" modules contacts get 2
-"$CLI" modules contacts find Marko
-"$CLI" modules contacts update 2 --nickname Maki
-"$CLI" modules contacts get 2
-"$CLI" modules contacts stats
-"$CLI" modules contacts recent --limit 2
-# Get/find/recent keep their existing complete representation, including defaults.
-# No schema change or relationship migration was introduced by list projections.
-
-5. Verify explicit workspace selection and isolation:
-mkdir -m 700 "$HOME/cerebro-contacts-list-second-20261113-01"
-"$CLI" modules install contacts -d "$HOME/cerebro-contacts-list-second-20261113-01"
-"$CLI" modules -d "$HOME/cerebro-contacts-list-second-20261113-01" contacts list full
-# Expect empty contacts, never first workspace's records.
-"$CLI" modules contacts list
-# First workspace's synthetic contacts remain.
-
-Report actual commands, stdout/stderr, exit statuses and preservation checks.
-VM acceptance, merge, push, publication and deployment remain separate steps.
+Outstanding: positive actual shell installation on ordinary Linux ownership,
+actual VM acceptance, and independent Hermes execution/results. These are not
+established by local wheel checks. Merge/push/deployment require separate approval.

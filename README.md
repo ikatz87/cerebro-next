@@ -99,7 +99,7 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 
 | Command | Purpose |
 | --- | --- |
-| `modules install contacts [-d PATH] [--yes]` | Register if needed; install module, database, and Skill |
+| `modules install contacts [-d PATH] [--yes]` | Register if needed; install module and database; discover instructions via CLI |
 | `modules list [--json] [-d PATH]` | Discover catalog descriptions and local status, even without registration |
 | `modules info contacts [-d PATH]` | Show module details and local status |
 | `modules contacts create --name NAME [options]` | Create a contact |
@@ -109,7 +109,14 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `modules contacts update ID [options]` | Partial update |
 | `modules contacts stats` | Totals, groups/tags, last update |
 | `modules contacts recent [--limit N]` | Recent activity; default limit 10 |
-| `modules uninstall contacts [-d PATH] [--dry-run]` | Remove module and Skill; preserve data |
+| `modules contacts delete ID` | Confirm exact target, move to recoverable Trash |
+| `modules contacts trash list` | Deleted IDs, names and UTC deletion timestamps |
+| `modules contacts restore ID` | Restore original record and relationships |
+| `modules contacts audit` | Read successful DELETE/RESTORE history |
+| `modules contacts skill` | JSON operational instructions and live command contracts |
+| `modules contacts skill export FILE` | Export instructions to a new portable JSON file |
+| `modules contacts skill import FILE` | Validate/import workspace-local supplementary guidance |
+| `modules uninstall contacts [-d PATH] [--dry-run]` | Remove managed module files; preserve data and CLI skill customization |
 | `uninstall [--dry-run]` | Remove the running Cerebro CLI installation |
 | `service start/stop/enable/disable/status/uninstall` | Legacy service operations |
 | `ps` | Legacy engine status shortcut |
@@ -123,7 +130,8 @@ Old root `register`, `install`, and `contacts` commands were removed; root
 Operation results use JSON on stdout and errors use JSON on stderr with nonzero
 exit. Help, discovery (`modules list`/`info`), and the registration menu are readable
 text; `modules list --json` provides full machine-readable inventory details.
-Removal confirmations remain JSON events on stderr.
+Removal confirmations remain JSON events on stderr. Contact command argument/domain
+errors use JSON and exit 1; group routing/usage errors use Click text and exit 2.
 
 ### Contacts options and examples
 
@@ -191,22 +199,100 @@ cerebro modules contacts stats
 cerebro modules contacts recent --limit 5
 ```
 
-### Module artifacts and Skill paths
+### Recoverable deletion and audit
 
-Installation creates `.cerebro/modules/contacts/module.py` and `module.json`,
-`.cerebro/contacts.sqlite3`, and `cerebro-contacts/SKILL.md` in the selected skills
-directory. Catalog `module_path`/`associated_skill` are relative paths; installed
-receipts include profile, skills directory, and hashes. Only bundled modules run;
-writable snapshots/Skills are never dynamically imported.
+```bash
+cerebro modules contacts find --name Ana
+cerebro modules contacts get 15
+# Resolve ambiguous matches and obtain explicit user approval for the displayed ID first.
+cerebro modules contacts delete 15
+# JSON target preview on stderr: ID, name, surname, phone; answer y to move to Trash.
+cerebro modules contacts trash list
+cerebro modules contacts restore 15
+cerebro modules contacts audit
+```
 
-Module operations use the exact CWD or explicit directory. They do not search
-parents, sibling directories, or other profiles.
-Skills default to `<workspace>/skills`. An absolute `HERMES_SKILLS_DIR` override
-(with `~` expansion) must remain within that same workspace, outside nested
-registered workspaces. No home/system fallback or global profile registry exists.
-Invalid, external, linked, traversal, unsafe, or non-directory paths are rejected.
-Existing unrelated/modified files are preserved. Restore the original local
-Skills setting before module removal; changing it cannot redirect deletion.
+Delete accepts one positive integer ID, never a name. The default confirmation
+is No; Enter, refusal or an invalid response returns `status=cancelled`, exit 0.
+EOF or unavailable/incomplete noninteractive input returns `confirmation_required`,
+exit 1 without waiting for a pipe writer. Noninteractive callers must provide a
+complete explicit response already available on stdin; no `--yes` bypass exists.
+The target is revalidated inside the write transaction after confirmation. If it
+changed, `contact_changed` requires another inspection and fresh approval.
+This prompt does **not** independently authenticate a human or prove user approval.
+
+Schema v4 adds nullable `deleted_at` (UTC ISO 8601 ending in Z), preserving full
+records, IDs and stored relationships. List/get/find/recent/stats exclude Trash;
+update rejects deleted contacts. Existing relations retain their target IDs;
+get omits resolved names for deleted targets until restored. Trash never expires.
+Delete/restore update `updated_at` through the existing trigger. Exact duplicate
+identities in Trash stay reserved; restore rather than recreate them.
+
+Repeated delete returns `already_deleted`; restore of an active contact returns
+`already_active`. Missing IDs return `contact_not_found`, all exit 1 with no event.
+Each successful change writes a DELETE/RESTORE event in the same SQLite transaction;
+audit failure rolls back both. Events include UTC timestamp, module, contact ID,
+and a minimal ID/name/surname snapshot, never phones/emails/notes. Audit update
+and delete triggers reject history edits. No standard Contacts purge command exists.
+CLI safeguards and triggers are application protections: an agent sharing the
+user's Linux UID may directly access database files and can bypass them.
+
+### CLI-first skill discovery and portable guidance
+
+```bash
+cerebro modules contacts skill
+cerebro modules contacts --help
+cerebro modules contacts skill export ./contacts-skill.json
+cerebro modules contacts skill import ./contacts-skill.json
+```
+
+Help describes syntax. Skill returns deterministic JSON with module purpose,
+commands/required and optional parameters derived from the installed CLI registry,
+workflows, examples, output/error handling and mandatory safety rules. Discovery
+reads no Contacts records and performs no database migration or workspace write.
+Use this bootstrap in an existing agent configuration if desired:
+“When working with contacts, run `cerebro modules contacts skill` first and follow
+its instructions.” Cerebro never edits Hermes configuration automatically.
+
+Export format 1 contains module/version, command references, mandatory safety rules
+and instructions; it contains no records, database content, workspace IDs or private
+profile data. Destinations must be new regular files: existing files are always
+refused, so choose a new name. Paths reject `..`, symlink components and special
+files. Input is bounded to 64 KiB and duplicate JSON keys are rejected.
+
+To customize a compatible export, edit **only** `instructions.guidance`, a list of
+up to 20 nonempty prose entries (maximum 1,000 characters each). These may add
+explanations, usage hints or non-security workflow descriptions. All other fields
+must match the installed module/version/command contract; changing permissions,
+safety, built-in workflows or importing contact records is rejected. Policy and
+execution language is conservatively filtered. This filter does not establish
+semantic safety: `guidance_notice` explicitly identifies the text as untrusted,
+and all conflicting advice must be ignored. Imported text is never executed.
+Custom code/commands and security-sensitive workflow overrides are unsupported.
+
+Validated customizations are stored atomically in the current workspace's
+`.cerebro/contacts-skill.json` (private file). First import creates it; replacing an
+existing file previews the new guidance and requires y/yes, default No. EOF fails;
+invalid files never replace the previous definition. Failed writes preserve the
+previous file. Transfer between installations requires an identical compatible
+version and command contract. No global registry or additional database exists.
+
+### Module artifacts and legacy Skill paths
+
+Installation creates `.cerebro/modules/contacts/module.py`, `module.json` and
+`.cerebro/contacts.sqlite3`. New receipts use `skill_mode=cli`; legacy skill path
+and hash metadata remain for receipt compatibility but are not instruction sources.
+No new `skills/cerebro-contacts/SKILL.md` is generated or required. Existing files
+remain untouched during installation/transition, including modified user files.
+Use CLI instructions as authoritative; older exported module Skills may be stale.
+Only bundled modules run; workspace snapshots and imported guidance are never code.
+
+Operations use the exact CWD or explicit directory, with no parent/sibling/profile
+fallback. Every workspace has independent contacts, Trash, audit and imported
+guidance. Registration/profile IDs stay unchanged. The legacy skills path still
+validates `HERMES_SKILLS_DIR` within the selected workspace, rejecting external,
+linked or traversal paths. Original legacy receipts retain bounded removal rules;
+CLI-mode receipts preserve existing legacy Skill files during removal as well.
 
 ### Removal
 
@@ -225,9 +311,10 @@ EOF cancels application removal; module removal fails with `confirmation_require
 Dry-run validates/emits JSON without prompting or writing. Removal revalidates
 targets after confirmation.
 
-Module removal deletes managed code, manifest, and seeded Skill; it preserves
-registration, database, shared directories, and unrelated files. Reinstallation
-restores access and the Skill. Legacy database-only profiles remain readable;
+Module removal deletes managed code and manifest; historical pre-transition
+receipts may also remove their unchanged managed Skill. CLI-mode receipts preserve
+legacy Skill files. Registration, database (including Trash/audit), imported guidance,
+shared directories and unrelated files persist. Reinstallation restores access. Legacy database-only profiles remain readable;
 install this version's module manifest before manifest-backed removal.
 
 Core removal binds to the running venv/manifest, not `CEREBRO_HOME` or the current

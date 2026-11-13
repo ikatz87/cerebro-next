@@ -323,7 +323,7 @@ CONTACT_FIELDS = {
     "other_email", "street", "city", "country", "category", "is_favorite", "notes", "tags",
     "company", "position", "middle_name", "name_day", "anniversary", "website",
     "social_profiles", "preferred_contact_method", "language", "timezone", "meeting_details", "phone",
-    "email", "groups", "relations", "created_at", "updated_at",
+    "email", "groups", "relations", "created_at", "updated_at", "deleted_at",
 }
 
 
@@ -499,7 +499,7 @@ def test_legacy_migration_preserves_ids_metadata_and_records(workspace, operatio
     assert contacts[0]["phone"] == contacts[0]["mobile_phone"]
     with sqlite3.connect(database(workspace)) as connection:
         current_profile = connection.execute("SELECT * FROM profile").fetchone()
-        assert current_profile == (*original_profile[:4], 3, original_profile[5])
+        assert current_profile == (*original_profile[:4], 4, original_profile[5])
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_registration
     assert install_contacts(workspace)["profile_id"] == original_profile[3]
@@ -536,7 +536,7 @@ def test_migration_failure_rolls_back_original_schema_and_records(workspace, mon
 
     def fail_final_validation(connection, root, schema, version):
         result = validate(connection, root, schema, version)
-        if version == 3:
+        if version == 4:
             raise ProfileError("Simulated migration validation failure.", "database_error")
         return result
 

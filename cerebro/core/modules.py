@@ -185,10 +185,11 @@ def _receipt(module_fd, descriptor, root, profile, skills_dir):
     except (ValueError, UnicodeError, RecursionError) as exc:
         raise ProfileError("Installed module manifest is invalid.", "invalid_module") from exc
     required = {*descriptor, "root", "profile_id", "skills_dir", "module_hash", "skill_hash", "state"}
-    if (not isinstance(receipt, dict) or set(receipt) != required
+    if (not isinstance(receipt, dict) or set(receipt) not in (required, required | {"skill_mode"})
             or receipt.get("module_path") != descriptor["module_path"]
             or receipt.get("associated_skill") != descriptor["associated_skill"]
             or receipt.get("root") != str(root) or receipt.get("profile_id") != profile["profile_id"]
+            or receipt.get("skill_mode", "cli") != "cli"
             or receipt.get("state") not in ("installing", "installed")
             or any(not isinstance(receipt.get(key), str) or len(receipt[key]) != 64
                    or any(char not in "0123456789abcdef" for char in receipt[key])
@@ -331,7 +332,7 @@ def install_new_workspace_module(root, name):
 
 
 def install_module(root, name):
-    """Install code, database, and skill without overwriting unmanaged files."""
+    """Install code and database; preserve legacy Skills and discover instructions via CLI."""
     descriptor = _descriptor(name)
     code = _package_file(MODULE_SOURCES[name])
     skill = _package_file(CATALOG / name / descriptor["associated_skill"])
@@ -341,21 +342,18 @@ def install_module(root, name):
             _marker(modules_fd, name, canonical, profile)
             with _child(modules_fd, name, create=True) as module_fd:
                 previous = _receipt(module_fd, descriptor, canonical, profile, skills_dir)
-                with _skills(skills_dir, name, create=False) as skill_fd:
+                with _skills(skills_dir, name, create=False):
                     existing_code = _read_file(module_fd, descriptor["module_path"], missing=True)
-                    existing_skill = (_read_file(skill_fd, descriptor["associated_skill"], missing=True)
-                                      if skill_fd is not None else None)
-                    if previous is None and (existing_code is not None or existing_skill is not None):
+                    if previous is None and existing_code is not None:
                         _error("Unmanaged module or skill already exists; it was preserved.", "module_conflict")
                     if previous is not None:
                         receipt = previous[0]
                         _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
-                        _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
-                        if receipt["module_hash"] != _digest(code) or receipt["skill_hash"] != _digest(skill):
+                        if receipt["module_hash"] != _digest(code):
                             _error("Installed module differs from this release; uninstall it before installing a different version.", "module_conflict")
                 receipt = {**descriptor, "root": str(canonical), "profile_id": profile["profile_id"],
                            "skills_dir": str(skills_dir), "module_hash": _digest(code),
-                           "skill_hash": _digest(skill), "state": "installing"}
+                           "skill_hash": _digest(skill), "state": "installing", "skill_mode": "cli"}
                 _marker(modules_fd, name, canonical, profile, create=True)
                 if previous is None:
                     _write_file(module_fd, "module.json", _json(receipt))
@@ -363,9 +361,6 @@ def install_module(root, name):
                     _replace_file(module_fd, "module.json", _json(receipt))
                 if existing_code is None:
                     _write_file(module_fd, descriptor["module_path"], code)
-                with _skills(skills_dir, name, create=True) as skill_fd:
-                    if existing_skill is None:
-                        _write_file(skill_fd, descriptor["associated_skill"], skill)
                 from cerebro.modules.contacts import install_contacts
                 result = install_contacts(canonical)
                 receipt["state"] = "installed"
@@ -386,8 +381,10 @@ def _plan(canonical, profile, modules_fd, name, descriptor, skills_dir):
             _error("Module manifest is missing; no removal was attempted.", "module_not_installed")
         receipt, manifest_id = record
         code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
-        with _skills(skills_dir, name) as skill_fd:
-            skill = _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
+        skill = None
+        if receipt.get("skill_mode") != "cli":
+            with _skills(skills_dir, name) as skill_fd:
+                skill = _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
         return {"module": name, "root": str(canonical), "profile_id": profile["profile_id"],
                 "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
                 "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
@@ -423,7 +420,7 @@ def execute_module_plan(root, name, plan):
                     # Verify identities through the same descriptors used for deletion.
                     code = _read_file(module_fd, descriptor["module_path"], missing=True)
                     skill = (_read_file(skill_fd, descriptor["associated_skill"], missing=True)
-                             if skill_fd is not None else None)
+                             if skill_fd is not None and plan["skill_identity"] is not None else None)
                     manifest = _read_file(module_fd, "module.json")
                     if (list(code[1]) if code else None) != plan["module_identity"]:
                         _error("Module code changed immediately before removal.", "module_changed")
@@ -496,15 +493,11 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
                     "code": "module_not_installed"}
         (receipt, _), skills_dir = inspected
         code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
-        with _skills(skills_dir, name) as skill_fd:
-            skill = _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
         missing = []
         if not data_present:
             missing.append("database")
         if code is None:
             missing.append("module_code")
-        if skill is None:
-            missing.append("associated_skill")
         entry.update({"module_path": str(root / ".cerebro/modules" / name / descriptor["module_path"]),
                       "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
                       "manifest": str(root / ".cerebro/modules" / name / "module.json")})

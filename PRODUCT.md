@@ -5,7 +5,7 @@
 Cerebro is a local Linux CLI data engine for AI agents, initially Hermes, and
 human operators. The agent interprets requests; Cerebro routes commands to
 predefined optional modules; each module owns validation, domain logic, schema,
-Skill, and profile-local SQL storage. Structured records belong in databases,
+CLI operational instructions, and profile-local SQL storage. Structured records belong in databases,
 not Markdown. Agents must request missing required data, never invent it.
 Cerebro is not an AI assistant.
 
@@ -42,7 +42,8 @@ HERMES_HOME-only profile targeting were superseded.
 - Each profile has independent module data. Registration and Contacts metadata
   bind root, Linux UID, and profile identity; Contacts also records module/schema.
   Reinstallation validates and preserves records rather than resetting storage.
-- Installation publishes a bundled code snapshot, manifest, and namespaced Skill.
+- Installation publishes a bundled code snapshot and manifest; Contacts instructions
+  come from `modules contacts skill`, without generating a namespaced Skill.
   Relative catalog paths and installed profile/path/hash receipts define managed
   files. Modified/unrelated files must not be overwritten or removed.
 - Inventory is read-only: `installed`, `available`, `incomplete`, or `invalid`.
@@ -62,7 +63,7 @@ HERMES_HOME-only profile targeting were superseded.
 ## Contacts data contract
 
 Contacts is the first module. Each profile owns `.cerebro/contacts.sqlite3`.
-Schema **v3** uses autoincrement integer IDs, required name, optional surname,
+Schema **v4** uses autoincrement integer IDs, required name, optional surname,
 email/phone and expanded attributes, JSON groups/tags/relations, favorite boolean,
 and created/updated UTC millisecond timestamps. Canonical phone/email are stored
 once; `mobile_phone` and `personal_email` are computed compatibility aliases.
@@ -77,7 +78,8 @@ listed in README.md.
   and `target_id`; targets must exist in the same profile and cannot be self.
   Relation validation shares the write transaction. Reads resolve current target
   names instead of storing duplicate names. Direct SQLite edits bypass this
-  application validation; there is no contact delete command.
+  application validation. Soft deletion preserves target IDs; resolved names omit
+  deleted targets until restored. New relations must reference active contacts.
 - Find uses Unicode case-insensitive substrings and approximate matches over
   names, email, and tags when only a positional query is supplied; SQL wildcard
   characters are literal text. Explicit filters combine with AND without fuzzy
@@ -91,13 +93,23 @@ listed in README.md.
 - Stats reports total contacts, group/tag membership counts, and last update.
   Recent sorts by updated time descending, then descending ID. A recognized
   SQLite trigger maintains updated_at. Limits are 1–1,000.
-- Recognized v1/v2 schemas migrate transactionally to v3 after exact-schema,
+- Recognized v1/v2/v3 schemas migrate transactionally to v4 after exact-schema,
   ownership, and profile validation. Preserve IDs, profile identity, and expanded
   attributes. Legacy tags become one list item unless already a JSON string
   array; never split ambiguous commas. Earlier records receive migration-time
   timestamps. Failed migration rolls back. Unknown schemas/triggers, corruption,
   or foreign profiles fail without reset. Interrupted initial installation may
   leave incomplete storage; automatic repair is not implemented.
+
+- Safe delete adds nullable deleted_at and a minimal append-only audit_log in the
+  same database. DELETE/RESTORE events and mutations commit or roll back together.
+  Active queries exclude Trash. Restore preserves IDs, fields and relations;
+  deletion/restoration change updated_at. There is no expiration or purge CLI.
+- `modules contacts skill` is read-only and derives command references from the
+  installed registry. Portable format 1 export excludes private records/profile
+  data. Import validates exact compatible contracts and stores supplementary
+  untrusted guidance in `.cerebro/contacts-skill.json`; built-in instructions and
+  mandatory rules cannot be changed. See README.md for validation and limits.
 
 Operation results/errors are machine-readable JSON; help remains readable.
 Argument/domain errors must fail predictably, without corrupt data becoming an
@@ -121,7 +133,10 @@ Installer ancestor validation is stricter (README.md).
 Before sensitive real data, revisit OS isolation, credentials, encryption, and
 key management. Passwords/encryption are not implemented; a password hash alone
 cannot protect database files. This is a design reminder, not a scheduled alert.
-Profile relocation, recovery tooling, and contact deletion remain future work.
+Profile relocation and administrative recovery tooling remain future work.
+Contacts soft delete, Trash, restore, atomic audit and CLI skill import/export are
+implemented; permanent purge remains unavailable. See README.md for contracts,
+confirmation limitations and untrusted guidance restrictions.
 Ideas `i`, `--install`, and `mini` have no agreed semantics and are not supported.
 
 Linux is the supported platform; local checks do not establish Windows/macOS or

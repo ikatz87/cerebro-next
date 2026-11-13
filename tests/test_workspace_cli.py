@@ -36,7 +36,7 @@ def test_first_install_confirms_and_registers_exact_cwd(workspace, answer):
     assert record["root"] == str(Path.cwd().resolve())
     assert record["status"] == "success"
     assert profiles.require_registration(workspace)["root"] == str(workspace)
-    assert (workspace / "skills/cerebro-contacts/SKILL.md").is_file()
+    assert not (workspace / "skills/cerebro-contacts/SKILL.md").exists()
     assert contacts.list_contacts(workspace) == []
 
 
@@ -141,7 +141,7 @@ def test_invalid_selection_never_falls_back(workspace, tmp_path, kind):
     assert not (selected / ".cerebro").exists()
 
 
-@pytest.mark.parametrize("failure_at", range(1, 7))
+@pytest.mark.parametrize("failure_at", range(1, 6))
 def test_first_install_write_failure_rolls_back_all_new_paths(workspace, monkeypatch, failure_at):
     original = os.fsync
     calls = 0
@@ -161,7 +161,7 @@ def test_first_install_write_failure_rolls_back_all_new_paths(workspace, monkeyp
     assert CliRunner().invoke(app, ["modules", "install", "contacts", "-y"]).exit_code == 0
 
 
-def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace):
+def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace, monkeypatch):
     profiles.register_profile(workspace)
     contacts.install_contacts(workspace)
     contacts.create_contact(workspace, "Synthetic existing")
@@ -173,9 +173,13 @@ def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace):
     skill.chmod(0o600)
     database = workspace / ".cerebro/contacts.sqlite3"
     before = database.read_bytes()
+    def fail_install(root):
+        raise profiles.ProfileError("Synthetic database installation failure", "database_error")
+
+    monkeypatch.setattr(contacts, "install_contacts", fail_install)
     result = CliRunner().invoke(app, ["modules", "install", "contacts", "-y"])
     assert result.exit_code == 1
-    assert '"code": "module_conflict"' in result.stderr
+    assert '"code": "database_error"' in result.stderr
     assert database.read_bytes() == before
     assert skill.read_text() == "Unmanaged skill"
     assert not (workspace / ".cerebro/profile.json").exists()

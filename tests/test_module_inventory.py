@@ -98,6 +98,11 @@ def test_missing_managed_file_is_incomplete_without_repair(workspace, target):
     modules.install_module(workspace, "contacts")
     path = (workspace / "skills/cerebro-contacts/SKILL.md" if target == "skill"
             else manifest_path(workspace).parent / target)
+    if target == "skill":
+        # CLI discovery no longer depends on a generated Skill file.
+        assert not path.exists()
+        assert modules.list_modules(workspace)[0]["status"] == "installed"
+        return
     path.unlink()
     before = snapshot(workspace)
     result = modules.list_modules(workspace)[0]
@@ -114,7 +119,10 @@ def test_invalid_module_is_reported_per_record_without_writes(workspace, change)
     elif change == "code":
         (path.parent / "module.py").write_text("unexpected code")
     elif change == "skill":
-        (workspace / "skills/cerebro-contacts/SKILL.md").write_text("unexpected skill")
+        legacy = workspace / "skills/cerebro-contacts/SKILL.md"
+        legacy.parent.mkdir(parents=True, mode=0o700)
+        legacy.parent.parent.chmod(0o700)
+        legacy.write_text("User-modified legacy guidance")
     else:
         record = json.loads(path.read_text())
         record[{"foreign_profile": "profile_id", "unsafe_path": "skills_dir", "malformed_state": "state"}[change]] = {
@@ -123,8 +131,12 @@ def test_invalid_module_is_reported_per_record_without_writes(workspace, change)
         path.write_text(json.dumps(record))
     before = snapshot(workspace)
     result = modules.list_modules(workspace)[0]
-    assert result["status"] == "invalid"
-    assert result["error"] and result["code"]
+    if change == "skill":
+        assert result["status"] == "installed"
+        assert legacy.read_text() == "User-modified legacy guidance"
+    else:
+        assert result["status"] == "invalid"
+        assert result["error"] and result["code"]
     assert snapshot(workspace) == before
 
 

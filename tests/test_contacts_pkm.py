@@ -273,7 +273,7 @@ def test_v2_migration_preserves_all_fields_ids_and_profile_identity(tmp_path, le
     assert (root / ".cerebro/profile.json").read_bytes() == marker
     with sqlite3.connect(database(root)) as connection:
         profile = connection.execute("SELECT profile_id, schema_version FROM profile").fetchone()
-        assert profile == ("091ec5a1-80d9-438f-8380-0d172101f143", 3)
+        assert profile == ("091ec5a1-80d9-438f-8380-0d172101f143", 4)
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert contacts.create_contact(root, "Next")["id"] == 42
 
@@ -286,7 +286,7 @@ def test_v2_migration_rolls_back_on_final_validation_failure(tmp_path, monkeypat
 
     def fail_final_validation(connection, canonical, schema, version):
         result = validate(connection, canonical, schema, version)
-        if version == 3:
+        if version == 4:
             raise ProfileError("Simulated validation failure", "database_error")
         return result
 

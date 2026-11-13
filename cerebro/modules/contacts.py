@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from cerebro.core.profiles import ProfileError, contacts_database
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 LEGACY_SCHEMA = {
     "profile": "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
@@ -43,7 +43,7 @@ JSON_FIELDS = ("groups", "tags", "relations")
 EDITABLE_FIELDS = {"name", "surname", "phone", "email", "is_favorite", *TEXT_FIELDS, *JSON_FIELDS}
 ALIASES = {"mobile_phone": "phone", "personal_email": "email"}
 TIMESTAMP = "strftime('%Y-%m-%d %H:%M:%f', 'now')"
-SCHEMA = {
+SCHEMA_V3 = {
     "profile": LEGACY_SCHEMA["profile"],
     "contacts": "CREATE TABLE contacts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
                 "surname TEXT, phone TEXT, email TEXT, "
@@ -62,6 +62,19 @@ SCHEMA = {
                            "strftime('%Y-%m-%d %H:%M:%f', OLD.updated_at, '+0.001 seconds') "
                            f"ELSE {TIMESTAMP} END WHERE id = NEW.id; END",
 }
+
+
+SCHEMA = {**SCHEMA_V3,
+          "contacts": SCHEMA_V3["contacts"].replace(
+              "UNIQUE (name, surname, phone))", "deleted_at TEXT, UNIQUE (name, surname, phone))"),
+          "audit_log": "CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                       "timestamp TEXT NOT NULL, module TEXT NOT NULL CHECK (module = 'contacts'), "
+                       "operation TEXT NOT NULL CHECK (operation IN ('DELETE', 'RESTORE')), "
+                       "record_id INTEGER NOT NULL REFERENCES contacts(id), record_snapshot TEXT NOT NULL)",
+          "audit_no_update": "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log "
+                             "BEGIN SELECT RAISE(ABORT, 'Audit history is immutable'); END",
+          "audit_no_delete": "CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log "
+                             "BEGIN SELECT RAISE(ABORT, 'Audit history is immutable'); END"}
 
 
 def _validate_profile(connection, root, schema, version):
@@ -135,6 +148,14 @@ def _profile(connection, root):
                 )
             connection.execute("DROP TABLE contacts_legacy")
             connection.execute(SCHEMA["contacts_updated_at"])
+            for key in ("audit_log", "audit_no_update", "audit_no_delete"):
+                connection.execute(SCHEMA[key])
+            connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
+        elif definition and definition[0] == SCHEMA_V3["contacts"]:
+            _validate_profile(connection, root, SCHEMA_V3, 3)
+            connection.execute("ALTER TABLE contacts ADD COLUMN deleted_at TEXT")
+            for key in ("audit_log", "audit_no_update", "audit_no_delete"):
+                connection.execute(SCHEMA[key])
             connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
         return _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
 
@@ -296,9 +317,9 @@ def _database(root):
         yield connection
 
 
-def _row(connection, contact_id):
+def _row(connection, contact_id, *, include_deleted=False):
     row = connection.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
-    if row is None:
+    if row is None or (not include_deleted and row["deleted_at"] is not None):
         raise ProfileError(f"Contact {contact_id} was not found.", "contact_not_found")
     return row
 
@@ -308,7 +329,7 @@ def _check_relations(connection, encoded, contact_id=None):
         target = relation["target_id"]
         if target == contact_id:
             raise ProfileError("A contact cannot relate to itself.", "invalid_relation")
-        if connection.execute("SELECT 1 FROM contacts WHERE id = ?", (target,)).fetchone() is None:
+        if connection.execute("SELECT 1 FROM contacts WHERE id = ? AND deleted_at IS NULL", (target,)).fetchone() is None:
             raise ProfileError(f"Relation target {target} does not exist in this profile.", "invalid_relation")
 
 
@@ -345,7 +366,7 @@ def create_contact(root, name, surname=None, phone=None, **fields):
 def list_contacts(root):
     """Vraća potpune kontakte ovog profila po redosledu upisa."""
     with _database(root) as connection:
-        return [_contact(row) for row in connection.execute("SELECT * FROM contacts ORDER BY id")]
+        return [_contact(row) for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
 def get_contact(root, contact_id):
@@ -357,7 +378,11 @@ def get_contact(root, contact_id):
             contact = _contact(_row(connection, contact_id))
             resolved = []
             for relation in contact["relations"]:
-                target = _row(connection, relation["target_id"])
+                target = connection.execute(
+                    "SELECT * FROM contacts WHERE id = ? AND deleted_at IS NULL", (relation["target_id"],)
+                ).fetchone()
+                if target is None:
+                    continue
                 target_name = " ".join(part for part in (target["name"], target["surname"]) if part)
                 resolved.append({**relation, "target_name": target_name,
                                  "display": f"{relation['type']}: {target_name} (ID: {target['id']})"})
@@ -374,7 +399,8 @@ def update_contact(root, contact_id, **fields):
         with connection:
             connection.execute("BEGIN IMMEDIATE")
             original = dict(_row(connection, contact_id))
-            _check_relations(connection, values.get("relations", original["relations"]), contact_id)
+            if "relations" in values:
+                _check_relations(connection, values["relations"], contact_id)
             _duplicate(connection, {**original, **values}, contact_id)
             changed = {field: value for field, value in values.items() if original[field] != value}
             if changed:
@@ -423,7 +449,7 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
     _limit(limit)
     with _database(root) as connection:
         matches = []
-        for row in connection.execute("SELECT * FROM contacts ORDER BY id"):
+        for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id"):
             contact = _contact(row)
             full_name = " ".join(part for part in (contact["name"], contact["surname"]) if part)
             if filtered:
@@ -464,7 +490,7 @@ def contacts_stats(root):
     with _database(root) as connection:
         groups, tags = Counter(), Counter()
         total, last_updated = 0, None
-        for row in connection.execute('SELECT "groups", tags, updated_at FROM contacts'):
+        for row in connection.execute('SELECT "groups", tags, updated_at FROM contacts WHERE deleted_at IS NULL'):
             total += 1
             groups.update(set(_stored_array(row["groups"], "groups")))
             tags.update(set(_stored_array(row["tags"], "tags")))
@@ -480,5 +506,53 @@ def recent_contacts(root, limit=10):
     _limit(limit)
     with _database(root) as connection:
         return [_contact(row) for row in connection.execute(
-            "SELECT * FROM contacts ORDER BY updated_at DESC, id DESC LIMIT ?", (limit,),
+            "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?", (limit,),
         )]
+
+
+def change_trash_state(root, contact_id, *, delete=False, expected=None):
+    """Atomski menja Trash stanje i beleži minimalni audit snimak."""
+    from datetime import datetime, timezone
+
+    _identifier(contact_id)
+    with _database(root) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = _row(connection, contact_id, include_deleted=True)
+        if delete == (row["deleted_at"] is not None):
+            raise ProfileError("Contact is already in Trash." if delete else "Contact is already active.",
+                               "already_deleted" if delete else "already_active")
+        if delete and (expected is None or dict(row) != expected):
+            raise ProfileError("Contact changed after preview; inspect it and request approval again.", "contact_changed")
+        timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        connection.execute("UPDATE contacts SET deleted_at = ? WHERE id = ?",
+                           (timestamp if delete else None, contact_id))
+        snapshot = json.dumps({"id": contact_id, "name": row["name"], "surname": row["surname"]}, ensure_ascii=False)
+        connection.execute(
+            "INSERT INTO audit_log (timestamp, module, operation, record_id, record_snapshot) VALUES (?, 'contacts', ?, ?, ?)",
+            (timestamp, "DELETE" if delete else "RESTORE", contact_id, snapshot),
+        )
+        return _contact(_row(connection, contact_id, include_deleted=True))
+
+
+def deletion_preview(root, contact_id):
+    """Vraća tačan sirovi zapis za potvrdu i kasniju proveru promene."""
+    _identifier(contact_id)
+    with _database(root) as connection:
+        row = _row(connection, contact_id, include_deleted=True)
+        if row["deleted_at"] is not None:
+            raise ProfileError("Contact is already in Trash.", "already_deleted")
+        return dict(row)
+
+
+def trash_contacts(root):
+    """Vraća samo minimalne podatke obrisanih kontakata bez isteka roka."""
+    with _database(root) as connection:
+        return [dict(row) for row in connection.execute(
+            "SELECT id, name, surname, deleted_at FROM contacts WHERE deleted_at IS NOT NULL ORDER BY id")]
+
+
+def contacts_audit(root):
+    """Čita istoriju bez menjanja ili otkrivanja nepotrebnih ličnih polja."""
+    with _database(root) as connection:
+        return [{**dict(row), "record_snapshot": json.loads(row["record_snapshot"])}
+                for row in connection.execute("SELECT * FROM audit_log ORDER BY id")]

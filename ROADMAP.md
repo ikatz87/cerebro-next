@@ -10,11 +10,12 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 | --- | --- | --- |
 | Installable Linux CLI | Wheel, offline bundle, isolated user venv/launcher | Initial CLI locally verified; hardened shell installer still needs a positive run |
 | Profile/module lifecycle | Automatic registration, exact CWD/directory selection, modules routing, catalog descriptions, retained data | Focused checks recorded; current VM acceptance pending |
-| Contacts PKM | Schema v3; expanded fields, create/list/find/get/update/stats/recent, relations, v1/v2 migrations | Focused checks/wheel smoke recorded; current VM acceptance pending |
-| Agent Skill integration | Bundled Skill, automatic seeding, path resolution, protected removal | Local checks recorded; live Hermes trial pending |
+| Contacts PKM | Schema v4; active CRUD/search, recoverable Trash, restore, atomic audit, v1/v2/v3 migrations | Focused checks/wheel smoke recorded; current VM acceptance pending |
+| Agent Skill integration | CLI-derived operational instructions, portable format 1 export/import, workspace-local untrusted guidance | Local checks recorded; live Hermes trial pending |
 
 No longer pending: search, partial updates, schema migration, module removal,
-or automatic Skill seeding. These do not imply completion of all product work.
+or CLI skill discovery. Automatic Contacts SKILL.md seeding has been retired.
+These do not imply completion of all product work.
 Module operations use the exact resolved CWD or explicit directory, including
 subdirectories. No parent, global or previous-workspace fallback is used.
 Root register/install/contacts were removed; lifecycle and Contacts use modules.
@@ -27,17 +28,14 @@ is included in this refactor.
   Contacts/Skill lifecycle, DELETE protection, and preservation checks. Obtain
   actual Hermes results before claiming agent acceptance or requesting merge.
 - Resolve installer integration failures in an environment with ordinary system
-  ownership. Latest full run: **699 passed, 9 failed**. The nine known packaging/
-  simple-install failures encounter mapped system ownership (UID 65534 at /tmp).
-  Production ancestry checks remain unchanged. Final lifecycle/workspace/inventory
-  checks passed (69), CLI/inventory checks passed (52), and routing checks passed
-  (65). Candidate scripts/source and pinned hashes match; installed launcher smoke
-  passed with installer system ownership modeled. This does not establish actual
-  shell or VM installation success. See REAL_TEST.txt for the current candidate.
+  ownership. Full-suite installer checks still encounter sandbox-mapped ownership
+  (UID 65534 at /tmp); production ancestry validation remains unchanged. New
+  Contacts behavior has focused coverage and independent local QA/Security review.
+  See current delivery evidence below and REAL_TEST.txt for actual run results.
 - Actual reverse SSH/SCP pull with source port 2222 remains unverified. The user
   observed connection refusal on port 22 (SSH exit 255); that does not prove the
   source service is stopped. Source and destination host/port roles are distinct.
-- Contact deletion, profile relocation, and automatic module repair/recovery
+- Permanent contact purge, profile relocation, and automatic module repair/recovery
   are not implemented. Engine 0.2.0 supports verified candidate/rollback
   upgrades. Interrupted module initialization is rejected without reset. Unsupported command ideas remain recorded in PRODUCT.md.
 - Before sensitive data, design stronger same-UID agent isolation, credentials,
@@ -51,7 +49,47 @@ is included in this refactor.
 - Actual VM results and explicit approval for the identified branch remain merge
   prerequisites. No external Hermes review is recorded.
 
-## Latest delivery evidence — 2026-11-11
+## Standard Python Package Installation
+
+Future evaluation only: the current custom offline installer and isolated Python
+virtual environment remain unchanged for this release. Evaluate `pipx` and
+`uv tool` as standard Python CLI distribution options in a future release.
+
+Goals:
+
+1. Support standard Python package installation.
+2. Simplify installation and dependency management.
+3. Reduce maintenance of custom installation logic.
+4. Improve compatibility with common Python development workflows.
+5. Preserve the existing offline installation option.
+6. Maintain backward compatibility with existing Cerebro installations.
+7. Ensure clean upgrades and uninstallation.
+8. Avoid conflicts between installation methods.
+
+No pipx/uv integration, installer redesign, wheel packaging change, launcher change
+or installation-directory change is included in the current implementation.
+
+## Current delivery — 2026-11-13 safe deletion and CLI skills
+
+Branch: `feat/contacts-safe-delete-skills`. Candidate:
+`dist/cerebro-contacts-safe-delete-bundle-20261113-01`; details: REAL_TEST.txt.
+Full automated suite: **765 passed, 9 failed**, all nine existing sandbox ownership
+installer blockers. Final focused checks after the last changes: **136 passed**.
+Offline hash-checked wheel installation and **40 installed CLI checks** outside
+checkout passed; three independent workspaces passed SQLite integrity checks.
+Actual disposable shell installation refused `/home` ancestry; no ownership
+safeguards were weakened. Ruff, shell syntax and whitespace checks passed. Schema v4 adds deleted_at plus minimal immutable audit history;
+Contacts keeps its established command hierarchy. CLI skill discovery does not
+depend on generated legacy files. Format 1 import customizes only supplementary
+untrusted prose; built-in command contracts and safety rules remain authoritative.
+Three-workspace isolation, rollback, exact-target confirmation, recovery and
+legacy discovery have automated coverage. QA and Security reviewed local changes;
+no Hermes or actual VM acceptance has been performed. HERMES_TEST_PLAN.md is the
+new-feature-only independent acceptance plan and has not been executed.
+Application delivery remains IMPLEMENTED while environment-blocked installation
+checks and actual VM acceptance are outstanding. No merge/push/deployment occurred.
+
+## Historical delivery evidence — 2026-11-11
 
 Candidate: `dist/cerebro-contacts-search-bundle-20261111` on branch
 `feat/contacts-find-filters`. This consolidates Contacts PKM, module lifecycle,

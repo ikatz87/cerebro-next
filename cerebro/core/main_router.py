@@ -28,6 +28,7 @@ if __package__:
     from ..modules.contacts import (
         create_contact, install_contacts, list_contacts, get_contact, find_contacts,
         update_contact, contacts_stats as get_contacts_stats, recent_contacts,
+        change_trash_state, deletion_preview, trash_contacts, contacts_audit,
     )
     from .service_manager import ServiceManager, ServiceStatus
     from .uninstall import UninstallError, build_plan, execute_plan
@@ -118,11 +119,11 @@ class JsonCommand(TyperCommand):
 DELETE_PROMPT = "Are you and your user sure for this deletion? If yes, type DELETE"
 
 
-def confirm_operation(message: str, expected: set[str], *, require_input: bool = False, **details) -> bool:
+def confirm_operation(message: str, expected: set[str], *, require_input: bool = False, nonblocking: bool = False, **details) -> bool:
     """Emit a JSON confirmation request and read the response without stripping whitespace."""
     typer.echo(json.dumps({"status": "confirmation_required", "message": message, **details}), err=True)
     try:
-        answer = sys.stdin.readline()
+        answer = confirmation_line() if nonblocking else sys.stdin.readline()
     except (EOFError, OSError):
         answer = ""
     if not answer and require_input:
@@ -470,6 +471,124 @@ def contacts_recent(
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
+
+
+trash_app = typer.Typer(help="Inspect recoverable deleted contacts; no automatic expiration.")
+skill_app = typer.Typer(help="Discover and transfer authoritative operational instructions.", invoke_without_command=True)
+
+
+def confirmation_line():
+    """Read bounded ready pipe input without waiting for a newline or an open writer."""
+    import select
+
+    if sys.stdin.isatty():
+        return sys.stdin.readline(257)
+    try:
+        descriptor = sys.stdin.fileno()
+    except (OSError, ValueError):
+        return sys.stdin.readline(257)  # In-memory input streams cannot block on a pipe writer.
+    response = bytearray()
+    while len(response) < 256:
+        if not select.select([descriptor], [], [], 0)[0]:
+            return ""
+        chunk = os.read(descriptor, 1)
+        if not chunk or chunk == b"\n":
+            return response.decode("utf-8", errors="replace") + ("\n" if chunk else "")
+        response.extend(chunk)
+    return "invalid confirmation"
+
+
+def contacts_confirmation(message, **details):
+    return confirm_operation(message, {"y", "Y", "yes", "YES"}, require_input=True,
+                             nonblocking=True, **details)
+
+
+@contacts_app.command("delete", cls=JsonCommand, help="Move one exact contact ID to recoverable Trash after explicit confirmation.")
+def contacts_delete(contact_id: Annotated[int, typer.Argument(min=1, help="Exact contact ID; names are not accepted.")]):
+    try:
+        root = resolve_workspace()
+        preview = deletion_preview(root, contact_id)
+        if not contacts_confirmation("Move this contact to Trash? [y/N]", action="Move to Trash",
+                                     contact={key: preview[key] for key in ("id", "name", "surname", "phone")}):
+            typer.echo(json.dumps({"status": "cancelled", "operation": "delete"}))
+            return
+        contact = change_trash_state(root, contact_id, delete=True, expected=preview)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "operation": "delete", "contact": contact}, ensure_ascii=False))
+
+
+@contacts_app.command("restore", cls=JsonCommand, help="Restore a deleted contact with its original ID and relationships.")
+def contacts_restore(contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID from trash list.")]):
+    try:
+        contact = change_trash_state(resolve_workspace(), contact_id)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "operation": "restore", "contact": contact}, ensure_ascii=False))
+
+
+@trash_app.command("list", cls=JsonCommand)
+def contacts_trash_list():
+    """List deleted contacts in the current workspace only."""
+    try:
+        contacts = trash_contacts(resolve_workspace())
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
+
+
+@contacts_app.command("audit", cls=JsonCommand)
+def contacts_audit_list():
+    """Read successful DELETE/RESTORE events; history cannot be edited through Contacts."""
+    try:
+        events = contacts_audit(resolve_workspace())
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "events": events}, ensure_ascii=False))
+
+
+@skill_app.callback()
+def contacts_skill(ctx: typer.Context):
+    """Read the operational skill before working with Contacts."""
+    if ctx.invoked_subcommand is not None:
+        return
+    from cerebro.modules.contacts_skill import skill_document
+
+    try:
+        skill = skill_document(resolve_workspace(), contacts_app)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "skill": skill}, ensure_ascii=False))
+
+
+@skill_app.command("export", cls=JsonCommand)
+def contacts_skill_export(file_path: Annotated[Path, typer.Argument(help="New JSON destination; existing files are never overwritten.")]):
+    """Export portable instructions without contact or workspace data."""
+    from cerebro.modules.contacts_skill import export_skill
+
+    try:
+        export_skill(resolve_workspace(), contacts_app, file_path)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", "operation": "skill_export"}))
+
+
+@skill_app.command("import", cls=JsonCommand)
+def contacts_skill_import(file_path: Annotated[Path, typer.Argument(help="Compatible Contacts skill JSON file.")]):
+    """Import untrusted supplementary guidance; immutable safety rules remain authoritative."""
+    from cerebro.modules.contacts_skill import import_skill
+
+    try:
+        changed = import_skill(resolve_workspace(), contacts_app, file_path,
+                               lambda guidance: contacts_confirmation("Replace workspace skill customization? [y/N]",
+                                                                       guidance=guidance))
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success" if changed else "cancelled", "operation": "skill_import"}))
+
+
+contacts_app.add_typer(trash_app, name="trash")
+contacts_app.add_typer(skill_app, name="skill")
 
 
 modules_app.add_typer(contacts_app, name="contacts")
