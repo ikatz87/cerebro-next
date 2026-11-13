@@ -269,11 +269,11 @@ def test_module_uninstall_and_global_inventory_absence(releases, lifecycle, tmp_
     home_entries = set(home.iterdir())
     roots = _profiles(tmp_path, invoke)
     other_before = _snapshots(roots[1])
-    database_before = (roots[0] / ".cerebro/contacts.sqlite3").read_bytes()
+    database_before = (roots[0] / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     assert json.loads(invoke("modules", "uninstall", "contacts", "--dry-run", cwd=roots[0]).stdout)["status"] == "preview"
     assert json.loads(invoke("modules", "uninstall", "contacts", cwd=roots[0], answer="DELETE\n").stdout)["status"] == "success"
     assert _snapshots(roots[1]) == other_before
-    assert (roots[0] / ".cerebro/contacts.sqlite3").read_bytes() == database_before
+    assert (roots[0] / ".cerebro/contacts/contacts.sqlite3").read_bytes() == database_before
     assert invoke("modules", "contacts", "list", cwd=roots[0], check=False).returncode == 1
     assert len(json.loads(invoke("modules", "contacts", "list", cwd=roots[1]).stdout)["contacts"]) == 1
     assert set(home.iterdir()) == home_entries, "Module operations created shared profile metadata"

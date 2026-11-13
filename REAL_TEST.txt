@@ -1,50 +1,53 @@
-Current VM acceptance: Contacts safe delete and CLI skills — 2026-11-13
+Current VM acceptance: Contacts architecture and data transfer — 2026-11-13
 
-Candidate (locally built/verified; actual shell installation and VM acceptance pending):
-/home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-safe-delete-bundle-20261113-01
+Completion: IMPLEMENTED; local feature checks/reviews passed. Positive shell/VM
+and Hermes acceptance remain unavailable/unexecuted, not certified by wheel tests.
 
-Source branch: feat/contacts-safe-delete-skills; see Git log for implementation commit.
-Application version remains 0.2.0. Application wheel SHA-256:
-98319aadddd2539c08839bc4c70712871d9ae44f04f1dde9a9b4a9b5316c0c0a
+Current candidate:
+/home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-architecture-bundle-20261113-01
+Source branch: feat/contacts-safe-delete-skills (see latest implementation commit).
+Engine version: 0.2.0. Application wheel SHA-256:
+10cd94ded998449266cab94d4218bcb15e98ad460e9810d175d58da03d06db53
 
-Local verification:
-- Full automated suite: 765 passed, 9 failed (139.46 seconds).
-  All nine failures are existing packaging/simple-install integration checks
-  rejected by sandbox ancestry ownership (UID 65534 at /tmp). Installer validation
-  was not changed or bypassed. No new feature failure remains unresolved.
-- After final legacy-routing, guidance/error-doc and rollback test changes:
-  final focused Contacts/skills/module/workspace suite: 136 passed (10.83 seconds).
-  This includes the final tests added after the full-suite collection.
-- Full Ruff, shell syntax and Git whitespace checks passed.
-- Independent local QA: 108 focused checks passed at review time; legacy Skill
-  availability defect fixed. Security: 41 checks passed at review time; partial
-  pipe blocking fixed and an unnecessary unsafe upgrade path removed. No remaining
-  confirmed HIGH/CRITICAL finding in reviewed scope. Imported prose remains
-  untrusted; text filtering cannot establish semantic safety.
-- Bundle: 15 package source files and four delivery scripts match the source;
-  every pinned wheel hash verified. Offline hash-checked wheel installation in a
-  disposable venv and 40 installed CLI checks outside checkout passed, including
-  three-workspace SQLite integrity, soft delete/restore/audit and skill transfer.
-- Actual disposable shell installation was attempted and refused destination
-  ancestry at /home. No installation validation was weakened. Wheel installation
-  does not certify shell installation. Actual VM/Hermes acceptance is unexecuted.
-- Prior candidate archived without overwrite:
-  dist/history/cerebro-contacts-list-bundle-20261113-01
-- bash copy_to_vm.sh --print selects the new sole top-level candidate.
-  No SSH/SCP, merge, push, publication or deployment was executed.
+Local checks:
+- Final full suite: 789 tests executed; 780 passed, 9 failed, 0 skipped
+  (183.87 seconds). All nine failures are existing packaging/simple-install
+  integration tests rejected by sandbox ancestry ownership at /tmp. No feature
+  failures remain. Installer restrictions were not changed or bypassed.
+- After adding two final regression cases, architecture module: 13 passed.
+  Current collection: 791 unique test cases; the two added tests passed, so all
+  782 non-environment-blocked cases have passed. No skipped tests.
+- Independent QA: 306 focused tests passed; direct/legacy explicit-directory
+  routing also checked manually. Independent Security: 62 focused tests passed;
+  confirmed rollback data-loss, interrupted migration, CSV empty-text and
+  inventory no-follow findings fixed. No remaining confirmed HIGH/CRITICAL
+  finding in reviewed scope. Neither review is Hermes or VM acceptance.
+- Ruff, shell syntax and git diff --check passed.
+- Offline bundle built from current source and local pinned wheels. Seventeen
+  package source/assets and four delivery scripts match source; every wheel hash
+  matches requirements.txt. Offline hash-checked wheel installation and 56 actual
+  installed CLI checks outside checkout passed; three workspace databases passed
+  SQLite integrity_check/foreign_key_check.
+- Actual disposable shell installer attempted: exit 1, unsafe ownership at /home.
+  This sandbox limitation remains; a positive actual shell run is not claimed.
+- Previous candidate preserved at:
+  dist/history/cerebro-contacts-safe-delete-bundle-20261113-01
+- bash copy_to_vm.sh --print selects the new sole current candidate.
+  No SSH/SCP, VM overwrite, merge, push, publication or deployment executed.
 
-VM destination remains:
+VM destination:
 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
 
-1. On the development computer, inspect the selected new candidate:
+1. On the development computer:
 ./copy_to_vm.sh --print
-# User transfer (not executed during local preparation):
+# Transfer is user-run, not performed by local verification:
 ./copy_to_vm.sh
-# Existing VM destinations cause refusal; never delete/overwrite them automatically.
+# Existing destination causes refusal; never automatically delete/overwrite it.
 
-2. On the VM, use an explicitly authorized clean disposable installation/user.
-Stop if either installation destination already exists. Same-version installation
-is idempotent and does not update existing code; do not reuse an old 0.2.0 install.
+2. On the VM use an authorized clean disposable installation/user. Stop if the
+installation prefix or launcher already exists. Version 0.2.0 same-version
+installation is idempotent and does not update an older 0.2.0 runtime. Do not reuse
+an old runtime for this candidate. For default installation on a clean test user:
 cd /home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
 ls -ld "$HOME/.local/share/cerebro" "$HOME/.local/bin/cerebro"
 # Only if both are absent:
@@ -52,14 +55,14 @@ bash install.sh
 "$HOME/.local/bin/cerebro" --version
 "$HOME/.local/bin/cerebro" --help
 
-3. New-feature-only Hermes acceptance plan:
-/home/ilija/codex/projects/codex-cli/HERMES_TEST_PLAN.md
-The plan is repository documentation, not a bundled application asset. Supply
-that document to Hermes separately. It contains exact commands, isolated setup,
-positive/negative cases and the PASS/FAIL/SKIPPED checklist. It was created and
-statically reviewed, not executed. Use only fresh synthetic workspaces. Never
-modify real user contacts, Hermes configuration or personal profile data.
+3. Supply HERMES_TEST_PLAN.md from this repository separately to Hermes (it is
+not a bundled application asset). It contains isolated setup, exact current
+commands, expected results, negative cases, PASS/FAIL/SKIPPED and bug reporting.
+It covers public/legacy routing, workspace discovery, editable Markdown,
+CSV/JSON contact data, existing deletion/restore/audit and synthetic migration.
+Projects/Shopping scenarios are future plans, not executable acceptance today.
 
-Outstanding: positive actual shell installation on ordinary Linux ownership,
-actual VM acceptance, and independent Hermes execution/results. These are not
-established by local wheel checks. Merge/push/deployment require separate approval.
+Outstanding: positive shell installation with ordinary Linux ownership, actual
+VM acceptance and Hermes execution/results. Do not claim Contacts stable before
+these acceptance results. Approval remains required for merge/push/deployment;
+no production action is part of local candidate preparation.

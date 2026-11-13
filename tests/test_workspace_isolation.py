@@ -29,18 +29,18 @@ def workspaces(tmp_path, monkeypatch):
     return roots
 
 
-def test_nested_commands_use_exact_cwd_without_parent_fallback(workspaces, monkeypatch):
+def test_nested_commands_discover_nearest_workspace_without_sibling_access(workspaces, monkeypatch):
     first, second = workspaces
     before = [snapshot(root) for root in workspaces]
     nested = first / "documents" / "notes"
     nested.mkdir(parents=True, mode=0o700)
     monkeypatch.chdir(nested)
     result = CliRunner().invoke(app, ["modules", "contacts", "list"])
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stderr)["code"] == "profile_not_registered"
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["contacts"] == [{"id": 1, "name": "Synthetic0"}]
     listed = CliRunner().invoke(app, ["modules", "list", "--json"])
-    assert json.loads(listed.stdout)["modules"][0]["status"] == "available"
-    assert str(first) not in listed.output and str(second) not in listed.output
+    assert json.loads(listed.stdout)["modules"][0]["status"] == "installed"
+    assert str(second) not in listed.output
     assert [snapshot(root) for root in workspaces] == before
 
 

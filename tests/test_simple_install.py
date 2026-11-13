@@ -47,7 +47,7 @@ def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
             capture_output=True, text=True, timeout=30,
         )
         assert check.returncode == 0, check.stderr
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     original = database.read_bytes()
     repeated = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=30)
     assert repeated.returncode == 0

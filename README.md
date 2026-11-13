@@ -70,15 +70,17 @@ Use a NEW disposable workspace within trusted, non-writable-by-others ancestors:
 mkdir -m 700 /path/to/new-test-workspace
 cd /path/to/new-test-workspace
 cerebro modules install contacts
-cerebro modules contacts create -n Marija -s Pavlovic --phone '+381601234567'
-cerebro modules contacts list
+cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
+cerebro contacts list
 ```
 
-The workspace is the exact resolved CWD (`Path.cwd().resolve()`), never HOME,
-Engine/source location, a parent registration, or a previously used workspace.
-Choose another target with `cerebro modules install contacts -d /absolute/path`
-(or `--directory`). Paths must resolve to existing directories with safe ownership
-and permissions; no directory is guessed or silently created.
+The CLI searches upward from CWD for the nearest `.cerebro` workspace boundary.
+It never searches siblings, HOME or a previous profile; invalid nearest metadata
+fails without falling back to a parent. Explicit `--directory`/`-d` selects that
+exact directory, without ancestor discovery. For example:
+`cerebro modules install contacts -d /absolute/path` or
+`cerebro contacts -d /absolute/path list`. Direct and legacy group syntax support
+this selection. Paths must already exist and have safe ownership/permissions.
 
 On first installation Cerebro displays the module and selected workspace and asks
 whether to register and install. `y`/`Y`/`yes`/`YES` confirms, `n`/`N`/`no`/`NO`
@@ -92,7 +94,7 @@ workspaces need no further registration prompt; repeated installation validates
 and preserves data. Failed first installations roll back newly created managed
 files and registration while preserving pre-existing data. Ctrl-C is handled;
 power loss/SIGKILL may require inspection/retry. Existing registered workspaces
-and Contacts databases retain their layout and identity. Invalid/copied/moved
+and Contacts databases retain their identity; explicit reinstallation migrates legacy storage safely. Invalid/copied/moved
 registrations fail without fallback. See PRODUCT.md for same-UID isolation limits.
 
 ## Command reference
@@ -102,46 +104,46 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `modules install contacts [-d PATH] [--yes]` | Register if needed; install module and database; discover instructions via CLI |
 | `modules list [--json] [-d PATH]` | Discover catalog descriptions and local status, even without registration |
 | `modules info contacts [-d PATH]` | Show module details and local status |
-| `modules contacts create --name NAME [options]` | Create a contact |
-| `modules contacts list [short\|standard\|full]` | List contacts as JSON; default `short` |
-| `modules contacts find QUERY [--limit N]` | Substring/fuzzy search; default limit 50 |
-| `modules contacts get ID` | Complete record and resolved relations |
-| `modules contacts update ID [options]` | Partial update |
-| `modules contacts stats` | Totals, groups/tags, last update |
-| `modules contacts recent [--limit N]` | Recent activity; default limit 10 |
-| `modules contacts delete ID` | Confirm exact target, move to recoverable Trash |
-| `modules contacts trash list` | Deleted IDs, names and UTC deletion timestamps |
-| `modules contacts restore ID` | Restore original record and relationships |
-| `modules contacts audit` | Read successful DELETE/RESTORE history |
-| `modules contacts skill` | JSON operational instructions and live command contracts |
-| `modules contacts skill export FILE` | Export instructions to a new portable JSON file |
-| `modules contacts skill import FILE` | Validate/import workspace-local supplementary guidance |
+| `contacts create --name NAME [options]` | Create a contact |
+| `contacts list [short\|standard\|full]` | List contacts as JSON; default `short` |
+| `contacts find QUERY [--limit N]` | Substring/fuzzy search; default limit 50 |
+| `contacts get ID` | Complete record and resolved relations |
+| `contacts update ID [options]` | Partial update |
+| `contacts stats` | Totals, groups/tags, last update |
+| `contacts recent [--limit N]` | Recent activity; default limit 10 |
+| `contacts delete ID` | Confirm exact target, move to recoverable Trash |
+| `contacts trash list` | Deleted IDs, names and UTC deletion timestamps |
+| `contacts restore ID` | Restore original record and relationships |
+| `contacts audit` | Read successful DELETE/RESTORE history |
+| `contacts skill` | Print the editable workspace-local Markdown instructions |
+| `contacts export FILE` | Export active contact data to new CSV/JSON |
+| `contacts import FILE` | Atomically import validated CSV/JSON contacts |
 | `modules uninstall contacts [-d PATH] [--dry-run]` | Remove managed module files; preserve data and CLI skill customization |
 | `uninstall [--dry-run]` | Remove the running Cerebro CLI installation |
 | `service start/stop/enable/disable/status/uninstall` | Legacy service operations |
 | `ps` | Legacy engine status shortcut |
 
-Use `cerebro COMMAND --help` for details. Contacts commands are exposed under
-`modules` only when installed/available in the selected workspace, including
-compatible legacy databases. Select a workspace for Contacts with
-`cerebro modules -d /absolute/path contacts list`.
-Old root `register`, `install`, and `contacts` commands were removed; root
-`uninstall` accepts no module argument and remains application-only.
-Operation results use JSON on stdout and errors use JSON on stderr with nonzero
-exit. Help, discovery (`modules list`/`info`), and the registration menu are readable
-text; `modules list --json` provides full machine-readable inventory details.
-Removal confirmations remain JSON events on stderr. Contact command argument/domain
-errors use JSON and exit 1; group routing/usage errors use Click text and exit 2.
+Use `cerebro COMMAND --help` for syntax and `cerebro contacts skill` for agent
+workflows. Management stays under `modules`; public usage is `cerebro contacts`.
+`cerebro modules contacts ...` remains a compatibility alias using the same
+implementation. Known uninstalled modules return `module_not_installed` with
+installation/discovery guidance; unknown root commands return `unknown_command`.
+Nothing is installed by invoking a data command. Root help lists installed usable
+modules; `modules list` shows the bundled catalog. No future modules are advertised.
+
+Operation results use JSON stdout, errors JSON stderr and exit 1. Group usage
+errors may use Click text and exit 2. Help and cancelled operations exit 0. Skill
+prints Markdown. Discovery is readable text; `modules list --json` returns inventory.
 
 ### Contacts options and examples
 
 List output has three detail levels, all using `{"status":"success","contacts":[...]}`:
 
-- `cerebro modules contacts list` or `list short`: ID, name, surname and relations.
-- `cerebro modules contacts list standard`: also middle name, nickname, phone numbers,
+- `cerebro contacts list` or `list short`: ID, name, surname and relations.
+- `cerebro contacts list standard`: also middle name, nickname, phone numbers,
   email addresses, company, position, favorite status, groups and tags. Uses canonical
   `phone` and `email` keys without duplicate `mobile_phone`/`personal_email` aliases.
-- `cerebro modules contacts list full`: every existing field, including aliases,
+- `cerebro contacts list full`: every existing field, including aliases,
   notes, timestamps and metadata.
 
 All levels omit null fields and empty arrays/objects. IDs, boolean `false` and
@@ -150,7 +152,7 @@ numeric `0` remain present when selected. Relations retain structured
 listing does not modify stored records. Empty databases return `contacts: []`.
 Only `short`, `standard` and `full` are accepted (case-sensitive); other values,
 including numbers, return JSON validation errors on stderr and a nonzero exit.
-Use `cerebro modules contacts list --help` for details.
+Use `cerebro contacts list --help` for details.
 
 Only `--name`/`-n` is required. Optional surname is `--surname`/`-s`.
 Phone aliases: `--mobile-phone`, `--phone`, `-p`; email aliases:
@@ -172,7 +174,7 @@ Update uses `--favorite`/`--no-favorite` and repeated `--clear-field FIELD` to c
 optional values. Updates preserve omitted fields; arrays replace full lists.
 See PRODUCT.md for schema v3, migration, validation, and query semantics.
 
-`modules contacts find QUERY` retains fuzzy searching across names, personal email, and
+`contacts find QUERY` retains fuzzy searching across names, personal email, and
 tags. Explicit filters use literal, Unicode case-insensitive substrings:
 `--name`/`-n` (first name or surname), `--first-name`, `--surname`, `--email`
 (personal email), `--company`, `--city`/`-c`, `--country`, and `--tag`/`-t`.
@@ -185,31 +187,31 @@ first-name/surname filter. `--group` and `--tag` accept plain text, not JSON.
 
 ```bash
 # Synthetic examples assume an empty database; use actual returned IDs.
-cerebro modules contacts create -n 'Ilija Pavlovic' --groups '["Family"]'
-cerebro modules contacts create -n Marija --email marija@example.test \
+cerebro contacts create -n 'Ilija Pavlovic' --groups '["Family"]'
+cerebro contacts create -n Marija --email marija@example.test \
   --tags '["VIP","Client"]' --groups '["Work","Family"]' \
   --relations '[{"type":"spouse","target_id":1}]'
-cerebro modules contacts find Mari
-cerebro modules contacts find --first-name Marija --group Work --no-favorite
-cerebro modules contacts find Marija --tag VIP
-cerebro modules contacts get 2
-cerebro modules contacts update 2 --notes 'Met at the conference' --tags '["VIP"]'
-cerebro modules contacts update 2 --clear-field notes
-cerebro modules contacts stats
-cerebro modules contacts recent --limit 5
+cerebro contacts find Mari
+cerebro contacts find --first-name Marija --group Work --no-favorite
+cerebro contacts find Marija --tag VIP
+cerebro contacts get 2
+cerebro contacts update 2 --notes 'Met at the conference' --tags '["VIP"]'
+cerebro contacts update 2 --clear-field notes
+cerebro contacts stats
+cerebro contacts recent --limit 5
 ```
 
 ### Recoverable deletion and audit
 
 ```bash
-cerebro modules contacts find --name Ana
-cerebro modules contacts get 15
+cerebro contacts find --name Ana
+cerebro contacts get 15
 # Resolve ambiguous matches and obtain explicit user approval for the displayed ID first.
-cerebro modules contacts delete 15
+cerebro contacts delete 15
 # JSON target preview on stderr: ID, name, surname, phone; answer y to move to Trash.
-cerebro modules contacts trash list
-cerebro modules contacts restore 15
-cerebro modules contacts audit
+cerebro contacts trash list
+cerebro contacts restore 15
+cerebro contacts audit
 ```
 
 Delete accepts one positive integer ID, never a name. The default confirmation
@@ -237,62 +239,71 @@ and delete triggers reject history edits. No standard Contacts purge command exi
 CLI safeguards and triggers are application protections: an agent sharing the
 user's Linux UID may directly access database files and can bypass them.
 
-### CLI-first skill discovery and portable guidance
+### Editable module skills and storage
 
 ```bash
-cerebro modules contacts skill
-cerebro modules contacts --help
-cerebro modules contacts skill export ./contacts-skill.json
-cerebro modules contacts skill import ./contacts-skill.json
+cerebro contacts --help
+cerebro contacts skill
+# Edit the regular UTF-8 file using your preferred editor:
+# .cerebro/contacts/skills/skill.md
 ```
 
-Help describes syntax. Skill returns deterministic JSON with module purpose,
-commands/required and optional parameters derived from the installed CLI registry,
-workflows, examples, output/error handling and mandatory safety rules. Discovery
-reads no Contacts records and performs no database migration or workspace write.
-Use this bootstrap in an existing agent configuration if desired:
-“When working with contacts, run `cerebro modules contacts skill` first and follow
-its instructions.” Cerebro never edits Hermes configuration automatically.
+Help describes executable syntax; skill explains agent workflows. Installation
+copies the packaged `catalog/contacts/skillInit.md` only when the local Markdown
+is absent. Every skill call reads fresh contents and touches no SQLite database.
+Reinstallation and module removal preserve customized Markdown. Missing skills
+are not regenerated by reads; restore the file or explicitly reinstall. There
+are no skill import/export/edit commands. Markdown cannot grant permissions or
+override application validation, confirmation or audit safeguards. Cerebro does
+not configure Hermes or depend on it.
 
-Export format 1 contains module/version, command references, mandatory safety rules
-and instructions; it contains no records, database content, workspace IDs or private
-profile data. Destinations must be new regular files: existing files are always
-refused, so choose a new name. Paths reject `..`, symlink components and special
-files. Input is bounded to 64 KiB and duplicate JSON keys are rejected.
+Persistent data belongs to `.cerebro/contacts/contacts.sqlite3`; registration stays
+in `.cerebro/profile.json`. Code snapshots/receipts remain under
+`.cerebro/modules/contacts/` and are never executed. On explicit reinstall, a
+validated old `.cerebro/contacts.sqlite3` moves atomically under the workspace lock.
+Known schemas migrate transactionally; IDs, relations, Trash, audit and profile
+identity survive. Before reinstall, legacy databases remain usable in place.
+If both database paths exist, stop and resolve manually; neither is selected or
+overwritten. Same-UID hostile filesystem races remain outside the guarantee.
 
-To customize a compatible export, edit **only** `instructions.guidance`, a list of
-up to 20 nonempty prose entries (maximum 1,000 characters each). These may add
-explanations, usage hints or non-security workflow descriptions. All other fields
-must match the installed module/version/command contract; changing permissions,
-safety, built-in workflows or importing contact records is rejected. Policy and
-execution language is conservatively filtered. This filter does not establish
-semantic safety: `guidance_notice` explicitly identifies the text as untrusted,
-and all conflicting advice must be ignored. Imported text is never executed.
-Custom code/commands and security-sensitive workflow overrides are unsupported.
+Existing legacy `skills/cerebro-contacts/SKILL.md` (or a receipt's workspace-local
+HERMES_SKILLS_DIR location) is copied into the new Markdown only when absent;
+the source stays intact. Legacy `.cerebro/contacts-skill.json` is preserved and
+included as historical customization for manual review, not executed or silently
+discarded. Legacy receipts/path validation remain compatible. Reinstall preserves the validated inert snapshot and its hash; current packaged
+code runs the module. Modified snapshots remain protected.
 
-Validated customizations are stored atomically in the current workspace's
-`.cerebro/contacts-skill.json` (private file). First import creates it; replacing an
-existing file previews the new guidance and requires y/yes, default No. EOF fails;
-invalid files never replace the previous definition. Failed writes preserve the
-previous file. Transfer between installations requires an identical compatible
-version and command contract. No global registry or additional database exists.
+### Contact data import and export
 
-### Module artifacts and legacy Skill paths
+```bash
+cerebro contacts export ./contacts.json
+cerebro contacts export ./contacts.csv
+cerebro contacts import ./contacts.json
+```
 
-Installation creates `.cerebro/modules/contacts/module.py`, `module.json` and
-`.cerebro/contacts.sqlite3`. New receipts use `skill_mode=cli`; legacy skill path
-and hash metadata remain for receipt compatibility but are not instruction sources.
-No new `skills/cerebro-contacts/SKILL.md` is generated or required. Existing files
-remain untouched during installation/transition, including modified user files.
-Use CLI instructions as authoritative; older exported module Skills may be stale.
-Only bundled modules run; workspace snapshots and imported guidance are never code.
+Both formats use UTF-8; CSV includes a BOM for spreadsheets, a header, and JSON
+arrays for groups/tags/relations. Empty optional cells mean null; favorite values
+are true/false. Formula-like text and empty strings are JSON-string escaped with
+column names in `_json_cells`, preserving values through Cerebro CSV round trips.
+JSON format 1 is `{"format_version":1,"contacts":[{"id":1,"name":"Ana"}]}`.
+Each record accepts the existing editable contact fields and an optional source
+ID. It excludes workspace identity, audit, deletion state and timestamps; these
+are local history, not portable contact data. All editable optional fields,
+multiple phone/email fields, Unicode and internal relationships round trip.
 
-Operations use the exact CWD or explicit directory, with no parent/sibling/profile
-fallback. Every workspace has independent contacts, Trash, audit and imported
-guidance. Registration/profile IDs stay unchanged. The legacy skills path still
-validates `HERMES_SKILLS_DIR` within the selected workspace, rejecting external,
-linked or traversal paths. Original legacy receipts retain bounded removal rules;
-CLI-mode receipts preserve existing legacy Skill files during removal as well.
+Only active contacts are exported. Relationships to excluded/deleted targets are
+omitted and counted as `omitted_relations`. Import assigns new IDs and returns
+`id_map`; relation targets must be IDs inside the imported file, never IDs guessed
+from the destination. Validation and insertion use one transaction. Exact
+name/surname/phone duplicates, including Trash, reject the entire batch. Matching
+names never merge; phone-less records have no reliable identity, so repeated
+imports can create separate records. Obtain user intent before reimporting.
+
+Limits: 10 MiB and 10,000 records per transfer. Duplicate JSON keys, unknown
+fields, malformed CSV, invalid phones/arrays/relations and unsupported extensions
+fail without partial imports. Existing export destinations are never overwritten;
+publication is atomic. Traversal, symlink components and special files are rejected.
+XLSX and Markdown exports remain future options.
 
 ### Removal
 

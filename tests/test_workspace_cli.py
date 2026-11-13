@@ -56,7 +56,7 @@ def test_select_different_directory_then_confirm(workspace, tmp_path, answer):
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["root"] == str(selected)
     assert list(workspace.iterdir()) == []
-    assert (selected / ".cerebro/contacts.sqlite3").is_file()
+    assert (selected / ".cerebro/contacts/contacts.sqlite3").is_file()
 
 
 @pytest.mark.parametrize("option", ["-d", "--directory"])
@@ -90,7 +90,7 @@ def test_registered_install_uninstall_and_reinstall_preserve_data(workspace):
     assert runner.invoke(app, ["modules", "install", "contacts", "-y"]).exit_code == 0
     original_profile = (workspace / ".cerebro/profile.json").read_bytes()
     contact = contacts.create_contact(workspace, "Synthetic", notes="Keep me")
-    before = (workspace / ".cerebro/contacts.sqlite3").read_bytes()
+    before = (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     repeated = runner.invoke(app, ["modules", "install", "contacts"])
     assert repeated.exit_code == 0 and repeated.stderr == ""
     assert json.loads(repeated.stdout)["installation"] == "already_installed"
@@ -99,7 +99,7 @@ def test_registered_install_uninstall_and_reinstall_preserve_data(workspace):
     assert '"code": "confirmation_required"' in missing_confirmation.stderr
     removed = runner.invoke(app, ["modules", "uninstall", "contacts"], input="DELETE\n")
     assert removed.exit_code == 0, removed.output
-    assert (workspace / ".cerebro/contacts.sqlite3").read_bytes() == before
+    assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_profile
     assert runner.invoke(app, ["modules", "contacts", "list"]).exit_code == 1
     assert "contacts" not in CliRunner().invoke(app, ["modules", "--help"]).stdout.split("Commands")[1]
@@ -171,7 +171,7 @@ def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace, monke
     skill.parent.parent.chmod(0o755)  # Safe existing skill parents need not be private.
     skill.write_text("Unmanaged skill")
     skill.chmod(0o600)
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
     def fail_install(root):
         raise profiles.ProfileError("Synthetic database installation failure", "database_error")

@@ -44,7 +44,7 @@ def workspace(tmp_path):
 
 
 def database(root):
-    return root / ".cerebro/contacts.sqlite3"
+    return root / ".cerebro/contacts/contacts.sqlite3"
 
 
 def test_only_name_is_required_and_storage_has_no_duplicate_email_phone_columns(workspace):
@@ -234,6 +234,7 @@ def prepare_v2_database(root, tags):
     """Pravi zamrznutu prethodnu šemu nezavisno od produkcionih konstanti."""
     root.mkdir(mode=0o700)
     register_profile(root)
+    database(root).parent.mkdir(mode=0o700)
     values = {field: f"legacy {field}" for field in LEGACY_TEXT_FIELDS}
     values.update(tags=tags, social_profiles='{"legacy":"https://example.test"}')
     with sqlite3.connect(database(root)) as connection:

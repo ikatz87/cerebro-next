@@ -38,7 +38,7 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
     original = c.update_contact(workspace, original["id"],
                                 relations=[{"type": "colleague", "target_id": related["id"]}])
     deleted = delete(workspace, original["id"])
-    with sqlite3.connect(workspace / ".cerebro/contacts.sqlite3") as connection:
+    with sqlite3.connect(workspace / ".cerebro/contacts/contacts.sqlite3") as connection:
         raw = connection.execute("SELECT id, notes, relations, deleted_at FROM contacts WHERE id = ?",
                                  (original["id"],)).fetchone()
         assert raw == (original["id"], "private", json.dumps(original["relations"]), deleted["deleted_at"])
@@ -70,7 +70,7 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
     assert all(row["record_id"] == original["id"] for row in events)
     assert all(row["module"] == "contacts" and row["timestamp"].endswith("Z") for row in events)
     assert "private" not in json.dumps(events) and "123" not in json.dumps(events)
-    with sqlite3.connect(workspace / ".cerebro/contacts.sqlite3") as connection:
+    with sqlite3.connect(workspace / ".cerebro/contacts/contacts.sqlite3") as connection:
         assert connection.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 2
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -82,13 +82,13 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
 @pytest.mark.parametrize("answer", ["n\n", "\n", "yes please\n", " y\n", "DELETE\n"])
 def test_cancel_or_invalid_confirmation_never_modifies_data(workspace, answer):
     contact = c.create_contact(workspace, "Exact", phone="123")
-    before = (workspace / ".cerebro/contacts.sqlite3").read_bytes()
+    before = (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     result = invoke("delete", str(contact["id"]), input=answer)
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["status"] == "cancelled"
     preview = json.loads(result.stderr)
     assert preview["contact"] == {"id": contact["id"], "name": "Exact", "surname": None, "phone": "123"}
-    assert (workspace / ".cerebro/contacts.sqlite3").read_bytes() == before
+    assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
 
 
 def test_eof_repeated_operations_nonexistent_and_cli_restore(workspace):
@@ -133,7 +133,7 @@ def test_audit_failure_rolls_back_mutation(workspace, monkeypatch, restoring):
     c.create_contact(workspace, "Atomic")
     if restoring:
         delete(workspace, 1)
-    path = workspace / ".cerebro/contacts.sqlite3"
+    path = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = path.read_bytes()
     import cerebro.core.profiles as profiles
     original = profiles.sqlite3.connect
@@ -157,10 +157,10 @@ def test_audit_failure_rolls_back_mutation(workspace, monkeypatch, restoring):
 def test_uninstall_reinstall_keeps_trash_audit_and_ids(workspace):
     c.create_contact(workspace, "Retained")
     delete(workspace, 1)
-    before = (workspace / ".cerebro/contacts.sqlite3").read_bytes()
+    before = (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     execute_module_plan(workspace, "contacts", build_module_plan(workspace, "contacts"))
     install_module(workspace, "contacts")
-    assert (workspace / ".cerebro/contacts.sqlite3").read_bytes() == before
+    assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert c.trash_contacts(workspace)[0]["id"] == 1
     assert len(c.contacts_audit(workspace)) == 1
     assert c.change_trash_state(workspace, 1)["id"] == 1
@@ -168,12 +168,13 @@ def test_uninstall_reinstall_keeps_trash_audit_and_ids(workspace):
 
 @pytest.mark.parametrize("fail_validation", [False, True])
 def test_v3_migration_preserves_ids_profile_and_relationships(workspace, monkeypatch, fail_validation):
-    path = workspace / ".cerebro/contacts.sqlite3"
+    path = workspace / ".cerebro/contacts/contacts.sqlite3"
     # Use a separately created exact historical schema, never production data.
     legacy = workspace.parent / "legacy"
     legacy.mkdir(mode=0o700)
     register_profile(legacy)
-    path = legacy / ".cerebro/contacts.sqlite3"
+    path = legacy / ".cerebro/contacts/contacts.sqlite3"
+    path.parent.mkdir(mode=0o700)
     with sqlite3.connect(path) as connection:
         for statement in c.SCHEMA_V3.values():
             connection.execute(statement)

@@ -116,7 +116,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     ]
     assert not marker.exists(), "Module commands executed a legacy Skill"
 
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     saved_database = database.read_bytes()
     for arguments, answer in ((["--dry-run"], None), ([], "n\n")):
         preview = subprocess.run(

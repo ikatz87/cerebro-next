@@ -24,7 +24,7 @@ def workspace(tmp_path):
 
 
 def database(root):
-    return root / ".cerebro" / "contacts.sqlite3"
+    return root / ".cerebro" / "contacts" / "contacts.sqlite3"
 
 
 def test_declined_installation_creates_nothing(workspace, monkeypatch):
@@ -248,7 +248,7 @@ def test_unsupported_schema_version_fails_without_repair(workspace):
         assert connection.execute("SELECT schema_version FROM profile").fetchone()[0] == 999
 
 
-@pytest.mark.parametrize("relative", [".", ".cerebro", ".cerebro/contacts.sqlite3"])
+@pytest.mark.parametrize("relative", [".", ".cerebro", ".cerebro/contacts/contacts.sqlite3"])
 def test_group_writable_profile_resources_are_rejected(workspace, relative):
     register_profile(workspace)
     install_contacts(workspace)
@@ -343,6 +343,7 @@ def decoded_stored_contact(row):
 def legacy_database(root):
     """Prepare the actual legacy schema with two synthetic contacts."""
     register_profile(root)
+    database(root).parent.mkdir(mode=0o700, exist_ok=True)
     with sqlite3.connect(database(root)) as connection:
         connection.execute(
             "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "

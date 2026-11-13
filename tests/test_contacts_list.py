@@ -64,7 +64,7 @@ def test_detail_levels_preserve_structured_data_and_database(workspace, level):
         "social_profiles": '{"example":"https://example.test/marko"}',
     }
     contact = contacts.create_contact(workspace, **common, **extra)
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
     original = contacts.list_contacts(workspace)
     expected = {"id": contact["id"], "name": common["name"], "surname": common["surname"],
@@ -81,7 +81,7 @@ def test_detail_levels_preserve_structured_data_and_database(workspace, level):
 
 @pytest.mark.parametrize("invalid", ["4", "abc", "1", "2", "3", "SHORT", "", "--unknown"])
 def test_invalid_details_return_json_errors_without_changes(workspace, invalid):
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
     result = CliRunner().invoke(cli.app, ["modules", "contacts", "list", invalid])
     assert result.exit_code != 0

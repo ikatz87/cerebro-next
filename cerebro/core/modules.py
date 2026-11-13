@@ -264,7 +264,9 @@ def install_new_workspace_module(root, name):
              Path(".cerebro/modules") / name / "module.json",
              skills / f"cerebro-{name}/SKILL.md",
              Path(f".cerebro/{name}.sqlite3"),
-             *(Path(f".cerebro/{name}.sqlite3{suffix}") for suffix in ("-journal", "-wal", "-shm")),
+             Path(f".cerebro/{name}/skills/skill.md"),
+             Path(f".cerebro/{name}/{name}.sqlite3"),
+             *(Path(f".cerebro/{name}/{name}.sqlite3{suffix}") for suffix in ("-journal", "-wal", "-shm")),
              Path(".cerebro/profile.json")]
     directories = sorted({parent for path in files for parent in path.parents if parent != Path(".")},
                          key=lambda path: len(path.parts), reverse=True)
@@ -290,6 +292,10 @@ def install_new_workspace_module(root, name):
                         pass
                     else:
                         existing.add(path)
+        # A migrated database is existing user data even at its new pathname.
+        # Rollback must never mistake it for disposable installation output.
+        if Path(f".cerebro/{name}.sqlite3") in existing:
+            existing.add(Path(f".cerebro/{name}/{name}.sqlite3"))
         try:
             register_profile(root)
             return install_module(root, name)
@@ -349,8 +355,10 @@ def install_module(root, name):
                     if previous is not None:
                         receipt = previous[0]
                         _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
-                        if receipt["module_hash"] != _digest(code):
-                            _error("Installed module differs from this release; uninstall it before installing a different version.", "module_conflict")
+                        if existing_code is not None:
+                            # This is an inert historical snapshot, never executed.
+                            # Preserve its validated bytes/hash across runtime upgrades.
+                            code = existing_code[0]
                 receipt = {**descriptor, "root": str(canonical), "profile_id": profile["profile_id"],
                            "skills_dir": str(skills_dir), "module_hash": _digest(code),
                            "skill_hash": _digest(skill), "state": "installing", "skill_mode": "cli"}
@@ -363,12 +371,14 @@ def install_module(root, name):
                     _write_file(module_fd, descriptor["module_path"], code)
                 from cerebro.modules.contacts import install_contacts
                 result = install_contacts(canonical)
+                from cerebro.modules.contacts_skill import seed_skill
+                seed_skill(canonical, skills_dir)
                 receipt["state"] = "installed"
                 _replace_file(module_fd, "module.json", _json(receipt))
                 os.unlink(f"{name}.disabled", dir_fd=modules_fd)
                 return {**result, "status": "already_installed" if previous else "installed",
                         "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
-                        "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
+                        "associated_skill": str(canonical / f".cerebro/{name}/skills/skill.md"),
                         "skills_dir": str(skills_dir)}
     except OSError as exc:
         raise ProfileError("Module installation stopped; existing data was preserved. Retry with the same paths to complete it.", "module_install_failed") from exc
@@ -468,11 +478,15 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
     """Određuje stanje podržanog modula bez menjanja instalacije ili baze."""
     entry = {"name": name, "status": "available"}
     descriptor = _descriptor(name)
-    database = root / ".cerebro" / f"{name}.sqlite3"
-    try:
-        data_present = stat.S_ISREG(database.lstat().st_mode)
-    except FileNotFoundError:
-        data_present = False
+    from .profiles import _database_present
+
+    with _workspace_directory(root) as (_, workspace_fd):
+        legacy = _database_present(workspace_fd)
+        with _child(workspace_fd, name, missing=True) as data_fd:
+            current = data_fd is not None and _database_present(data_fd)
+        if legacy and current:
+            _error("Both legacy and current module databases exist; neither was selected.", "database_conflict")
+        data_present = legacy or current
     if data_present:
         entry["data_present"] = True
     if modules_fd is None:
@@ -499,7 +513,7 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
         if code is None:
             missing.append("module_code")
         entry.update({"module_path": str(root / ".cerebro/modules" / name / descriptor["module_path"]),
-                      "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
+                      "associated_skill": str(root / f".cerebro/{name}/skills/skill.md"),
                       "manifest": str(root / ".cerebro/modules" / name / "module.json")})
         if missing:
             entry["missing"] = missing

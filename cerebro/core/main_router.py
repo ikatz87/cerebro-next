@@ -48,7 +48,6 @@ else:
     get_contact = find_contacts = update_contact = get_contacts_stats = recent_contacts = unavailable_module
 
 
-app = typer.Typer(help="Cerebro — CLI engine for AI agents.", add_completion=False)
 service_app = typer.Typer(help="Manage the Cerebro background service.")
 console = Console()
 sm = ServiceManager()
@@ -56,12 +55,18 @@ contacts_app = typer.Typer(help="Manage personal knowledge in the current worksp
 
 
 def resolve_workspace(root: Path | None = None) -> Path:
-    """Use an explicit command/group directory or the exact process CWD."""
+    """Use an explicit directory or discover the nearest registered ancestor."""
     context = click.get_current_context(silent=True)
     while root is None and context is not None:
         root = context.params.get("directory")
         context = context.parent
-    return resolve_selected_workspace(root)
+    selected = resolve_selected_workspace(root)
+    if root is None:
+        for candidate in (selected, *selected.parents):
+            marker = candidate / ".cerebro"
+            if marker.exists() or marker.is_symlink():
+                return candidate
+    return selected
 
 
 def contacts_available() -> bool:
@@ -80,15 +85,24 @@ class WorkspaceModulesGroup(TyperGroup):
         commands = super().list_commands(ctx)
         return [name for name in commands if name != "contacts" or contacts_available()]
 
+
+
+class EngineGroup(WorkspaceModulesGroup):
+    """Expose the same module implementation at the public top level."""
+
     def get_command(self, ctx, cmd_name):
-        if cmd_name == "contacts" and not contacts_available():
-            try:
-                require_registration(resolve_workspace())
-            except (ProfileError, OSError) as exc:
-                module_error(str(exc), getattr(exc, "code", "operation_failed"))
-            module_error("Contacts is not installed or available in this workspace. Run cerebro modules install contacts.",
-                         "module_not_installed")
+        if cmd_name not in self.commands:
+            module_error(f"Unknown command or module: {cmd_name}. Run cerebro --help or cerebro modules list.",
+                         "unknown_command")
         return super().get_command(ctx, cmd_name)
+
+
+app = typer.Typer(
+    help="Cerebro — CLI engine for AI agents. Local-first personal and household assistant. "
+         "Manage modules with cerebro modules list/install/uninstall. "
+         "Read module instructions with cerebro contacts skill; use cerebro contacts --help for syntax.",
+    add_completion=False, cls=EngineGroup,
+)
 
 
 modules_app = typer.Typer(help="Discover and manage modules in the selected workspace.", cls=WorkspaceModulesGroup)
@@ -98,7 +112,23 @@ modules_app = typer.Typer(help="Discover and manage modules in the selected work
 def modules_options(
     directory: Annotated[Path | None, typer.Option("--directory", "-d", is_eager=True, help="Workspace directory; defaults to CWD.")] = None,
 ) -> None:
-    """Select a workspace without searching parent directories or other profiles."""
+    """Select an explicit workspace or discover the nearest registered ancestor."""
+
+
+@contacts_app.callback()
+def contacts_options(
+    directory: Annotated[Path | None, typer.Option("--directory", "-d", is_eager=True,
+                                                  help="Exact workspace directory; otherwise discover from CWD.")] = None,
+) -> None:
+    """Use Contacts in the selected workspace; read skill for agent workflows."""
+    if not contacts_available():
+        try:
+            require_registration(resolve_workspace())
+        except (ProfileError, OSError) as exc:
+            module_error(str(exc), getattr(exc, "code", "operation_failed"))
+        module_error("Contacts is available but not installed in the current workspace. "
+                     "Install: cerebro modules install contacts. List modules: cerebro modules list.",
+                     "module_not_installed")
 
 
 def module_error(message: str, code: str = "operation_failed") -> None:
@@ -474,7 +504,6 @@ def contacts_recent(
 
 
 trash_app = typer.Typer(help="Inspect recoverable deleted contacts; no automatic expiration.")
-skill_app = typer.Typer(help="Discover and transfer authoritative operational instructions.", invoke_without_command=True)
 
 
 def confirmation_line():
@@ -547,48 +576,44 @@ def contacts_audit_list():
     typer.echo(json.dumps({"status": "success", "events": events}, ensure_ascii=False))
 
 
-@skill_app.callback()
-def contacts_skill(ctx: typer.Context):
-    """Read the operational skill before working with Contacts."""
-    if ctx.invoked_subcommand is not None:
-        return
-    from cerebro.modules.contacts_skill import skill_document
+@contacts_app.command("skill", cls=JsonCommand)
+def contacts_skill():
+    """Print the current workspace's editable Markdown instructions without changing storage."""
+    from cerebro.modules.contacts_skill import read_skill
 
     try:
-        skill = skill_document(resolve_workspace(), contacts_app)
-    except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(json.dumps({"status": "success", "skill": skill}, ensure_ascii=False))
+        content = read_skill(resolve_workspace())
+    except (ProfileError, OSError, UnicodeError) as exc:
+        module_error(str(exc), getattr(exc, "code", "invalid_skill"))
+    typer.echo(content, nl=False)
 
 
-@skill_app.command("export", cls=JsonCommand)
-def contacts_skill_export(file_path: Annotated[Path, typer.Argument(help="New JSON destination; existing files are never overwritten.")]):
-    """Export portable instructions without contact or workspace data."""
-    from cerebro.modules.contacts_skill import export_skill
-
-    try:
-        export_skill(resolve_workspace(), contacts_app, file_path)
-    except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(json.dumps({"status": "success", "operation": "skill_export"}))
-
-
-@skill_app.command("import", cls=JsonCommand)
-def contacts_skill_import(file_path: Annotated[Path, typer.Argument(help="Compatible Contacts skill JSON file.")]):
-    """Import untrusted supplementary guidance; immutable safety rules remain authoritative."""
-    from cerebro.modules.contacts_skill import import_skill
+@contacts_app.command("import", cls=JsonCommand)
+def contacts_import(file_path: Annotated[Path, typer.Argument(help="UTF-8 CSV or JSON contact data.")]):
+    """Import contacts atomically; exact duplicates fail without merging or partial changes."""
+    from cerebro.modules.contacts_transfer import import_contacts
 
     try:
-        changed = import_skill(resolve_workspace(), contacts_app, file_path,
-                               lambda guidance: contacts_confirmation("Replace workspace skill customization? [y/N]",
-                                                                       guidance=guidance))
-    except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(json.dumps({"status": "success" if changed else "cancelled", "operation": "skill_import"}))
+        result = import_contacts(resolve_workspace(), file_path)
+    except (ProfileError, OSError, UnicodeError) as exc:
+        module_error(str(exc), getattr(exc, "code", "import_failed"))
+    typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
+
+
+@contacts_app.command("export", cls=JsonCommand)
+def contacts_export(file_path: Annotated[Path, typer.Argument(help="New .csv or .json destination; never overwritten.")]):
+    """Export active contact data; JSON preserves portable fields and remappable relationships."""
+    from cerebro.modules.contacts_transfer import export_contacts
+
+    try:
+        result = export_contacts(resolve_workspace(), file_path)
+    except (ProfileError, OSError, UnicodeError) as exc:
+        module_error(str(exc), getattr(exc, "code", "export_failed"))
+    typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
 contacts_app.add_typer(trash_app, name="trash")
-contacts_app.add_typer(skill_app, name="skill")
+app.add_typer(contacts_app, name="contacts")
 
 
 modules_app.add_typer(contacts_app, name="contacts")

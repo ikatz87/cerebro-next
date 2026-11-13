@@ -63,7 +63,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
 
 def test_missing_database_is_incomplete_without_recreating_data(workspace):
     modules.install_module(workspace, "contacts")
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     database.rename(database.with_suffix(".sqlite3.saved"))
     before = snapshot(workspace)
     result = modules.list_modules(workspace)[0]
@@ -81,7 +81,7 @@ def test_changed_environment_does_not_hide_valid_installed_module(workspace, tmp
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(tmp_path / "new-skills"))
     result = modules.list_modules(workspace)
     assert result[0]["status"] == "installed"
-    assert result[0]["associated_skill"] == str(workspace / "skills/cerebro-contacts/SKILL.md")
+    assert result[0]["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
     assert not (tmp_path / "new-skills").exists()
 
 
@@ -90,7 +90,7 @@ def test_inventory_uses_original_environment_seed_location(workspace, tmp_path, 
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(original))
     modules.install_module(workspace, "contacts")
     monkeypatch.delenv("HERMES_SKILLS_DIR")
-    assert modules.list_modules(workspace)[0]["associated_skill"] == str(original / "cerebro-contacts/SKILL.md")
+    assert modules.list_modules(workspace)[0]["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
 
 
 @pytest.mark.parametrize("target", ["module.py", "module.json", "skill"])

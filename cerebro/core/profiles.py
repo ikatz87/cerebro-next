@@ -208,9 +208,57 @@ def contacts_database(root: Path, *, install: bool = False) -> Iterator[tuple[sq
     try:
         with _workspace_directory(root) as (canonical, directory_fd):
             _read_registration(directory_fd, canonical)
-            yield from _open_contacts_database(directory_fd, canonical, install=install)
+            from .modules import _child
+
+            legacy = _database_present(directory_fd)
+            with _child(directory_fd, "contacts", create=install, missing=not install) as module_fd:
+                current = module_fd is not None and _database_present(module_fd)
+                if legacy and current:
+                    raise ProfileError("Both legacy and current Contacts databases exist; resolve the conflict manually. Neither was changed.",
+                                       "database_conflict")
+                if legacy and install:
+                    # Validate and close SQLite before moving its DELETE-mode storage.
+                    from cerebro.modules.contacts import _profile
+
+                    with _open_database_context(directory_fd, canonical) as (connection, _, _):
+                        _profile(connection, canonical)
+                    _check_sidecars(directory_fd)
+                    for suffix in ("-journal", "-wal", "-shm"):
+                        try:
+                            os.stat("contacts.sqlite3" + suffix, dir_fd=directory_fd, follow_symlinks=False)
+                        except FileNotFoundError:
+                            continue
+                        raise ProfileError("Legacy database sidecars remain; migration stopped without moving data.", "database_error")
+                    # The workspace lock excludes cooperating writers. Pinned descriptors
+                    # and atomic rename avoid a two-hardlink crash window. Hostile
+                    # same-UID replacement races are outside the documented boundary.
+                    if _database_present(module_fd):
+                        raise ProfileError("Contacts migration destination appeared; nothing was overwritten.", "database_conflict")
+                    os.rename("contacts.sqlite3", "contacts.sqlite3", src_dir_fd=directory_fd,
+                              dst_dir_fd=module_fd)
+                    os.fsync(directory_fd)
+                    os.fsync(module_fd)
+                    legacy = False
+                selected_fd = directory_fd if legacy else module_fd
+                if selected_fd is None:
+                    raise ProfileError("Contacts is not installed. Run cerebro modules install contacts.", "module_not_installed")
+                yield from _open_contacts_database(selected_fd, canonical, install=install)
     except sqlite3.Error as exc:
         raise ProfileError("Contacts database is unavailable, corrupt, locked, or incompatible; existing data was not reset.", "database_error") from exc
+
+
+def _database_present(directory_fd):
+    try:
+        info = os.stat("contacts.sqlite3", dir_fd=directory_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    _check_file(info)
+    return True
+
+
+@contextmanager
+def _open_database_context(directory_fd, canonical):
+    yield from _open_contacts_database(directory_fd, canonical, install=False)
 
 
 def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:

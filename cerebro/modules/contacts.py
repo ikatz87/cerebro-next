@@ -175,7 +175,7 @@ def install_contacts(root: Path) -> dict:
         profile = _profile(connection, canonical)
         return {"status": "installed" if created else "already_installed",
                 "profile_id": profile["profile_id"], "root": str(canonical), "module": "contacts",
-                "database": str(canonical / ".cerebro/contacts.sqlite3")}
+                "database": str(canonical / ".cerebro/contacts/contacts.sqlite3")}
 
 
 def _text(value, field, maximum, *, multiline=False):

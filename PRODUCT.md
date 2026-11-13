@@ -7,7 +7,7 @@ human operators. The agent interprets requests; Cerebro routes commands to
 predefined optional modules; each module owns validation, domain logic, schema,
 CLI operational instructions, and profile-local SQL storage. Structured records belong in databases,
 not Markdown. Agents must request missing required data, never invent it.
-Cerebro is not an AI assistant.
+Cerebro supplies reliable local tools and structured memory to personal and household AI assistants; it does not require an AI model for direct usage.
 
 The installable application works outside the source checkout without a daemon
 or systemd. Bundled modules are statically registered; a release may add modules
@@ -25,8 +25,9 @@ HERMES_HOME-only profile targeting were superseded.
 
 ## Profiles and module lifecycle
 
-- Every module operation selects the exact resolved CWD, or an explicit directory.
-  Never search ancestors, HOME, other profiles, or previous workspaces.
+- The CLI discovers the nearest ancestor `.cerebro` boundary from CWD, or uses an
+  exact explicit directory. Invalid nearest metadata fails without parent fallback.
+  Never search siblings, HOME, other profiles, or previous workspaces.
   Paths must be existing, owned, safe directories; failures never trigger fallback.
 - First `modules install` automatically registers after a default-No Y/N/D prompt;
   D selects another directory and asks again. `--yes` is explicit authorization;
@@ -34,8 +35,9 @@ HERMES_HOME-only profile targeting were superseded.
   receive no registration prompt. Failed first installations roll back new files
   and metadata, preserving pre-existing data; cooperating operations serialize
   per workspace. Uncatchable interruption may require inspection/retry.
-- Root commands are modules, uninstall (application only), ps and service.
-  Module lifecycle, discovery, and installed module commands belong under modules.
+- Root commands include modules, contacts, uninstall (application only), ps and
+  service. Module management stays under modules; module usage is direct.
+  Legacy modules contacts routing aliases the same implementation.
   Catalog list/info work without registration and expose descriptions plus local
   installation status. No central profile registry or cross-workspace enumeration.
   Skills remain within the selected workspace; no global/home/system fallback.
@@ -43,7 +45,7 @@ HERMES_HOME-only profile targeting were superseded.
   bind root, Linux UID, and profile identity; Contacts also records module/schema.
   Reinstallation validates and preserves records rather than resetting storage.
 - Installation publishes a bundled code snapshot and manifest; Contacts instructions
-  come from `modules contacts skill`, without generating a namespaced Skill.
+  come from `contacts skill`, reading an editable workspace-local Markdown file.
   Relative catalog paths and installed profile/path/hash receipts define managed
   files. Modified/unrelated files must not be overwritten or removed.
 - Inventory is read-only: `installed`, `available`, `incomplete`, or `invalid`.
@@ -51,8 +53,8 @@ HERMES_HOME-only profile targeting were superseded.
   remain usable and are available with legacy-data information. A managed module
   missing its database is incomplete. Listing never installs, migrates, or repairs.
 - Module removal requires exact confirmation and revalidation, disables the
-  module, and removes only managed code, manifest, and seeded Skill. Registration
-  and database persist; reinstall restores use. Application removal independently
+  module, and removes only managed code, manifest, and legacy managed Skill.
+  Registration, current editable Markdown and database persist; reinstall restores use. Application removal independently
   validates its installed manifest/running venv regardless of the current directory,
   removing only the application and its launcher without discovering profiles.
   Engine updates compare numeric release versions, prepare and verify a candidate,
@@ -62,7 +64,9 @@ HERMES_HOME-only profile targeting were superseded.
 
 ## Contacts data contract
 
-Contacts is the first module. Each profile owns `.cerebro/contacts.sqlite3`.
+Contacts is the first module. Each profile owns `.cerebro/contacts/contacts.sqlite3`. Legacy flat storage
+remains readable until explicit reinstallation validates and moves it atomically.
+Both paths present is a conflict; neither is overwritten or silently selected.
 Schema **v4** uses autoincrement integer IDs, required name, optional surname,
 email/phone and expanded attributes, JSON groups/tags/relations, favorite boolean,
 and created/updated UTC millisecond timestamps. Canonical phone/email are stored
@@ -105,11 +109,14 @@ listed in README.md.
   same database. DELETE/RESTORE events and mutations commit or roll back together.
   Active queries exclude Trash. Restore preserves IDs, fields and relations;
   deletion/restoration change updated_at. There is no expiration or purge CLI.
-- `modules contacts skill` is read-only and derives command references from the
-  installed registry. Portable format 1 export excludes private records/profile
-  data. Import validates exact compatible contracts and stores supplementary
-  untrusted guidance in `.cerebro/contacts-skill.json`; built-in instructions and
-  mandatory rules cannot be changed. See README.md for validation and limits.
+- `contacts skill` dynamically reads `.cerebro/contacts/skills/skill.md` without
+  touching SQLite. Installation seeds packaged `skillInit.md` only when absent.
+  Preserve customized Markdown, legacy Markdown and JSON guidance on upgrades.
+  No skill transfer/edit commands exist; filesystem editors/copy suffice.
+  Command help is authoritative; safety and data integrity remain code-enforced.
+- `contacts import/export FILE` transfers active contact data through CSV/JSON.
+  See README.md for the portable schema, limits, duplicate handling, spreadsheet
+  escaping, relation remapping and atomic/no-overwrite guarantees.
 
 Operation results/errors are machine-readable JSON; help remains readable.
 Argument/domain errors must fail predictably, without corrupt data becoming an
@@ -134,10 +141,44 @@ Before sensitive real data, revisit OS isolation, credentials, encryption, and
 key management. Passwords/encryption are not implemented; a password hash alone
 cannot protect database files. This is a design reminder, not a scheduled alert.
 Profile relocation and administrative recovery tooling remain future work.
-Contacts soft delete, Trash, restore, atomic audit and CLI skill import/export are
-implemented; permanent purge remains unavailable. See README.md for contracts,
+Contacts soft delete, Trash, restore, atomic audit, editable Markdown and CSV/JSON
+contact data transfer are implemented; permanent purge remains unavailable. See README.md for contracts,
 confirmation limitations and untrusted guidance restrictions.
 Ideas `i`, `--install`, and `mini` have no agreed semantics and are not supported.
 
 Linux is the supported platform; local checks do not establish Windows/macOS or
 production systemd support. Legacy service limitations are documented in README.md.
+
+## Incremental household modules (planned, not implemented)
+
+The target order is Contacts → Projects → Shopping → Bills → Shopping Intelligence
+→ Inventory. One engine supports independent workspace-local module directories;
+only Contacts is currently executable. No plugin SDK or additional service is needed.
+
+Projects v1 stores name, description, initial idea, primary objective, status,
+created/updated timestamps and append-only project events. Start with statuses
+active/paused/completed and event types IDEA, DECISION, PROGRESS, ISSUE, PLAN_CHANGE,
+MILESTONE, NOTE. An event has project ID, UTC timestamp, type, description and
+optional supporting information. Decisions/problems/plan changes are event types,
+not separate redundant tables. New decisions append history rather than rewrite it.
+Proposed minimal CLI: create/list/get/status, event add/history and skill. Final
+syntax and JSON contracts will be specified before implementation. A current-state
+view reports stored status/objective/recent events and explicitly missing information;
+it does not generate unrecorded progress. Tests cover chronology, immutable history,
+context recovery, isolation and edited Markdown. No Git integration, branching,
+cloud sync, teams or dashboard. Git retains source-code responsibility.
+
+Shopping v1 separates category/product catalog, current shopping-list items and
+completed purchase records/items. Categories are editable; quantities are positive
+with simple units and sensible defaults. List intent never implies a purchase.
+Recording a purchase is explicit; treatment of matching list items must be explicit
+and tested. Define the smallest schema and consistent CLI before implementation:
+product/category add/list, shopping add/list/remove/mark, purchase add/history, skill.
+Avoid excessive technical fields. Test list/purchase separation, quantities, Unicode,
+category rename, isolation and skill discovery. No predictions or inventory in v1.
+
+Later shopping statistics may calculate intervals, weekdays, quantities and simple
+confidence using Python/SQLite. Distinguish observed purchases from estimated stock
+or consumption. AI explains calculated evidence; the user decides. Bills remains a
+separate future module. Sensitive cross-module access must be deliberate; do not
+infer health or consumption from purchases or build a permission framework now.

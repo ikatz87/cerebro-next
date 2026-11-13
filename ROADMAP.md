@@ -4,28 +4,55 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Current milestones
+## Current milestones and gap audit — 2026-11-13
 
-| Milestone | Implementation | Acceptance |
+Engine version: 0.2.0. This audit compares executable code with the November
+14–20 target; test/build evidence for this candidate is recorded below.
+
+| Requirement | Implementation classification | Target gap classification |
 | --- | --- | --- |
-| Installable Linux CLI | Wheel, offline bundle, isolated user venv/launcher | Initial CLI locally verified; hardened shell installer still needs a positive run |
-| Profile/module lifecycle | Automatic registration, exact CWD/directory selection, modules routing, catalog descriptions, retained data | Focused checks recorded; current VM acceptance pending |
-| Contacts PKM | Schema v4; active CRUD/search, recoverable Trash, restore, atomic audit, v1/v2/v3 migrations | Focused checks/wheel smoke recorded; current VM acceptance pending |
-| Agent Skill integration | CLI-derived operational instructions, portable format 1 export/import, workspace-local untrusted guidance | Local checks recorded; live Hermes trial pending |
+| Offline CLI, private venv, workspace registration and module lifecycle | IMPLEMENTED | DONE; actual positive shell/VM acceptance NEEDS TESTING |
+| Contacts CRUD, filters/fuzzy search, recent/stats, expanded fields | IMPLEMENTED | DONE |
+| Soft delete, indefinite Trash, same-ID Restore, atomic immutable audit | IMPLEMENTED | DONE; Hermes NEEDS TESTING |
+| Direct contacts routing and legacy shared alias | IMPLEMENTED | DONE |
+| Management list/install/uninstall, actionable missing/unknown errors | IMPLEMENTED | DONE |
+| Nearest ancestor CLI discovery; explicit exact directory; no global profile enumeration | IMPLEMENTED | DONE |
+| Per-module Contacts DB and editable Markdown | IMPLEMENTED | DONE for new installs; old flat DB NEEDS MIGRATION through explicit reinstall |
+| CSV/JSON contact data transfer and internal relation remapping | IMPLEMENTED | DONE; real-agent workflow NEEDS TESTING |
+| Skill import/export infrastructure | Removed; old custom files preserved | DONE: replaced with editable local Markdown |
+| Independent Hermes acceptance | MISSING | NEEDS TESTING; plan prepared, execution not claimed |
+| Projects, Shopping | MISSING | Planned only; no runtime/catalog advertising |
+| Bills, predictions, Inventory, pipx/uv | MISSING | Deferred |
 
-No longer pending: search, partial updates, schema migration, module removal,
-or CLI skill discovery. Automatic Contacts SKILL.md seeding has been retired.
-These do not imply completion of all product work.
-Module operations use the exact resolved CWD or explicit directory, including
-subdirectories. No parent, global or previous-workspace fallback is used.
-Root register/install/contacts were removed; lifecycle and Contacts use modules.
-Cerebrotop remains a planned future enhancement; no monitor or event infrastructure
-is included in this refactor.
+No duplicate Contacts business logic, new service, database dependency or installer
+redesign was introduced. Application routing is not OS security isolation.
+
+## Seven-day sequence — November 14–20, 2026
+
+Correctness takes priority over dates. These later phases require separate
+implementation work; the current session implements only Contacts/central CLI.
+Requirements for future modules are in PRODUCT.md, not executable features.
+
+| Day | Focus | Exit criteria |
+| --- | --- | --- |
+| Nov 14 | Contacts finalization and CLI migration | Tests, safe data/skill migration, CSV/JSON, compatibility, fresh VM candidate and Hermes plan; stable focused commit |
+| Nov 15 | Projects requirements | Minimal project/status/event schema, append-only history, CLI/JSON and editable skill contracts, acceptance cases; no broad implementation |
+| Nov 16 | Projects core | Create/list/get/status, module installation, local SQLite and Markdown, isolated tests |
+| Nov 17 | Projects memory | Events for decisions/issues/plan changes, chronological/recent history and recorded current state; use Cerebro as synthetic first project |
+| Nov 18 | Projects acceptance | Final skill, isolation, automated checks and Hermes context-recovery scenario: “Where did we stop?”; fix confirmed bugs |
+| Nov 19 | Shopping requirements | Separate product/catalog, list intent and purchases; editable categories, quantities/units, minimal CLI/schema/skill and test scenarios |
+| Nov 20 | Shopping MVP | Products/categories, current list add/remove/mark, explicit purchases/history, skill, tests and Hermes “add milk/bread; show list” acceptance |
+
+After Contacts acceptance, expand only for confirmed bugs. Projects preserves
+reasoning/history; Git manages code. Shopping recommendations/statistics wait for
+real purchase data. Purchases do not establish consumption. Bills stays separate;
+Inventory requires evidence that it saves household work. No calendar/reminders,
+cloud sync, Git integration, permission framework or ML dependencies this week.
 
 ## Pending work and limitations
 
 - Run the current bundle's real shell installation and VM acceptance, including
-  Contacts/Skill lifecycle, DELETE protection, and preservation checks. Obtain
+  public/legacy routing, Markdown edits, contact transfer, DELETE and preservation checks. Obtain
   actual Hermes results before claiming agent acceptance or requesting merge.
 - Resolve installer integration failures in an environment with ordinary system
   ownership. Full-suite installer checks still encounter sandbox-mapped ownership
@@ -66,10 +93,40 @@ Goals:
 7. Ensure clean upgrades and uninstallation.
 8. Avoid conflicts between installation methods.
 
-No pipx/uv integration, installer redesign, wheel packaging change, launcher change
-or installation-directory change is included in the current implementation.
+No pipx/uv integration, installer redesign, launcher or installation-directory
+change is included. Packaging only adds the Contacts Markdown template.
 
-## Current delivery — 2026-11-13 safe deletion and CLI skills
+## Current delivery — 2026-11-13 Contacts architecture
+
+Branch: `feat/contacts-safe-delete-skills`; Engine 0.2.0. Candidate:
+`dist/cerebro-contacts-architecture-bundle-20261113-01`. See REAL_TEST.txt for exact
+hash, destination, commands and limitations. Previous candidate is archived intact.
+
+Status: **IMPLEMENTED**, pending environment-blocked shell checks and VM/Hermes
+acceptance. Final full suite: **780 passed, 9 failed, 0 skipped** (789 executed);
+all failures are the existing sandbox ownership integration blockers. Two final
+new regression cases subsequently passed within **13 architecture tests**; current
+collection has 791 cases (782 passing unique cases, nine environment failures).
+Independent QA ran **306 focused tests**; Security ran **62 focused tests**.
+Confirmed defects were fixed; no remaining confirmed blocking review finding.
+Ruff, shell syntax and whitespace checks passed. Current wheel/source/assets and
+all pinned hashes match. Offline wheel install plus **56 installed CLI checks**
+outside checkout passed, with three isolated SQLite integrity checks. Actual shell
+installation was attempted and refused ownership at /home; protections remain intact.
+This is neither actual VM nor Hermes acceptance. The Hermes plan is prepared only.
+
+Direct `contacts` shares implementation with `modules contacts`; management remains
+central. CLI discovers nearest workspace boundaries; explicit directories stay exact.
+Markdown is editable and read fresh; reinstallation preserves customization.
+Explicit legacy DB migration is atomic under cooperating workspace locking; rollback
+preserves pre-existing migrated data. CSV/JSON transfers active portable fields with
+validation, atomic imports, no-overwrite exports and ID remapping. Original IDs/timestamps,
+Trash/audit and workspace metadata remain local history, not portable transfer.
+Contacts without a phone do not have a reliable duplicate key; no name-only merges.
+Projects/Shopping were specified for later work and not implemented. No installer
+redesign, external service, automatic installation, SSH/SCP or merge/push occurred.
+
+## Historical delivery — 2026-11-13 safe deletion and CLI skills
 
 Branch: `feat/contacts-safe-delete-skills`. Candidate:
 `dist/cerebro-contacts-safe-delete-bundle-20261113-01`; details: REAL_TEST.txt.

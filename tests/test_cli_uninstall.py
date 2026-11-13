@@ -328,7 +328,8 @@ def test_cli_removal_from_any_directory_preserves_workspace_data(installation, t
     workspace = tmp_path / "workspace"
     workspace.mkdir(mode=0o700)
     register_profile(workspace)
-    data = workspace / ".cerebro/contacts.sqlite3"
+    data = workspace / ".cerebro/contacts/contacts.sqlite3"
+    data.parent.mkdir(mode=0o700)
     data.write_bytes(b"preserve database")
     notes = workspace / "notes.txt"
     notes.write_text("preserve user files")

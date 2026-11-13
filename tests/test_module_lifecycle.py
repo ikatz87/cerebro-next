@@ -35,7 +35,7 @@ def skill_file(root):
 
 
 def database_file(root):
-    return root / ".cerebro/contacts.sqlite3"
+    return root / ".cerebro/contacts/contacts.sqlite3"
 
 
 def snapshot(root):

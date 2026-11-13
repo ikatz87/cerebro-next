@@ -51,9 +51,9 @@ def test_register_creates_only_private_profile_and_is_idempotent(workspace):
     result = runner.invoke(app, ["modules", "install", "contacts", "--yes"])
     assert result.exit_code == 0, result.output
     create_contact(workspace, "Test", "Registration", "+381600000000")
-    original_database = (marker.parent / "contacts.sqlite3").read_bytes()
+    original_database = (marker.parent / "contacts/contacts.sqlite3").read_bytes()
     assert register_profile(workspace)["status"] == "already_registered"
-    assert (marker.parent / "contacts.sqlite3").read_bytes() == original_database
+    assert (marker.parent / "contacts/contacts.sqlite3").read_bytes() == original_database
 
 
 def test_explicit_registration_preserves_legacy_contacts(workspace):
@@ -62,7 +62,7 @@ def test_explicit_registration_preserves_legacy_contacts(workspace):
     contact = create_contact(workspace, "Test", "Legacy", "+381600000000")
     marker = workspace / ".cerebro/profile.json"
     marker.unlink()  # Reproduce the previous layout, which had only Contacts metadata.
-    database = workspace / ".cerebro/contacts.sqlite3"
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
     with pytest.raises(ProfileError):
         install_contacts(workspace)
@@ -98,7 +98,7 @@ def test_unsafe_or_invalid_registration_is_never_replaced(workspace, tmp_path, k
     for operation in (register_profile, require_registration, install_contacts):
         with pytest.raises(ProfileError):
             operation(workspace)
-    assert not (workspace / ".cerebro/contacts.sqlite3").exists()
+    assert not (workspace / ".cerebro/contacts/contacts.sqlite3").exists()
     if kind in {"symlink", "hardlink"}:
         assert target.read_bytes() == before
     if kind == "corrupt":
@@ -115,7 +115,7 @@ def test_copied_registration_cannot_be_rebound(workspace, tmp_path):
         with pytest.raises(ProfileError):
             operation(other)
     assert marker.read_bytes() == before
-    assert not (other / ".cerebro/contacts.sqlite3").exists()
+    assert not (other / ".cerebro/contacts/contacts.sqlite3").exists()
 
 
 def test_register_rejects_symlinked_managed_directory(workspace, tmp_path):
