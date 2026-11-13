@@ -103,7 +103,7 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `modules list [--json] [-d PATH]` | Discover catalog descriptions and local status, even without registration |
 | `modules info contacts [-d PATH]` | Show module details and local status |
 | `modules contacts create --name NAME [options]` | Create a contact |
-| `modules contacts list` | List contacts |
+| `modules contacts list [short\|standard\|full]` | List contacts as JSON; default `short` |
 | `modules contacts find QUERY [--limit N]` | Substring/fuzzy search; default limit 50 |
 | `modules contacts get ID` | Complete record and resolved relations |
 | `modules contacts update ID [options]` | Partial update |
@@ -126,6 +126,23 @@ text; `modules list --json` provides full machine-readable inventory details.
 Removal confirmations remain JSON events on stderr.
 
 ### Contacts options and examples
+
+List output has three detail levels, all using `{"status":"success","contacts":[...]}`:
+
+- `cerebro modules contacts list` or `list short`: ID, name, surname and relations.
+- `cerebro modules contacts list standard`: also middle name, nickname, phone numbers,
+  email addresses, company, position, favorite status, groups and tags. Uses canonical
+  `phone` and `email` keys without duplicate `mobile_phone`/`personal_email` aliases.
+- `cerebro modules contacts list full`: every existing field, including aliases,
+  notes, timestamps and metadata.
+
+All levels omit null fields and empty arrays/objects. IDs, boolean `false` and
+numeric `0` remain present when selected. Relations retain structured
+`{"type":"friend","target_id":2}` objects. Field names and types are unchanged;
+listing does not modify stored records. Empty databases return `contacts: []`.
+Only `short`, `standard` and `full` are accepted (case-sensitive); other values,
+including numbers, return JSON validation errors on stderr and a nonzero exit.
+Use `cerebro modules contacts list --help` for details.
 
 Only `--name`/`-n` is required. Optional surname is `--surname`/`-s`.
 Phone aliases: `--mobile-phone`, `--phone`, `-p`; email aliases:

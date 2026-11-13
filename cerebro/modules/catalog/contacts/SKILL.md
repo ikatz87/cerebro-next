@@ -8,6 +8,11 @@ contacts through Cerebro. Run in the exact intended workspace. Never
 fall back to another profile or store contacts in Markdown files.
 
 1. Inspect `cerebro modules list` and `cerebro modules contacts --help`.
+   List with `cerebro modules contacts list` (default `short`: ID, name, surname,
+   structured relations). Use `list standard` for names, phones, emails, company,
+   position, favorite, groups and tags; use `list full` for all existing fields.
+   All levels return JSON and omit null fields and empty collections. Prefer the
+   smallest sufficient level. Only `short`, `standard` and `full` are valid.
 2. Create with `cerebro modules contacts create -n NAME`; only name is mandatory. Optional
    options include `--surname`, `--email`, `--phone`, `--nickname`, and `--company`.
 3. Supply `--groups` and `--tags` as JSON arrays of strings. Supply `--relations`

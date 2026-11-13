@@ -111,7 +111,9 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     assert installation["root"] == str(workspace)
     created = invoke_contacts("modules", "contacts", "create", "-n", "Marija", "-s", "Pavlovic", "--phone", "+381601234567")
     assert created["contact"]["name"] == "Marija"
-    assert invoke_contacts("modules", "contacts", "list")["contacts"] == [created["contact"]]
+    assert invoke_contacts("modules", "contacts", "list")["contacts"] == [
+        {"id": created["contact"]["id"], "name": "Marija", "surname": "Pavlovic"}
+    ]
     assert not marker.exists(), "Module commands executed a legacy Skill"
 
     database = workspace / ".cerebro/contacts.sqlite3"

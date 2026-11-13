@@ -73,7 +73,9 @@ def test_cli_create_short_options_and_readback_are_json(workspace, monkeypatch):
     assert contact["phone"] == "+381 60 123-4567"
     listed = runner.invoke(cli.app, ["modules", "contacts", "list"])
     assert listed.exit_code == 0, listed.output
-    assert json.loads(listed.stdout)["contacts"] == [contact]
+    assert json.loads(listed.stdout)["contacts"] == [
+        {"id": contact["id"], "name": "Marija", "surname": "Pavlović"}
+    ]
 
 
 def test_install_is_idempotent_and_preserves_profile_and_contacts(workspace):
@@ -390,10 +392,11 @@ def test_cli_all_contact_fields_persist_and_list_as_complete_json(workspace, mon
     assert all(contact[key] == value for key, value in fields.items())
     assert contact["is_favorite"] is True
     assert contact["mobile_phone"] == contact["phone"] == "+381601234567"
-    listed = runner.invoke(cli.app, ["modules", "contacts", "list"])
+    listed = runner.invoke(cli.app, ["modules", "contacts", "list", "full"])
     assert listed.exit_code == 0, listed.output
     assert listed.stderr == ""
-    assert json.loads(listed.stdout) == {"status": "success", "contacts": [contact]}
+    expected = {key: value for key, value in contact.items() if value is not None and value != []}
+    assert json.loads(listed.stdout) == {"status": "success", "contacts": [expected]}
     with sqlite3.connect(database(workspace)) as connection:
         connection.row_factory = sqlite3.Row
         stored = decoded_stored_contact(connection.execute("SELECT * FROM contacts").fetchone())

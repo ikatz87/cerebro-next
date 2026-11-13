@@ -1,6 +1,7 @@
 """Cerebro CLI; lifecycle commands never discover or execute skills."""
 
 import importlib.util
+from enum import Enum
 from importlib.metadata import PackageNotFoundError, version as package_version
 import json
 import os
@@ -278,14 +279,42 @@ def contacts_create(
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
 
 
-@contacts_app.command("list", cls=JsonCommand, help="List all contacts in the current workspace.")
-def contacts_list() -> None:
-    """Vraća potpune kontakte tekućeg profila kao JSON."""
+class ContactListDetail(str, Enum):
+    short = "short"
+    standard = "standard"
+    full = "full"
+
+
+CONTACT_LIST_SHORT_FIELDS = {"id", "name", "surname", "relations"}
+CONTACT_LIST_STANDARD_FIELDS = CONTACT_LIST_SHORT_FIELDS | {
+    "middle_name", "nickname", "phone", "fixed_phone", "additional_phone", "business_phone",
+    "email", "business_email", "other_email", "company", "position", "is_favorite", "groups", "tags",
+}
+
+
+def contact_list_record(contact: dict, detail: ContactListDetail) -> dict:
+    """Filtrira samo CLI prikaz bez promene potpunog zapisa ili baze."""
+    fields = (CONTACT_LIST_SHORT_FIELDS if detail == ContactListDetail.short
+              else CONTACT_LIST_STANDARD_FIELDS if detail == ContactListDetail.standard else contact.keys())
+    return {key: value for key, value in contact.items()
+            if key in fields and value is not None and value != [] and value != {}}
+
+
+@contacts_app.command("list", cls=JsonCommand, help="List contacts as JSON; omit null fields and empty collections.")
+def contacts_list(
+    detail: Annotated[ContactListDetail, typer.Argument(help=(
+        "short: ID, name, surname, relations (default). standard: also names, phones, emails, "
+        "company, position, favorite, groups and tags. full: all existing fields, including aliases, "
+        "notes and timestamps. Valid values: short, standard, full."
+    ))] = ContactListDetail.short,
+) -> None:
+    """Vraća izabrani nivo detalja kontakata kao strukturirani JSON."""
     try:
         contacts = list_contacts(resolve_workspace())
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
+    records = [contact_list_record(contact, detail) for contact in contacts]
+    typer.echo(json.dumps({"status": "success", "contacts": records}, ensure_ascii=False))
 
 
 @modules_app.command("list", cls=JsonCommand, help="List available modules and workspace installation status.")
