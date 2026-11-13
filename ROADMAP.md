@@ -9,14 +9,17 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 | Milestone | Implementation | Acceptance |
 | --- | --- | --- |
 | Installable Linux CLI | Wheel, offline bundle, isolated user venv/launcher | Initial CLI locally verified; hardened shell installer still needs a positive run |
-| Profile/module lifecycle | Explicit registration, nearest-workspace resolution, manifests, inventory, install/remove, retained data | Focused checks recorded; current VM acceptance pending |
+| Profile/module lifecycle | Automatic registration, exact CWD/directory selection, modules routing, catalog descriptions, retained data | Focused checks recorded; current VM acceptance pending |
 | Contacts PKM | Schema v3; expanded fields, create/list/find/get/update/stats/recent, relations, v1/v2 migrations | Focused checks/wheel smoke recorded; current VM acceptance pending |
 | Agent Skill integration | Bundled Skill, automatic seeding, path resolution, protected removal | Local checks recorded; live Hermes trial pending |
 
 No longer pending: search, partial updates, schema migration, module removal,
 or automatic Skill seeding. These do not imply completion of all product work.
-Subdirectory data access resolves only the nearest registered workspace; invalid
-nearest registrations fail without a global or previous-workspace fallback.
+Module operations use the exact resolved CWD or explicit directory, including
+subdirectories. No parent, global or previous-workspace fallback is used.
+Root register/install/contacts were removed; lifecycle and Contacts use modules.
+Cerebrotop remains a planned future enhancement; no monitor or event infrastructure
+is included in this refactor.
 
 ## Pending work and limitations
 
@@ -24,11 +27,13 @@ nearest registrations fail without a global or previous-workspace fallback.
   Contacts/Skill lifecycle, DELETE protection, and preservation checks. Obtain
   actual Hermes results before claiming agent acceptance or requesting merge.
 - Resolve installer integration failures in an environment with ordinary system
-  ownership. Latest full run: **641 passed, 9 failed**; additional source-bootstrap
-  checks passed (2), and installer/inventory checks passed (50). The nine known
-  integration failures encounter mapped system ownership or unsafe permissions. Production ancestry checks reject
-  that ownership; checks/tests were not weakened. Wheel-only smoke success does
-  not establish shell installation success.
+  ownership. Latest full run: **699 passed, 9 failed**. The nine known packaging/
+  simple-install failures encounter mapped system ownership (UID 65534 at /tmp).
+  Production ancestry checks remain unchanged. Final lifecycle/workspace/inventory
+  checks passed (69), CLI/inventory checks passed (52), and routing checks passed
+  (65). Candidate scripts/source and pinned hashes match; installed launcher smoke
+  passed with installer system ownership modeled. This does not establish actual
+  shell or VM installation success. See REAL_TEST.txt for the current candidate.
 - Actual reverse SSH/SCP pull with source port 2222 remains unverified. The user
   observed connection refusal on port 22 (SSH exit 255); that does not prove the
   source service is stopped. Source and destination host/port roles are distinct.
@@ -36,8 +41,8 @@ nearest registrations fail without a global or previous-workspace fallback.
   are not implemented. Engine 0.2.0 supports verified candidate/rollback
   upgrades. Interrupted module initialization is rejected without reset. Unsupported command ideas remain recorded in PRODUCT.md.
 - Before sensitive data, design stronger same-UID agent isolation, credentials,
-  encryption, and key handling. Current guarantees and two registration limitations
-  (trusted ancestors and transient `invalid_profile`) are in PRODUCT.md.
+  encryption, and key handling. Current routing and trusted-ancestor limitations
+  are in PRODUCT.md.
 - Legacy work: obtain daemon/template, confirm real configuration/memory/log paths,
   and verify retained systemd status/removal in a disposable VM. The old system
   installer has been replaced with the offline per-user Engine installer.

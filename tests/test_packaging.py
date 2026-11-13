@@ -100,20 +100,18 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
         return json.loads(result.stdout)
 
     rejected = subprocess.run(
-        [launcher, "install", "contacts", "--yes"], cwd=workspace,
-        capture_output=True, text=True, timeout=30,
+        [launcher, "modules", "install", "contacts"], cwd=workspace,
+        capture_output=True, text=True, input="", timeout=30,
     )
     assert rejected.returncode == 1
-    assert json.loads(rejected.stderr)["code"] == "profile_not_registered"
+    assert '"code": "confirmation_required"' in rejected.stderr
     assert not (workspace / ".cerebro").exists()
-    assert invoke_contacts("register")["status"] == "success"
-    assert not (workspace / ".cerebro/contacts.sqlite3").exists()
-    installation = invoke_contacts("install", "contacts", "--yes")
+    installation = invoke_contacts("modules", "install", "contacts", "--yes")
     assert installation["status"] == "success"
     assert installation["root"] == str(workspace)
-    created = invoke_contacts("contacts", "create", "-n", "Marija", "-s", "Pavlovic", "--phone", "+381601234567")
+    created = invoke_contacts("modules", "contacts", "create", "-n", "Marija", "-s", "Pavlovic", "--phone", "+381601234567")
     assert created["contact"]["name"] == "Marija"
-    assert invoke_contacts("contacts", "list")["contacts"] == [created["contact"]]
+    assert invoke_contacts("modules", "contacts", "list")["contacts"] == [created["contact"]]
     assert not marker.exists(), "Module commands executed a legacy Skill"
 
     database = workspace / ".cerebro/contacts.sqlite3"

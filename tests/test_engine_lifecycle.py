@@ -137,12 +137,15 @@ def _snapshots(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
-def _profiles(tmp_path, invoke):
+def _profiles(tmp_path, invoke, *, legacy=False):
     roots = [tmp_path / "agent-one", tmp_path / "agent-two"]
     for root, name in zip(roots, ("Synthetic One", "Synthetic Two"), strict=True):
         root.mkdir(mode=0o700)
-        for arguments in (("register",), ("install", "contacts", "--yes"),
-                          ("contacts", "create", "--name", name)):
+        commands = ((("register",), ("install", "contacts", "--yes"),
+                     ("contacts", "create", "--name", name)) if legacy else
+                    (("modules", "install", "contacts", "--yes"),
+                     ("modules", "contacts", "create", "--name", name)))
+        for arguments in commands:
             result = invoke(*arguments, cwd=root)
             assert json.loads(result.stdout)["status"] == "success"
     return roots
@@ -170,7 +173,7 @@ def test_fresh_repeated_upgrade_and_downgrade_preserve_two_profiles(releases, li
     assert "entries" in record
     assert all(str(root) not in manifest.read_text() for root in roots)
     for root, name in zip(roots, ("Synthetic One", "Synthetic Two"), strict=True):
-        assert [item["name"] for item in json.loads(invoke("contacts", "list", cwd=root).stdout)["contacts"]] == [name]
+        assert [item["name"] for item in json.loads(invoke("modules", "contacts", "list", cwd=root).stdout)["contacts"]] == [name]
 
 
 def test_failed_fresh_install_can_retry(releases, lifecycle, tmp_path):
@@ -254,7 +257,7 @@ def test_engine_uninstall_anywhere_preserves_profiles_and_reinstall(releases, li
     assert [_snapshots(root) for root in roots_to_preserve] == snapshots
     assert install_cli.install(original, prefix, commands) == "installed"
     for root in roots:
-        assert len(json.loads(invoke("contacts", "list", cwd=root).stdout)["contacts"]) == 1
+        assert len(json.loads(invoke("modules", "contacts", "list", cwd=root).stdout)["contacts"]) == 1
     assert [_snapshots(root) for root in roots_to_preserve] == snapshots
 
 
@@ -267,12 +270,12 @@ def test_module_uninstall_and_global_inventory_absence(releases, lifecycle, tmp_
     roots = _profiles(tmp_path, invoke)
     other_before = _snapshots(roots[1])
     database_before = (roots[0] / ".cerebro/contacts.sqlite3").read_bytes()
-    assert json.loads(invoke("uninstall", "contacts", "--dry-run", cwd=roots[0]).stdout)["status"] == "preview"
-    assert json.loads(invoke("uninstall", "contacts", cwd=roots[0], answer="DELETE\n").stdout)["status"] == "success"
+    assert json.loads(invoke("modules", "uninstall", "contacts", "--dry-run", cwd=roots[0]).stdout)["status"] == "preview"
+    assert json.loads(invoke("modules", "uninstall", "contacts", cwd=roots[0], answer="DELETE\n").stdout)["status"] == "success"
     assert _snapshots(roots[1]) == other_before
     assert (roots[0] / ".cerebro/contacts.sqlite3").read_bytes() == database_before
-    assert invoke("contacts", "list", cwd=roots[0], check=False).returncode == 1
-    assert len(json.loads(invoke("contacts", "list", cwd=roots[1]).stdout)["contacts"]) == 1
+    assert invoke("modules", "contacts", "list", cwd=roots[0], check=False).returncode == 1
+    assert len(json.loads(invoke("modules", "contacts", "list", cwd=roots[1]).stdout)["contacts"]) == 1
     assert set(home.iterdir()) == home_entries, "Module operations created shared profile metadata"
     assert _snapshots(home) == home_before
     for arguments in (("profile", "list"), ("workspaces", "list")):
@@ -341,7 +344,7 @@ def test_historical_release_upgrade_preserves_uninventoried_engine_files(
     old_receipt = json.loads((prefix / "cerebro-install.json").read_text())
     assert "entries" not in old_receipt
     assert " -I -m cerebro" in (commands / "cerebro").read_text()
-    roots = _profiles(tmp_path, invoke)
+    roots = _profiles(tmp_path, invoke, legacy=True)
     snapshots = [_snapshots(root) for root in roots]
     sentinel = prefix / "synthetic-settings.toml"
     sentinel.write_text('example = "preserve legacy configuration"\n')

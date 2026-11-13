@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import stat
 
-from .profiles import ProfileError, resolve_workspace
+from .profiles import ProfileError, require_registration, resolve_workspace
 
 
 def _validate_skills_path(path: Path) -> Path:
@@ -60,9 +60,11 @@ def workspace_skills_path(root: Path, path: Path) -> Path:
     return path
 
 
-def _get_skills_dir(root: Path | None = None) -> Path:
+def _get_skills_dir(root: Path | None = None, *, require_registered: bool = True) -> Path:
     """Select skills only within the current explicitly registered workspace."""
     current = resolve_workspace(root)
+    if require_registered:
+        require_registration(current)
     override = os.environ.get('HERMES_SKILLS_DIR')
     if override is not None:
         if not override.strip():
@@ -71,9 +73,9 @@ def _get_skills_dir(root: Path | None = None) -> Path:
     return workspace_skills_path(current, current / 'skills')
 
 
-def get_skills_dir(root: Path | None = None) -> Path:
+def get_skills_dir(root: Path | None = None, *, require_registered: bool = True) -> Path:
     """Report invalid profiles, environment settings, and user paths as domain errors."""
     try:
-        return _get_skills_dir(root)
+        return _get_skills_dir(root, require_registered=require_registered)
     except (OSError, ValueError, RuntimeError) as exc:
         raise ProfileError('Cannot safely resolve the skills directory.', 'invalid_skills_path') from exc

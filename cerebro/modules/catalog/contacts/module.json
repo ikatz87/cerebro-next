@@ -1,4 +1,6 @@
 {
   "module_path": "module.py",
-  "associated_skill": "SKILL.md"
+  "associated_skill": "SKILL.md",
+  "description": "Manage personal and business contacts.",
+  "details": "Create, list, find, get, update and summarize contacts in a workspace-local SQLite database. Supports tags, groups, favorites and relations; existing Contacts databases remain compatible."
 }

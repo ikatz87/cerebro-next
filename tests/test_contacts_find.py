@@ -90,7 +90,7 @@ def workspace(tmp_path, monkeypatch):
       "--group", "Posao", "--country", "Srbija", "--category", "Partneri", "--favorite"], [1]),
 ])
 def test_find_filters_and_legacy_json(workspace, arguments, expected):
-    result = CliRunner().invoke(cli.app, ["contacts", "find", *arguments])
+    result = CliRunner().invoke(cli.app, ["modules", "contacts", "find", *arguments])
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
     payload = json.loads(result.stdout)
@@ -117,7 +117,7 @@ def test_find_filters_and_legacy_json(workspace, arguments, expected):
       for value in ("+", "() -", "abc123", "12%", "12+34", "１２３")],
 ])
 def test_find_invalid_arguments_are_json(workspace, arguments, code, message):
-    result = CliRunner().invoke(cli.app, ["contacts", "find", *arguments])
+    result = CliRunner().invoke(cli.app, ["modules", "contacts", "find", *arguments])
     assert result.exit_code != 0
     assert result.stdout == ""
     payload = json.loads(result.stderr)
@@ -165,8 +165,8 @@ def test_each_filter_must_match_when_combined(workspace, field, value):
     assert contacts.find_contacts(workspace, **filters) == []
 
 
-def test_find_help_explains_filter_contract():
-    result = CliRunner().invoke(cli.app, ["contacts", "find", "--help"], color=False)
+def test_find_help_explains_filter_contract(workspace):
+    result = CliRunner().invoke(cli.app, ["modules", "contacts", "find", "--help"], color=False)
     assert result.exit_code == 0
     help_text = " ".join(result.stdout.replace("│", " ").split())
     for description in ("Without filters", "fuzzy matching", "literal substrings", "AND",

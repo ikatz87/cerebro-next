@@ -6,7 +6,7 @@ Ovaj dokument opisuje implementaciju u ovom repozitorijumu, verziju aplikacije `
 
 Cerebro je lokalna Linux CLI aplikacija koja AI agentima i ljudskim operaterima daje kontrolisan pristup strukturisanim podacima. Agent tumači zahtev korisnika, bira komandu i prosleđuje argumente; Cerebro proverava argumente, bira lokalni workspace i izvršava operaciju nad njegovom bazom. Aplikacija sama ne sadrži jezički model, ne generiše odgovore pomoću AI servisa i nije autonomni asistent.
 
-Projekat postoji da bi podaci, kao što su kontakti i njihove veze, imali stabilnu šemu, validaciju i predvidljive operacije umesto neformalnog upisa u Markdown. AI-first pristup ovde znači komandni interfejs pogodan za automatizaciju, JSON rezultate i greške, eksplicitnu registraciju i potvrdu uklanjanja, kao i priloženi `SKILL.md` koji agentu objašnjava korišćenje modula. Agent mora da zatraži nedostajuće obavezne podatke; ne treba da ih izmišlja.
+Projekat postoji da bi podaci, kao što su kontakti i njihove veze, imali stabilnu šemu, validaciju i predvidljive operacije umesto neformalnog upisa u Markdown. AI-first pristup ovde znači komandni interfejs pogodan za automatizaciju, JSON rezultate i greške, automatsku registraciju uz potvrdu i potvrdu uklanjanja, kao i priloženi `SKILL.md` koji agentu objašnjava korišćenje modula. Agent mora da zatraži nedostajuće obavezne podatke; ne treba da ih izmišlja.
 
 Prvi podržani domen je Contacts. Više agenata jednog Linux korisnika deli izvršni Engine, ali svaki registrovani workspace ima svoje module, registraciju i SQLite bazu. Ciljna platforma je Linux sa Python 3.12 ili novijim. Trenutni proizvod je razvojni CLI, sa implementiranim Contacts PKM funkcijama i starijim servisnim komandama. Stvarni Hermes rad, VM prihvatanje i produkcioni systemd rad nisu dokazane osobine samo na osnovu lokalnih testova.
 
@@ -111,20 +111,20 @@ SQL koristi vezane parametre za podatke. Upisi i provera relacija dele transakci
 | --- | --- | --- |
 | Globalni korisnički Engine | Instalacija preko `./install.sh`, zajednički CLI | Linux, Python/venv host preduslov; nema uključene Python distribucije |
 | Offline zavisnosti | Pinovani wheel paketi i SHA-256 provera | Hash otkriva korupciju; ne dokazuje poverenje u izdavača |
-| Registracija workspace-a | `cerebro register` | Eksplicitna; nije registracija u globalnoj bazi |
-| Instalacija modula i Skill-a | `cerebro install contacts [-y]` | Samo katalogom podržani modul; izmene upravljanih fajlova mogu blokirati radnju |
+| Workspace registration | First `cerebro modules install contacts` | Automatic after confirmation; metadata remains local |
+| Instalacija modula i Skill-a | `cerebro modules install contacts [-y]` | Samo katalogom podržani modul; izmene upravljanih fajlova mogu blokirati radnju |
 | Lokalni inventar | `cerebro modules list` | Ne obilazi druge profile i ne popravlja stanje |
-| Kreiranje kontakta | `contacts create --name ...` | Nema seed kontakata; samo ime obavezno |
-| Pregled svih kontakata | `contacts list` | Vraća sve zapise bez paginacije |
-| Pojedinačan kontakt i relacije | `contacts get ID` | Samo ID iz iste baze |
-| Približna i filtrirana pretraga | `contacts find` | Linearno obrađuje zapise; nije full-text servis |
-| Delimična izmena | `contacts update ID` | Navedena polja; JSON liste zamenjuju celu kolekciju |
-| Statistika | `contacts stats` | Broji zapise i članstva u grupama/tagovima |
-| Nedavne izmene | `contacts recent` | Najviše 1.000 rezultata |
-| Modul uninstall/reinstall | `uninstall contacts` / `install contacts` | Čuva bazu; tačna `DELETE` potvrda za uklanjanje |
+| Kreiranje kontakta | `modules contacts create --name ...` | Nema seed kontakata; samo ime obavezno |
+| Pregled svih kontakata | `modules contacts list` | Vraća sve zapise bez paginacije |
+| Pojedinačan kontakt i relacije | `modules contacts get ID` | Samo ID iz iste baze |
+| Približna i filtrirana pretraga | `modules contacts find` | Linearno obrađuje zapise; nije full-text servis |
+| Delimična izmena | `modules contacts update ID` | Navedena polja; JSON liste zamenjuju celu kolekciju |
+| Statistika | `modules contacts stats` | Broji zapise i članstva u grupama/tagovima |
+| Nedavne izmene | `modules contacts recent` | Najviše 1.000 rezultata |
+| Modul uninstall/reinstall | `modules uninstall contacts` / `modules install contacts` | Čuva bazu; tačna `DELETE` potvrda za uklanjanje |
 | Engine uninstall | `uninstall` | Samo proverena tekuća instalacija i launcher, iz bilo kog cwd |
 | JSON izlaz | Rezultati stdout, greške i potvrde stderr | Legacy status i help ostaju tekst |
-| Verzija i shell completion | `--version`, `--show-completion`, `--install-completion` | Completion obezbeđuje Typer; opciona instalacija menja shell podešavanja |
+| Version and help | `--version`, `--help` | Read-only application information |
 | Legacy service kontrola | `service ...`, `ps` | Zasebna istorijska systemd putanja, nije preduslov CLI-ja |
 | Izrada bundle-a | `scripts/build_bundle.py` | Eksplicitni release postupak, nije potrebna za podatkovne komande |
 | VM transfer / reverse pull | `copy_to_vm.sh`, `scripts/pull_bundle.py` | Pomoćni razvojni alati; mrežna provera odvojena od lokalnih testova |
@@ -191,7 +191,7 @@ Dodatna izlazna polja su `id`, `created_at` i `updated_at`. Ona nemaju opcije za
 
 ### 4.4. Pretraga
 
-`cerebro contacts find QUERY` bez eksplicitnih filtera pretražuje puno ime, lični e-mail i pojedinačne tagove. Koristi Unicode `casefold()`. Doslovno podudaranje podniske ima prioritet; ako ga nema i upit ima najmanje tri znaka, `difflib.SequenceMatcher` proverava celu vrednost i njene reči. Prag sličnosti je `0.7`. Rezultati se sortiraju opadajućim skorom, pa rastućim ID-jem. Nema transliteracije ni uklanjanja dijakritike. `%`, `_` i SQL izraz nisu wildcard ili izvršni upit.
+`cerebro modules contacts find QUERY` bez eksplicitnih filtera pretražuje puno ime, lični e-mail i pojedinačne tagove. Koristi Unicode `casefold()`. Doslovno podudaranje podniske ima prioritet; ako ga nema i upit ima najmanje tri znaka, `difflib.SequenceMatcher` proverava celu vrednost i njene reči. Prag sličnosti je `0.7`. Rezultati se sortiraju opadajućim skorom, pa rastućim ID-jem. Nema transliteracije ni uklanjanja dijakritike. `%`, `_` i SQL izraz nisu wildcard ili izvršni upit.
 
 Sa bilo kojim eksplicitnim filterom nema fuzzy podudaranja: svi uslovi kombinuju se sa AND. Pozicioni `QUERY` tada dodaje još jedan filter imena/prezimena.
 
@@ -211,7 +211,7 @@ Sa bilo kojim eksplicitnim filterom nema fuzzy podudaranja: svi uslovi kombinuju
 | `--phone` | Podniska cifara mobilnog `phone`; ignoriše formatiranje |
 | `--limit`, `-l` | 1–1.000; podrazumevano 50 |
 
-Tekstualni filteri su bez razlikovanja veličine slova, najviše 200 znakova i ne smeju biti prazni. Filter telefon mora imati dozvoljeni telefonski oblik pre uklanjanja formatiranja. Ne pretražuju se automatski poslovni/drugi e-mail, fiksni telefon, notes ili sve ostale kolone. Pretraga bez QUERY i bez filtera je greška; `contacts list` služi za kompletan pregled.
+Tekstualni filteri su bez razlikovanja veličine slova, najviše 200 znakova i ne smeju biti prazni. Filter telefon mora imati dozvoljeni telefonski oblik pre uklanjanja formatiranja. Ne pretražuju se automatski poslovni/drugi e-mail, fiksni telefon, notes ili sve ostale kolone. Pretraga bez QUERY i bez filtera je greška; `modules contacts list` služi za kompletan pregled.
 
 ### 4.5. Update, relacije, statistika i istorija izmena
 
@@ -278,40 +278,40 @@ Are you and your user sure for this deletion? If yes, type DELETE
 
 Samo tačno `DELETE` prihvata uklanjanje. `delete`, razmaci, `y`, prazan unos i EOF otkazuju; nema `--yes` za ovu komandu. Posle potvrde ciljevi se ponovo proveravaju. Engine stablo se uklanja pre launchera; greška uklanjanja može ostaviti delimično stablo i launcher radi jasne dijagnostike. Operacija ne obilazi profile, ne zahteva uninstall modula i čuva spoljne baze, Skill fajlove i korisničke podatke.
 
-Ne sme se koristiti Engine direktorijum za lične fajlove ili workspace-e. `register` odbija workspace unutar aktivne manifest-backed Engine instalacije. Bezbednosne kontrole mogu odbiti uklanjanje nebezbednog ili izmenjenog layout-a; ručno premeštanje venv-a nije podržano. FD-based uklanjanje ne prati symlink ciljeve. Zlonamerne promene procesa istog UID-ja i neke vrste mount manipulacije nisu potpuna garancija izolacije.
+Ne sme se koristiti Engine direktorijum za lične fajlove ili workspace-e. Workspace validation rejects a workspace unutar aktivne manifest-backed Engine instalacije. Bezbednosne kontrole mogu odbiti uklanjanje nebezbednog ili izmenjenog layout-a; ručno premeštanje venv-a nije podržano. FD-based uklanjanje ne prati symlink ciljeve. Zlonamerne promene procesa istog UID-ja i neke vrste mount manipulacije nisu potpuna garancija izolacije.
 
 ### 5.4. Modul uninstall i reinstall
 
 ```bash
 cd /putanja/do/registrovanog/workspace-a
-cerebro install contacts
-cerebro uninstall contacts --dry-run
-cerebro uninstall contacts
+cerebro modules install contacts
+cerebro modules uninstall contacts --dry-run
+cerebro modules uninstall contacts
 # Potvrda: DELETE
-cerebro install contacts
+cerebro modules install contacts
 ```
 
-Modul instalacija traži `y`, `Y`, `yes` ili `YES`; `--yes`/`-y` preskače taj instalacioni prompt za već odobren cilj. Pre prompta se proverava registracija. Uninstall uklanja samo upravljani snapshot, manifest i odgovarajući Skill. Baza `contacts.sqlite3`, `profile.json` i nepovezani fajlovi ostaju. Marker onemogućava podatkovne operacije uklonjenog/nepotpunog modula. Reinstall vraća pristup postojećim kontaktima.
+First installation shows the module and workspace and offers Y/N/D with No as default. Y/y/yes/YES confirms; N/n/no/NO or Enter cancels; D/d selects another directory before confirmation. EOF/unavailable input fails with `confirmation_required`. `--yes`/`-y` explicitly authorizes registration and installation; `-d` alone does not. Registered workspaces do not receive this prompt. Failed first installations roll back newly created managed files, preserving existing data. Module uninstall requires exact DELETE and preserves the database and registration; reinstall restores access.
 
 Modifikovan upravljani fajl se čuva i može blokirati operaciju sa `modified_module`; manifest druge putanje/profila se odbija. Baza bez savremenog module manifesta može biti čitljiva kao legacy podatak, ali zahteva instalaciju manifesta pre manifest-backed uklanjanja. Promena verzije snapshot-a nije posebni modul upgrade sistem: konflikt zahteva eksplicitno uklanjanje i reinstalaciju, uz očuvanu bazu.
 
 ### 5.5. Reinstalacija Engine-a
 
-Posle Engine uninstall-a ponovo pokrenite isti ili noviji pouzdani bundle installer. Postojeći registrovani workspace ostaje registrovan; pri povratku u njega module komande koriste njegove prethodne podatke. Engine uninstall i reinstall ne podrazumevaju `cerebro uninstall contacts` niti brisanje baze. Ako je modul posebno uklonjen, ponovo ga instalirajte.
+Posle Engine uninstall-a ponovo pokrenite isti ili noviji pouzdani bundle installer. Postojeći registrovani workspace ostaje registrovan; pri povratku u njega module komande koriste njegove prethodne podatke. Engine uninstall i reinstall ne podrazumevaju `cerebro modules uninstall contacts` niti brisanje baze. Ako je modul posebno uklonjen, ponovo ga instalirajte.
 
 ## 6. AI profile isolation
 
-Registracija je lokalna operacija: `cerebro register` kreira privatni `.cerebro/profile.json` sa kanonskim root-om, UID-jem, UUID identitetom i schema verzijom 1. Ponovljena validna registracija čuva postojeći identitet. Neispravan, kopiran ili strani profil ne menja se u novi profil automatski.
+Registration is automatic during the first `cerebro modules install contacts`. After consent it creates private workspace-local `.cerebro/profile.json` with canonical root, UID, UUID and schema version 1. Existing valid registrations retain their identity; invalid/copied/foreign metadata is never silently replaced.
 
 Cerebro nema komandu `profile list`, `workspaces list`, globalni inventar workspace-a ili cache sa njihovim putanjama. Engine manifest sadrži samo ono što upravlja Engine-om. `modules list` znači module tekućeg workspace-a i javni bundle katalog, ne module drugih agenata.
 
-Workspace se bira proverom cwd, zatim njegovih roditelja do najbližeg `.cerebro`. Validna registracija tog direktorijuma određuje workspace, pa komande rade i iz njegovih poddirektorijuma. Ne skeniraju se susedni direktorijumi ili drugi profili. Najbliži nevažeći `.cerebro` izaziva grešku: nema preskakanja tog profila ka drugom roditeljskom workspace-u. Bez registracije operacija jasno odbija rad. Ne postoji prethodno korišćeni profil kao fallback. `register` ostaje eksplicitna registracija baš tekućeg direktorijuma, ne automatska registracija roditelja.
+The default workspace is the exact resolved CWD (`Path.cwd().resolve()`). Use `cerebro modules install contacts -d /absolute/path` or `--directory` to override it; module commands also accept group selection (`cerebro modules -d /absolute/path contacts list`). Parent directories and other profiles are never searched. Invalid targets fail without HOME, Engine, source or previous-workspace fallback.
 
-Skill podrazumevano ide u `WORKSPACE/skills/cerebro-contacts/SKILL.md`. `HERMES_SKILLS_DIR`, ako je postavljen, mora biti neprazna apsolutna putanja unutar istog registrovanog workspace-a; `~` se proširuje, ali to ne ukida proveru lokalnosti. Spoljne lokacije, symbolic links, traversal i ulazak u drugi registrovani workspace se odbijaju. Nema `~/.hermes`, `/opt/data/hermes` ili imenovanog `profiles/` fallback-a. Inventar proverava originalnu lokalnu Skill putanju iz manifesta nezavisno od trenutnog override-a. Za modifikovanje/uklanjanje postojeće instalacije promenjen override mora odgovarati originalnoj putanji; ne može preusmeriti brisanje. Lokalno vezivanje root/UID/identiteta sprečava slučajno otvaranje kopirane baze pod drugim workspace-om. Ne postoji argument javne komande za izbor tuđeg profila ili proizvoljne baze.
+Skill podrazumevano ide u `WORKSPACE/skills/cerebro-contacts/SKILL.md`. `HERMES_SKILLS_DIR`, ako je postavljen, mora biti neprazna apsolutna putanja unutar istog registrovanog workspace-a; `~` se proširuje, ali to ne ukida proveru lokalnosti. Spoljne lokacije, symbolic links, traversal i ulazak u drugi registrovani workspace se odbijaju. Nema `~/.hermes`, `/opt/data/hermes` ili imenovanog `profiles/` fallback-a. Inventar proverava originalnu lokalnu Skill putanju iz manifesta nezavisno od trenutnog override-a. Za modifikovanje/uklanjanje postojeće instalacije promenjen override mora odgovarati originalnoj putanji; ne može preusmeriti brisanje. Lokalno vezivanje root/UID/identiteta sprečava slučajno otvaranje kopirane baze pod drugim workspace-om. Directory selection never bypasses ownership or permissions; arbitrary database paths remain unsupported.
 
 Workspace-local operacije su registracija, instalacija modula, inventar, modul uninstall i sve Contacts operacije. Globalne operacije su Engine instalacija/verzija/help/uklanjanje. Legacy sistemske komande imaju sopstveni eksplicitni prostor `service`.
 
-Privatni direktorijumi i provere putanja jesu zaštita aplikacionog rutiranja, a ne OS izolacija između neprijateljskih agenata istog Linux korisnika. Agent sa neograničenim shell pristupom pod istim UID-jem može direktno čitati druge dostupne fajlove. Cerebro ne uvodi kontejnere, nove naloge, enkripciju ili sandbox. Registracija takođe ne proverava kompletan lanac svih predaka workspace-a; koristite pouzdane pretke. Kratak hard-link publication prozor kod istovremene registracije može dati prolazni `invalid_profile`.
+Privatni direktorijumi i provere putanja jesu zaštita aplikacionog rutiranja, a ne OS izolacija između neprijateljskih agenata istog Linux korisnika. Agent sa neograničenim shell pristupom pod istim UID-jem može direktno čitati druge dostupne fajlove. Cerebro ne uvodi kontejnere, nove naloge, enkripciju ili sandbox. Registracija takođe ne proverava kompletan lanac svih predaka workspace-a; koristite pouzdane pretke. Cooperating workspace operations serialize using a local directory lock; this is not an OS security boundary.
 
 ## 7. Potpuna CLI referenca
 
@@ -321,18 +321,19 @@ Privatni direktorijumi i provere putanja jesu zaštita aplikacionog rutiranja, a
 cerebro [OPTIONS] COMMAND [ARGS]...
 ```
 
-Top-level opcije: `--version` ispisuje aplikacionu verziju, `--help` pomoć, `--show-completion` generiše shell completion, `--install-completion` instalira completion za trenutni shell. Svaka javna grupa/podkomanda podržava `--help`. Izvršavanje grupa bez podkomande nije zamena za podatkovnu operaciju.
+Root options are `--version` and `--help`. Root commands are `modules`, `uninstall` (Cerebro application only), `ps` and `service`. Root `register`, `install` and `contacts` were removed. Contacts help/commands appear under `modules` only when available in the selected workspace. All implemented command groups support `--help`.
 
-Uspešan JSON rezultat ima `status: success`. Greške uglavnom imaju `status: error`, `error` tekst i `code`, izlaze na stderr i završavaju exit kodom 1. `create`, `list`, `get`, `find`, `update`, `stats`, `recent`, `install`, `uninstall` i `modules list` koriste JSON argument greške `invalid_arguments`. Standardne Typer parse greške drugih komandi mogu ostati čitljiv tekst. Help je tekst sa exit kodom 0. Potvrda je JSON događaj `confirmation_required` na stderr; stdin odgovor nije CLI argument.
+Operation results use JSON on stdout; errors use JSON on stderr and nonzero exit. Help, `modules list`/`info`, and the Y/N/D registration menu use readable text. `modules list --json` exposes detailed inventory for automation. Removal confirmation requests remain JSON events on stderr. Module removal fails clearly on unavailable confirmation input; root application removal keeps its existing cancellation behavior.
 
 ### 7.2. Registracija i moduli
 
-| Sintaksa | Argumenti/opcije | Primer i rezultat | Glavne greške |
-| --- | --- | --- | --- |
-| `cerebro register` | Nema dodatnih argumenata | U workspace-u: `cerebro register`; JSON registracija `registered` ili `already_registered`, status success | unsafe path/permissions, root identity, nevažeći/mismatched profil |
-| `cerebro install [MODULE] [--yes/-y]` | Implementirano `contacts`; modul mora biti naveden za rad | `cerebro install contacts -y`; modul, baza, Skill, putanje i installation stanje | `profile_not_registered`, `module_required`, `unknown_module`, konflikt/izmenjeni fajl |
-| `cerebro modules list` | Nema dodatnih opcija osim help | JSON `modules` lista | Neregistrovan profil; pojedinačno nevalidan modul se prikazuje kao invalid zapis |
-| `cerebro uninstall [MODULE] [--dry-run]` | Bez MODULE Engine; sa `contacts` modul | Preview, cancelled ili success sa `targets`, `data_preserved` | Neprepoznata instalacija, promenjen manifest/launcher, nevalidan lokalni modul, nebezbedni ciljevi |
+| Syntax | Behavior |
+| --- | --- |
+| `cerebro modules install contacts [-d PATH] [-y]` | Automatically register after consent; install module, database and Skill |
+| `cerebro modules list [--json] [-d PATH]` | Catalog descriptions and local status; works without registration |
+| `cerebro modules info contacts [-d PATH]` | Detailed description and local status |
+| `cerebro modules uninstall contacts [-d PATH] [--dry-run]` | Remove managed module/Skill after DELETE; preserve data |
+| `cerebro uninstall [--dry-run]` | Remove only the running application after DELETE |
 
 Inventar razlikuje `available`, `installed`, `incomplete`, `invalid`. Može dodati `data_present`, `legacy_database`, `disabled`, `missing`, putanje upravljanih artefakata i kod greške. Ne otvara bazu radi migracije i ne instalira/popravlja ništa. Nepoznati lokalni katalog/manifest ne dovodi do izvršavanja proizvoljnog koda.
 
@@ -340,13 +341,13 @@ Inventar razlikuje `available`, `installed`, `incomplete`, `invalid`. Može doda
 
 | Sintaksa | Argumenti i opcije | Izlaz / primer | Greške |
 | --- | --- | --- | --- |
-| `cerebro contacts create --name NAME [FIELD OPTIONS]` | Obavezno ime; sve opcije polja iz 4.2 | `cerebro contacts create -n Ana --city Beograd`; JSON `contact` | invalid_contact, duplicate_contact, invalid_relation, modul/profil nije dostupan |
-| `cerebro contacts list` | Samo help | JSON `contacts`, rastući ID, prazna lista ako nema kontakata | Nevažeća baza/profil ili modul |
-| `cerebro contacts get CONTACT_ID` | Pozitivan integer ID | `cerebro contacts get 1`; `contact` sa `resolved_relations` | invalid_arguments/invalid_contact, contact_not_found, nevalidna relacija u bazi |
-| `cerebro contacts find [QUERY] [FILTERS]` | Sve opcije iz 4.4, limit 50 | `cerebro contacts find Ana --group Work`; JSON `contacts`, prazna lista je uspeh | Bez upita/filtera, prazan filter, neispravan phone ili limit |
-| `cerebro contacts update CONTACT_ID [FIELD OPTIONS]` | Bar jedno polje; isti tekst/JSON field options kao create, favorite/no-favorite i ponovljivi clear-field | `cerebro contacts update 1 --city NoviSad --clear-field notes`; ažurirani `contact` | Bez izmena, nepostojeći ID, set/clear konflikt, nedozvoljeno polje, duplikat/relacija |
-| `cerebro contacts stats` | Samo help | JSON `stats`: total_contacts, groups, tags, last_updated | Nevažeće sačuvane kolekcije ili baza |
-| `cerebro contacts recent [--limit/-l N]` | 1–1.000, default 10 | `cerebro contacts recent -l 5`; JSON `contacts` | Nedozvoljen limit ili baza |
+| `cerebro modules contacts create --name NAME [FIELD OPTIONS]` | Obavezno ime; sve opcije polja iz 4.2 | `cerebro modules contacts create -n Ana --city Beograd`; JSON `contact` | invalid_contact, duplicate_contact, invalid_relation, modul/profil nije dostupan |
+| `cerebro modules contacts list` | Samo help | JSON `contacts`, rastući ID, prazna lista ako nema kontakata | Nevažeća baza/profil ili modul |
+| `cerebro modules contacts get CONTACT_ID` | Pozitivan integer ID | `cerebro modules contacts get 1`; `contact` sa `resolved_relations` | invalid_arguments/invalid_contact, contact_not_found, nevalidna relacija u bazi |
+| `cerebro modules contacts find [QUERY] [FILTERS]` | Sve opcije iz 4.4, limit 50 | `cerebro modules contacts find Ana --group Work`; JSON `contacts`, prazna lista je uspeh | Bez upita/filtera, prazan filter, neispravan phone ili limit |
+| `cerebro modules contacts update CONTACT_ID [FIELD OPTIONS]` | Bar jedno polje; isti tekst/JSON field options kao create, favorite/no-favorite i ponovljivi clear-field | `cerebro modules contacts update 1 --city NoviSad --clear-field notes`; ažurirani `contact` | Bez izmena, nepostojeći ID, set/clear konflikt, nedozvoljeno polje, duplikat/relacija |
+| `cerebro modules contacts stats` | Samo help | JSON `stats`: total_contacts, groups, tags, last_updated | Nevažeće sačuvane kolekcije ili baza |
+| `cerebro modules contacts recent [--limit/-l N]` | 1–1.000, default 10 | `cerebro modules contacts recent -l 5`; JSON `contacts` | Nedozvoljen limit ili baza |
 
 Primer uspešnog oblika, sa skraćenim sadržajem kontakta:
 
@@ -433,7 +434,7 @@ Dostupni Git log počinje 9. novembra 2026. Ovaj pregled ne pretpostavlja događ
 | `test_packaging.py`, `test_simple_install.py`, `test_install_paths.py`, `test_cli_installer_metadata.py` | Offline instalacija, launcher van checkout-a, import izolacija, hash rollback, ownership i metadata permissions |
 | `test_engine_lifecycle.py` | Stvarni offline wheels/pip/venv, verzije i rollback, dva profila, uninstall iz tri direktorijuma i reinstall; poznati sistemski ownership modelovan je samo u testovima |
 | `test_source_install.py` | Automatska offline priprema build dependencies/bundle-a iz checkout-a i odbijanje nedostajućih wheels |
-| `test_engine_install_safety.py`, `test_workspace_isolation.py` | PATH idempotentnost/preflight/zaštita shell fajlova, ancestor rezolucija, zabrana spoljašnjih putanja i odsustvo globalnog inventara |
+| `test_engine_install_safety.py`, `test_workspace_isolation.py` | PATH idempotentnost/preflight/zaštita shell fajlova, exact CWD selection, zabrana spoljašnjih putanja i odsustvo globalnog inventara |
 | `test_installer.py` | Shell installer entry point i bezbedno odbijanje nevažećih ulaza |
 | `test_pull_bundle.py`, `test_copy_to_vm.py` | Stubbed SSH/SCP, odabir bundle-a, argumenti, publikacija download-a, timeout/error i odbijanje kolizije |
 
@@ -457,9 +458,21 @@ Za STANDARD promenu proveravaju se relevantni testovi i proširuje obuhvat kada 
 
 ### 9.3. Dokazi i granice ove dokumentacije
 
+Current CLI refactor verification: **699 passed, 9 failed** in the full suite.
+The nine failures are existing installer namespace ownership blockers; validation
+was not weakened. Final lifecycle/workspace/inventory tests passed (69), additional
+CLI/inventory checks passed (52), and routing checks passed (65). Security/QA review
+confirmed the fixes without remaining confirmed HIGH/CRITICAL findings in scope.
+The new local candidate has matching scripts/application source and pinned hashes;
+installed launcher smoke passed with installer-only system ownership modeled.
+Actual positive shell installation, VM and Hermes acceptance remain pending.
+See REAL_TEST.txt for the candidate and exact acceptance procedure.
+
+Historical evidence before the CLI refactor (commands below were the earlier syntax):
+
 Za pripremu ovog dokumenta pročitani su kompletni aplikacioni moduli, installer/build/transfer mehanizmi, test inventar, product/roadmap/workflow/README i dostupni hronološki Git log. Izvršeni su `--help` za top-level CLI, svih sedam Contacts komandi, modules/list, register/install/uninstall, svih šest service komandi i ps; svi pregledani help pozivi završili su kodom 0. Provera help-a ne izvršava operacije nad stvarnim bazama. Dodatno je izvršeno 20 dokumentovanih workspace CLI primera preko Typer test runner-a u privremenom direktorijumu: register/install, dva sintetička kontakta sa relacijom, list/get, fuzzy i filter pretraga, update/clear, stats/recent, inventory, modul dry-run/DELETE uninstall i reinstall. Svi pozivi su uspeli; završni pregled potvrdio je očuvana oba kontakta. Taj test primera nije zamena za stvarnu shell instalaciju Engine-a.
 
-Poslednji kompletan izvršeni `pytest -q --tb=line` završio je sa **641 passed, 9 failed**. Devet neuspeha dolazi iz postojećih `test_packaging.py` i `test_simple_install.py` instalacionih scenarija: namespace prikazuje sistemske pretke kao UID 65534, a deo putanja ima group-write dozvole. Bezbednosne provere odbijaju te uslove pre instalacije; testovi nisu preskočeni niti su produkcione zaštite oslabljene. Zbog toga status ove isporuke ostaje **IMPLEMENTED**, uz nepotpunu stvarnu Linux/VM instalacionu potvrdu.
+Raniji kompletan izvršeni `pytest -q --tb=line` završio je sa **641 passed, 9 failed**. Devet neuspeha dolazi iz postojećih `test_packaging.py` i `test_simple_install.py` instalacionih scenarija: namespace prikazuje sistemske pretke kao UID 65534, a deo putanja ima group-write dozvole. Bezbednosne provere odbijaju te uslove pre instalacije; testovi nisu preskočeni niti su produkcione zaštite oslabljene. Zbog toga status ove isporuke ostaje **IMPLEMENTED**, uz nepotpunu stvarnu Linux/VM instalacionu potvrdu.
 
 Dodatno su prošli završni fokusirani installer/inventory testovi (**50**) i novi offline checkout bootstrap testovi (**2**). Kompletan run obuhvatio je nove lifecycle i profile-isolation scenarije sa stvarnim wheels, pip, venv, instaliranim CLI-jem i SQLite. Samo u testovima je modelovano root vlasništvo poznatih sistemskih predaka; to nije potvrda nemodelovanog shell instaliranja u ovom namespace-u. Uključen je i stvarni istorijski upgrade `0.1.0` → `0.2.0`, iz Git commit-a `c09bee581fe9d775c4c4d52e7a06f98e77dcc721`, sa očuvanjem neinventarisanog backup-a i obe baze bez obilaska starog Engine stabla. Taj regression test zahteva da Git objekat postoji lokalno.
 
@@ -470,7 +483,7 @@ Ruff, shell syntax i `git diff --check` provere prošle su. Nezavisni interni Se
 ### Implemented
 
 - Linux CLI sa izolovanim korisničkim venv, offline wheels, idempotentnom instalacijom, proverom numeričkih verzija, kandidat/rollback nadogradnjom, PATH podešavanjem i manifest-backed uklanjanjem.
-- Eksplicitna lokalna registracija; odvojene profile-local baze i manifesti bez globalnog registra.
+- Automatic local registration after confirmation; independent workspace databases and manifests without a global registry.
 - Contacts schema v3, create/list/get/find/update/stats/recent, kolekcije, relacije, favorite i vremena.
 - Prepoznata istorijska v1/v2 kompatibilnost, provera integriteta i odbijanje nepoznatih šema.
 - Modul instalacija/inventar/uklanjanje/reinstall, Skill seeding i očuvanje baze.
@@ -511,8 +524,7 @@ cd /putanja/do/bundle-a
 cerebro --help
 mkdir -m 700 /putanja/do/novog-workspace-a
 cd /putanja/do/novog-workspace-a
-cerebro register
-cerebro install contacts
+cerebro modules install contacts
 # Na prompt za instalaciju: yes
 cerebro modules list
 ```
@@ -522,19 +534,19 @@ cerebro modules list
 U praznoj sintetičkoj bazi prvi ID-jevi su obično 1 i 2; u stvarnom radu agent mora koristiti ID-jeve koje komande vrate.
 
 ```bash
-cerebro contacts create --name Ana --surname Petrovic \
+cerebro modules contacts create --name Ana --surname Petrovic \
   --phone '+381 (64) 123-456' --email ana@example.test \
   --city Beograd --country Serbia --company Example \
   --groups '["Work"]' --tags '["VIP","Client"]' --favorite
-cerebro contacts create --name Marko --surname Ilic \
+cerebro modules contacts create --name Marko --surname Ilic \
   --relations '[{"type":"colleague","target_id":1}]'
-cerebro contacts list
-cerebro contacts get 2
-cerebro contacts find Ana
-cerebro contacts find Anp
-cerebro contacts find --first-name Ana --country Serbia --group Work --favorite
-cerebro contacts find --phone '64 123' --tag VIP
-cerebro contacts find Ana --company Example --category Client
+cerebro modules contacts list
+cerebro modules contacts get 2
+cerebro modules contacts find Ana
+cerebro modules contacts find Anp
+cerebro modules contacts find --first-name Ana --country Serbia --group Work --favorite
+cerebro modules contacts find --phone '64 123' --tag VIP
+cerebro modules contacts find Ana --company Example --category Client
 ```
 
 Poslednji primer može vratiti praznu listu jer kreirani kontakt nema `category Client`: AND filter ne izmišlja nedostajuću kategoriju. Približni upit može vratiti nula rezultata ako ne dostigne prag; agent proverava JSON rezultat.
@@ -542,11 +554,11 @@ Poslednji primer može vratiti praznu listu jer kreirani kontakt nema `category 
 ### 11.3. Izmena i pregled aktivnosti
 
 ```bash
-cerebro contacts update 1 --notes 'Met at a synthetic test event' \
+cerebro modules contacts update 1 --notes 'Met at a synthetic test event' \
   --category Client --tags '["VIP","FollowUp"]'
-cerebro contacts update 1 --no-favorite --clear-field company
-cerebro contacts stats
-cerebro contacts recent --limit 5
+cerebro modules contacts update 1 --no-favorite --clear-field company
+cerebro modules contacts stats
+cerebro modules contacts recent --limit 5
 ```
 
 ### 11.4. Drugi nezavisan workspace
@@ -554,9 +566,8 @@ cerebro contacts recent --limit 5
 ```bash
 mkdir -m 700 /putanja/do/drugog-workspace-a
 cd /putanja/do/drugog-workspace-a
-cerebro register
-cerebro install contacts --yes
-cerebro contacts list
+cerebro modules install contacts --yes
+cerebro modules contacts list
 ```
 
 Nova prazna lista pripada drugoj bazi. Nema komande za ispis prvog workspace-a. Povratak u prvi workspace bira njegovu lokalnu registraciju; nema globalne trenutne-profile postavke.
@@ -565,11 +576,11 @@ Nova prazna lista pripada drugoj bazi. Nema komande za ispis prvog workspace-a. 
 
 ```bash
 cd /putanja/do/novog-workspace-a
-cerebro uninstall contacts --dry-run
-cerebro uninstall contacts
+cerebro modules uninstall contacts --dry-run
+cerebro modules uninstall contacts
 # Uneti DELETE; baza i registracija ostaju.
-cerebro install contacts --yes
-cerebro contacts list
+cerebro modules install contacts --yes
+cerebro modules contacts list
 
 cd /tmp
 cerebro uninstall --dry-run
@@ -579,7 +590,7 @@ cerebro uninstall
 cd /putanja/do/bundle-a
 ./install.sh
 cd /putanja/do/novog-workspace-a
-cerebro contacts list
+cerebro modules contacts list
 ```
 
 Poslednji pregled koristi preostalu bazu prvog workspace-a. Engine uklanjanje ne mora da sadrži prethodno uklanjanje modula; prethodni modul uninstall u primeru samo pokazuje njegov nezavisan životni ciklus.

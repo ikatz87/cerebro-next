@@ -21,14 +21,10 @@ def workspace(tmp_path, monkeypatch):
     return root
 
 
-@pytest.mark.parametrize("arguments", [["install"], ["install", "contacts"], ["install", "contacts", "--yes"]])
-def test_unregistered_install_instructs_registration_without_writes_or_prompt(workspace, arguments):
-    result = CliRunner().invoke(app, arguments)
+def test_unregistered_install_requires_confirmation_without_writes(workspace):
+    result = CliRunner().invoke(app, ["modules", "install", "contacts"])
     assert result.exit_code == 1, result.output
-    error = json.loads(result.stderr)
-    assert error["code"] == "profile_not_registered"
-    assert "cerebro register" in error["error"]
-    assert "Install contacts in" not in result.output
+    assert '"code": "confirmation_required"' in result.stderr
     assert list(workspace.iterdir()) == []
 
 
@@ -41,23 +37,22 @@ def test_module_api_cannot_implicitly_register(workspace):
 
 def test_register_creates_only_private_profile_and_is_idempotent(workspace):
     runner = CliRunner()
-    result = runner.invoke(app, ["register"])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["status"] == "success"
+    result = register_profile(workspace)
+    assert result["status"] == "registered"
     marker = workspace / ".cerebro/profile.json"
     original = marker.read_bytes()
     assert sorted(p.name for p in marker.parent.iterdir()) == ["profile.json"]
     assert stat.S_IMODE(marker.parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(marker.stat().st_mode) == 0o600
     assert require_registration(workspace)["root"] == str(workspace)
-    repeated = runner.invoke(app, ["register"])
-    assert repeated.exit_code == 0, repeated.output
+    repeated = register_profile(workspace)
+    assert repeated["status"] == "already_registered"
     assert marker.read_bytes() == original
-    result = runner.invoke(app, ["install", "contacts", "--yes"])
+    result = runner.invoke(app, ["modules", "install", "contacts", "--yes"])
     assert result.exit_code == 0, result.output
     create_contact(workspace, "Test", "Registration", "+381600000000")
     original_database = (marker.parent / "contacts.sqlite3").read_bytes()
-    assert runner.invoke(app, ["register"]).exit_code == 0
+    assert register_profile(workspace)["status"] == "already_registered"
     assert (marker.parent / "contacts.sqlite3").read_bytes() == original_database
 
 
@@ -133,9 +128,9 @@ def test_register_rejects_symlinked_managed_directory(workspace, tmp_path):
 
 
 @pytest.mark.parametrize("arguments,code", [
-    (["install"], "module_required"),
-    (["install", "unknown", "--yes"], "unknown_module"),
-    (["contacts", "list"], "module_not_installed"),
+    (["modules", "install"], "module_required"),
+    (["modules", "install", "unknown", "--yes"], "unknown_module"),
+    (["modules", "contacts", "list"], "module_not_installed"),
 ])
 def test_registered_workspace_still_requires_a_valid_installed_module(workspace, arguments, code):
     register_profile(workspace)

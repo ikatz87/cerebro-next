@@ -316,32 +316,32 @@ def invoke_json(runner, arguments):
 def test_cli_pkm_create_find_get_update_and_recent(workspace, monkeypatch):
     monkeypatch.chdir(workspace)
     runner = CliRunner()
-    target = invoke_json(runner, ["contacts", "create", "-n", "Ilija", "-s", "Pavlovic"])["contact"]
+    target = invoke_json(runner, ["modules", "contacts", "create", "-n", "Ilija", "-s", "Pavlovic"])["contact"]
     relation = [{"type": "spouse", "target_id": target["id"]}]
     source = invoke_json(runner, [
-        "contacts", "create", "-n", "Marija", "--email", "marija@example.test",
+        "modules", "contacts", "create", "-n", "Marija", "--email", "marija@example.test",
         "--groups", '["Family"]', "--tags", '["VIP"]', "--relations", json.dumps(relation),
         "--notes", "Remember this",
     ])["contact"]
-    fetched = invoke_json(runner, ["contacts", "get", str(source["id"])])["contact"]
+    fetched = invoke_json(runner, ["modules", "contacts", "get", str(source["id"])])["contact"]
     assert fetched["resolved_relations"][0]["target_name"] == "Ilija Pavlovic"
-    found = invoke_json(runner, ["contacts", "find", "Mari"])["contacts"]
+    found = invoke_json(runner, ["modules", "contacts", "find", "Mari"])["contacts"]
     assert source["id"] in [record["id"] for record in found]
     changed = invoke_json(runner, [
-        "contacts", "update", str(source["id"]), "--company", "Example", "--clear-field", "notes", "--favorite",
+        "modules", "contacts", "update", str(source["id"]), "--company", "Example", "--clear-field", "notes", "--favorite",
     ])["contact"]
     assert changed["notes"] is None and changed["company"] == "Example" and changed["is_favorite"] is True
-    unfavorite = invoke_json(runner, ["contacts", "update", str(source["id"]), "--no-favorite"])["contact"]
+    unfavorite = invoke_json(runner, ["modules", "contacts", "update", str(source["id"]), "--no-favorite"])["contact"]
     assert unfavorite["is_favorite"] is False
-    recent = invoke_json(runner, ["contacts", "recent", "--limit", "1"])["contacts"]
+    recent = invoke_json(runner, ["modules", "contacts", "recent", "--limit", "1"])["contacts"]
     assert len(recent) == 1 and recent[0]["id"] == source["id"]
 
 
 @pytest.mark.parametrize("arguments", [
-    ["contacts", "get", "0"], ["contacts", "get", "999"],
-    ["contacts", "get", "not-an-id"], ["contacts", "find", ""],
-    ["contacts", "update", "1"], ["contacts", "recent", "--limit", "0"],
-    ["contacts", "create", "-n", "Bad", "--tags", '{"not":"array"}'],
+    ["modules", "contacts", "get", "0"], ["modules", "contacts", "get", "999"],
+    ["modules", "contacts", "get", "not-an-id"], ["modules", "contacts", "find", ""],
+    ["modules", "contacts", "update", "1"], ["modules", "contacts", "recent", "--limit", "0"],
+    ["modules", "contacts", "create", "-n", "Bad", "--tags", '{"not":"array"}'],
 ])
 def test_new_cli_errors_are_json(workspace, monkeypatch, arguments):
     monkeypatch.chdir(workspace)
@@ -376,7 +376,7 @@ def test_stats_include_empty_state_and_deterministic_group_tag_counts(workspace)
 def test_cli_stats_are_machine_readable(workspace, monkeypatch):
     contacts.create_contact(workspace, "Tagged", groups=["Work"], tags=["VIP"])
     monkeypatch.chdir(workspace)
-    payload = invoke_json(CliRunner(), ["contacts", "stats"])
+    payload = invoke_json(CliRunner(), ["modules", "contacts", "stats"])
     assert payload["stats"]["total_contacts"] == 1
     assert payload["stats"]["groups"] == [{"name": "Work", "count": 1}]
     assert payload["stats"]["tags"] == [{"name": "VIP", "count": 1}]
@@ -458,7 +458,7 @@ def test_cli_set_and_clear_alias_conflict_does_not_modify_contact(workspace, mon
     contact = contacts.create_contact(workspace, "Existing", phone="123", notes="Preserved")
     monkeypatch.chdir(workspace)
     result = CliRunner().invoke(cli.app, [
-        "contacts", "update", str(contact["id"]), "--phone", "456", "--clear-field", "mobile-phone",
+        "modules", "contacts", "update", str(contact["id"]), "--phone", "456", "--clear-field", "mobile-phone",
     ])
     assert result.exit_code != 0
     assert json.loads(result.stderr)["status"] == "error"

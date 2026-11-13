@@ -23,35 +23,25 @@ def workspaces(tmp_path, monkeypatch):
     for index, root in enumerate(roots):
         root.mkdir(mode=0o700)
         monkeypatch.chdir(root)
-        assert runner.invoke(app, ["register"]).exit_code == 0
-        assert runner.invoke(app, ["install", "contacts", "--yes"]).exit_code == 0
-        result = runner.invoke(app, ["contacts", "create", "--name", f"Synthetic{index}"])
+        assert runner.invoke(app, ["modules", "install", "contacts", "--yes"]).exit_code == 0
+        result = runner.invoke(app, ["modules", "contacts", "create", "--name", f"Synthetic{index}"])
         assert result.exit_code == 0, result.output
     return roots
 
 
-def test_nested_commands_use_only_nearest_workspace(workspaces, monkeypatch):
+def test_nested_commands_use_exact_cwd_without_parent_fallback(workspaces, monkeypatch):
     first, second = workspaces
-    before = snapshot(second)
+    before = [snapshot(root) for root in workspaces]
     nested = first / "documents" / "notes"
     nested.mkdir(parents=True, mode=0o700)
     monkeypatch.chdir(nested)
-    runner = CliRunner()
-    result = runner.invoke(app, ["contacts", "list"])
-    assert result.exit_code == 0, result.output
-    assert [contact["name"] for contact in json.loads(result.stdout)["contacts"]] == ["Synthetic0"]
-    assert str(second) not in result.output
-    result = runner.invoke(app, ["modules", "list"])
-    assert result.exit_code == 0, result.output
-    assert str(second) not in result.output
-    result = runner.invoke(app, ["uninstall", "contacts", "--dry-run"])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["targets"]["root"] == str(first)
-    assert snapshot(second) == before
-    result = runner.invoke(app, ["uninstall", "contacts"], input="DELETE\n")
-    assert result.exit_code == 0, result.output
-    assert (first / ".cerebro/contacts.sqlite3").is_file()
-    assert snapshot(second) == before
+    result = CliRunner().invoke(app, ["modules", "contacts", "list"])
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stderr)["code"] == "profile_not_registered"
+    listed = CliRunner().invoke(app, ["modules", "list", "--json"])
+    assert json.loads(listed.stdout)["modules"][0]["status"] == "available"
+    assert str(first) not in listed.output and str(second) not in listed.output
+    assert [snapshot(root) for root in workspaces] == before
 
 
 def test_nearest_invalid_registration_never_falls_back(workspaces, monkeypatch):
@@ -64,14 +54,13 @@ def test_nearest_invalid_registration_never_falls_back(workspaces, monkeypatch):
     (local / "profile.json").chmod(0o600)
     monkeypatch.chdir(nested)
     before = snapshot(first)
-    result = CliRunner().invoke(app, ["contacts", "list"])
+    result = CliRunner().invoke(app, ["modules", "contacts", "list"])
     assert result.exit_code == 1
     assert json.loads(result.stderr)["code"] == "invalid_profile"
     assert snapshot(first) == before
 
 
-@pytest.mark.parametrize("arguments", [["install", "contacts", "--yes"], ["modules", "list"],
-                                       ["contacts", "list"], ["uninstall", "contacts", "--dry-run"]])
+@pytest.mark.parametrize("arguments", [["modules", "contacts", "list"], ["modules", "uninstall", "contacts", "--dry-run"]])
 def test_unrelated_directory_has_no_previous_workspace_fallback(workspaces, tmp_path, monkeypatch, arguments):
     before = [snapshot(root) for root in workspaces]
     unrelated = tmp_path / "unrelated"

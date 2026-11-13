@@ -69,44 +69,61 @@ Use a NEW disposable workspace within trusted, non-writable-by-others ancestors:
 ```bash
 mkdir -m 700 /path/to/new-test-workspace
 cd /path/to/new-test-workspace
-cerebro register
-cerebro install contacts
-cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
-cerebro contacts list
+cerebro modules install contacts
+cerebro modules contacts create -n Marija -s Pavlovic --phone '+381601234567'
+cerebro modules contacts list
 ```
 
-Authorize that specific module/target before installing. The install prompt can
-be accepted with `--yes`/`-y` for an already authorized target. Registration is
-explicit and idempotent; it creates `.cerebro/profile.json` without modules.
-Unregistered installation fails with `profile_not_registered` before writing or
-prompting. Register older Contacts workspaces once; their database is preserved.
-Data commands resolve cwd or its nearest registered ancestor; invalid nearest
-registrations and copied/moved profiles are rejected without fallback. Profiles
-have no shared/global Contacts database. Security and same-UID isolation limits are defined in PRODUCT.md.
+The workspace is the exact resolved CWD (`Path.cwd().resolve()`), never HOME,
+Engine/source location, a parent registration, or a previously used workspace.
+Choose another target with `cerebro modules install contacts -d /absolute/path`
+(or `--directory`). Paths must resolve to existing directories with safe ownership
+and permissions; no directory is guessed or silently created.
+
+On first installation Cerebro displays the module and selected workspace and asks
+whether to register and install. `y`/`Y`/`yes`/`YES` confirms, `n`/`N`/`no`/`NO`
+or Enter cancels, and `d`/`D` asks for another directory before confirmation.
+The default is No. EOF/unavailable input fails with `confirmation_required`.
+For an already authorized operation, `--yes`/`-y` explicitly authorizes registration
+and installation. A directory selection alone never grants consent.
+
+Registration creates local `.cerebro/profile.json` automatically. Registered
+workspaces need no further registration prompt; repeated installation validates
+and preserves data. Failed first installations roll back newly created managed
+files and registration while preserving pre-existing data. Ctrl-C is handled;
+power loss/SIGKILL may require inspection/retry. Existing registered workspaces
+and Contacts databases retain their layout and identity. Invalid/copied/moved
+registrations fail without fallback. See PRODUCT.md for same-UID isolation limits.
 
 ## Command reference
 
 | Command | Purpose |
 | --- | --- |
-| `register` | Register the current workspace |
-| `install contacts [--yes]` | Install/validate module, database, and Skill |
-| `modules list` | Inspect profile and bundled catalog without changes |
-| `contacts create --name NAME [options]` | Create a contact |
-| `contacts list` | List contacts |
-| `contacts find QUERY [--limit N]` | Substring/fuzzy search; default limit 50 |
-| `contacts get ID` | Complete record and resolved relations |
-| `contacts update ID [options]` | Partial update |
-| `contacts stats` | Totals, groups/tags, last update |
-| `contacts recent [--limit N]` | Recent activity; default limit 10 |
-| `uninstall [contacts] [--dry-run]` | Remove managed module or running user CLI |
+| `modules install contacts [-d PATH] [--yes]` | Register if needed; install module, database, and Skill |
+| `modules list [--json] [-d PATH]` | Discover catalog descriptions and local status, even without registration |
+| `modules info contacts [-d PATH]` | Show module details and local status |
+| `modules contacts create --name NAME [options]` | Create a contact |
+| `modules contacts list` | List contacts |
+| `modules contacts find QUERY [--limit N]` | Substring/fuzzy search; default limit 50 |
+| `modules contacts get ID` | Complete record and resolved relations |
+| `modules contacts update ID [options]` | Partial update |
+| `modules contacts stats` | Totals, groups/tags, last update |
+| `modules contacts recent [--limit N]` | Recent activity; default limit 10 |
+| `modules uninstall contacts [-d PATH] [--dry-run]` | Remove module and Skill; preserve data |
+| `uninstall [--dry-run]` | Remove the running Cerebro CLI installation |
 | `service start/stop/enable/disable/status/uninstall` | Legacy service operations |
 | `ps` | Legacy engine status shortcut |
 
-Use `cerebro COMMAND --help` for argument details. Module help is globally visible;
-data operations require a valid workspace installation. Operation results are
-JSON on stdout; errors are JSON on stderr with nonzero exit. Contacts argument
-errors also use JSON (exit 1); help is readable text. Interactive confirmations
-are JSON events on stderr, one object per line.
+Use `cerebro COMMAND --help` for details. Contacts commands are exposed under
+`modules` only when installed/available in the selected workspace, including
+compatible legacy databases. Select a workspace for Contacts with
+`cerebro modules -d /absolute/path contacts list`.
+Old root `register`, `install`, and `contacts` commands were removed; root
+`uninstall` accepts no module argument and remains application-only.
+Operation results use JSON on stdout and errors use JSON on stderr with nonzero
+exit. Help, discovery (`modules list`/`info`), and the registration menu are readable
+text; `modules list --json` provides full machine-readable inventory details.
+Removal confirmations remain JSON events on stderr.
 
 ### Contacts options and examples
 
@@ -130,7 +147,7 @@ Update uses `--favorite`/`--no-favorite` and repeated `--clear-field FIELD` to c
 optional values. Updates preserve omitted fields; arrays replace full lists.
 See PRODUCT.md for schema v3, migration, validation, and query semantics.
 
-`contacts find QUERY` retains fuzzy searching across names, personal email, and
+`modules contacts find QUERY` retains fuzzy searching across names, personal email, and
 tags. Explicit filters use literal, Unicode case-insensitive substrings:
 `--name`/`-n` (first name or surname), `--first-name`, `--surname`, `--email`
 (personal email), `--company`, `--city`/`-c`, `--country`, and `--tag`/`-t`.
@@ -143,18 +160,18 @@ first-name/surname filter. `--group` and `--tag` accept plain text, not JSON.
 
 ```bash
 # Synthetic examples assume an empty database; use actual returned IDs.
-cerebro contacts create -n 'Ilija Pavlovic' --groups '["Family"]'
-cerebro contacts create -n Marija --email marija@example.test \
+cerebro modules contacts create -n 'Ilija Pavlovic' --groups '["Family"]'
+cerebro modules contacts create -n Marija --email marija@example.test \
   --tags '["VIP","Client"]' --groups '["Work","Family"]' \
   --relations '[{"type":"spouse","target_id":1}]'
-cerebro contacts find Mari
-cerebro contacts find --first-name Marija --group Work --no-favorite
-cerebro contacts find Marija --tag VIP
-cerebro contacts get 2
-cerebro contacts update 2 --notes 'Met at the conference' --tags '["VIP"]'
-cerebro contacts update 2 --clear-field notes
-cerebro contacts stats
-cerebro contacts recent --limit 5
+cerebro modules contacts find Mari
+cerebro modules contacts find --first-name Marija --group Work --no-favorite
+cerebro modules contacts find Marija --tag VIP
+cerebro modules contacts get 2
+cerebro modules contacts update 2 --notes 'Met at the conference' --tags '["VIP"]'
+cerebro modules contacts update 2 --clear-field notes
+cerebro modules contacts stats
+cerebro modules contacts recent --limit 5
 ```
 
 ### Module artifacts and Skill paths
@@ -165,8 +182,8 @@ directory. Catalog `module_path`/`associated_skill` are relative paths; installe
 receipts include profile, skills directory, and hashes. Only bundled modules run;
 writable snapshots/Skills are never dynamically imported.
 
-Module operations resolve the nearest registered workspace from the current
-directory and its ancestors. Invalid nearest registrations fail without fallback.
+Module operations use the exact CWD or explicit directory. They do not search
+parents, sibling directories, or other profiles.
 Skills default to `<workspace>/skills`. An absolute `HERMES_SKILLS_DIR` override
 (with `~` expansion) must remain within that same workspace, outside nested
 registered workspaces. No home/system fallback or global profile registry exists.
@@ -177,8 +194,8 @@ Skills setting before module removal; changing it cannot redirect deletion.
 ### Removal
 
 ```bash
-cerebro uninstall contacts --dry-run
-cerebro uninstall contacts
+cerebro modules uninstall contacts --dry-run
+cerebro modules uninstall contacts
 # To remove the running bundle installation from any directory:
 /path/to/launcher/cerebro uninstall --dry-run
 /path/to/launcher/cerebro uninstall
@@ -186,7 +203,8 @@ cerebro uninstall contacts
 
 Both commands require the exact answer `DELETE` to:
 `Are you and your user sure for this deletion? If yes, type DELETE`.
-There is no `--yes` bypass. Lowercase, spaces, `y`, empty input, or EOF cancel.
+There is no `--yes` bypass. Lowercase, spaces, `y`, or Enter cancel.
+EOF cancels application removal; module removal fails with `confirmation_required`.
 Dry-run validates/emits JSON without prompting or writing. Removal revalidates
 targets after confirmation.
 

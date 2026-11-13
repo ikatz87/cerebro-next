@@ -41,7 +41,7 @@ def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
     assert "export PATH=" in result.stdout
     workspace = tmp_path / "workspace"
     workspace.mkdir(mode=0o700)
-    for arguments in (["--version"], ["register"], ["install", "contacts", "--yes"], ["contacts", "list"]):
+    for arguments in (["--version"], ["modules", "install", "contacts", "--yes"], ["modules", "contacts", "list"]):
         check = subprocess.run(
             [str(launcher), *arguments], cwd=workspace, env=environment,
             capture_output=True, text=True, timeout=30,

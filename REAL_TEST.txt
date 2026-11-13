@@ -1,92 +1,123 @@
-Current VM acceptance: Smart Install & Uninstall — 2026-11-13
+Current VM acceptance: Workspace Module CLI — 2026-11-13
 
 Candidate bundle (locally prepared; VM acceptance pending):
-/home/ilija/codex/projects/codex-cli/dist/cerebro-smart-install-bundle-20261113
+/home/ilija/codex/projects/codex-cli/dist/cerebro-workspace-cli-bundle-20261113-02
 
-Runtime source: 98a60e6 (Smart Install & Uninstall).
-Local evidence: targeted lifecycle tests passed, including modeled system ownership,
-self-uninstall, reinstall, Bash/Zsh PATH, rollback, and profile preservation.
-Full suite: 674 passed, 9 failed due to sandbox /tmp ownership mapping to UID 65534;
-the same nine failures were reproduced on the unchanged baseline. A subsequent
-focused run passed 91 tests and the final Bash/Zsh lifecycle run passed 4 tests.
-The delivery candidate's scripts and packaged application files match current
-source bytes; all pinned wheel hashes were checked. Candidate install, repeat
-install, launcher execution, self-uninstall and PATH cleanup passed with modeled
-system ownership. Six transfer tests passed using local SSH/SCP substitutes.
-Actual positive bundle shell installation and VM acceptance remain pending.
-Never use personal profiles/data for acceptance; do not overwrite older installs.
+Source: feat/workspace-module-cli; CLI refactor commit (see Git log).
+Final full suite: 699 passed, 9 failed (known installer namespace ownership blockers).
+Focused final lifecycle/workspace/inventory run: 69 passed. Additional new CLI/
+inventory tests: 52 passed; routing/registration/path/isolation checks: 65 passed.
+Ruff, shell syntax and diff whitespace checks passed. Read-only Security/QA review
+confirmed fixes with no remaining confirmed HIGH/CRITICAL findings in its scope.
+The wheel contains the current application/catalog/Skill source bytes. Included
+installer/pull/removal scripts match source; all pinned wheel hashes were checked.
+Installed launcher smoke checks outside checkout passed with synthetic workspaces:
+help, discovery, EOF refusal, automatic registration, explicit directory, Contacts
+create/list, repeated installation, isolation, module removal/reinstall, retained
+records/registration, and no HOME workspace files. Installer-only system ownership
+was modeled for the known UID 65534 namespace mapping; no production check changed.
+Actual disposable shell installation failed before changes because /tmp ownership
+is mapped to UID 65534. Positive real shell installation and VM acceptance remain
+pending. Local tests/modeling do not constitute VM or Hermes acceptance.
+
+Use only NEW synthetic workspaces and clean disposable installation destinations.
+Never overwrite a prior installation or VM bundle to run these checks. Version
+remains 0.2.0; same-version installation is idempotent and does not update old code.
+Use a new disposable OS user or an explicitly authorized clean installation.
 
 1. On the development computer:
 ./copy_to_vm.sh --print
 ./copy_to_vm.sh
 
-The script copies the contents of the single current dist/ bundle to:
+The print command must select cerebro-workspace-cli-bundle-20261113-02.
+The transfer destination remains:
 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
-An existing destination causes refusal. Preserve it; do not delete/overwrite it
-without explicit authorization. No SSH/SCP was run while preparing this candidate.
+An existing destination causes refusal; preserve it until explicitly authorized
+otherwise. No SSH/SCP was executed during local candidate preparation.
 
-2. On the VM, inspect the default destinations before installing:
+2. On the VM, with clean default destinations:
 cd /home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
 ls -ld "$HOME/.local/share/cerebro" "$HOME/.local/bin/cerebro"
-
-If either exists, stop and inspect/preserve it. A verified same-version installation
-is idempotent, so it does not replace an older build with the same version number.
-Use a new disposable OS user or an explicitly authorized clean installation for
-this candidate; do not remove a personal installation just to run these checks.
-
-With clean default destinations:
+# Stop if either destination already exists; do not delete personal installations.
 bash install.sh
-
-Expect Python/venv/pip preflight; missing python3-venv prints Debian/Ubuntu install
-commands without executing sudo. If ~/.local/bin is missing from PATH, explicitly
-accept or decline the offered shell changes. Refusal/Enter/EOF leaves shell files
-unchanged and prints a manual export. Open a new terminal if PATH was configured.
 CLI="$HOME/.local/bin/cerebro"
 "$CLI" --version
 "$CLI" --help
-cat "$HOME/.local/share/cerebro/cerebro-install.json"
 
-Verify absolute prefix/launcher, version, entries, path_modified, path_config_files,
-and path_updates. Re-run bash install.sh: expect already_installed, no duplicates,
-and no changes to existing profile data. This checks idempotence, not source freshness.
+Root help should show modules, uninstall, ps and service; no root register,
+install or contacts. Root uninstall remains application-only.
 
-3. Create a NEW synthetic workspace; stop if it already exists:
-mkdir -m 700 "$HOME/cerebro-smart-install-test-20261113"
-cd "$HOME/cerebro-smart-install-test-20261113"
+3. Create NEW synthetic workspace directories; stop on name collisions:
+mkdir -m 700 "$HOME/cerebro-workspace-test-20261113"
+mkdir -m 700 "$HOME/cerebro-workspace-test-20261113/first"
+mkdir -m 700 "$HOME/cerebro-workspace-test-20261113/second"
+cd "$HOME/cerebro-workspace-test-20261113/first"
 unset HERMES_SKILLS_DIR
-"$CLI" register
-"$CLI" install contacts --yes
-"$CLI" contacts create --name Synthetic --email test@example.test
-"$CLI" contacts list
+"$CLI" modules list
+"$CLI" modules list --json
+"$CLI" modules info contacts
+"$CLI" modules --help
+
+Discovery must show Contacts descriptions/status without creating .cerebro or
+skills. Contacts commands must be absent from modules help until installed.
+
+"$CLI" modules install contacts
+# Check displayed workspace equals this exact directory; Enter/N/no cancels.
+test ! -e .cerebro
+"$CLI" modules install contacts </dev/null
+# Must exit nonzero with confirmation_required; no files created.
+"$CLI" modules install contacts
+# Confirm with Y/y/yes/YES. Expect registration, module, Skill and database.
+"$CLI" modules --help
+"$CLI" modules contacts create --name Synthetic --email test@example.test
+"$CLI" modules contacts list
 sha256sum .cerebro/profile.json .cerebro/contacts.sqlite3
+"$CLI" modules install contacts
+# No registration prompt; existing contact and registration must survive.
 
-Create a second synthetic registered workspace similarly and save its hashes.
-Never use a personal database. Both workspaces must survive Engine uninstall.
+4. From first, explicitly target second:
+"$CLI" modules install contacts -d "$HOME/cerebro-workspace-test-20261113/second"
+# -d alone is not consent. Check workspace and confirm; --directory is equivalent.
+"$CLI" modules -d "$HOME/cerebro-workspace-test-20261113/second" contacts list
+# Expect an empty list, not first's contact.
+"$CLI" modules contacts list
+# First's Synthetic contact remains.
 
-4. Run from an unrelated directory:
+For D/d selection, use another NEW owned directory, choose D at the first-install
+prompt, enter its path, check the redisplayed target, and confirm or cancel.
+No other profile names/paths may be enumerated.
+
+mkdir -m 700 nested
+cd nested
+"$CLI" modules list
+# Exact nested CWD is unregistered; show available, not parent's installed state.
+"$CLI" modules contacts list
+# Must fail without selecting the parent workspace.
+cd ..
+
+5. Module removal preserves registration/database:
+"$CLI" modules uninstall contacts --dry-run
+"$CLI" modules uninstall contacts </dev/null
+# Must fail clearly; no removal.
+"$CLI" modules uninstall contacts
+# Enter exact DELETE. Verify saved registration/database hashes are unchanged.
+"$CLI" modules contacts list
+# Must fail with module unavailable/uninstalled.
+"$CLI" modules install contacts
+"$CLI" modules contacts list
+# Synthetic contact must be restored. Second workspace must remain unchanged.
+
+6. Application removal remains independent of CWD:
 cd /tmp
 "$CLI" uninstall --dry-run
 "$CLI" uninstall
+# n cancels; repeat with exact DELETE to remove only the application/launcher.
+# Separately accept/decline any installer-owned PATH cleanup prompt.
 
-Preview must identify the running app and its external launcher regardless of cwd.
-Answer n to cancel. Repeat and type exact DELETE. If installer-owned PATH entries
-exist, accept or decline their separate removal prompt. Only unchanged owned
-blocks may be removed; unrelated settings and user edits must survive.
-The app and launcher disappear; workspace databases, modules, Skills, and profiles
-remain. Compare both saved workspace hashes.
+Both workspace registrations, databases and Skills must survive application
+removal. Reinstall the candidate into the now-clean authorized app destinations,
+return to first, and verify contacts using modules contacts list.
 
-5. Reinstall the same candidate, then check existing synthetic contacts:
-cd /home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-bash install.sh
-CLI="$HOME/.local/bin/cerebro"
-cd "$HOME/cerebro-smart-install-test-20261113"
-"$CLI" contacts list
-
-Also repeat uninstall while cwd is the installed app directory; it must finish
-successfully without relying on already-deleted runtime files. Test Bash and Zsh
-using disposable users/homes, with PATH acceptance/refusal and repeated startup
-file sourcing. Missing-venv, interrupted preparation, orphan prefix/launcher,
-and preservation checks must never alter an existing valid installation.
-
-Report actual commands, stdout/stderr, exit statuses, and preservation checks.
-Local preparation is not VM acceptance, publication, deployment, or merge approval.
+Report actual commands, stdout/stderr, exit statuses and preservation checks.
+VM/Hermes acceptance, merge, push and deployment are separate from preparation.
+Cerebrotop is future work and is not part of this candidate.

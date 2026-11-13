@@ -79,10 +79,10 @@ def test_module_uninstall_confirmation_and_json_plan(monkeypatch, removal):
     monkeypatch.setattr(cli, 'execute_module_plan', execute)
     monkeypatch.setattr(cli, 'resolve_workspace', Mock(return_value=workspace))
     runner = CliRunner()
-    cancelled = runner.invoke(cli.app, ['uninstall', 'contacts'], input='y\n')
+    cancelled = runner.invoke(cli.app, ['modules', 'uninstall', 'contacts'], input='y\n')
     assert json.loads(cancelled.stdout)['status'] == 'cancelled'
     execute.assert_not_called()
-    result = runner.invoke(cli.app, ['uninstall', 'contacts'], input='DELETE\n')
+    result = runner.invoke(cli.app, ['modules', 'uninstall', 'contacts'], input='DELETE\n')
     assert result.exit_code == 0, result.output
     execute.assert_called_once_with(workspace, 'contacts', plan)
     assert json.loads(result.stdout)['data_preserved'] is True

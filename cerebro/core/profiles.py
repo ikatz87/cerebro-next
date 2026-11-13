@@ -4,7 +4,9 @@ These checks prevent accidental cross-profile access and unsafe filesystem
 layouts. They do not isolate mutually hostile processes sharing a Unix uid.
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+from contextvars import ContextVar
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -16,7 +18,7 @@ from uuid import UUID, uuid4
 
 
 PROFILE_VERSION = 1
-REGISTRATION_REQUIRED = "This workspace is not registered. Run cerebro register here before installing or using modules."
+REGISTRATION_REQUIRED = "This workspace is not registered. Run cerebro modules install contacts here to register and install it."
 
 
 class ProfileError(Exception):
@@ -48,12 +50,34 @@ def _check_sidecars(directory_fd: int) -> None:
         _check_file(info)
 
 
+_ACTIVE_WORKSPACE_LOCKS = ContextVar("cerebro_workspace_locks", default=())
+
+
+@contextmanager
+def _workspace_lock(descriptor):
+    """Serialize cooperating workspace operations, including nested database calls."""
+    info = os.fstat(descriptor)
+    identity = (info.st_dev, info.st_ino)
+    active = _ACTIVE_WORKSPACE_LOCKS.get()
+    if identity in active:
+        yield
+        return
+    fcntl.flock(descriptor, fcntl.LOCK_EX)
+    token = _ACTIVE_WORKSPACE_LOCKS.set((*active, identity))
+    try:
+        yield
+    finally:
+        _ACTIVE_WORKSPACE_LOCKS.reset(token)
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+
+
 @contextmanager
 def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tuple[Path, int]]:
     """Pin this workspace's private storage; only registration may create it."""
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         raise ProfileError("Profile and module commands require an ordinary user without sudo.", "unsupported_identity")
     descriptors: list[int] = []
+    locks = ExitStack()
     try:
         absolute = root.absolute()
         canonical = absolute.resolve(strict=True)
@@ -62,6 +86,7 @@ def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tupl
         root_fd = os.open(canonical, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         descriptors.append(root_fd)
         _check_directory(os.fstat(root_fd), private=False)
+        locks.enter_context(_workspace_lock(root_fd))
         if register:
             try:
                 os.mkdir(".cerebro", mode=0o700, dir_fd=root_fd)
@@ -77,6 +102,7 @@ def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tupl
     except OSError as exc:
         raise ProfileError("Cannot safely access this workspace's Cerebro profile.", "unsafe_path") from exc
     finally:
+        locks.close()
         for descriptor in reversed(descriptors):
             os.close(descriptor)
 
@@ -115,22 +141,21 @@ def require_registration(root: Path) -> dict:
 
 
 def resolve_workspace(root: Path | None = None) -> Path:
-    """Resolve only the current directory and its nearest local registration."""
+    """Resolve and validate the exact selected directory, without ancestor discovery."""
     try:
-        current = (Path.cwd() if root is None else Path(root)).absolute()
-        if current.resolve(strict=True) != current:
-            raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
-        for candidate in (current, *current.parents):
-            try:
-                (candidate / ".cerebro").lstat()
-            except FileNotFoundError:
-                continue
-            # An invalid nearest registration must never fall back to a parent.
-            require_registration(candidate)
-            return candidate
-        raise ProfileError(REGISTRATION_REQUIRED, "profile_not_registered")
+        if os.getuid() == 0 or os.getuid() != os.geteuid():
+            raise ProfileError("Profile and module commands require an ordinary user without sudo.", "unsupported_identity")
+        selected = Path.cwd() if root is None else Path(root)
+        if any(char in str(selected) for char in "\x00\n\r"):
+            raise ProfileError("Workspace directory contains an invalid character.", "unsafe_path")
+        current = selected.resolve(strict=True)
+        _check_directory(current.stat(), private=False)
+        engine = Path(sys.prefix).resolve()
+        if current.is_relative_to(engine) and (engine / "cerebro-install.json").exists():
+            raise ProfileError("Select a workspace outside the Cerebro Engine installation.", "unsafe_path")
+        return current
     except (OSError, ValueError, RuntimeError) as exc:
-        raise ProfileError("Cannot safely resolve the current workspace.", "unsafe_path") from exc
+        raise ProfileError("Cannot safely resolve the selected workspace directory.", "unsafe_path") from exc
 
 
 def register_profile(root: Path) -> dict:

@@ -1,6 +1,6 @@
 """Module installation, skill seeding, and bounded file removal."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import fcntl
 import hashlib
 import json
@@ -10,7 +10,7 @@ import stat
 from uuid import uuid4
 
 from .paths import get_skills_dir, validate_skills_path, workspace_skills_path
-from .profiles import ProfileError, _check_directory, _read_registration, _workspace_directory
+from .profiles import ProfileError, _check_directory, _read_registration, _workspace_directory, _workspace_lock, register_profile, require_registration, resolve_workspace
 
 
 CATALOG = Path(__file__).resolve().parents[1] / "modules" / "catalog"
@@ -37,9 +37,20 @@ def _descriptor(name):
         descriptor = json.loads(_package_file(folder / "module.json"))
     except (OSError, ValueError, UnicodeError, RecursionError) as exc:
         raise ProfileError("Bundled module manifest is missing or invalid.", "invalid_module") from exc
-    if descriptor != {"module_path": "module.py", "associated_skill": "SKILL.md"}:
+    paths = {key: descriptor.get(key) for key in ("module_path", "associated_skill")} if isinstance(descriptor, dict) else {}
+    if paths != {"module_path": "module.py", "associated_skill": "SKILL.md"}:
         _error("Bundled module manifest has unsupported or unsafe paths.")
-    return descriptor
+    return paths
+
+
+def module_info(name):
+    """Return descriptive catalog metadata without inspecting any other workspace."""
+    _descriptor(name)
+    metadata = json.loads(_package_file(CATALOG / name / "module.json"))
+    if any(not isinstance(metadata.get(key), str) or not metadata[key].strip()
+           for key in ("description", "details")):
+        _error("Bundled module description is missing or invalid.")
+    return {"name": name, "description": metadata["description"], "details": metadata["details"]}
 
 
 def _package_file(path):
@@ -78,10 +89,14 @@ def _write_file(directory_fd, name, content):
     """Publish a new private file without overwriting an existing file."""
     descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                          0o600, dir_fd=directory_fd)
-    with os.fdopen(descriptor, "wb") as stream:
-        stream.write(content)
-        stream.flush()
-        os.fsync(stream.fileno())
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        os.unlink(name, dir_fd=directory_fd)
+        raise
 
 
 def _replace_file(directory_fd, name, content):
@@ -200,7 +215,7 @@ def ensure_module_enabled(root, name):
     _descriptor(name)
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile):
-            _error(f"Module {name} is uninstalled or incomplete; run cerebro install {name}.", "module_not_installed")
+            _error(f"Module {name} is uninstalled or incomplete; run cerebro modules install {name}.", "module_not_installed")
 
 
 def _check_content(directory_fd, filename, expected_hash):
@@ -208,6 +223,111 @@ def _check_content(directory_fd, filename, expected_hash):
     if record is not None and record[1][2] != expected_hash:
         _error(f"Managed file was modified and will be preserved: {filename}.", "modified_module")
     return record
+
+
+@contextmanager
+def _installation_parent(root_fd, relative):
+    """Inspect a bounded installation path without traversing directory links."""
+    descriptor = os.dup(root_fd)
+    try:
+        for part in relative.parts[:-1]:
+            try:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            except FileNotFoundError:
+                yield None
+                return
+            try:
+                _check_directory(os.fstat(child), private=relative.parts[0] == ".cerebro")
+            except Exception:
+                os.close(child)
+                raise
+            os.close(descriptor)
+            descriptor = child
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def install_new_workspace_module(root, name):
+    """Roll back only new installation paths if automatic registration/install fails.
+
+    Never recurse or remove pre-existing paths. Directory descriptors and no-follow
+    opens retain the existing filesystem boundaries; same-uid hostile races are
+    outside the CLI's security boundary.
+    """
+    _descriptor(name)
+    root = resolve_workspace(root)
+    skills = get_skills_dir(root, require_registered=False).relative_to(root)
+    files = [Path(".cerebro/modules") / f"{name}.disabled",
+             Path(".cerebro/modules") / name / "module.py",
+             Path(".cerebro/modules") / name / "module.json",
+             skills / f"cerebro-{name}/SKILL.md",
+             Path(f".cerebro/{name}.sqlite3"),
+             *(Path(f".cerebro/{name}.sqlite3{suffix}") for suffix in ("-journal", "-wal", "-shm")),
+             Path(".cerebro/profile.json")]
+    directories = sorted({parent for path in files for parent in path.parents if parent != Path(".")},
+                         key=lambda path: len(path.parts), reverse=True)
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    locks = ExitStack()
+    try:
+        locks.enter_context(_workspace_lock(root_fd))
+        # A concurrent first installation may have completed while waiting.
+        try:
+            require_registration(root)
+        except ProfileError as exc:
+            if exc.code != "profile_not_registered":
+                raise
+        else:
+            return install_module(root, name)
+        existing = set()
+        for path in [*files, *directories]:
+            with _installation_parent(root_fd, path) as parent_fd:
+                if parent_fd is not None:
+                    try:
+                        os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        existing.add(path)
+        try:
+            register_profile(root)
+            return install_module(root, name)
+        except BaseException:
+            try:
+                for path in files:
+                    if path in existing:
+                        continue
+                    with _installation_parent(root_fd, path) as parent_fd:
+                        if parent_fd is None:
+                            continue
+                        try:
+                            info = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+                        except FileNotFoundError:
+                            continue
+                        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                                or info.st_nlink != 1 or info.st_mode & 0o077):
+                            _error("Automatic installation rollback encountered an unsafe file.", "rollback_failed")
+                        os.unlink(path.name, dir_fd=parent_fd)
+                for path in directories:
+                    if path in existing:
+                        continue
+                    with _installation_parent(root_fd, path) as parent_fd:
+                        if parent_fd is not None:
+                            try:
+                                os.rmdir(path.name, dir_fd=parent_fd)
+                            except FileNotFoundError:
+                                pass
+                            except OSError as exc:
+                                import errno
+                                if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                                    raise
+            except (OSError, ProfileError) as exc:
+                raise ProfileError("Automatic installation failed and rollback could not finish. Existing data was preserved; inspect this workspace before retrying.",
+                                   "rollback_failed") from exc
+            raise
+    finally:
+        locks.close()
+        os.close(root_fd)
 
 
 def install_module(root, name):
@@ -397,19 +517,16 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
 
 def list_modules(root):
     """Prikazuje dostupnost kataloga i proverava lokalne instalacije modula u profilu."""
+    root = resolve_workspace(Path(root))
+    try:
+        require_registration(root)
+    except ProfileError as exc:
+        if exc.code != "profile_not_registered":
+            raise
+        return [{**module_info(name), "status": "available"} for name in sorted(MODULE_SOURCES)]
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
         local_names = set(os.listdir(modules_fd)) if modules_fd is not None else set()
         names = set(MODULE_SOURCES)
-        try:
-            for entry in os.scandir(CATALOG):
-                if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
-                    names.add(entry.name)
-        except FileNotFoundError:
-            pass
-        for name in local_names:
-            if name.startswith("."):
-                continue
-            names.add(name.removesuffix(".disabled"))
         entries = []
         for name in sorted(names):
             try:
@@ -421,5 +538,7 @@ def list_modules(root):
             except (OSError, ValueError, UnicodeError, RecursionError, TypeError):
                 result = {"name": name, "status": "invalid",
                           "error": "Module installation cannot be safely inspected.", "code": "unsafe_module"}
+            if name in MODULE_SOURCES and result["status"] != "invalid":
+                result = {**module_info(name), **result}
             entries.append(result)
         return entries

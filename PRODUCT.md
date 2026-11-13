@@ -25,16 +25,20 @@ HERMES_HOME-only profile targeting were superseded.
 
 ## Profiles and module lifecycle
 
-- The user selects a workspace and explicitly registers it. Registration creates
-  private metadata without modules and preserves existing Contacts data.
-  Installation requires registration; missing registration fails before prompts
-  or writes. Authorization must name the module and target; confirmation flags
-  never substitute for user consent. Repair also requires explicit authorization.
-- Data operations resolve the nearest registered workspace from cwd and its
-  ancestors. An invalid nearest registration fails without fallback. Moved/copied
-  root, foreign-owner, and uninstalled-workspace access is rejected. No global
-  profile registry or database fallback exists. Skills must remain within that
-  same workspace; global/home/system Skills fallback is unsupported.
+- Every module operation selects the exact resolved CWD, or an explicit directory.
+  Never search ancestors, HOME, other profiles, or previous workspaces.
+  Paths must be existing, owned, safe directories; failures never trigger fallback.
+- First `modules install` automatically registers after a default-No Y/N/D prompt;
+  D selects another directory and asks again. `--yes` is explicit authorization;
+  `-d` alone is not consent. Missing input fails clearly. Registered workspaces
+  receive no registration prompt. Failed first installations roll back new files
+  and metadata, preserving pre-existing data; cooperating operations serialize
+  per workspace. Uncatchable interruption may require inspection/retry.
+- Root commands are modules, uninstall (application only), ps and service.
+  Module lifecycle, discovery, and installed module commands belong under modules.
+  Catalog list/info work without registration and expose descriptions plus local
+  installation status. No central profile registry or cross-workspace enumeration.
+  Skills remain within the selected workspace; no global/home/system fallback.
 - Each profile has independent module data. Registration and Contacts metadata
   bind root, Linux UID, and profile identity; Contacts also records module/schema.
   Reinstallation validates and preserves records rather than resetting storage.
@@ -110,9 +114,9 @@ permission to execute a global CLI as permission to access another profile.
 Directory binding is routing/access validation, not agent authentication. Agents
 sharing a Linux UID can access each other's files directly; concurrent hostile
 changes by that account are outside the current guarantee. Use trusted workspace
-ancestors: registration does not validate their complete ownership chain. A brief
-hard-link publication window can make concurrent registration commands receive
-`invalid_profile`. Installer ancestor validation is stricter (README.md).
+ancestors: registration does not validate their complete ownership chain.
+Cooperating operations serialize per workspace, including registration and rollback.
+Installer ancestor validation is stricter (README.md).
 
 Before sensitive real data, revisit OS isolation, credentials, encryption, and
 key management. Passwords/encryption are not implemented; a password hash alone

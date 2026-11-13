@@ -24,16 +24,18 @@ def test_workspace_local_environment_override_precedes_default(tmp_path, monkeyp
     assert not (workspace / "skills").exists()
 
 
-def test_registered_ancestor_profile_resolves_from_nested_directory(tmp_path, monkeypatch):
+def test_registered_ancestor_is_not_selected_from_nested_directory(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     workspace.mkdir(mode=0o700)
     register_profile(workspace)
     nested = workspace / "documents" / "nested"
-    nested.mkdir(parents=True)
+    nested.mkdir(parents=True, mode=0o700)
     monkeypatch.chdir(nested)
-    assert get_skills_dir() == workspace / "skills"
-    assert get_skills_dir(nested) == workspace / "skills"
-    assert not (workspace / "skills").exists()
+    for root in (None, nested):
+        with pytest.raises(ProfileError) as error:
+            get_skills_dir(root)
+        assert error.value.code == "profile_not_registered"
+    assert not (nested / "skills").exists()
 
 
 @pytest.mark.parametrize("layout", ["profiles-layout", "home-fallback", "system-fallback"])

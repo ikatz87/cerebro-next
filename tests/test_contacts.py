@@ -28,27 +28,24 @@ def database(root):
 
 
 def test_declined_installation_creates_nothing(workspace, monkeypatch):
-    register_profile(workspace)
-    before = (workspace / ".cerebro/profile.json").read_bytes()
     monkeypatch.chdir(workspace)
-    result = CliRunner().invoke(cli.app, ["install", "contacts"], input="n\n")
+    result = CliRunner().invoke(cli.app, ["modules", "install", "contacts"], input="n\n")
     assert result.exit_code == 0, result.output
     assert "cancelled" in result.output
-    assert (workspace / ".cerebro/profile.json").read_bytes() == before
-    assert not database(workspace).exists()
+    assert list(workspace.iterdir()) == []
 
 
 def test_unknown_module_creates_nothing(workspace, monkeypatch):
     monkeypatch.chdir(workspace)
-    result = CliRunner().invoke(cli.app, ["install", "unknown", "--yes"])
+    result = CliRunner().invoke(cli.app, ["modules", "install", "unknown", "--yes"])
     assert result.exit_code == 1, result.output
     assert json.loads(result.stderr)["status"] == "error"
     assert list(workspace.iterdir()) == []
 
 
 @pytest.mark.parametrize("args", [
-    ["contacts", "list"],
-    ["contacts", "create", "-n", "Marija", "-s", "Pavlovic", "--phone", "+381601234567"],
+    ["modules", "contacts", "list"],
+    ["modules", "contacts", "create", "-n", "Marija", "-s", "Pavlovic", "--phone", "+381601234567"],
 ])
 def test_uninstalled_workspace_rejects_operations_without_writes(workspace, monkeypatch, args):
     monkeypatch.chdir(workspace)
@@ -62,11 +59,11 @@ def test_cli_create_short_options_and_readback_are_json(workspace, monkeypatch):
     register_profile(workspace)
     monkeypatch.chdir(workspace)
     runner = CliRunner()
-    installed = runner.invoke(cli.app, ["install", "contacts", "--yes"])
+    installed = runner.invoke(cli.app, ["modules", "install", "contacts", "--yes"])
     assert installed.exit_code == 0, installed.output
     assert json.loads(installed.stdout)["module"] == "contacts"
     created = runner.invoke(cli.app, [
-        "contacts", "create", "-n", "Marija", "-s", "Pavlović", "--phone", "+381 60 123-4567",
+        "modules", "contacts", "create", "-n", "Marija", "-s", "Pavlović", "--phone", "+381 60 123-4567",
     ])
     assert created.exit_code == 0, created.output
     contact = json.loads(created.stdout)["contact"]
@@ -74,7 +71,7 @@ def test_cli_create_short_options_and_readback_are_json(workspace, monkeypatch):
     assert contact["name"] == "Marija"
     assert contact["surname"] == "Pavlović"
     assert contact["phone"] == "+381 60 123-4567"
-    listed = runner.invoke(cli.app, ["contacts", "list"])
+    listed = runner.invoke(cli.app, ["modules", "contacts", "list"])
     assert listed.exit_code == 0, listed.output
     assert json.loads(listed.stdout)["contacts"] == [contact]
 
@@ -266,7 +263,7 @@ def test_root_cannot_initialize_module(workspace, monkeypatch):
     assert list(workspace.iterdir()) == []
 
 
-@pytest.mark.parametrize("args", [["install", "contacts", "--help"], ["contacts", "list"]])
+@pytest.mark.parametrize("args", [["modules", "install", "contacts", "--help"], ["modules", "contacts", "list"]])
 def test_new_commands_never_discover_legacy_skills(monkeypatch, args):
     discover = Mock()
     monkeypatch.setenv("CEREBRO_SKILLS_DIR", "/untrusted/skills")
@@ -288,7 +285,7 @@ def test_separator_invocation_never_executes_environment_skill(workspace, tmp_pa
     )
     monkeypatch.chdir(workspace)
     monkeypatch.setenv("CEREBRO_SKILLS_DIR", str(skill_directory.parent))
-    monkeypatch.setattr(sys, "argv", ["cerebro", "--", "contacts", "list"])
+    monkeypatch.setattr(sys, "argv", ["cerebro", "--", "modules", "contacts", "list"])
     with pytest.raises(SystemExit) as result:
         cli.main()
     assert result.value.code == 0
@@ -381,7 +378,7 @@ def test_cli_all_contact_fields_persist_and_list_as_complete_json(workspace, mon
         "preferred_contact_method": "email", "language": "sr", "timezone": "Europe/Belgrade",
         "meeting_details": "Met at a test conference",
     }
-    args = ["contacts", "create", "-n", "Marija", "-s", "Pavlović", "-p", "+381601234567", "-f"]
+    args = ["modules", "contacts", "create", "-n", "Marija", "-s", "Pavlović", "-p", "+381601234567", "-f"]
     for field, value in fields.items():
         args.extend(["--" + field.replace("_", "-"), json.dumps(value) if field == "tags" else value])
     runner = CliRunner()
@@ -393,7 +390,7 @@ def test_cli_all_contact_fields_persist_and_list_as_complete_json(workspace, mon
     assert all(contact[key] == value for key, value in fields.items())
     assert contact["is_favorite"] is True
     assert contact["mobile_phone"] == contact["phone"] == "+381601234567"
-    listed = runner.invoke(cli.app, ["contacts", "list"])
+    listed = runner.invoke(cli.app, ["modules", "contacts", "list"])
     assert listed.exit_code == 0, listed.output
     assert listed.stderr == ""
     assert json.loads(listed.stdout) == {"status": "success", "contacts": [contact]}
@@ -415,7 +412,7 @@ def test_cli_phone_email_aliases_and_minimal_defaults(workspace, monkeypatch, ph
     install_contacts(workspace)
     monkeypatch.chdir(workspace)
     result = CliRunner().invoke(cli.app, [
-        "contacts", "create", "-n", "Ana", "-s", "Jović", phone_flag, "+381601234567",
+        "modules", "contacts", "create", "-n", "Ana", "-s", "Jović", phone_flag, "+381601234567",
         email_flag, "ana@example.test", "--nickname", "Anči",
     ])
     assert result.exit_code == 0, result.output
@@ -433,7 +430,7 @@ def test_cli_only_required_fields_have_complete_json_defaults(workspace, monkeyp
     register_profile(workspace)
     install_contacts(workspace)
     monkeypatch.chdir(workspace)
-    result = CliRunner().invoke(cli.app, ["contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123"])
+    result = CliRunner().invoke(cli.app, ["modules", "contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123"])
     assert result.exit_code == 0, result.output
     contact = json.loads(result.stdout)["contact"]
     assert set(contact) == CONTACT_FIELDS
@@ -444,11 +441,11 @@ def test_cli_only_required_fields_have_complete_json_defaults(workspace, monkeyp
 
 
 @pytest.mark.parametrize("args", [
-    ["contacts", "create"],
-    ["contacts", "create", "-s", "Jović"],
-    ["contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123", "--unknown"],
-    ["contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123", "--nickname"],
-    ["contacts", "list", "--unknown"],
+    ["modules", "contacts", "create"],
+    ["modules", "contacts", "create", "-s", "Jović"],
+    ["modules", "contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123", "--unknown"],
+    ["modules", "contacts", "create", "-n", "Ana", "-s", "Jović", "-p", "123", "--nickname"],
+    ["modules", "contacts", "list", "--unknown"],
 ])
 def test_cli_argument_errors_are_json_without_writes(workspace, monkeypatch, args):
     register_profile(workspace)

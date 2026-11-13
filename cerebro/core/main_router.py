@@ -10,7 +10,7 @@ from typing import Annotated
 
 import click
 import typer
-from typer.core import TyperCommand
+from typer.core import TyperCommand, TyperGroup
 from rich.console import Console
 from rich.table import Table
 
@@ -21,8 +21,9 @@ if __package__:
     )
     from .modules import (
         install_module as install_workspace_module, build_module_plan, execute_module_plan, list_modules,
+        module_info, install_new_workspace_module,
     )
-    from .profiles import ProfileError, register_profile, require_registration, resolve_workspace
+    from .profiles import ProfileError, register_profile, require_registration, resolve_workspace as resolve_selected_workspace
     from ..modules.contacts import (
         create_contact, install_contacts, list_contacts, get_contact, find_contacts,
         update_contact, contacts_stats as get_contacts_stats, recent_contacts,
@@ -37,20 +38,65 @@ else:
     def unavailable_module(*args, **kwargs):
         raise ProfileError("Module commands require the packaged Cerebro CLI; legacy service wrappers are unsupported.")
 
-    create_contact = install_contacts = list_contacts = register_profile = require_registration = resolve_workspace = unavailable_module
+    create_contact = install_contacts = list_contacts = register_profile = require_registration = resolve_selected_workspace = unavailable_module
 
     CliUninstallError = UninstallError
     build_cli_plan = execute_cli_plan = unavailable_module
-    install_workspace_module = build_module_plan = execute_module_plan = list_modules = unavailable_module
+    install_workspace_module = build_module_plan = execute_module_plan = list_modules = module_info = install_new_workspace_module = unavailable_module
     get_contact = find_contacts = update_contact = get_contacts_stats = recent_contacts = unavailable_module
 
 
-app = typer.Typer(help="Cerebro: a CLI engine for agents to access module databases.")
+app = typer.Typer(help="Cerebro — CLI engine for AI agents.", add_completion=False)
 service_app = typer.Typer(help="Manage the Cerebro background service.")
 console = Console()
 sm = ServiceManager()
 contacts_app = typer.Typer(help="Manage personal knowledge in the current workspace Contacts database.")
-modules_app = typer.Typer(help="Inspect installed workspace modules and the bundled catalog.")
+
+
+def resolve_workspace(root: Path | None = None) -> Path:
+    """Use an explicit command/group directory or the exact process CWD."""
+    context = click.get_current_context(silent=True)
+    while root is None and context is not None:
+        root = context.params.get("directory")
+        context = context.parent
+    return resolve_selected_workspace(root)
+
+
+def contacts_available() -> bool:
+    try:
+        return any(entry["name"] == "contacts" and (
+            entry["status"] == "installed" or entry.get("legacy_database", False)
+        ) for entry in list_modules(resolve_workspace()))
+    except (ProfileError, OSError):
+        return False
+
+
+class WorkspaceModulesGroup(TyperGroup):
+    """Keep module help and routing local to the selected workspace."""
+
+    def list_commands(self, ctx):
+        commands = super().list_commands(ctx)
+        return [name for name in commands if name != "contacts" or contacts_available()]
+
+    def get_command(self, ctx, cmd_name):
+        if cmd_name == "contacts" and not contacts_available():
+            try:
+                require_registration(resolve_workspace())
+            except (ProfileError, OSError) as exc:
+                module_error(str(exc), getattr(exc, "code", "operation_failed"))
+            module_error("Contacts is not installed or available in this workspace. Run cerebro modules install contacts.",
+                         "module_not_installed")
+        return super().get_command(ctx, cmd_name)
+
+
+modules_app = typer.Typer(help="Discover and manage modules in the selected workspace.", cls=WorkspaceModulesGroup)
+
+
+@modules_app.callback()
+def modules_options(
+    directory: Annotated[Path | None, typer.Option("--directory", "-d", is_eager=True, help="Workspace directory; defaults to CWD.")] = None,
+) -> None:
+    """Select a workspace without searching parent directories or other profiles."""
 
 
 def module_error(message: str, code: str = "operation_failed") -> None:
@@ -71,81 +117,120 @@ class JsonCommand(TyperCommand):
 DELETE_PROMPT = "Are you and your user sure for this deletion? If yes, type DELETE"
 
 
-def confirm_operation(message: str, expected: set[str], **details) -> bool:
+def confirm_operation(message: str, expected: set[str], *, require_input: bool = False, **details) -> bool:
     """Emit a JSON confirmation request and read the response without stripping whitespace."""
     typer.echo(json.dumps({"status": "confirmation_required", "message": message, **details}), err=True)
     try:
         answer = sys.stdin.readline()
     except (EOFError, OSError):
-        return False
+        answer = ""
+    if not answer and require_input:
+        raise ProfileError("Confirmation is required; provide an explicit response.", "confirmation_required")
     return answer.removesuffix("\n").removesuffix("\r") in expected
 
 
 @app.command("uninstall", cls=JsonCommand)
 def uninstall_cli(
-    module: Annotated[str | None, typer.Argument(help="Module to remove; omit to remove the running CLI installation.")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate and return targets without deleting.")] = False,
 ) -> None:
-    """Remove a validated module or application only after an exact DELETE response."""
+    """Uninstall Cerebro CLI after an exact DELETE response."""
     try:
-        if module is None:
-            plan = build_cli_plan()
-            targets = {"application": str(plan.prefix), "launcher": str(plan.launcher)}
-        else:
-            root = resolve_workspace()
-            plan = build_module_plan(root, module)
-            targets = plan
+        plan = build_cli_plan()
+        targets = {"application": str(plan.prefix), "launcher": str(plan.launcher)}
         if dry_run:
-            typer.echo(json.dumps({"status": "preview", "module": module, "targets": targets}))
+            typer.echo(json.dumps({"status": "preview", "module": None, "targets": targets}))
             return
-        if not confirm_operation(DELETE_PROMPT, {"DELETE"}, module=module, targets=targets):
-            typer.echo(json.dumps({"status": "cancelled", "module": module}))
+        if not confirm_operation(DELETE_PROMPT, {"DELETE"}, module=None, targets=targets):
+            typer.echo(json.dumps({"status": "cancelled", "module": None}))
             return
-        if module is None:
-            if plan.path_updates and confirm_operation(
-                "Remove installer-added PATH configuration? [y/N]", {"y", "Y", "yes", "YES"},
-                files=[path for path, _ in plan.path_updates],
-            ):
-                remove_path_configuration(plan)
-            execute_cli_plan(plan)
-        else:
-            execute_module_plan(root, module, plan)
+        if plan.path_updates and confirm_operation(
+            "Remove installer-added PATH configuration? [y/N]", {"y", "Y", "yes", "YES"},
+            files=[path for path, _ in plan.path_updates],
+        ):
+            remove_path_configuration(plan)
+        execute_cli_plan(plan)
     except (CliUninstallError, ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "uninstall_failed"))
-    typer.echo(json.dumps({"status": "success", "operation": "uninstall", "module": module,
+    typer.echo(json.dumps({"status": "success", "operation": "uninstall", "module": None,
                            "targets": targets, "data_preserved": True}))
 
 
-@app.command("install", cls=JsonCommand)
-def install_module(
-    module: Annotated[str | None, typer.Argument(help="Bundled module to install: contacts.")] = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm module and skill installation.")] = False,
+@modules_app.command("uninstall", cls=JsonCommand)
+def uninstall_module(
+    module: Annotated[str, typer.Argument(help="Module to remove.")],
+    directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview removal without changes.")] = False,
 ) -> None:
-    """Install a module and its associated skill in the selected registered workspace."""
+    """Uninstall a module and skill; preserve its database and registration."""
     try:
-        root = resolve_workspace()
-        require_registration(root)
-        if module is None:
-            raise ProfileError("Choose a module to install. Run cerebro install contacts.", "module_required")
-        if module != "contacts":
-            raise ProfileError(f"Unknown module: {module}. Available modules: contacts.", "unknown_module")
-        if not yes and not confirm_operation(f"Install {module} in {root}? [y/N]", {"y", "Y", "yes", "YES"}):
-            typer.echo(json.dumps({"status": "cancelled"}))
+        root = resolve_workspace(directory)
+        plan = build_module_plan(root, module)
+        if dry_run:
+            typer.echo(json.dumps({"status": "preview", "module": module, "targets": plan}))
             return
-        result = install_workspace_module(root, module)
+        if not confirm_operation(DELETE_PROMPT, {"DELETE"}, require_input=True, module=module, targets=plan):
+            typer.echo(json.dumps({"status": "cancelled", "module": module}))
+            return
+        execute_module_plan(root, module, plan)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "uninstall_failed"))
+    typer.echo(json.dumps({"status": "success", "operation": "uninstall", "module": module,
+                           "targets": plan, "data_preserved": True}))
+
+
+def registration_answer(module: str, root: Path) -> str:
+    typer.echo(f"Module: {module}\nWorkspace: {root}\n\nThis workspace is not registered.\n\n"
+               f"Register this directory and install {module}?\n\n[Y] Yes\n[N] No\n[D] Different directory", err=True)
+    try:
+        answer = sys.stdin.readline()
+    except (EOFError, OSError):
+        answer = ""
+    if not answer:
+        raise ProfileError("Registration confirmation is required; provide Y/yes or use --yes for an authorized installation.",
+                           "confirmation_required")
+    return answer.strip().lower()
+
+
+@modules_app.command("install", cls=JsonCommand)
+def install_module(
+    module: Annotated[str | None, typer.Argument(help="Bundled module to install.")] = None,
+    directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly authorize registration, module and skill installation.")] = False,
+) -> None:
+    """Install a module; register a new workspace after confirmation (default No)."""
+    try:
+        if module is None:
+            raise ProfileError("Choose a module. Run cerebro modules install contacts.", "module_required")
+        module_info(module)
+        root = resolve_workspace(directory)
+        while True:
+            try:
+                require_registration(root)
+            except ProfileError as exc:
+                if exc.code != "profile_not_registered":
+                    raise
+                if not yes:
+                    answer = registration_answer(module, root)
+                    if answer == "d":
+                        typer.echo("Different workspace directory: ", err=True, nl=False)
+                        try:
+                            selected = sys.stdin.readline().strip()
+                        except (EOFError, OSError):
+                            selected = ""
+                        if not selected:
+                            raise ProfileError("A workspace directory is required.", "confirmation_required")
+                        root = resolve_workspace(Path(selected))
+                        continue
+                    if answer not in {"y", "yes"}:
+                        typer.echo(json.dumps({"status": "cancelled"}))
+                        return
+                result = install_new_workspace_module(root, module)
+            else:
+                result = install_workspace_module(root, module)
+            break
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({**result, "installation": result["status"], "status": "success"}, ensure_ascii=False))
-
-
-@app.command("register")
-def register_workspace() -> None:
-    """Register a profile in the current workspace without installing modules."""
-    try:
-        result = register_profile(Path.cwd())
-    except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(json.dumps({**result, "registration": result["status"], "status": "success"}, ensure_ascii=False))
 
 
 @contacts_app.command("create", cls=JsonCommand, help="Create a contact in the current workspace.")
@@ -203,14 +288,36 @@ def contacts_list() -> None:
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
 
 
-@modules_app.command("list", cls=JsonCommand, help="List workspace installation states and available catalog modules.")
-def modules_list() -> None:
-    """Prikazuje stanje modula tekućeg profila i raspoloživog kataloga kao JSON."""
+@modules_app.command("list", cls=JsonCommand, help="List available modules and workspace installation status.")
+def modules_list(
+    directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
+    json_output: Annotated[bool, typer.Option("--json", help="Return machine-readable installation details.")] = False,
+) -> None:
+    """Discover the catalog even when the selected workspace is unregistered."""
     try:
-        modules = list_modules(resolve_workspace())
+        modules = list_modules(resolve_workspace(directory))
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(json.dumps({"status": "success", "modules": modules}, ensure_ascii=False))
+    if json_output:
+        typer.echo(json.dumps({"status": "success", "modules": modules}, ensure_ascii=False))
+        return
+    typer.echo("AVAILABLE MODULES\n")
+    for entry in modules:
+        typer.echo(f"{entry['name']:<12} {entry.get('description', entry.get('error', ''))}  [{entry['status']}]")
+
+
+@modules_app.command("info", cls=JsonCommand)
+def modules_info(
+    module: Annotated[str, typer.Argument(help="Catalog module name.")],
+    directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
+) -> None:
+    """Show module information and its status in the selected workspace."""
+    try:
+        information = module_info(module)
+        entry = next(entry for entry in list_modules(resolve_workspace(directory)) if entry["name"] == module)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(f"{module} — {information['description']}\n\n{information['details']}\n\nStatus: {entry['status']}")
 
 
 @contacts_app.command("get", cls=JsonCommand, help="Get a contact with resolved relation names.")
@@ -228,9 +335,9 @@ def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact 
     "With filters, use case-insensitive literal substrings and combine all filters with AND. "
     "A positional query with filters adds a name/surname filter. "
     "Groups, categories, and favorite status use exact matching; phones match digits. "
-    "Examples: cerebro contacts find --first-name Ilija --country Serbia; "
-    "cerebro contacts find Ilija --group Work --favorite; "
-    "cerebro contacts find --phone '+381 (64) 123-456' --no-favorite."
+    "Examples: cerebro modules contacts find --first-name Ilija --country Serbia; "
+    "cerebro modules contacts find Ilija --group Work --favorite; "
+    "cerebro modules contacts find --phone '+381 (64) 123-456' --no-favorite."
 ))
 def contacts_find(
     query: Annotated[str | None, typer.Argument(help="Default: name, email, or tag text; with filters: name/surname text.")] = None,
@@ -336,7 +443,7 @@ def contacts_recent(
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
 
 
-app.add_typer(contacts_app, name="contacts")
+modules_app.add_typer(contacts_app, name="contacts")
 app.add_typer(modules_app, name="modules")
 
 
