@@ -213,7 +213,7 @@ def test_concurrent_install_cannot_publish_data_during_first_install_rollback(wo
             first.result(timeout=5)
         with pytest.raises(profiles.ProfileError) as error:
             second.result(timeout=5)
-        assert error.value.code == "profile_not_registered"
+        assert error.value.code == "workspace_not_registered"
     assert list(workspace.iterdir()) == []
     monkeypatch.setattr(contacts, "install_contacts", original_install)
     assert modules.install_new_workspace_module(workspace, "contacts")["status"] == "installed"

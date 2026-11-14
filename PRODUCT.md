@@ -25,9 +25,15 @@ HERMES_HOME-only profile targeting were superseded.
 
 ## Profiles and module lifecycle
 
-- The CLI discovers the nearest ancestor `.cerebro` boundary from CWD, or uses an
-  exact explicit directory. Invalid nearest metadata fails without parent fallback.
-  Never search siblings, HOME, other profiles, or previous workspaces.
+- The selected workspace is exactly CWD or the explicit `-d` directory. Never
+  search ancestors, children, siblings, HOME, other profiles or previous workspaces.
+  Children are independent and do not inherit registration. Unregistered module
+  data operations return `workspace_not_registered` without creating storage.
+  Validate the registration against the selected canonical absolute directory;
+  missing/invalid/moved metadata never triggers fallback or implicit registration.
+  New registrations include `workspace_root` and compatible `root`; existing
+  valid legacy registrations, identity fields and additional metadata are preserved.
+  Registration is shared by modules; storage is `.cerebro/<module>/<database>`.
   Paths must be existing, owned, safe directories; failures never trigger fallback.
 - First `modules install` automatically registers after a default-No Y/N/D prompt;
   D selects another directory and asks again. `--yes` is explicit authorization;

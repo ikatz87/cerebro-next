@@ -74,10 +74,12 @@ cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
 cerebro contacts list
 ```
 
-The CLI searches upward from CWD for the nearest `.cerebro` workspace boundary.
-It never searches siblings, HOME or a previous profile; invalid nearest metadata
-fails without falling back to a parent. Explicit `--directory`/`-d` selects that
-exact directory, without ancestor discovery. For example:
+The selected workspace is the exact current working directory, or the explicit
+`--directory`/`-d` directory. Parents, children, siblings, HOME and previously used
+workspaces are never searched. Subdirectories do not inherit their parent
+workspace. An unregistered selection returns `workspace_not_registered` without
+creating `.cerebro` or a database. Invalid or moved registrations fail without
+fallback. Explicit selection never registers a workspace during reads. For example:
 `cerebro modules install contacts -d /absolute/path` or
 `cerebro contacts -d /absolute/path list`. Direct and legacy group syntax support
 this selection. Paths must already exist and have safe ownership/permissions.
@@ -89,7 +91,11 @@ The default is No. EOF/unavailable input fails with `confirmation_required`.
 For an already authorized operation, `--yes`/`-y` explicitly authorizes registration
 and installation. A directory selection alone never grants consent.
 
-Registration creates local `.cerebro/profile.json` automatically. Registered
+After installation consent, registration creates local `.cerebro/profile.json`
+with the canonical absolute `workspace_root`, compatible `root`, UID, UUID and
+schema version. Existing valid legacy `root` registrations remain readable;
+identity and additional registration metadata are preserved without rewriting.
+All modules share this registration and keep separate `.cerebro/<module>/` storage. Registered
 workspaces need no further registration prompt; repeated installation validates
 and preserves data. Failed first installations roll back newly created managed
 files and registration while preserving pre-existing data. Ctrl-C is handled;

@@ -34,7 +34,7 @@ def test_registered_ancestor_is_not_selected_from_nested_directory(tmp_path, mon
     for root in (None, nested):
         with pytest.raises(ProfileError) as error:
             get_skills_dir(root)
-        assert error.value.code == "profile_not_registered"
+        assert error.value.code == "workspace_not_registered"
     assert not (nested / "skills").exists()
 
 
@@ -49,7 +49,7 @@ def test_unregistered_paths_never_fall_back(tmp_path, monkeypatch, layout):
     nested.mkdir(parents=True, mode=0o700)
     with pytest.raises(ProfileError) as error:
         get_skills_dir(nested if layout == "profiles-layout" else tmp_path)
-    assert error.value.code == "profile_not_registered"
+    assert error.value.code == "workspace_not_registered"
     assert not (profile / "skills").exists()
     assert not (home / ".hermes" / "skills").exists()
 

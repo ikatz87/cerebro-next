@@ -2,12 +2,16 @@
 
 Ovaj dokument opisuje implementaciju u ovom repozitorijumu, verziju aplikacije `0.2.0`, njene javne komande, podatke i razvoj. Primeri koriste sintetičke podatke. Izvršavanje primera sa instalacijom ili uklanjanjem zahteva da korisnik izabere odgovarajuće putanje i odobri radnju. Dokumentovana funkcija nije automatski potvrda produkcione ili VM prihvatljivosti; dokazi provere razdvojeni su u poglavlju 9.
 
-## Current architecture update — 2026-11-13
+## Current architecture update — 2026-11-14
 
 The authoritative current CLI/data contracts are in README.md and PRODUCT.md;
 current implementation/verification and future phases are in ROADMAP.md.
 Public usage is `cerebro contacts ...`; `cerebro modules contacts ...` remains a
 shared compatibility alias. Module management stays under `cerebro modules`.
+Workspace selection is exactly CWD or explicit `-d`; no parent, child, sibling,
+HOME or previous-workspace discovery. Unregistered module data access fails with
+`workspace_not_registered` without creating storage. See section 6 for binding
+and compatibility requirements.
 Contacts now provides CSV/JSON **contact data** import/export, safe deletion,
 Trash/Restore/audit, and fresh editable Markdown through `cerebro contacts skill`.
 There are no skill import/export/edit commands. Instructions live in
@@ -317,16 +321,20 @@ Posle Engine uninstall-a ponovo pokrenite isti ili noviji pouzdani bundle instal
 
 ## 6. AI profile isolation
 
-Registration is automatic during the first `cerebro modules install contacts`. After consent it creates private workspace-local `.cerebro/profile.json` with canonical root, UID, UUID and schema version 1. Existing valid registrations retain their identity; invalid/copied/foreign metadata is never silently replaced.
+Registration is automatic during the first `cerebro modules install contacts`. After consent it creates private workspace-local `.cerebro/profile.json` with canonical absolute `workspace_root`, compatible `root`, UID, UUID and schema version 1. Legacy `root` registrations and additional metadata remain compatible without rewriting. Existing valid registrations retain their identity; invalid/copied/foreign metadata is never silently replaced.
 
 Cerebro nema komandu `profile list`, `workspaces list`, globalni inventar workspace-a ili cache sa njihovim putanjama. Engine manifest sadrži samo ono što upravlja Engine-om. `modules list` znači module tekućeg workspace-a i javni bundle katalog, ne module drugih agenata.
 
-The CLI discovers the nearest ancestor `.cerebro` boundary from CWD; invalid
-nearest metadata fails without falling back to its parent. An explicit directory
-selects that exact root: `cerebro contacts -d /absolute/path list` or
-`cerebro modules -d /absolute/path contacts list`. No sibling, HOME, Engine, source,
-previous-profile or global registry search is performed. Data-layer APIs still
-require an exact root; ancestor discovery belongs to CLI routing.
+The CLI and data-layer APIs select exactly CWD or the explicit `-d` directory:
+`cerebro contacts -d /absolute/path list` or
+`cerebro modules -d /absolute/path contacts list`. Subdirectories never inherit
+workspace access. No ancestor, child, sibling, HOME, Engine, source, previous
+workspace or global registry search is performed. Module data commands return
+`workspace_not_registered` when the selected directory is unregistered, without
+creating `.cerebro`, registration or a database. Invalid/copied/moved metadata
+fails without fallback. Reads never register even with `-d`. Installation selects
+that same exact directory and requires consent before new registration. All
+modules share `.cerebro/profile.json` and use separate `.cerebro/<module>/` storage.
 
 Current skill storage is `.cerebro/contacts/skills/skill.md`. HERMES_SKILLS_DIR
 remains validated only for legacy receipt/path compatibility; it never redirects
@@ -440,7 +448,7 @@ Dostupni Git log počinje 9. novembra 2026. Ovaj pregled ne pretpostavlja događ
 | 2026-11-12 `5d5b439`, `7f15ee8` | Podešavanje testne VM destinacije i kopiranje sadržaja bundle-a | Organizacija testnog transfera, bez promene baznih Contacts podataka |
 | 2026-11-12 `f65a8e8` | CLI uninstall nezavisan od tekućeg workspace-a | Globalni uninstall ne traži registraciju lokalnog profila |
 | 2026-11-12 `c09bee5` | Kreiranje VM bundle destinacije pre SCP | Jasno odbijanje kolizije i priprema remote direktorijuma |
-| 2026-11-12, aktuelna izmena `0.2.0` | Korisnički lifecycle i lokalna izolacija | Offline source installer, numeric version upgrade/rollback, Engine inventar bez profila, lokalni Skills, ancestor workspace resolution i centralna dokumentacija |
+| 2026-11-12, aktuelna izmena `0.2.0` | Korisnički lifecycle i lokalna izolacija | Offline source installer, numeric version upgrade/rollback, Engine inventar bez profila, lokalni Skills, workspace routing i centralna dokumentacija (historical; superseded by strict exact-directory binding) |
 | Ovaj razvojni zadatak | User install lifecycle, verzije, izolacija i centralna dokumentacija | Dopuna postojećeg offline/manifest pristupa; tačan novi commit navodi završni izveštaj |
 
 `ROADMAP.md` dodatno beleži ranije lokalne rezultate, bez pretvaranja u dokaz današnjeg stanja: početni CLI 75 testova, prva Contacts faza 112, registracija 133 pre hardening-a, zatim 134 prolaza/9 ownership blokada; CLI uninstall 181/9, reverse pull 225/9 i zatim 238/9, prošireni Contacts 285/9, Skill/lifecycle 352/9, konsolidovani PKM/filteri 600/9. To su istorijski zapisi raznih snimaka, ne aktuelni ponovljeni testovi ovog dokumenta. Izmene su uklanjale konkretne utvrđene rizike, uključujući writable-ancestor zamenu interpreter-a i directory-swap pri uklanjanju; ne predstavljaju tvrdnju o potpunoj bezbednosti.
@@ -460,7 +468,7 @@ Dostupni Git log počinje 9. novembra 2026. Ovaj pregled ne pretpostavlja događ
 | `test_packaging.py`, `test_simple_install.py`, `test_install_paths.py`, `test_cli_installer_metadata.py` | Offline instalacija, launcher van checkout-a, import izolacija, hash rollback, ownership i metadata permissions |
 | `test_engine_lifecycle.py` | Stvarni offline wheels/pip/venv, verzije i rollback, dva profila, uninstall iz tri direktorijuma i reinstall; poznati sistemski ownership modelovan je samo u testovima |
 | `test_source_install.py` | Automatska offline priprema build dependencies/bundle-a iz checkout-a i odbijanje nedostajućih wheels |
-| `test_engine_install_safety.py`, `test_workspace_isolation.py` | PATH idempotentnost/preflight/zaštita shell fajlova, nearest ancestor / explicit directory selection, zabrana spoljašnjih putanja i odsustvo globalnog inventara |
+| `test_engine_install_safety.py`, `test_workspace_isolation.py` | PATH idempotentnost/preflight/zaštita shell fajlova, exact CWD / explicit directory selection, independent child workspaces, zabrana spoljašnjih putanja i odsustvo globalnog inventara |
 | `test_installer.py` | Shell installer entry point i bezbedno odbijanje nevažećih ulaza |
 | `test_pull_bundle.py`, `test_copy_to_vm.py` | Stubbed SSH/SCP, odabir bundle-a, argumenti, publikacija download-a, timeout/error i odbijanje kolizije |
 

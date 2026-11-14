@@ -16,7 +16,7 @@ Engine version: 0.2.0. This audit compares executable code with the November
 | Soft delete, indefinite Trash, same-ID Restore, atomic immutable audit | IMPLEMENTED | DONE; Hermes NEEDS TESTING |
 | Direct contacts routing and legacy shared alias | IMPLEMENTED | DONE |
 | Management list/install/uninstall, actionable missing/unknown errors | IMPLEMENTED | DONE |
-| Nearest ancestor CLI discovery; explicit exact directory; no global profile enumeration | IMPLEMENTED | DONE |
+| Strict exact CWD / explicit directory binding; independent child workspaces; no discovery or global fallback | IMPLEMENTED | Local verification recorded in REAL_TEST.txt; VM NEEDS TESTING |
 | Per-module Contacts DB and editable Markdown | IMPLEMENTED | DONE for new installs; old flat DB NEEDS MIGRATION through explicit reinstall |
 | CSV/JSON contact data transfer and internal relation remapping | IMPLEMENTED | DONE; real-agent workflow NEEDS TESTING |
 | Skill import/export infrastructure | Removed; old custom files preserved | DONE: replaced with editable local Markdown |
@@ -116,7 +116,7 @@ installation was attempted and refused ownership at /home; protections remain in
 This is neither actual VM nor Hermes acceptance. The Hermes plan is prepared only.
 
 Direct `contacts` shares implementation with `modules contacts`; management remains
-central. CLI discovers nearest workspace boundaries; explicit directories stay exact.
+central. CLI uses the exact CWD or explicit directory; subdirectories do not inherit access.
 Markdown is editable and read fresh; reinstallation preserves customization.
 Explicit legacy DB migration is atomic under cooperating workspace locking; rollback
 preserves pre-existing migrated data. CSV/JSON transfers active portable fields with

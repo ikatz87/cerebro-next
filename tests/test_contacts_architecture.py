@@ -1,4 +1,4 @@
-"""Public routing, ancestor discovery and safe legacy storage migration."""
+"""Public routing, exact workspace selection and safe legacy storage migration."""
 
 import json
 import os
@@ -36,15 +36,18 @@ def test_public_and_legacy_commands_share_data(workspace):
     assert "skill" in invoke("contacts", "--help").stdout
 
 
-def test_nearest_ancestor_and_nested_workspace_boundary(workspace, monkeypatch):
+def test_independent_nested_workspace_boundary(workspace, monkeypatch):
     contact = c.create_contact(workspace, "Parent private")
     child = workspace / "child"
     child.mkdir(mode=0o700)
     leaf = child / "leaf"
     leaf.mkdir(mode=0o700)
     monkeypatch.chdir(leaf)
-    assert json.loads(invoke("contacts", "get", str(contact["id"])).stdout)["contact"]["name"] == "Parent private"
+    denied = invoke("contacts", "get", str(contact["id"]))
+    assert denied.exit_code == 1 and "workspace_not_registered" in denied.stderr
     register_profile(child)
+    assert "workspace_not_registered" in invoke("contacts", "list").stderr
+    monkeypatch.chdir(child)
     result = invoke("contacts", "list")
     assert result.exit_code == 1 and "module_not_installed" in result.stderr
     install_module(child, "contacts")
@@ -52,7 +55,7 @@ def test_nearest_ancestor_and_nested_workspace_boundary(workspace, monkeypatch):
     assert not (leaf / ".cerebro").exists()
 
 
-def test_invalid_nearest_workspace_never_falls_back(workspace, monkeypatch):
+def test_invalid_selected_workspace_never_falls_back(workspace, monkeypatch):
     child = workspace / "child"
     child.mkdir(mode=0o700)
     (child / ".cerebro").mkdir(mode=0o700)
@@ -171,7 +174,7 @@ def test_public_explicit_directory_selection_before_availability_check(workspace
     assert json.loads(result.stdout)["contacts"] == []
     monkeypatch.chdir(workspace)
     result = invoke("contacts", "-d", str(elsewhere), "list")
-    assert result.exit_code == 1 and "profile_not_registered" in result.stderr
+    assert result.exit_code == 1 and "workspace_not_registered" in result.stderr
     assert not (elsewhere / ".cerebro").exists()
 
 

@@ -278,7 +278,7 @@ def install_new_workspace_module(root, name):
         try:
             require_registration(root)
         except ProfileError as exc:
-            if exc.code != "profile_not_registered":
+            if exc.code != "workspace_not_registered":
                 raise
         else:
             return install_module(root, name)
@@ -528,7 +528,7 @@ def list_modules(root):
     try:
         require_registration(root)
     except ProfileError as exc:
-        if exc.code != "profile_not_registered":
+        if exc.code != "workspace_not_registered":
             raise
         return [{**module_info(name), "status": "available"} for name in sorted(MODULE_SOURCES)]
     with _storage(root, missing=True) as (canonical, profile, modules_fd):

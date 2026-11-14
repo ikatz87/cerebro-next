@@ -55,18 +55,12 @@ contacts_app = typer.Typer(help="Manage personal knowledge in the current worksp
 
 
 def resolve_workspace(root: Path | None = None) -> Path:
-    """Use an explicit directory or discover the nearest registered ancestor."""
+    """Use only the explicit directory or the exact current working directory."""
     context = click.get_current_context(silent=True)
     while root is None and context is not None:
         root = context.params.get("directory")
         context = context.parent
-    selected = resolve_selected_workspace(root)
-    if root is None:
-        for candidate in (selected, *selected.parents):
-            marker = candidate / ".cerebro"
-            if marker.exists() or marker.is_symlink():
-                return candidate
-    return selected
+    return resolve_selected_workspace(root)
 
 
 def contacts_available() -> bool:
@@ -112,13 +106,13 @@ modules_app = typer.Typer(help="Discover and manage modules in the selected work
 def modules_options(
     directory: Annotated[Path | None, typer.Option("--directory", "-d", is_eager=True, help="Workspace directory; defaults to CWD.")] = None,
 ) -> None:
-    """Select an explicit workspace or discover the nearest registered ancestor."""
+    """Select an explicit workspace or the exact current working directory."""
 
 
 @contacts_app.callback()
 def contacts_options(
     directory: Annotated[Path | None, typer.Option("--directory", "-d", is_eager=True,
-                                                  help="Exact workspace directory; otherwise discover from CWD.")] = None,
+                                                  help="Exact workspace directory; defaults to CWD.")] = None,
 ) -> None:
     """Use Contacts in the selected workspace; read skill for agent workflows."""
     if not contacts_available():
@@ -132,7 +126,7 @@ def contacts_options(
 
 
 def module_error(message: str, code: str = "operation_failed") -> None:
-    typer.echo(json.dumps({"status": "error", "error": message, "code": code}, ensure_ascii=False), err=True)
+    typer.echo(json.dumps({"status": "error", "error": message, "message": message, "code": code}, ensure_ascii=False), err=True)
     raise typer.Exit(code=1)
 
 
@@ -239,7 +233,7 @@ def install_module(
             try:
                 require_registration(root)
             except ProfileError as exc:
-                if exc.code != "profile_not_registered":
+                if exc.code != "workspace_not_registered":
                     raise
                 if not yes:
                     answer = registration_answer(module, root)

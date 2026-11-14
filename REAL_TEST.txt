@@ -1,39 +1,74 @@
-Current VM acceptance: Contacts architecture and data transfer — 2026-11-13
+Current VM acceptance: Strict workspace isolation — 2026-11-14
 
-Completion: IMPLEMENTED; local feature checks/reviews passed. Positive shell/VM
-and Hermes acceptance remain unavailable/unexecuted, not certified by wheel tests.
+Completion: IMPLEMENTED. Application isolation checks and independent Security
+review passed; full-suite and positive shell installation verification remain
+blocked by sandbox ancestry ownership. VM/Hermes acceptance is not executed.
 
 Current candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-contacts-architecture-bundle-20261113-01
-Source branch: feat/contacts-safe-delete-skills (see latest implementation commit).
+/home/ilija/codex/projects/codex-cli/dist/cerebro-strict-workspace-bundle-20261114-01
+Source branch: feat/strict-workspace-isolation (see implementation commit).
 Engine version: 0.2.0. Application wheel SHA-256:
-10cd94ded998449266cab94d4218bcb15e98ad460e9810d175d58da03d06db53
+cdfc68d8cf76a0e90b6858c16e0878011cd9413ce64e9618808d53b3a9dcdb5a
 
 Local checks:
-- Final full suite: 789 tests executed; 780 passed, 9 failed, 0 skipped
-  (183.87 seconds). All nine failures are existing packaging/simple-install
-  integration tests rejected by sandbox ancestry ownership at /tmp. No feature
-  failures remain. Installer restrictions were not changed or bypassed.
-- After adding two final regression cases, architecture module: 13 passed.
-  Current collection: 791 unique test cases; the two added tests passed, so all
-  782 non-environment-blocked cases have passed. No skipped tests.
-- Independent QA: 306 focused tests passed; direct/legacy explicit-directory
-  routing also checked manually. Independent Security: 62 focused tests passed;
-  confirmed rollback data-loss, interrupted migration, CSV empty-text and
-  inventory no-follow findings fixed. No remaining confirmed HIGH/CRITICAL
-  finding in reviewed scope. Neither review is Hermes or VM acceptance.
+- Full suite: 812 cases executed, 803 passed, 9 failed, 0 skipped (151.69s).
+  All nine failures are the same packaging/simple-install cases recorded for
+  the preceding candidate: sandbox ownership at /tmp is rejected by unchanged
+  installer validation. Tests and ownership restrictions were not weakened.
+- Focused workspace/registration/architecture/path checks: 105 passed.
+  Additional skill/architecture/isolation checks: 55 passed.
+- Independent Security agent: no confirmed blocking findings; 78 focused tests
+  passed. Review was read-only, not Hermes or VM acceptance.
 - Ruff, shell syntax and git diff --check passed.
-- Offline bundle built from current source and local pinned wheels. Seventeen
-  package source/assets and four delivery scripts match source; every wheel hash
-  matches requirements.txt. Offline hash-checked wheel installation and 56 actual
-  installed CLI checks outside checkout passed; three workspace databases passed
-  SQLite integrity_check/foreign_key_check.
-- Actual disposable shell installer attempted: exit 1, unsafe ownership at /home.
-  This sandbox limitation remains; a positive actual shell run is not claimed.
-- Previous candidate preserved at:
-  dist/history/cerebro-contacts-safe-delete-bundle-20261113-01
+- Offline bundle built from current source and pinned local wheels. Seventeen
+  package files and four delivery scripts match source; all wheel hashes match.
+- Hash-checked offline wheel installation followed by 34 actual installed CLI
+  checks outside checkout passed. Two workspaces with identical contact ID 1
+  returned only their own records; parent/child/sibling/unrelated selections and
+  invalid/moved explicit registrations failed without fallback. Reads and
+  reinstalls preserved original database/registration bytes. Both SQLite
+  integrity_check and foreign_key_check checks passed.
+- New regression cases verify the actual SQLite path opened, or prohibit any
+  SQLite connection for invalid selections; snapshots and direct read-only SQL
+  verify that existing databases remain unchanged. Tests use disposable data
+  only; personal profiles/databases were not modified.
+- Actual disposable shell installer attempted: exit 1, unsafe ownership at /tmp.
+  Positive actual shell installation is not certified by wheel checks.
+- Previous candidate preserved without overwriting at:
+  dist/history/cerebro-contacts-architecture-bundle-20261113-01
 - bash copy_to_vm.sh --print selects the new sole current candidate.
   No SSH/SCP, VM overwrite, merge, push, publication or deployment executed.
+
+Original installed-CLI investigation and limitation:
+- command -v / type -a found no installed cerebro in this development environment;
+  ~/.local/bin/cerebro and the reported /home/ilija/profiles paths are absent.
+  The executable/version/resolver from the user's VM cannot be inspected here.
+- Source version is 0.2.0. The CLI routing resolver added ancestor discovery on
+  top of an already exact-directory data-layer resolver. This has been removed.
+  The packaged launcher does not chdir or inject a workspace directory;
+  CEREBRO_HOME identifies the Engine, not a module database. No global Contacts
+  fallback was found in the inspected packaged code.
+- Ancestor discovery alone cannot explain success from an unregistered parent
+  of all workspaces. That reported behavior is not reproduced by the installed
+  new wheel. The exact cause in the old VM executable remains unconfirmed.
+- Before replacing the old VM executable, collect read-only diagnostics there:
+  type -a cerebro
+  command -v cerebro
+  cerebro --version
+  pwd -P
+  # Inspect the actual launcher reported above, and its Python runtime's resolver.
+  # For the default Engine layout, if present:
+  "$HOME/.local/share/cerebro/bin/python" -I -c 'import inspect; from cerebro.core import main_router as r; print(r.__file__); print(inspect.getsource(r.resolve_workspace))'
+  # Repeat pwd -P in each directory from the original report. Check for a shell
+  # alias/function or a different executable; do not print personal database data.
+
+Changed tracked files:
+CEREBRO_DOCUMENTATION.md, HERMES_TEST_PLAN.md, PRODUCT.md, README.md,
+REAL_TEST.txt, ROADMAP.md, cerebro/core/main_router.py, cerebro/core/modules.py,
+cerebro/core/profiles.py, cerebro/modules/catalog/contacts/skillInit.md,
+tests/test_contacts_architecture.py, tests/test_paths.py,
+tests/test_registration.py, tests/test_workspace_cli.py,
+tests/test_workspace_isolation.py.
 
 VM destination:
 ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
@@ -44,25 +79,52 @@ ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testin
 ./copy_to_vm.sh
 # Existing destination causes refusal; never automatically delete/overwrite it.
 
-2. On the VM use an authorized clean disposable installation/user. Stop if the
-installation prefix or launcher already exists. Version 0.2.0 same-version
-installation is idempotent and does not update an older 0.2.0 runtime. Do not reuse
-an old runtime for this candidate. For default installation on a clean test user:
+2. Use an authorized clean disposable VM installation/user. Version 0.2.0
+same-version installation reports already_installed and does not replace an
+older 0.2.0 runtime. Use a clean destination for this candidate; preserve the
+old executable until its diagnostics above have been captured. For a clean user:
 cd /home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
 ls -ld "$HOME/.local/share/cerebro" "$HOME/.local/bin/cerebro"
-# Only if both are absent:
+# Only if both destinations are absent:
 bash install.sh
 "$HOME/.local/bin/cerebro" --version
-"$HOME/.local/bin/cerebro" --help
 
-3. Supply HERMES_TEST_PLAN.md from this repository separately to Hermes (it is
-not a bundled application asset). It contains isolated setup, exact current
-commands, expected results, negative cases, PASS/FAIL/SKIPPED and bug reporting.
-It covers public/legacy routing, workspace discovery, editable Markdown,
-CSV/JSON contact data, existing deletion/restore/audit and synthetic migration.
-Projects/Shopping scenarios are future plans, not executable acceptance today.
+3. Use a NEW disposable workspace root (never an existing personal profile):
+TEST_ROOT=$(mktemp -d)
+mkdir -m 700 "$TEST_ROOT/first" "$TEST_ROOT/second" "$TEST_ROOT/sibling"
+cd "$TEST_ROOT/first"
+cerebro modules install contacts
+# Confirm Y; inspect .cerebro/profile.json: workspace_root must equal pwd -P.
+cerebro contacts create --name SyntheticFirst
+cd "$TEST_ROOT/second"
+cerebro modules install contacts
+# Confirm Y.
+cerebro contacts create --name SyntheticSecond
+# Both independent databases should have contact ID 1, with different names.
+cd "$TEST_ROOT"
+cerebro contacts list
+# Expect workspace_not_registered; no .cerebro or database appears here.
+cd "$TEST_ROOT/sibling"
+cerebro contacts list
+# Expect workspace_not_registered; no storage created.
+mkdir -m 700 "$TEST_ROOT/first/projects"
+cd "$TEST_ROOT/first/projects"
+cerebro contacts list
+# Expect workspace_not_registered; parent data must never be returned.
+cerebro contacts -d "$TEST_ROOT/first" get 1
+# Expect SyntheticFirst only.
+cerebro contacts -d "$TEST_ROOT/second" get 1
+# Expect SyntheticSecond only.
+cerebro modules contacts -d "$TEST_ROOT/second" get 1
+# Same explicit-directory behavior through the compatibility alias.
+cerebro contacts -d "$TEST_ROOT/sibling" list
+# Expect workspace_not_registered; explicit reads must not register.
 
-Outstanding: positive shell installation with ordinary Linux ownership, actual
-VM acceptance and Hermes execution/results. Do not claim Contacts stable before
-these acceptance results. Approval remains required for merge/push/deployment;
-no production action is part of local candidate preparation.
+4. Supply HERMES_TEST_PLAN.md separately for additional acceptance. It now uses
+strict exact-directory selection. It is not bundled; Hermes has not run it.
+
+Remaining: original VM executable diagnosis, positive shell installation under
+ordinary Linux ownership, actual VM/Hermes acceptance. Application directory
+binding prevents accidental routing; it is not a security boundary against
+malicious same-UID agents with unrestricted filesystem access. Merge, push and
+production deployment require separate approval.

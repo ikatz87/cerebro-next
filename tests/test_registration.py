@@ -31,7 +31,7 @@ def test_unregistered_install_requires_confirmation_without_writes(workspace):
 def test_module_api_cannot_implicitly_register(workspace):
     with pytest.raises(ProfileError) as failure:
         install_contacts(workspace)
-    assert failure.value.code == "profile_not_registered"
+    assert failure.value.code == "workspace_not_registered"
     assert list(workspace.iterdir()) == []
 
 

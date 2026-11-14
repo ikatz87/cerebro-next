@@ -1,8 +1,10 @@
 # Contacts — personal and household memory
 
-Use only the current registered workspace. From a subdirectory Cerebro selects
-its nearest registered ancestor. An explicit --directory selects that exact root.
-Never search unrelated profiles. Application path checks do not provide OS isolation.
+Use only the exact current directory or an explicit --directory selection.
+That directory must be registered; subdirectories never inherit parent access.
+On workspace_not_registered, stop and ask the user to select or install/register
+the intended workspace. Never search parents, children, siblings, HOME or previous
+workspaces for data. Application path checks do not provide OS isolation.
 
 ## Discover and recover context
 

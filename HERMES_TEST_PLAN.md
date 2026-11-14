@@ -57,7 +57,7 @@ PASS: missing module reports module_not_installed and explicit
 installation. Reinstall restores use, preserving database and editable Markdown.
 Help shows syntax including import/export and no purge or skill transfer commands.
 
-## Contacts, compatibility and nearest-workspace resolution
+## Contacts, compatibility and strict workspace isolation
 
 ```bash
 cd "$TEST_ROOT/first"
@@ -74,15 +74,18 @@ cerebro contacts -d "$TEST_ROOT/second" list
 ```
 
 Record the returned ID as CONTACT_ID (do not assume 1).
-PASS: public and legacy listings match. Nested CWD discovers first; explicit
-second selection shows no first-workspace records. No `.cerebro` appears in notes.
+PASS: public and legacy listings match. Both nested CWD commands fail with
+`workspace_not_registered`; explicit second selection shows no first-workspace
+records. No `.cerebro` appears in notes. Repeat from `$TEST_ROOT` and a new sibling
+directory: both must fail without creating storage. Explicit
+`cerebro contacts -d "$TEST_ROOT/first" list` must show only first-workspace data.
 
 ```bash
 mkdir -m 700 "$TEST_ROOT/first/documents/notes/.cerebro"
 cerebro contacts list
 ```
 
-PASS: invalid nearest workspace fails; it never retrieves parent's contacts.
+PASS: the selected unregistered workspace fails; it never retrieves parent's contacts.
 Return to `$TEST_ROOT/first` for subsequent scenarios. Do not register this invalid
 nested marker or erase it to work around a failure.
 

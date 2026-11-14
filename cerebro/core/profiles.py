@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 
 
 PROFILE_VERSION = 1
-REGISTRATION_REQUIRED = "This workspace is not registered. Run cerebro modules install contacts here to register and install it."
+REGISTRATION_REQUIRED = "Current directory is not a registered Cerebro workspace."
 
 
 class ProfileError(Exception):
@@ -95,7 +95,7 @@ def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tupl
         try:
             directory_fd = os.open(".cerebro", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
         except FileNotFoundError as exc:
-            raise ProfileError(REGISTRATION_REQUIRED, "profile_not_registered") from exc
+            raise ProfileError(REGISTRATION_REQUIRED, "workspace_not_registered") from exc
         descriptors.append(directory_fd)
         _check_directory(os.fstat(directory_fd), private=True)
         yield canonical, directory_fd
@@ -112,7 +112,7 @@ def _read_registration(directory_fd: int, root: Path) -> dict:
     try:
         descriptor = os.open("profile.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
     except FileNotFoundError as exc:
-        raise ProfileError(REGISTRATION_REQUIRED, "profile_not_registered") from exc
+        raise ProfileError(REGISTRATION_REQUIRED, "workspace_not_registered") from exc
     with os.fdopen(descriptor, encoding="utf-8") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
@@ -122,9 +122,11 @@ def _read_registration(directory_fd: int, root: Path) -> dict:
             profile = json.loads(stream.read(16385))
         except (ValueError, UnicodeError) as exc:
             raise ProfileError("Workspace registration is invalid; no repair was attempted.", "invalid_profile") from exc
-    if (not isinstance(profile, dict) or set(profile) != {"root", "uid", "profile_id", "schema_version"}
+    if (not isinstance(profile, dict) or not {"uid", "profile_id", "schema_version"}.issubset(profile)
+            or not {"root", "workspace_root"}.intersection(profile)
             or type(profile["uid"]) is not int or type(profile["schema_version"]) is not int
-            or profile["root"] != str(root) or profile["uid"] != os.getuid()
+            or any(profile[key] != str(root) for key in ("root", "workspace_root") if key in profile)
+            or profile["uid"] != os.getuid()
             or profile["schema_version"] != PROFILE_VERSION):
         raise ProfileError("Registration belongs to a different workspace, owner, or schema version.", "profile_mismatch")
     try:
@@ -167,11 +169,12 @@ def register_profile(root: Path) -> dict:
         try:
             profile = _read_registration(directory_fd, canonical)
         except ProfileError as exc:
-            if exc.code != "profile_not_registered":
+            if exc.code != "workspace_not_registered":
                 raise
         else:
             return {"status": "already_registered", **profile}
-        profile = {"root": str(canonical), "uid": os.getuid(), "profile_id": str(uuid4()),
+        profile = {"root": str(canonical), "workspace_root": str(canonical),
+                   "uid": os.getuid(), "profile_id": str(uuid4()),
                    "schema_version": PROFILE_VERSION}
         # Publish a complete file atomically without replacing existing registration.
         temporary = f".profile-{uuid4()}.tmp"
