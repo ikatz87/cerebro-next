@@ -132,7 +132,9 @@ def import_contacts(root, path):
             if source_id in identities:
                 invalid("Duplicate source contact ID.")
             identities.add(source_id)
-        values = c._values({key: value for key, value in record.items() if key != "id"})
+        values = c._values({key: value for key, value in record.items() if key not in {"id", "relations"}})
+        # Veličina datoteke ograničava graf; zajednički kontakt može imati mnogo veza.
+        values["relations"] = c._array(record.get("relations"), "relations", max_items=None, max_length=None)
         validated.append((source_id, values))
     with c._database(root) as connection:
         with connection:
@@ -140,6 +142,8 @@ def import_contacts(root, path):
             mapping = {}
             pending = []
             for source_id, values in validated:
+                if "groups" in values:
+                    values["groups"] = c._registered_groups(connection, values["groups"])
                 relations = values.pop("relations", "[]")
                 c._duplicate(connection, values)
                 try:
@@ -160,8 +164,8 @@ def import_contacts(root, path):
                     relation["target_id"] = mapping[relation["target_id"]]
                 encoded = json.dumps(relations, ensure_ascii=False)
                 c._check_relations(connection, encoded, new_id)
-                if relations:
-                    connection.execute('UPDATE contacts SET relations = ? WHERE id = ?', (encoded, new_id))
+                for relation in relations:
+                    c._insert_relation(connection, new_id, relation)
     return {"operation": "import", "imported": len(validated), "id_map": mapping}
 
 

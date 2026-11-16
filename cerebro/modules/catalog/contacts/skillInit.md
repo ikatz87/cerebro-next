@@ -18,16 +18,62 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
 - `cerebro contacts list` returns IDs and names; `list standard` adds common
   fields and `list full` returns full records.
 - `cerebro contacts find --name Ana` uses a literal filter;
-  `cerebro contacts find Ana` uses fuzzy matching. Consult `find --help` for
+  `cerebro contacts find Ana` uses fuzzy matching on names, email, tags and
+  directly related active contacts' names, in either direction (one hop only).
+  Direct matches rank before matches through related names.
+  `cerebro contacts find --relation 5 --relation-type friend` finds friends of
+  contact 5 using its actual ID; both filters must match the same connection.
+  Relation types match exactly, ignoring case. Other filters combine with AND;
+  a positional query with filters matches the result's own name/surname only.
+  Consult `find --help` for
   phone, email, surname, city, tag, group and other supported filters.
 - Multiple ambiguous matches require user clarification. Never guess the target.
 - `cerebro contacts get 1` retrieves details and resolved active relationships.
+- Relationships are stored once per pair and type in a dedicated table, with no
+  owning contact. Reads return the same type and the other contact's ID from either side.
+  `update ID --relations '[{"type":"friend","target_id":2}]'` atomically replaces
+  all relationships of ID; `--relations '[]'` clears them from both sides.
+  `cerebro contacts remove-relation 1 2` removes all relation types between those
+  contacts; either ID order is accepted. Repeating removal returns `removed: 0`.
+  Trash preserves relationships for restoration; resolved names include active targets only.
 - `cerebro contacts create --name Ana --surname Test --phone 123` creates a
   contact. Use the actual returned ID; do not assume ID 1 exists.
 - `cerebro contacts update 1 --city Belgrade` changes supplied fields only.
   `--clear-field` explicitly clears an optional field. Verify using `get ID`.
 - `cerebro contacts recent` and `cerebro contacts stats` summarize stored data.
   Do not invent information that has not been recorded.
+
+## Contact groups
+
+- `cerebro contacts groups list` lists registered groups, including empty ones,
+  with active `members_count` (Trash is excluded).
+- `cerebro contacts groups create "Clients"` registers an empty group. Names are
+  trimmed, 1–100 characters, Unicode-aware and case-insensitive (NFC/casefold).
+  Internal spaces and the first registered display spelling are preserved.
+- `cerebro contacts groups add "Clients" ID` adds an active contact to an EXISTING
+  group. Read the actual ID first. `added: false` is a successful no-op.
+- `cerebro contacts groups remove "Clients" ID` removes only that membership;
+  `removed: false` is a successful no-op. The contact and group remain.
+- `cerebro contacts groups members "Clients"` returns compact active members,
+  ordered by ID, and `total`. Empty groups return an empty array.
+- `cerebro contacts groups delete "Clients"` removes the group and its memberships
+  from active AND Trash contacts, never the contacts themselves. Show the canonical
+  group name and affected contact count and obtain explicit user approval first.
+  Answer `y` only for that approved target; default No cancels. There is no --yes.
+  On `group_changed`, inspect and obtain fresh approval. Restoring a contact never
+  restores deleted groups. Other Trash data and immutable audit history remain.
+
+Create/update/import with `--groups` (JSON array) automatically register valid
+unknown names and use the registered display spelling. `groups add` never creates
+missing groups. Updating groups replaces the entire membership array; prefer add
+and remove for individual changes. `find --group Clients` matches ignoring case.
+On `group_already_exists`, reuse the registered group after checking list. On
+`group_not_found`, check spelling and workspace, then create only when intended.
+On `contact_not_found`, check workspace, ID and Trash; never substitute another ID.
+Group commands return success JSON stdout; errors are JSON stderr with exit 1.
+Migration registers existing names atomically, including Trash memberships.
+Group registrations stay local to the selected workspace. Empty groups are not
+included in contact exports; create them explicitly in the destination workspace.
 
 ## Recoverable deletion
 
@@ -64,8 +110,8 @@ reimporting them. XLSX and Markdown contact export are future options.
 ## Results and errors
 
 Data commands return JSON stdout with status=success. Errors return JSON stderr
-with status=error, code and error; exit 1. Group syntax errors may use Click text
-and exit 2. Help and cancelled operations exit 0. Skill prints Markdown directly.
+with status=error, code and error; exit 1. Group command argument and routing
+errors also return JSON stderr. Help and cancelled operations exit 0. Skill prints Markdown directly.
 On contact_not_found check the workspace, ID and Trash. On already_deleted or
 already_active do not retry blindly. On contact_changed inspect the target again
 and obtain fresh approval. On database_error stop and report; never reset storage.

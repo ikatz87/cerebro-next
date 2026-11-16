@@ -1,112 +1,96 @@
-Current VM acceptance: Strict workspace isolation — 2026-11-14
+Current local delivery: Contacts groups and shared relationships — 2026-11-17
 
-Completion: IMPLEMENTED. Application isolation checks and independent Security
-review passed; full-suite and positive shell installation verification remain
-blocked by sandbox ancestry ownership. VM/Hermes acceptance is not executed.
+Completion: IMPLEMENTED. Feature, migration, installed-wheel and independent
+QA/Security checks passed. Nine full-suite installation checks remain blocked by
+sandbox ownership; actual shell installation has not passed here. The user
+manually transfers, installs and tests the bundle on the VM with their local model.
 
 Current candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-strict-workspace-bundle-20261114-01
-Source branch: feat/strict-workspace-isolation (see implementation commit).
-Engine version: 0.2.0. Application wheel SHA-256:
-cdfc68d8cf76a0e90b6858c16e0878011cd9413ce64e9618808d53b3a9dcdb5a
+/home/ilija/codex/projects/codex-cli/dist/cerebro-0.2.1-groups-relations-bundle-20261117-01
+Source branch: feat/strict-workspace-isolation (see delivery implementation commit).
+Engine version: 0.2.1. Application wheel SHA-256:
+10c0a5e392f76d255e241dc32bbd0a209821f06bdab1732767e80cf18f43d1a5
 
-Local checks:
-- Full suite: 812 cases executed, 803 passed, 9 failed, 0 skipped (151.69s).
-  All nine failures are the same packaging/simple-install cases recorded for
-  the preceding candidate: sandbox ownership at /tmp is rejected by unchanged
-  installer validation. Tests and ownership restrictions were not weakened.
-- Focused workspace/registration/architecture/path checks: 105 passed.
-  Additional skill/architecture/isolation checks: 55 passed.
-- Independent Security agent: no confirmed blocking findings; 78 focused tests
-  passed. Review was read-only, not Hermes or VM acceptance.
+Confirmed cause of the agent's missing-command results:
+- The previously selected 20261114 bundle contained Engine 0.2.0 without groups,
+  remove-relation or relation filters. The newer implementations were present in
+  the working source but absent from that wheel. The copy script correctly chose
+  the sole current dist/ bundle; it does not build source changes.
+- The old installer treats same-version installation as already_installed. A new
+  0.2.0 bundle would therefore not replace an existing verified 0.2.0 runtime.
+- This candidate packages the current features as 0.2.1 so numeric version checks
+  permit upgrading 0.2.0. No installer safety checks were relaxed.
+
+Included functionality:
+- Registered contact groups: list/create/add/remove/members/delete; empty groups,
+  Unicode/case-insensitive names, idempotent membership changes, confirmed deletion
+  preserving contacts and audit, including membership removal from Trash.
+- One shared relationship per pair/type, visible from either side; replacing one
+  contact's relations changes both sides. remove-relation accepts either ID order.
+- Related active names participate in one-hop search; direct matches rank first.
+  --relation and --relation-type must match the same connection.
+- Transactional migration of known Contacts schemas to v6 preserves identity,
+  contacts, timestamps, Trash and audit. Unknown/corrupt data fails without reset.
+- Strict exact CWD or explicit -d workspace selection remains in effect.
+
+Executed checks:
+- Final full suite: 820 tests, 811 passed, 9 failed, 0 skipped (149.82s).
+  The same nine packaging/simple-install cases fail on sandbox ancestry ownership
+  at /tmp. No feature failures remain; tests/security restrictions were not bypassed.
+- New feature/SQL assertions check real databases, bidirectional results, group
+  membership, negative cases, migration rollback and independent workspace data.
+  Schema-dependent assertions were updated to read normalized relationship rows.
+  Audit privacy checks assert exact snapshot fields instead of accidentally
+  matching phone digits inside timestamps.
+- Independent Security: 61 tests passed plus direct v4-to-v6 migration, corrupted
+  migration rollback, Trash/audit preservation and stale group approval checks.
+  No confirmed blocking findings; no files modified by the reviewer.
+- Independent QA: 8 new acceptance/packaging tests and 166 existing Contacts
+  regression tests passed. Actual wheel contents/version/hash independently
+  verified; no confirmed blocking findings. Neither review is VM/Hermes acceptance.
+- Offline build from pinned local wheels. All 18 package files and four delivery
+  scripts match current source; all wheel hashes match requirements.txt.
+- 42 real installed CLI calls outside checkout passed. An actual pip wheel upgrade
+  from the old 0.2.0 bundle to 0.2.1 reproduced then corrected the missing-command
+  and asymmetric relationship behavior. Contacts, timestamps, registration,
+  identity and audit survived schema migration. Groups, relation search/removal,
+  confirmation/cancellation, two isolated workspaces and SQLite integrity/FK checks
+  passed. This is wheel-level upgrade verification, not actual Engine activation.
+- Actual disposable shell installation attempted: exit 1, unsafe ownership at
+  /home in this sandbox. Positive shell installation is not claimed.
 - Ruff, shell syntax and git diff --check passed.
-- Offline bundle built from current source and pinned local wheels. Seventeen
-  package files and four delivery scripts match source; all wheel hashes match.
-- Hash-checked offline wheel installation followed by 34 actual installed CLI
-  checks outside checkout passed. Two workspaces with identical contact ID 1
-  returned only their own records; parent/child/sibling/unrelated selections and
-  invalid/moved explicit registrations failed without fallback. Reads and
-  reinstalls preserved original database/registration bytes. Both SQLite
-  integrity_check and foreign_key_check checks passed.
-- New regression cases verify the actual SQLite path opened, or prohibit any
-  SQLite connection for invalid selections; snapshots and direct read-only SQL
-  verify that existing databases remain unchanged. Tests use disposable data
-  only; personal profiles/databases were not modified.
-- Actual disposable shell installer attempted: exit 1, unsafe ownership at /tmp.
-  Positive actual shell installation is not certified by wheel checks.
-- Previous candidate preserved without overwriting at:
-  dist/history/cerebro-contacts-architecture-bundle-20261113-01
-- bash copy_to_vm.sh --print selects the new sole current candidate.
-  No SSH/SCP, VM overwrite, merge, push, publication or deployment executed.
+- Previous bundle preserved without overwrite at:
+  dist/history/cerebro-strict-workspace-bundle-20261114-01
+- copy_to_vm.sh --print selects the sole new top-level bundle. No SSH/SCP or VM
+  operations were executed. The copy script remains at its existing location.
 
-Development and VM responsibilities:
-- Codex prepares and verifies the local bundle in this repository. The user
-  manually copies, installs and tests it on the VM with the local model.
-- VM installation, profile paths and existing databases are not local development
-  resources. Do not probe them or request installed-CLI diagnostics as a condition
-  of completing local bundle preparation.
-- Keep copy_to_vm.sh in this repository. It selects the sole current dist/ bundle
-  automatically; the user runs it. Previewing with --print never connects.
-- Report local build/check results separately from user-provided VM results.
-
-Changed tracked files:
-CEREBRO_DOCUMENTATION.md, HERMES_TEST_PLAN.md, PRODUCT.md, README.md,
-REAL_TEST.txt, ROADMAP.md, cerebro/core/main_router.py, cerebro/core/modules.py,
-cerebro/core/profiles.py, cerebro/modules/catalog/contacts/skillInit.md,
-tests/test_contacts_architecture.py, tests/test_paths.py,
-tests/test_registration.py, tests/test_workspace_cli.py,
-tests/test_workspace_isolation.py.
-
-Manual VM acceptance (user-run only):
-
-1. On the development computer, preview and copy the prepared bundle:
+User-run transfer from the development computer:
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
-# The user performs the transfer. Existing destinations are never overwritten.
-
-2. On the VM, the user selects the received bundle directory and runs:
+Existing VM destinations are refused, never overwritten. Preserve previous
+packages/installations. In the received bundle directory the user runs:
 bash install.sh
 cerebro --version
-# Version 0.2.0 reports already_installed for an existing 0.2.0 Engine; it does
-# not replace that runtime. Select a clean disposable installation for acceptance.
+Expected: Cerebro 0.2.1. If it still reports 0.2.0, the new runtime is not active;
+do not count missing new commands as feature-test results for this candidate.
+Then give test_test.md to the local agent. It uses disposable synthetic data and
+requires private child-directory permissions. unsafe_permissions is a refused
+unsafe selection, not a substitute for the expected workspace_not_registered
+result from a safely owned unregistered directory.
 
-3. Use a NEW disposable workspace root (never an existing personal profile):
-TEST_ROOT=$(mktemp -d)
-mkdir -m 700 "$TEST_ROOT/first" "$TEST_ROOT/second" "$TEST_ROOT/sibling"
-cd "$TEST_ROOT/first"
-cerebro modules install contacts
-# Confirm Y; inspect .cerebro/profile.json: workspace_root must equal pwd -P.
-cerebro contacts create --name SyntheticFirst
-cd "$TEST_ROOT/second"
-cerebro modules install contacts
-# Confirm Y.
-cerebro contacts create --name SyntheticSecond
-# Both independent databases should have contact ID 1, with different names.
-cd "$TEST_ROOT"
-cerebro contacts list
-# Expect workspace_not_registered; no .cerebro or database appears here.
-cd "$TEST_ROOT/sibling"
-cerebro contacts list
-# Expect workspace_not_registered; no storage created.
-mkdir -m 700 "$TEST_ROOT/first/projects"
-cd "$TEST_ROOT/first/projects"
-cerebro contacts list
-# Expect workspace_not_registered; parent data must never be returned.
-cerebro contacts -d "$TEST_ROOT/first" get 1
-# Expect SyntheticFirst only.
-cerebro contacts -d "$TEST_ROOT/second" get 1
-# Expect SyntheticSecond only.
-cerebro modules contacts -d "$TEST_ROOT/second" get 1
-# Same explicit-directory behavior through the compatibility alias.
-cerebro contacts -d "$TEST_ROOT/sibling" list
-# Expect workspace_not_registered; explicit reads must not register.
+Development/VM responsibilities:
+Codex builds and verifies locally in this repository. The user transfers,
+installs and tests on the VM. VM paths and existing personal databases are not
+local development resources and were not probed. Report VM results separately.
+Directory binding is application-level isolation, not a security boundary against
+malicious same-UID agents. Merge, push and deployment need separate approval.
 
-4. Supply HERMES_TEST_PLAN.md separately for additional acceptance. It now uses
-strict exact-directory selection. It is not bundled; Hermes has not run it.
-
-Local verification limitation: positive shell installation is blocked by sandbox
-ownership. VM installation and model/Hermes acceptance are performed by the user
-and reported separately; they are not local filesystem prerequisites. Application directory
-binding prevents accidental routing; it is not a security boundary against
-malicious same-UID agents with unrestricted filesystem access. Merge, push and
-production deployment require separate approval.
+Changed files for this delivery:
+CEREBRO_DOCUMENTATION.md, PRODUCT.md, README.md, REAL_TEST.txt, ROADMAP.md,
+cerebro/__init__.py, cerebro/core/main_router.py,
+cerebro/modules/catalog/contacts/skillInit.md, cerebro/modules/contacts.py,
+cerebro/modules/contacts_groups.py, cerebro/modules/contacts_transfer.py,
+pyproject.toml, test_test.md, tests/test_contacts.py,
+tests/test_contacts_new_features.py, tests/test_contacts_pkm.py,
+tests/test_contacts_safe_delete.py, tests/test_packaging.py,
+tests/test_source_install.py.

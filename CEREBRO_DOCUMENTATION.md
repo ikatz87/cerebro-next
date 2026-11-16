@@ -1,9 +1,13 @@
 # Cerebro — centralna tehnička i funkcionalna dokumentacija
 
-Ovaj dokument opisuje implementaciju u ovom repozitorijumu, verziju aplikacije `0.2.0`, njene javne komande, podatke i razvoj. Primeri koriste sintetičke podatke. Izvršavanje primera sa instalacijom ili uklanjanjem zahteva da korisnik izabere odgovarajuće putanje i odobri radnju. Dokumentovana funkcija nije automatski potvrda produkcione ili VM prihvatljivosti; dokazi provere razdvojeni su u poglavlju 9.
+Ovaj dokument opisuje implementaciju u ovom repozitorijumu, verziju aplikacije `0.2.1`, njene javne komande, podatke i razvoj. Primeri koriste sintetičke podatke. Izvršavanje primera sa instalacijom ili uklanjanjem zahteva da korisnik izabere odgovarajuće putanje i odobri radnju. Dokumentovana funkcija nije automatski potvrda produkcione ili VM prihvatljivosti; dokazi provere razdvojeni su u poglavlju 9.
 
-## Current architecture update — 2026-11-14
+## Current architecture update — 2026-11-17
 
+Engine 0.2.1 includes registered `contacts groups` management, shared bidirectional
+relationships, `remove-relation`, related-name search and `find --relation` /
+`--relation-type`. Schema v6 migration preserves workspace identity, contacts,
+Trash and audit. A 0.2.0 same-version reinstall cannot deliver these changes.
 The authoritative current CLI/data contracts are in README.md and PRODUCT.md;
 current implementation/verification and future phases are in ROADMAP.md.
 Public usage is `cerebro contacts ...`; `cerebro modules contacts ...` remains a

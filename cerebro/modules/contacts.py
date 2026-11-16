@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from cerebro.core.profiles import ProfileError, contacts_database
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 LEGACY_SCHEMA = {
     "profile": "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
@@ -64,7 +64,7 @@ SCHEMA_V3 = {
 }
 
 
-SCHEMA = {**SCHEMA_V3,
+SCHEMA_V4 = {**SCHEMA_V3,
           "contacts": SCHEMA_V3["contacts"].replace(
               "UNIQUE (name, surname, phone))", "deleted_at TEXT, UNIQUE (name, surname, phone))"),
           "audit_log": "CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -77,6 +77,33 @@ SCHEMA = {**SCHEMA_V3,
                              "BEGIN SELECT RAISE(ABORT, 'Audit history is immutable'); END"}
 
 
+_RELATIONS_COLUMN = (", \"relations\" JSON NOT NULL DEFAULT '[]' CHECK "
+                     "(json_valid(\"relations\") AND json_type(\"relations\") = 'array')")
+SCHEMA_V5 = {
+    **SCHEMA_V4,
+    "contacts": SCHEMA_V4["contacts"].replace(_RELATIONS_COLUMN, ""),
+    "relations": "CREATE TABLE relations (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                 "contact_id INTEGER NOT NULL REFERENCES contacts(id), "
+                 "target_id INTEGER NOT NULL REFERENCES contacts(id), "
+                 "type TEXT NOT NULL CHECK (typeof(type) = 'text' AND length(type) BETWEEN 1 AND 100), "
+                 "CHECK (contact_id < target_id), UNIQUE (contact_id, target_id, type))",
+    "relations_target": "CREATE INDEX relations_target ON relations (target_id)",
+    "relations_inserted": "CREATE TRIGGER relations_inserted AFTER INSERT ON relations BEGIN "
+                          "UPDATE contacts SET updated_at = updated_at "
+                          "WHERE id IN (NEW.contact_id, NEW.target_id); END",
+    "relations_deleted": "CREATE TRIGGER relations_deleted AFTER DELETE ON relations BEGIN "
+                         "UPDATE contacts SET updated_at = updated_at "
+                         "WHERE id IN (OLD.contact_id, OLD.target_id); END",
+}
+
+
+SCHEMA = {
+    **SCHEMA_V5,
+    "contact_groups": "CREATE TABLE contact_groups (key TEXT PRIMARY KEY, name TEXT NOT NULL, "
+                      "token TEXT NOT NULL UNIQUE)",
+}
+
+
 def _validate_profile(connection, root, schema, version):
     """Proverava tačne objekte šeme i izvornu vezu sa vlasnikom i profilom."""
     if connection.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
@@ -85,11 +112,13 @@ def _validate_profile(connection, root, schema, version):
         "SELECT type, name, sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'"
     ).fetchall()
     if len(objects) != len(schema) or any(
-        row["type"] != ("trigger" if schema.get(row["name"], "").startswith("CREATE TRIGGER") else "table")
+        row["type"] != ("trigger" if schema.get(row["name"], "").startswith("CREATE TRIGGER")
+                            else "index" if schema.get(row["name"], "").startswith("CREATE INDEX") else "table")
         or schema.get(row["name"]) != row["sql"] for row in objects
     ):
         raise ProfileError("Contacts schema is missing or incompatible; no repair was attempted.", "invalid_profile")
-    if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+    if (connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"
+            or connection.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise ProfileError("Contacts database failed its integrity check.", "database_error")
     rows = connection.execute("SELECT * FROM profile").fetchall()
     if len(rows) != 1:
@@ -136,7 +165,7 @@ def _profile(connection, root):
             _validate_profile(connection, root, schema, version)
             rows = [dict(row) for row in connection.execute("SELECT * FROM contacts ORDER BY id")]
             connection.execute("ALTER TABLE contacts RENAME TO contacts_legacy")
-            connection.execute(SCHEMA["contacts"])
+            connection.execute(SCHEMA_V4["contacts"])
             for record in rows:
                 if version == 2:
                     record["phone"] = record.pop("mobile_phone")
@@ -147,17 +176,81 @@ def _profile(connection, root):
                     f"VALUES ({', '.join('?' for _ in record)})", tuple(record.values()),
                 )
             connection.execute("DROP TABLE contacts_legacy")
-            connection.execute(SCHEMA["contacts_updated_at"])
+            connection.execute(SCHEMA_V4["contacts_updated_at"])
             for key in ("audit_log", "audit_no_update", "audit_no_delete"):
-                connection.execute(SCHEMA[key])
-            connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
+                connection.execute(SCHEMA_V4[key])
+            connection.execute("UPDATE profile SET schema_version = ?", (4,))
         elif definition and definition[0] == SCHEMA_V3["contacts"]:
             _validate_profile(connection, root, SCHEMA_V3, 3)
             connection.execute("ALTER TABLE contacts ADD COLUMN deleted_at TEXT")
             for key in ("audit_log", "audit_no_update", "audit_no_delete"):
-                connection.execute(SCHEMA[key])
-            connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
+                connection.execute(SCHEMA_V4[key])
+            connection.execute("UPDATE profile SET schema_version = ?", (4,))
+        current = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'contacts'"
+        ).fetchone()
+        if current and current[0] == SCHEMA_V4["contacts"]:
+            _validate_profile(connection, root, SCHEMA_V4, 4)
+            _migrate_relations(connection)
+        version = connection.execute("SELECT schema_version FROM profile").fetchone()
+        if version and version[0] == 5:
+            _validate_profile(connection, root, SCHEMA_V5, 5)
+            _migrate_groups(connection)
         return _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
+
+
+def _migrate_relations(connection):
+    """Prenosi istorijske veze u jednu atomsku migraciju bez promene kontakata."""
+    for key in ("relations", "relations_target"):
+        connection.execute(SCHEMA[key])
+    for row in connection.execute("SELECT id, relations FROM contacts ORDER BY id"):
+        for relation in _stored_array(row["relations"], "relations"):
+            try:
+                _insert_relation(connection, row["id"], relation)
+            except (sqlite3.IntegrityError, ProfileError) as exc:
+                raise ProfileError("Stored relation cannot be migrated safely.", "database_error") from exc
+    connection.execute("ALTER TABLE contacts DROP COLUMN relations")
+    for key in ("relations_inserted", "relations_deleted"):
+        connection.execute(SCHEMA[key])
+    connection.execute("UPDATE profile SET schema_version = ?", (5,))
+
+
+def group_name(value):
+    """Proverava prikazni naziv; poređenje koristi Unicode NFC i casefold."""
+    try:
+        return _text(value, "Group name", 100)
+    except ProfileError as exc:
+        raise ProfileError(str(exc), "invalid_group") from exc
+
+
+def _group_key(value):
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", value).casefold())
+
+
+def _registered_groups(connection, encoded):
+    """Registruje nazive i vraća kanonske prikazne nazive bez duplikata."""
+    result, seen = [], set()
+    for value in _stored_array(encoded, "groups"):
+        name = group_name(value)
+        key = _group_key(name)
+        if key in seen:
+            continue
+        connection.execute("INSERT OR IGNORE INTO contact_groups VALUES (?, ?, ?)", (key, name, str(uuid4())))
+        result.append(connection.execute("SELECT name FROM contact_groups WHERE key = ?", (key,)).fetchone()[0])
+        seen.add(key)
+    return _array(result, "groups")
+
+
+def _migrate_groups(connection):
+    """Atomski registruje i usklađuje stare grupe, uz očuvanje vremena kontakata."""
+    connection.execute(SCHEMA["contact_groups"])
+    connection.execute("DROP TRIGGER contacts_updated_at")
+    for row in connection.execute('SELECT id, "groups" FROM contacts ORDER BY id').fetchall():
+        encoded = _registered_groups(connection, row["groups"])
+        if encoded != row["groups"]:
+            connection.execute('UPDATE contacts SET "groups" = ? WHERE id = ?', (encoded, row["id"]))
+    connection.execute(SCHEMA["contacts_updated_at"])
+    connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
 
 
 def install_contacts(root: Path) -> dict:
@@ -216,11 +309,12 @@ def _limit(value):
     return value
 
 
-def _array(value, field):
+def _array(value, field, *, max_items=1000, max_length=10000):
     value = [] if value is None else _json(value, field)
-    if not isinstance(value, list) or len(value) > 1000:
+    if not isinstance(value, list) or (max_items is not None and len(value) > max_items):
         raise ProfileError(f"{field} must be a JSON array with at most 1000 items.", "invalid_contact")
     result = []
+    seen = set()
     for item in value:
         if field == "relations":
             if not isinstance(item, dict) or set(item) != {"type", "target_id"}:
@@ -228,11 +322,14 @@ def _array(value, field):
             item = {"type": _text(item["type"], "Relation type", 100),
                     "target_id": _identifier(item["target_id"], "Relation target_id")}
         else:
-            item = _text(item, field, 100)
-        if item not in result:
+            item = group_name(item) if field == "groups" else _text(item, field, 100)
+        key = ((item["type"], item["target_id"]) if field == "relations"
+               else _group_key(item) if field == "groups" else item)
+        if key not in seen:
             result.append(item)
+            seen.add(key)
     encoded = json.dumps(result, ensure_ascii=False)
-    if len(encoded) > 10000:
+    if max_length is not None and len(encoded) > max_length:
         raise ProfileError(f"{field} JSON must not exceed 10000 characters.", "invalid_contact")
     return encoded
 
@@ -296,11 +393,12 @@ def _stored_array(value, field):
     return items
 
 
-def _contact(row):
+def _contact(row, connection):
     """Dekodira kolekcije i izvodi kompatibilne aliase bez dupliranja podataka u bazi."""
     contact = dict(row)
-    for field in JSON_FIELDS:
+    for field in ("groups", "tags"):
         contact[field] = _stored_array(contact[field], field)
+    contact["relations"] = _relations(connection, contact["id"])
     contact["is_favorite"] = bool(contact["is_favorite"])
     contact["mobile_phone"] = contact["phone"]
     contact["personal_email"] = contact["email"]
@@ -333,6 +431,66 @@ def _check_relations(connection, encoded, contact_id=None):
             raise ProfileError(f"Relation target {target} does not exist in this profile.", "invalid_relation")
 
 
+def _relations(connection, contact_id):
+    result = []
+    for row in connection.execute(
+        "SELECT contact_id, target_id, type FROM relations "
+        "WHERE contact_id = ? OR target_id = ? ORDER BY id", (contact_id, contact_id),
+    ):
+        try:
+            if _text(row["type"], "Relation type", 100) != row["type"]:
+                raise ProfileError("Stored relation type is not canonical.", "database_error")
+        except ProfileError as exc:
+            raise ProfileError("Stored relation data is invalid.", "database_error") from exc
+        result.append({"type": row["type"], "target_id": (
+            row["target_id"] if row["contact_id"] == contact_id else row["contact_id"]
+        )})
+    return result
+
+
+def _insert_relation(connection, contact_id, relation):
+    target_id = relation["target_id"]
+    if target_id == contact_id:
+        raise ProfileError("A contact cannot relate to itself.", "invalid_relation")
+    first, second = sorted((contact_id, target_id))
+    connection.execute(
+        "INSERT INTO relations (contact_id, target_id, type) VALUES (?, ?, ?) "
+        "ON CONFLICT (contact_id, target_id, type) DO NOTHING",
+        (first, second, _text(relation["type"], "Relation type", 100)),
+    )
+
+
+def _replace_relations(connection, contact_id, encoded):
+    _check_relations(connection, encoded, contact_id)
+    desired = _stored_array(encoded, "relations")
+    wanted = {(item["type"], item["target_id"]) for item in desired}
+    existing = _relations(connection, contact_id)
+    current = {(item["type"], item["target_id"]) for item in existing}
+    for kind, target_id in current - wanted:
+        first, second = sorted((contact_id, target_id))
+        connection.execute("DELETE FROM relations WHERE contact_id = ? AND target_id = ? AND type = ?",
+                           (first, second, kind))
+    for relation in desired:
+        if (relation["type"], relation["target_id"]) not in current:
+            _insert_relation(connection, contact_id, relation)
+
+
+def remove_relation(root, contact_id, target_id):
+    """Atomski uklanja sve tipove veze između dva kontakta bez vlasništva strane."""
+    _identifier(contact_id)
+    _identifier(target_id)
+    if contact_id == target_id:
+        raise ProfileError("A contact cannot relate to itself.", "invalid_relation")
+    with _database(root) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        _row(connection, contact_id, include_deleted=True)
+        _row(connection, target_id, include_deleted=True)
+        first, second = sorted((contact_id, target_id))
+        cursor = connection.execute("DELETE FROM relations WHERE contact_id = ? AND target_id = ?", (first, second))
+        return {"operation": "remove-relation", "contact_id": contact_id,
+                "target_id": target_id, "removed": cursor.rowcount}
+
+
 def _duplicate(connection, values, contact_id=None):
     if values.get("phone") is not None:
         row = connection.execute(
@@ -351,7 +509,10 @@ def create_contact(root, name, surname=None, phone=None, **fields):
     with _database(root) as connection:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            _check_relations(connection, values.get("relations", "[]"))
+            if "groups" in values:
+                values["groups"] = _registered_groups(connection, values["groups"])
+            relations = values.pop("relations", "[]")
+            _check_relations(connection, relations)
             _duplicate(connection, values)
             try:
                 cursor = connection.execute(
@@ -360,13 +521,16 @@ def create_contact(root, name, surname=None, phone=None, **fields):
                 )
             except sqlite3.IntegrityError as exc:
                 raise ProfileError("This exact contact already exists.", "duplicate_contact") from exc
-            return _contact(_row(connection, cursor.lastrowid))
+            _replace_relations(connection, cursor.lastrowid, relations)
+            return _contact(_row(connection, cursor.lastrowid), connection)
 
 
 def list_contacts(root):
-    """Vraća potpune kontakte ovog profila po redosledu upisa."""
-    with _database(root) as connection:
-        return [_contact(row) for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
+    """Vraća kontakte i veze iz zasebne tabele u istom snimku baze."""
+    with _database(root) as connection, connection:
+        connection.execute("BEGIN")
+        return [_contact(row, connection) for row in connection.execute(
+            "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
 def get_contact(root, contact_id):
@@ -375,7 +539,7 @@ def get_contact(root, contact_id):
     with _database(root) as connection:
         with connection:
             connection.execute("BEGIN")
-            contact = _contact(_row(connection, contact_id))
+            contact = _contact(_row(connection, contact_id), connection)
             resolved = []
             for relation in contact["relations"]:
                 target = connection.execute(
@@ -399,8 +563,11 @@ def update_contact(root, contact_id, **fields):
         with connection:
             connection.execute("BEGIN IMMEDIATE")
             original = dict(_row(connection, contact_id))
-            if "relations" in values:
-                _check_relations(connection, values["relations"], contact_id)
+            if "groups" in values:
+                values["groups"] = _registered_groups(connection, values["groups"])
+            relations = values.pop("relations", None)
+            if relations is not None:
+                _replace_relations(connection, contact_id, relations)
             _duplicate(connection, {**original, **values}, contact_id)
             changed = {field: value for field, value in values.items() if original[field] != value}
             if changed:
@@ -411,15 +578,27 @@ def update_contact(root, contact_id, **fields):
                     )
                 except sqlite3.IntegrityError as exc:
                     raise ProfileError("This exact contact already exists.", "duplicate_contact") from exc
-            return _contact(_row(connection, contact_id))
+            return _contact(_row(connection, contact_id), connection)
+
+
+def _search_score(query, texts):
+    if any(query in value for value in texts):
+        return 2.0
+    if len(query) < 3:
+        return 0.0
+    candidates = [candidate for value in texts for candidate in (value, *value.split())]
+    similarity = max((SequenceMatcher(None, query, value).ratio() for value in candidates), default=0)
+    return similarity if similarity >= 0.7 else 0.0
 
 
 def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                   first_name=None, surname=None, email=None, phone=None, company=None,
-                  group=None, country=None, category=None, favorite=None):
+                  group=None, country=None, category=None, favorite=None,
+                  relation=None, relation_type=None):
     """Čuva približnu pretragu ili spaja doslovne filtere bez razlikovanja veličine slova."""
     filtered = any(value is not None for value in (
         name, city, tag, first_name, surname, email, phone, company, group, country, category, favorite,
+        relation, relation_type,
     ))
     if query is None and not filtered:
         raise ProfileError("Provide a query or at least one search filter.", "invalid_contact")
@@ -436,8 +615,11 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
             ("email", "Email", email), ("company", "Company", company), ("country", "Country", country),
         ) if value is not None
     }
-    group = _text(group, "Group", 200).casefold() if group is not None else None
+    group = _group_key(_text(group, "Group", 100)) if group is not None else None
     category = _text(category, "Category", 200).casefold() if category is not None else None
+    if relation is not None:
+        _identifier(relation, "Relation contact ID")
+    relation_type = _text(relation_type, "Relation type", 100).casefold() if relation_type is not None else None
     if favorite is not None and not isinstance(favorite, bool):
         raise ProfileError("Favorite must be a boolean.", "invalid_contact")
     if phone is not None:
@@ -447,15 +629,26 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                                "invalid_contact")
         phone = re.sub(r"[^0-9]", "", phone)
     _limit(limit)
-    with _database(root) as connection:
+    with _database(root) as connection, connection:
+        connection.execute("BEGIN")
+        related_names = {row["id"]: " ".join(part for part in (row["name"], row["surname"]) if part).casefold()
+                         for row in connection.execute(
+                             "SELECT id, name, surname FROM contacts WHERE deleted_at IS NULL")}
         matches = []
         for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id"):
-            contact = _contact(row)
+            contact = _contact(row, connection)
             full_name = " ".join(part for part in (contact["name"], contact["surname"]) if part)
+            connections = [item for item in contact["relations"] if item["target_id"] in related_names]
             if filtered:
+                if (relation is not None or relation_type is not None) and not any(
+                    (relation is None or item["target_id"] == relation)
+                    and (relation_type is None or item["type"].casefold() == relation_type)
+                    for item in connections
+                ):
+                    continue
                 if not all(value in (contact[field] or "").casefold() for field, value in text_filters.items()):
                     continue
-                if group is not None and not any(group == value.casefold() for value in contact["groups"]):
+                if group is not None and not any(group == _group_key(value) for value in contact["groups"]):
                     continue
                 if category is not None and category != (contact["category"] or "").casefold():
                     continue
@@ -474,11 +667,10 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                 continue
             texts = [full_name.casefold(), (contact["email"] or "").casefold(),
                      *(tag.casefold() for tag in contact["tags"])]
-            score = 2.0 if any(query in value for value in texts) else 0.0
-            if not score and len(query) >= 3:
-                candidates = [candidate for value in texts for candidate in (value, *value.split())]
-                similarity = max((SequenceMatcher(None, query, value).ratio() for value in candidates), default=0)
-                score = similarity if similarity >= 0.7 else 0
+            direct_score = _search_score(query, texts)
+            score = direct_score + 2.0 if direct_score else _search_score(
+                query, [related_names[item["target_id"]] for item in connections],
+            )
             if score:
                 matches.append((score, contact["id"], contact))
         matches.sort(key=lambda item: (-item[0], item[1]))
@@ -505,7 +697,7 @@ def recent_contacts(root, limit=10):
     """Vraća nedavno izmenjene kontakte, a jednaka vremena razrešava opadajućim ID-jem."""
     _limit(limit)
     with _database(root) as connection:
-        return [_contact(row) for row in connection.execute(
+        return [_contact(row, connection) for row in connection.execute(
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?", (limit,),
         )]
 
@@ -531,7 +723,7 @@ def change_trash_state(root, contact_id, *, delete=False, expected=None):
             "INSERT INTO audit_log (timestamp, module, operation, record_id, record_snapshot) VALUES (?, 'contacts', ?, ?, ?)",
             (timestamp, "DELETE" if delete else "RESTORE", contact_id, snapshot),
         )
-        return _contact(_row(connection, contact_id, include_deleted=True))
+        return _contact(_row(connection, contact_id, include_deleted=True), connection)
 
 
 def deletion_preview(root, contact_id):

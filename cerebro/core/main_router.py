@@ -27,7 +27,7 @@ if __package__:
     from .profiles import ProfileError, register_profile, require_registration, resolve_workspace as resolve_selected_workspace
     from ..modules.contacts import (
         create_contact, install_contacts, list_contacts, get_contact, find_contacts,
-        update_contact, contacts_stats as get_contacts_stats, recent_contacts,
+        update_contact, remove_relation, contacts_stats as get_contacts_stats, recent_contacts,
         change_trash_state, deletion_preview, trash_contacts, contacts_audit,
     )
     from .service_manager import ServiceManager, ServiceStatus
@@ -46,6 +46,7 @@ else:
     build_cli_plan = execute_cli_plan = unavailable_module
     install_workspace_module = build_module_plan = execute_module_plan = list_modules = module_info = install_new_workspace_module = unavailable_module
     get_contact = find_contacts = update_contact = get_contacts_stats = recent_contacts = unavailable_module
+    remove_relation = unavailable_module
 
 
 service_app = typer.Typer(help="Manage the Cerebro background service.")
@@ -138,6 +139,86 @@ class JsonCommand(TyperCommand):
             return super().parse_args(ctx, args)
         except click.UsageError as exc:
             module_error(exc.format_message(), "invalid_arguments")
+
+
+class JsonGroup(TyperGroup):
+    """Return group routing errors in the same JSON format as command errors."""
+
+    def parse_args(self, ctx, args):
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError as exc:
+            module_error(exc.format_message(), "invalid_arguments")
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except click.UsageError as exc:
+            module_error(exc.format_message(), "invalid_arguments")
+
+
+contacts_groups_app = typer.Typer(cls=JsonGroup, help="Manage registered contact groups and memberships.")
+contacts_app.add_typer(contacts_groups_app, name="groups")
+
+
+def _groups_result(operation, *args, **kwargs):
+    try:
+        result = operation(resolve_workspace(), *args, **kwargs)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
+
+
+@contacts_groups_app.command("list", cls=JsonCommand)
+def contacts_groups_list():
+    from cerebro.modules.contacts_groups import list_groups
+
+    _groups_result(lambda root: {"groups": list_groups(root)})
+
+
+@contacts_groups_app.command("create", cls=JsonCommand)
+def contacts_groups_create(name: Annotated[str, typer.Argument(help="Group display name (1–100 characters).")]):
+    from cerebro.modules.contacts_groups import create_group
+
+    _groups_result(lambda root: {"group": create_group(root, name)})
+
+
+@contacts_groups_app.command("add", cls=JsonCommand)
+def contacts_groups_add(name: str, contact_id: Annotated[int, typer.Argument(min=1)]):
+    from cerebro.modules.contacts_groups import change_membership
+
+    _groups_result(change_membership, name, contact_id)
+
+
+@contacts_groups_app.command("remove", cls=JsonCommand)
+def contacts_groups_remove(name: str, contact_id: Annotated[int, typer.Argument(min=1)]):
+    from cerebro.modules.contacts_groups import change_membership
+
+    _groups_result(change_membership, name, contact_id, remove=True)
+
+
+@contacts_groups_app.command("members", cls=JsonCommand)
+def contacts_groups_members(name: str):
+    from cerebro.modules.contacts_groups import group_members
+
+    _groups_result(group_members, name)
+
+
+@contacts_groups_app.command("delete", cls=JsonCommand)
+def contacts_groups_delete(name: str):
+    from cerebro.modules.contacts_groups import group_deletion_preview, delete_group
+
+    try:
+        root = resolve_workspace()
+        preview = group_deletion_preview(root, name)
+        if not contacts_confirmation("Delete this group and its memberships, including Trash? [y/N]",
+                                     group=preview["group"]["name"], affected_contacts=preview["affected_contacts"]):
+            typer.echo(json.dumps({"status": "cancelled", "operation": "delete_group"}))
+            return
+        result = delete_group(root, name, expected=preview)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
 DELETE_PROMPT = "Are you and your user sure for this deletion? If yes, type DELETE"
@@ -384,17 +465,32 @@ def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact 
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
 
 
+@contacts_app.command("remove-relation", cls=JsonCommand, help="Remove all relation types between two contact IDs.")
+def contacts_remove_relation(
+    id_a: Annotated[int, typer.Argument(min=1, help="First contact ID.")],
+    id_b: Annotated[int, typer.Argument(min=1, help="Second contact ID; either order is accepted.")],
+) -> None:
+    """Uklanja vezu nezavisno od strane sa koje je prvobitno dodata."""
+    try:
+        result = remove_relation(resolve_workspace(), id_a, id_b)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
+
+
 @contacts_app.command("find", cls=JsonCommand, help=(
-    "Without filters, search names, email, and tags with fuzzy matching. "
+    "Without filters, search names, email, tags, and directly related active contacts' names with fuzzy matching. "
     "With filters, use case-insensitive literal substrings and combine all filters with AND. "
     "A positional query with filters adds a name/surname filter. "
     "Groups, categories, and favorite status use exact matching; phones match digits. "
+    "Relation ID and relation type must match the same connection in either direction. "
     "Examples: cerebro modules contacts find --first-name Ilija --country Serbia; "
     "cerebro modules contacts find Ilija --group Work --favorite; "
-    "cerebro modules contacts find --phone '+381 (64) 123-456' --no-favorite."
+    "cerebro modules contacts find --phone '+381 (64) 123-456' --no-favorite; "
+    "cerebro contacts find --relation 5 --relation-type friend."
 ))
 def contacts_find(
-    query: Annotated[str | None, typer.Argument(help="Default: name, email, or tag text; with filters: name/surname text.")] = None,
+    query: Annotated[str | None, typer.Argument(help="Default: name, email, tags, or related names; with filters: own name/surname text.")] = None,
     limit: Annotated[int, typer.Option("--limit", "-l", min=1, max=1000)] = 50,
     name: Annotated[str | None, typer.Option("--name", "-n", help="Search first name or surname.")] = None,
     city: Annotated[str | None, typer.Option("--city", "-c", help="Search city.")] = None,
@@ -408,6 +504,8 @@ def contacts_find(
     country: Annotated[str | None, typer.Option("--country", help="Search country (literal substring).")] = None,
     category: Annotated[str | None, typer.Option("--category", help="Match the complete category, case-insensitively.")] = None,
     favorite: Annotated[bool | None, typer.Option("--favorite/--no-favorite", help="Filter favorites or non-favorites; omit for both.")] = None,
+    relation: Annotated[int | None, typer.Option("--relation", min=1, help="Find contacts connected to this active contact ID in either direction.")] = None,
+    relation_type: Annotated[str | None, typer.Option("--relation-type", help="Match an exact relation type, case-insensitively; same edge as --relation.")] = None,
 ) -> None:
     """Pretražuje kontakte i vraća JSON sa ograničenim brojem rezultata."""
     try:
@@ -415,6 +513,7 @@ def contacts_find(
             resolve_workspace(), query, limit=limit, name=name, city=city, tag=tag,
             first_name=first_name, surname=surname, email=email, phone=phone, company=company,
             group=group, country=country, category=category, favorite=favorite,
+            relation=relation, relation_type=relation_type,
         )
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
@@ -444,7 +543,7 @@ def contacts_update(
     notes: Annotated[str | None, typer.Option("--notes")] = None,
     tags: Annotated[str | None, typer.Option("--tags", help="JSON array of tag strings.")] = None,
     groups: Annotated[str | None, typer.Option("--groups", help="JSON array of group strings.")] = None,
-    relations: Annotated[str | None, typer.Option("--relations", help="JSON array of objects with type and target_id.")] = None,
+    relations: Annotated[str | None, typer.Option("--relations", help="Replace all relationships from both sides; JSON array with type and target_id.")] = None,
     company: Annotated[str | None, typer.Option("--company")] = None,
     position: Annotated[str | None, typer.Option("--position")] = None,
     middle_name: Annotated[str | None, typer.Option("--middle-name", "--middle_name")] = None,

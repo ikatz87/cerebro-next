@@ -37,11 +37,16 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
     related = c.create_contact(workspace, "Related", relations=[{"type": "friend", "target_id": original["id"]}])
     original = c.update_contact(workspace, original["id"],
                                 relations=[{"type": "colleague", "target_id": related["id"]}])
+    related = c.get_contact(workspace, related["id"])
+    assert related["relations"] == [{"type": "colleague", "target_id": original["id"]}]
     deleted = delete(workspace, original["id"])
     with sqlite3.connect(workspace / ".cerebro/contacts/contacts.sqlite3") as connection:
-        raw = connection.execute("SELECT id, notes, relations, deleted_at FROM contacts WHERE id = ?",
+        raw = connection.execute("SELECT id, notes, deleted_at FROM contacts WHERE id = ?",
                                  (original["id"],)).fetchone()
-        assert raw == (original["id"], "private", json.dumps(original["relations"]), deleted["deleted_at"])
+        assert raw == (original["id"], "private", deleted["deleted_at"])
+        assert connection.execute("SELECT contact_id, target_id, type FROM relations").fetchall() == [
+            (original["id"], related["id"], "colleague")
+        ]
     with pytest.raises(ProfileError) as error:
         c.create_contact(workspace, "Synthetic", phone="123")
     assert error.value.code == "duplicate_contact"
@@ -69,7 +74,8 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
     assert [row["operation"] for row in events] == ["DELETE", "RESTORE"]
     assert all(row["record_id"] == original["id"] for row in events)
     assert all(row["module"] == "contacts" and row["timestamp"].endswith("Z") for row in events)
-    assert "private" not in json.dumps(events) and "123" not in json.dumps(events)
+    assert all(row["record_snapshot"] == {"id": original["id"], "name": "Synthetic", "surname": None}
+               for row in events)
     with sqlite3.connect(workspace / ".cerebro/contacts/contacts.sqlite3") as connection:
         assert connection.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 2
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -191,7 +197,7 @@ def test_v3_migration_preserves_ids_profile_and_relationships(workspace, monkeyp
 
         def fail_final(connection, canonical, schema, version):
             result = validate(connection, canonical, schema, version)
-            if version == 4:
+            if version == c.SCHEMA_VERSION:
                 raise ProfileError("Synthetic final migration failure", "database_error")
             return result
 
@@ -205,7 +211,7 @@ def test_v3_migration_preserves_ids_profile_and_relationships(workspace, monkeyp
     assert c.create_contact(legacy, "Next")["id"] == 43
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT profile_id,schema_version FROM profile").fetchone() == (
-            "091ec5a1-80d9-438f-8380-0d172101f143", 4)
+            "091ec5a1-80d9-438f-8380-0d172101f143", c.SCHEMA_VERSION)
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 

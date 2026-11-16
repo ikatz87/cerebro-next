@@ -44,7 +44,7 @@ prefix and launcher paths, runtime inventory, `path_modified`, `path_config_file
 and the exact owned `path_updates` blocks. Upgrades retain this PATH ownership.
 PATH writes and receipt publication roll back on caught installation failures.
 
-Version `0.2.0` supports numeric `major.minor.patch` release comparisons. Repeating
+Version `0.2.1` supports numeric `major.minor.patch` release comparisons. Repeating
 the same version reports `already_installed` without replacing the Engine. A newer
 version is prepared in a separate private venv, checked, and activated only after
 verification. Caught preparation/activation failures preserve or restore the
@@ -141,6 +141,34 @@ Operation results use JSON stdout, errors JSON stderr and exit 1. Group usage
 errors may use Click text and exit 2. Help and cancelled operations exit 0. Skill
 prints Markdown. Discovery is readable text; `modules list --json` returns inventory.
 
+### New in 0.2.1: groups and shared relationships
+
+`contacts groups list/create/add/remove/members/delete` manages registered groups,
+including empty groups. Names are Unicode-aware and case-insensitive. For example:
+
+```bash
+cerebro contacts groups create "Clients"
+cerebro contacts groups add "Clients" 1  # Use an actual contact ID.
+cerebro contacts groups members "clients"
+```
+
+Repeated add/remove operations are successful no-ops. Group deletion requires
+confirmation and removes memberships from active and Trash contacts, preserving
+contacts and audit history. A cancelled deletion changes nothing.
+
+Relationships are stored once per contact pair/type and appear from either side.
+`contacts update ID --relations JSON` replaces all that contact's connections;
+`--relations '[]'` clears them from both sides. `contacts remove-relation A B`
+removes all types between those IDs, in either order; repeating it returns
+`removed: 0`. Use `contacts find --relation ID --relation-type friend` to match
+one connection; type matching ignores case. Other filters still combine with AND.
+Existing databases migrate transactionally to schema v6, preserving identity,
+contact data, Trash and audit history. Unknown/corrupt schemas are rejected.
+
+A bundle filename alone does not update an installed Engine. Check
+`cerebro --version`: this candidate is 0.2.1 and upgrades 0.2.0. Reinstalling
+another 0.2.0 bundle would report `already_installed` and keep the old runtime.
+
 ### Contacts options and examples
 
 List output has three detail levels, all using `{"status":"success","contacts":[...]}`:
@@ -178,10 +206,10 @@ with only `type` and `target_id`. Arrays default to `[]`. On create,
 `--is-favorite`/`--is_favorite`/`--favorite`/`-f` sets the boolean (default false).
 Update uses `--favorite`/`--no-favorite` and repeated `--clear-field FIELD` to clear
 optional values. Updates preserve omitted fields; arrays replace full lists.
-See PRODUCT.md for schema v3, migration, validation, and query semantics.
+See PRODUCT.md for schema v6, migration, validation, and query semantics.
 
-`contacts find QUERY` retains fuzzy searching across names, personal email, and
-tags. Explicit filters use literal, Unicode case-insensitive substrings:
+`contacts find QUERY` searches names, personal email, tags and directly related
+active contacts' names in either direction (one hop). Direct matches rank first. Explicit filters use literal, Unicode case-insensitive substrings:
 `--name`/`-n` (first name or surname), `--first-name`, `--surname`, `--email`
 (personal email), `--company`, `--city`/`-c`, `--country`, and `--tag`/`-t`.
 `--group` and `--category` match complete values case-insensitively;

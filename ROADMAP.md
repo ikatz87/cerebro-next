@@ -4,7 +4,14 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Current milestones and gap audit — 2026-11-13
+## Latest local delivery — 2026-11-17
+
+Engine 0.2.1 packages registered groups, bidirectional relationships, relationship
+filters/removal and related-name search. It upgrades the previous 0.2.0 Engine;
+the older 20261114 bundle did not include these features. Current artifact and
+actual verification results are in REAL_TEST.txt. VM results are user-run.
+
+## Previous milestones and gap audit — 2026-11-13
 
 Engine version: 0.2.0. This audit compares executable code with the November
 14–20 target; test/build evidence for this candidate is recorded below.

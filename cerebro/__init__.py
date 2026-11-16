@@ -1,3 +1,3 @@
 """Cerebro CLI engine for agent access to module databases."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

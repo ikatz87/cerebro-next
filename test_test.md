@@ -3,6 +3,7 @@
 Use a freshly installed candidate and disposable synthetic data only. Record the
 bundle name and `cerebro --version`. Check `cerebro contacts --help` first; if a
 command below is absent, report NOT AVAILABLE instead of claiming a pass.
+This plan requires Engine 0.2.1 or newer with groups and relationship commands.
 
 ## Setup
 
@@ -20,7 +21,8 @@ numeric values below. Never assume IDs are 1 and 2.
 
 ## 1. Exact workspace isolation
 
-- From `$TEST_ROOT` and a newly created child of `first`, run `cerebro contacts list`.
+- Create the child with `mkdir -m 700 "$TEST_ROOT/first/child"`. From `$TEST_ROOT`
+  and that child, run `cerebro contacts list`.
   Expect `workspace_not_registered`, no `.cerebro` creation and no parent data.
 - From there, `cerebro contacts -d "$TEST_ROOT/first" list` must return TestAna and TestBoris.
 - Install Contacts in `second`: its list must be empty. Return to `first` and

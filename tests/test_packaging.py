@@ -1,11 +1,13 @@
 """Exercise the CLI bundle in disposable directories, without system changes."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -24,6 +26,26 @@ def bundle(tmp_path_factory):
     target = tmp_path_factory.mktemp("cli-bundle") / "bundle"
     build_bundle(target, wheels.resolve())
     return target
+
+
+def test_bundle_matches_current_source_and_contains_agent_features(bundle):
+    application, = (bundle / "wheels").glob("cerebro_engine-*.whl")
+    with zipfile.ZipFile(application) as archive:
+        names = set(archive.namelist())
+        for source in (PROJECT / "cerebro").rglob("*.py"):
+            relative = source.relative_to(PROJECT).as_posix()
+            assert archive.read(relative) == source.read_bytes(), relative
+        for name in names:
+            if name.startswith("cerebro/") and not name.endswith("/"):
+                assert archive.read(name) == (PROJECT / name).read_bytes(), name
+        router = archive.read("cerebro/core/main_router.py").decode()
+        assert "cerebro/modules/contacts_groups.py" in names
+        assert 'name="groups"' in router
+        assert '@contacts_app.command("remove-relation"' in router
+        assert '"--relation"' in router and '"--relation-type"' in router
+    requirements = (bundle / "requirements.txt").read_text()
+    for wheel in (bundle / "wheels").glob("*.whl"):
+        assert hashlib.sha256(wheel.read_bytes()).hexdigest() in requirements
 
 
 def test_bundle_contains_standalone_pull_helper(bundle, tmp_path):
@@ -61,7 +83,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
-    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.2.0"), (["service", "--help"], "status")):
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.2.1"), (["service", "--help"], "status")):
         result = subprocess.run(
             [str(commands / "cerebro"), *arguments], cwd=elsewhere,
             capture_output=True, text=True, check=False, timeout=30,

@@ -74,7 +74,7 @@ Contacts is the first module. Each profile owns `.cerebro/contacts/contacts.sqli
 remains readable until explicit reinstallation validates and moves it atomically.
 Both paths present is a conflict; neither is overwritten or silently selected.
 Schema **v4** uses autoincrement integer IDs, required name, optional surname,
-email/phone and expanded attributes, JSON groups/tags/relations, favorite boolean,
+email/phone and expanded attributes, JSON groups/tags, shared relationship records, favorite boolean,
 and created/updated UTC millisecond timestamps. Canonical phone/email are stored
 once; `mobile_phone` and `personal_email` are computed compatibility aliases.
 No contacts are seeded. Dates remain text; notes preserve newlines; phone values
@@ -84,14 +84,19 @@ listed in README.md.
 - Create/list, fuzzy find, get, partial update, stats, and recent are implemented.
   Database writes use parameterized SQL.
   Exact name/surname/phone duplicates with a supplied phone are rejected.
-- Groups/tags are JSON string arrays, default `[]`. Relations contain only `type`
+- Groups/tags are JSON string arrays, default `[]`. Registered groups include
+  empty groups and use Unicode NFC/casefold identity. Group CRUD/membership
+  commands are under `contacts groups`; confirmed deletion removes memberships
+  from active and Trash contacts while preserving records and immutable audit.
+  Relations are stored once per pair/type and read from either side; they contain only `type`
   and `target_id`; targets must exist in the same profile and cannot be self.
   Relation validation shares the write transaction. Reads resolve current target
   names instead of storing duplicate names. Direct SQLite edits bypass this
   application validation. Soft deletion preserves target IDs; resolved names omit
   deleted targets until restored. New relations must reference active contacts.
 - Find uses Unicode case-insensitive substrings and approximate matches over
-  names, email, and tags when only a positional query is supplied; SQL wildcard
+  names, email, tags and directly related active names (one hop, either direction)
+  when only a positional query is supplied; direct matches rank before related names; SQL wildcard
   characters are literal text. Explicit filters combine with AND without fuzzy
   matching. Name, first name, surname, personal email, company, city, country,
   and tag filters use case-insensitive substrings. Group/category filters match
@@ -103,7 +108,9 @@ listed in README.md.
 - Stats reports total contacts, group/tag membership counts, and last update.
   Recent sorts by updated time descending, then descending ID. A recognized
   SQLite trigger maintains updated_at. Limits are 1–1,000.
-- Recognized v1/v2/v3 schemas migrate transactionally to v4 after exact-schema,
+- Relation ID/type filters must match the same edge, ignoring type case.
+  `remove-relation A B` removes all types from both sides, in either ID order.
+- Recognized v1–v5 schemas migrate transactionally to v6 after exact-schema,
   ownership, and profile validation. Preserve IDs, profile identity, and expanded
   attributes. Legacy tags become one list item unless already a JSON string
   array; never split ambiguous commas. Earlier records receive migration-time

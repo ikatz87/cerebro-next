@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 
 from cerebro.core import main_router as cli
 from cerebro.core.profiles import ProfileError, register_profile
-from cerebro.modules.contacts import create_contact, install_contacts, list_contacts
+from cerebro.modules.contacts import SCHEMA_VERSION, create_contact, install_contacts, list_contacts
 
 
 @pytest.fixture
@@ -312,7 +312,7 @@ def test_unexpected_sqlite_prefixed_trigger_is_rejected_before_writes(workspace)
     assert database(workspace).read_bytes() == before
     with sqlite3.connect(database(workspace)) as connection:
         connection.row_factory = sqlite3.Row
-        assert [decoded_stored_contact(row) for row in connection.execute("SELECT * FROM contacts")] == [
+        assert [decoded_stored_contact(row, connection) for row in connection.execute("SELECT * FROM contacts")] == [
             stored_contact(contact)
         ]
 
@@ -332,11 +332,18 @@ def stored_contact(contact):
     return {key: value for key, value in contact.items() if key not in {"mobile_phone", "personal_email"}}
 
 
-def decoded_stored_contact(row):
+def decoded_stored_contact(row, connection):
     """Compare JSON column semantics independently of encoder whitespace."""
     stored = dict(row)
-    for field in ("groups", "tags", "relations"):
+    for field in ("groups", "tags"):
         stored[field] = json.loads(stored[field])
+    stored["relations"] = [
+        {"type": edge["type"], "target_id": edge["target_id"] if edge["contact_id"] == row["id"] else edge["contact_id"]}
+        for edge in connection.execute(
+            "SELECT contact_id, target_id, type FROM relations WHERE contact_id = ? OR target_id = ? ORDER BY id",
+            (row["id"], row["id"]),
+        )
+    ]
     return stored
 
 
@@ -400,7 +407,7 @@ def test_cli_all_contact_fields_persist_and_list_as_complete_json(workspace, mon
     assert json.loads(listed.stdout) == {"status": "success", "contacts": [expected]}
     with sqlite3.connect(database(workspace)) as connection:
         connection.row_factory = sqlite3.Row
-        stored = decoded_stored_contact(connection.execute("SELECT * FROM contacts").fetchone())
+        stored = decoded_stored_contact(connection.execute("SELECT * FROM contacts").fetchone(), connection)
         assert set(stored) == CONTACT_FIELDS - {"mobile_phone", "personal_email"}
         assert all(stored[key] == value for key, value in stored_contact(contact).items())
         assert stored["is_favorite"] == 1
@@ -500,7 +507,7 @@ def test_legacy_migration_preserves_ids_metadata_and_records(workspace, operatio
     assert contacts[0]["phone"] == contacts[0]["mobile_phone"]
     with sqlite3.connect(database(workspace)) as connection:
         current_profile = connection.execute("SELECT * FROM profile").fetchone()
-        assert current_profile == (*original_profile[:4], 4, original_profile[5])
+        assert current_profile == (*original_profile[:4], SCHEMA_VERSION, original_profile[5])
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_registration
     assert install_contacts(workspace)["profile_id"] == original_profile[3]

@@ -62,7 +62,9 @@ def test_only_name_is_required_and_storage_has_no_duplicate_email_phone_columns(
         assert "personal_email" not in columns and "mobile_phone" not in columns
         assert columns["groups"][2].upper() == "JSON"
         assert columns["tags"][2].upper() == "JSON"
-        assert columns["relations"][2].upper() == "JSON"
+        assert "relations" not in columns
+        relation_columns = {row[1] for row in connection.execute("PRAGMA table_info(relations)")}
+        assert relation_columns == {"id", "contact_id", "target_id", "type"}
         assert columns["name"][3] == 1
         assert columns["phone"][3] == columns["email"][3] == 0
         sql = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'contacts'").fetchone()[0]
@@ -94,8 +96,9 @@ def test_json_arrays_roundtrip_and_notes_allow_multiline(workspace):
     assert "\n" in contact["notes"]
     assert contacts.list_contacts(workspace) == [contact]
     with sqlite3.connect(database(workspace)) as connection:
-        row = connection.execute("SELECT groups, tags, relations FROM contacts").fetchone()
-        assert [json.loads(value) for value in row] == [groups, tags, []]
+        row = connection.execute('SELECT "groups", tags FROM contacts').fetchone()
+        assert [json.loads(value) for value in row] == [groups, tags]
+        assert connection.execute("SELECT COUNT(*) FROM relations").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("field,value", [
@@ -129,8 +132,9 @@ def test_get_resolves_ids_to_current_names_without_storing_names(workspace):
     contacts.update_contact(workspace, target["id"], name="Updated")
     assert contacts.get_contact(workspace, source["id"])["resolved_relations"][0]["target_name"] == "Updated Pavlovic"
     with sqlite3.connect(database(workspace)) as connection:
-        raw = connection.execute("SELECT relations FROM contacts WHERE id = ?", (source["id"],)).fetchone()[0]
-        assert json.loads(raw) == [relation]
+        rows = connection.execute("SELECT contact_id, target_id, type FROM relations").fetchall()
+        assert rows == [(target["id"], source["id"], "spouse")]
+        raw = json.dumps(rows)
         assert "Ilija" not in raw and "Updated" not in raw
 
 
@@ -274,7 +278,7 @@ def test_v2_migration_preserves_all_fields_ids_and_profile_identity(tmp_path, le
     assert (root / ".cerebro/profile.json").read_bytes() == marker
     with sqlite3.connect(database(root)) as connection:
         profile = connection.execute("SELECT profile_id, schema_version FROM profile").fetchone()
-        assert profile == ("091ec5a1-80d9-438f-8380-0d172101f143", 4)
+        assert profile == ("091ec5a1-80d9-438f-8380-0d172101f143", contacts.SCHEMA_VERSION)
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert contacts.create_contact(root, "Next")["id"] == 42
 
@@ -287,7 +291,7 @@ def test_v2_migration_rolls_back_on_final_validation_failure(tmp_path, monkeypat
 
     def fail_final_validation(connection, canonical, schema, version):
         result = validate(connection, canonical, schema, version)
-        if version == 4:
+        if version == contacts.SCHEMA_VERSION:
             raise ProfileError("Simulated validation failure", "database_error")
         return result
 
@@ -433,14 +437,20 @@ def test_uninstalled_module_blocks_all_pkm_operations(tmp_path, operation):
 
 @pytest.mark.parametrize("field,value", [
     ("tags", '[true]'), ("groups", '[{"bad":"shape"}]'),
-    ("relations", '[{"type":"friend","target_id":true}]'),
+    ("relations", "bad\x00type"),
     ("tags", r'["\ud800"]'), ("groups", r'["\udfff"]'),
-    ("relations", r'[{"type":"\ud800","target_id":1}]'),
+    ("relations", " noncanonical "),
 ])
 def test_invalid_stored_collection_shapes_return_domain_errors(workspace, field, value):
     contact = contacts.create_contact(workspace, "Existing")
+    if field == "relations":
+        target = contacts.create_contact(workspace, "Target")
     with sqlite3.connect(database(workspace)) as connection:
-        connection.execute(f'UPDATE contacts SET "{field}" = ? WHERE id = ?', (value, contact["id"]))
+        if field == "relations":
+            connection.execute("INSERT INTO relations (contact_id, target_id, type) VALUES (?, ?, ?)",
+                               (contact["id"], target["id"], value))
+        else:
+            connection.execute(f'UPDATE contacts SET "{field}" = ? WHERE id = ?', (value, contact["id"]))
     operations = [
         lambda: contacts.list_contacts(workspace),
         lambda: contacts.get_contact(workspace, contact["id"]),
