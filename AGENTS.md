@@ -22,6 +22,10 @@
   one current bundle in dist/, archive predecessors without overwriting, update
   REAL_TEST.txt, and confirm copy_to_vm.sh --print selects the new candidate.
   Documentation-only workflow changes do not require rebuilding unchanged payloads.
+  The user manually transfers, installs, and tests on the VM with their local model.
+  VM installation/profile paths are not local development resources; do not probe
+  them or require their availability for local bundle preparation. Keep the existing
+  copy_to_vm.sh for user-run transfer and verify selection locally with --print.
   Report build/verification blockers explicitly; never imply an old bundle is current.
 - Do not automatically run full QA or Security reviews, or invoke agents. Use
   additional agents only when explicitly requested or genuinely necessary.

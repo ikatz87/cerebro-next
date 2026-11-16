@@ -11,8 +11,11 @@ The single bundle directly in dist/ is selected automatically; dist/history/ is
 excluded. Keep older bundles in dist/history/. Missing, multiple, or incomplete
 bundles cause refusal before SCP. No script edit is needed for a new delivery.
 
-Destination:
-ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
+Responsibilities:
+Codex builds and verifies the bundle locally in this repository. The user runs
+this transfer script, then manually installs and tests the bundle on the VM with
+their local model. The script retains its configured destination; VM application
+and profile paths are not local resources for Codex to inspect.
 
 The script creates missing parent directories over SSH, then creates a new
 bundle_for_testing directory before SCP. If that destination already exists or

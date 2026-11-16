@@ -34,6 +34,12 @@ contents, prepare the latest local VM candidate as part of the task. No separate
 user reminder or RELEASE request is needed for this local preparation. Workflow-only
 documentation changes do not require rebuilding unchanged payloads.
 
+Codex owns local implementation, bundle preparation and verification in this
+repository. The user manually transfers, installs and tests the bundle on the VM
+with their local model. VM installation/profile paths are not local development
+resources. Do not probe them or request old installed-CLI diagnostics as a gate
+for local delivery. Record user-reported VM results separately from local checks.
+
 - Build offline from the current reviewed source into a new, unique directory using
   `scripts/build_bundle.py` and `.artifacts/wheels`. Never overwrite any candidate.
 - Verify included scripts and application wheel against the current source, check
@@ -43,8 +49,8 @@ documentation changes do not require rebuilding unchanged payloads.
 - Only after a successful build and applicable verification, archive the previous
   top-level bundle into `dist/history/` without overwriting. Keep one current bundle
   and history directly under dist/. A failed build must leave the prior selection.
-- Update REAL_TEST.txt with this candidate, current VM destination, acceptance
-  commands, and outstanding verification. Confirm `bash copy_to_vm.sh --print`
+- Update REAL_TEST.txt with this candidate, user-run acceptance commands
+  and outstanding local verification. Confirm `bash copy_to_vm.sh --print`
   selects the new candidate and check SSH/SCP arguments using local stubs when
   transfer behavior changes. A stale candidate is not a completed delivery.
 - Report the selected bundle and limitations. Local preparation does not authorize
@@ -69,9 +75,8 @@ documentation changes do not require rebuilding unchanged payloads.
    artifact/acceptance commands. copy_to_vm.sh automatically selects the single
    top-level bundle, excluding history; zero/multiple bundles or incomplete inputs
    fail before SCP. No script path edits or mtime selection are needed. Keep
-   kopiranje-vm.txt generic and the transfer destination
-   `ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/`
-   unless the user changes it. Syntax-check copy_to_vm.sh and verify SCP arguments
+   kopiranje-vm.txt generic; preserve the user-configured transfer destination
+   in copy_to_vm.sh unless the user changes it. Syntax-check copy_to_vm.sh and verify SCP arguments
    using a local stub. It is the sole user transfer entry point, run on the
    development computer. SSH/SCP execution requires an explicit request; stop if
    the bundle already exists on the VM. Do not change PATH or personal installs.

@@ -401,9 +401,9 @@ For the separately implemented VM-initiated pull flow, bootstrap a non-existing
 helper destination from the development computer, only when transfer is authorized:
 
 ```bash
-scp scripts/pull_bundle.py ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_personal/pull_bundle.py
+scp scripts/pull_bundle.py vm-user@vm-host:/path/to/vm-workspace/pull_bundle.py
 # On the VM:
-cd /home/ilija/profiles/ilija/cerebro_personal
+cd /path/to/vm-workspace
 python3 -I pull_bundle.py
 ```
 

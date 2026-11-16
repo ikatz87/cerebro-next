@@ -39,28 +39,15 @@ Local checks:
 - bash copy_to_vm.sh --print selects the new sole current candidate.
   No SSH/SCP, VM overwrite, merge, push, publication or deployment executed.
 
-Original installed-CLI investigation and limitation:
-- command -v / type -a found no installed cerebro in this development environment;
-  ~/.local/bin/cerebro and the reported /home/ilija/profiles paths are absent.
-  The executable/version/resolver from the user's VM cannot be inspected here.
-- Source version is 0.2.0. The CLI routing resolver added ancestor discovery on
-  top of an already exact-directory data-layer resolver. This has been removed.
-  The packaged launcher does not chdir or inject a workspace directory;
-  CEREBRO_HOME identifies the Engine, not a module database. No global Contacts
-  fallback was found in the inspected packaged code.
-- Ancestor discovery alone cannot explain success from an unregistered parent
-  of all workspaces. That reported behavior is not reproduced by the installed
-  new wheel. The exact cause in the old VM executable remains unconfirmed.
-- Before replacing the old VM executable, collect read-only diagnostics there:
-  type -a cerebro
-  command -v cerebro
-  cerebro --version
-  pwd -P
-  # Inspect the actual launcher reported above, and its Python runtime's resolver.
-  # For the default Engine layout, if present:
-  "$HOME/.local/share/cerebro/bin/python" -I -c 'import inspect; from cerebro.core import main_router as r; print(r.__file__); print(inspect.getsource(r.resolve_workspace))'
-  # Repeat pwd -P in each directory from the original report. Check for a shell
-  # alias/function or a different executable; do not print personal database data.
+Development and VM responsibilities:
+- Codex prepares and verifies the local bundle in this repository. The user
+  manually copies, installs and tests it on the VM with the local model.
+- VM installation, profile paths and existing databases are not local development
+  resources. Do not probe them or request installed-CLI diagnostics as a condition
+  of completing local bundle preparation.
+- Keep copy_to_vm.sh in this repository. It selects the sole current dist/ bundle
+  automatically; the user runs it. Previewing with --print never connects.
+- Report local build/check results separately from user-provided VM results.
 
 Changed tracked files:
 CEREBRO_DOCUMENTATION.md, HERMES_TEST_PLAN.md, PRODUCT.md, README.md,
@@ -70,24 +57,18 @@ tests/test_contacts_architecture.py, tests/test_paths.py,
 tests/test_registration.py, tests/test_workspace_cli.py,
 tests/test_workspace_isolation.py.
 
-VM destination:
-ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/
+Manual VM acceptance (user-run only):
 
-1. On the development computer:
-./copy_to_vm.sh --print
-# Transfer is user-run, not performed by local verification:
-./copy_to_vm.sh
-# Existing destination causes refusal; never automatically delete/overwrite it.
+1. On the development computer, preview and copy the prepared bundle:
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
+bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
+# The user performs the transfer. Existing destinations are never overwritten.
 
-2. Use an authorized clean disposable VM installation/user. Version 0.2.0
-same-version installation reports already_installed and does not replace an
-older 0.2.0 runtime. Use a clean destination for this candidate; preserve the
-old executable until its diagnostics above have been captured. For a clean user:
-cd /home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-ls -ld "$HOME/.local/share/cerebro" "$HOME/.local/bin/cerebro"
-# Only if both destinations are absent:
+2. On the VM, the user selects the received bundle directory and runs:
 bash install.sh
-"$HOME/.local/bin/cerebro" --version
+cerebro --version
+# Version 0.2.0 reports already_installed for an existing 0.2.0 Engine; it does
+# not replace that runtime. Select a clean disposable installation for acceptance.
 
 3. Use a NEW disposable workspace root (never an existing personal profile):
 TEST_ROOT=$(mktemp -d)
@@ -123,8 +104,9 @@ cerebro contacts -d "$TEST_ROOT/sibling" list
 4. Supply HERMES_TEST_PLAN.md separately for additional acceptance. It now uses
 strict exact-directory selection. It is not bundled; Hermes has not run it.
 
-Remaining: original VM executable diagnosis, positive shell installation under
-ordinary Linux ownership, actual VM/Hermes acceptance. Application directory
+Local verification limitation: positive shell installation is blocked by sandbox
+ownership. VM installation and model/Hermes acceptance are performed by the user
+and reported separately; they are not local filesystem prerequisites. Application directory
 binding prevents accidental routing; it is not a security boundary against
 malicious same-UID agents with unrestricted filesystem access. Merge, push and
 production deployment require separate approval.
