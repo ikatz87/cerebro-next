@@ -9,13 +9,13 @@ from pathlib import Path
 import sys
 from typing import Annotated
 
-import click
 import typer
-from typer.core import TyperCommand, TyperGroup
+from typer.core import TyperGroup
 from rich.console import Console
 from rich.table import Table
 
 if __package__:
+    from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
     from .cli_uninstall import (
         CliUninstallError, build_plan as build_cli_plan,
         execute_plan as execute_cli_plan, remove_path_configuration,
@@ -33,6 +33,7 @@ if __package__:
     from .service_manager import ServiceManager, ServiceStatus
     from .uninstall import UninstallError, build_plan, execute_plan
 else:
+    from cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
     from profiles import ProfileError
     from service_manager import ServiceManager, ServiceStatus
     from uninstall import UninstallError, build_plan, execute_plan
@@ -53,15 +54,6 @@ service_app = typer.Typer(help="Manage the Cerebro background service.")
 console = Console()
 sm = ServiceManager()
 contacts_app = typer.Typer(help="Manage personal knowledge in the current workspace Contacts database.")
-
-
-def resolve_workspace(root: Path | None = None) -> Path:
-    """Use only the explicit directory or the exact current working directory."""
-    context = click.get_current_context(silent=True)
-    while root is None and context is not None:
-        root = context.params.get("directory")
-        context = context.parent
-    return resolve_selected_workspace(root)
 
 
 def contacts_available() -> bool:
@@ -124,37 +116,6 @@ def contacts_options(
         module_error("Contacts is available but not installed in the current workspace. "
                      "Install: cerebro modules install contacts. List modules: cerebro modules list.",
                      "module_not_installed")
-
-
-def module_error(message: str, code: str = "operation_failed") -> None:
-    typer.echo(json.dumps({"status": "error", "error": message, "message": message, "code": code}, ensure_ascii=False), err=True)
-    raise typer.Exit(code=1)
-
-
-class JsonCommand(TyperCommand):
-    """Return CLI argument errors as JSON for automated callers."""
-
-    def parse_args(self, ctx, args):
-        try:
-            return super().parse_args(ctx, args)
-        except click.UsageError as exc:
-            module_error(exc.format_message(), "invalid_arguments")
-
-
-class JsonGroup(TyperGroup):
-    """Return group routing errors in the same JSON format as command errors."""
-
-    def parse_args(self, ctx, args):
-        try:
-            return super().parse_args(ctx, args)
-        except click.UsageError as exc:
-            module_error(exc.format_message(), "invalid_arguments")
-
-    def invoke(self, ctx):
-        try:
-            return super().invoke(ctx)
-        except click.UsageError as exc:
-            module_error(exc.format_message(), "invalid_arguments")
 
 
 contacts_groups_app = typer.Typer(cls=JsonGroup, help="Manage registered contact groups and memberships.")
@@ -712,6 +673,11 @@ app.add_typer(contacts_app, name="contacts")
 modules_app.add_typer(contacts_app, name="contacts")
 app.add_typer(modules_app, name="modules")
 
+if __package__:
+    from ..modules.learning.cli import app as learning_app
+    app.add_typer(learning_app, name="learning")
+    modules_app.add_typer(learning_app, name="learning")
+
 
 def print_version(value: bool) -> None:
     if value:
@@ -738,7 +704,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "contacts", "modules", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "contacts", "learning", "modules", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -851,7 +817,7 @@ def main() -> None:
     # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
-        len(sys.argv) < 2 or sys.argv[1] not in {"service", "install", "contacts", "modules", "register", "uninstall"}
+        len(sys.argv) < 2 or sys.argv[1] not in {"service", "install", "contacts", "learning", "modules", "register", "uninstall"}
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")
         if skills_dir:

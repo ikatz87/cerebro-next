@@ -250,9 +250,9 @@ def contacts_database(root: Path, *, install: bool = False) -> Iterator[tuple[sq
         raise ProfileError("Contacts database is unavailable, corrupt, locked, or incompatible; existing data was not reset.", "database_error") from exc
 
 
-def _database_present(directory_fd):
+def _database_present(directory_fd, *, filename="contacts.sqlite3"):
     try:
-        info = os.stat("contacts.sqlite3", dir_fd=directory_fd, follow_symlinks=False)
+        info = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
     except FileNotFoundError:
         return False
     _check_file(info)

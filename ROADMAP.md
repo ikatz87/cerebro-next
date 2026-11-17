@@ -4,7 +4,16 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Latest local delivery — 2026-11-17
+## Learning Phase 1 — 2026-11-17
+
+Contacts is complete by user decision and set aside for possible future expansion.
+Learning supersedes the historical Projects/Shopping sequence as the active module.
+Phase 1 implements workspace-local SQLite identity, transactional migration history,
+status/JSON and editable instructions. Domains, concepts, evidence, AI and embeddings
+remain planned. See learning.md for checks and docs/learning/ for architecture,
+normalized future database design and phases 2–7. Current delivery: REAL_TEST.txt.
+
+## Previous Contacts local delivery — 2026-11-17
 
 Engine 0.2.1 packages registered groups, bidirectional relationships, relationship
 filters/removal and related-name search. It upgrades the previous 0.2.0 Engine;
@@ -34,8 +43,9 @@ Engine version: 0.2.0. This audit compares executable code with the November
 No duplicate Contacts business logic, new service, database dependency or installer
 redesign was introduced. Application routing is not OS security isolation.
 
-## Seven-day sequence — November 14–20, 2026
+## Historical seven-day sequence — November 14–20, 2026
 
+Learning is now the active priority; this earlier sequence is retained as history.
 Correctness takes priority over dates. These later phases require separate
 implementation work; the current session implements only Contacts/central CLI.
 Requirements for future modules are in PRODUCT.md, not executable features.

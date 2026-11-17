@@ -1,0 +1,351 @@
+# Cerebro Learning database design
+
+This document separates the implemented foundation from future domain design.
+**IMPLEMENTED** means schema or behavior provided by Phase 1. **PLANNED** means a
+proposal requiring its own migration, service rules, tests and CLI contract.
+Proposed table names are design vocabulary, not existing commands or runtime APIs.
+
+## IMPLEMENTED — Initial schema
+
+Each registered workspace owns exactly one Learning database at
+`.cerebro/learning/learning.sqlite3`. There is no shared global database or profile
+inventory. The database contains only these two application tables in schema v1:
+
+| Table | Columns and purpose |
+| --- | --- |
+| `learning_metadata` | `singleton INTEGER PRIMARY KEY CHECK(singleton = 1)`, `database_id TEXT NOT NULL UNIQUE`, `profile_id TEXT NOT NULL`, `workspace_root TEXT NOT NULL`, `owner_uid INTEGER NOT NULL`, `created_at TEXT NOT NULL` |
+| `schema_migrations` | `version INTEGER PRIMARY KEY CHECK(version > 0)`, `name TEXT NOT NULL UNIQUE`, `checksum TEXT NOT NULL`, `applied_at TEXT NOT NULL` |
+
+`learning_metadata` contains exactly one row. `database_id` is a newly generated
+UUID4 identifying this Learning database. `profile_id` is the existing Cerebro
+registration UUID, not a new user identity. `workspace_root` and `owner_uid` bind
+the database to its registered workspace and owner; they are validation attributes,
+not domain entity identifiers. Timestamps are UTC text.
+
+`schema_migrations` contains the ordered successful migration prefix. The first
+migration creates the foundation. `PRAGMA user_version` mirrors the latest
+successfully applied migration number. No domain records, seed concepts, AI
+configuration, embeddings or future tables are created in Phase 1.
+
+There are no meaningful entity foreign keys yet: both tables describe local
+infrastructure. Foreign-key enforcement is nevertheless enabled on every
+connection so subsequent schema migrations inherit the correct connection policy.
+Do not add a relational dependency on another workspace or a global profile DB.
+
+## IMPLEMENTED — Migration and integrity contract
+
+Migrations are immutable ordered definitions with a consecutive positive number,
+unique name, SQL statements and a SHA-256 checksum. Never edit an already shipped
+migration to implement a new schema; append the next numbered migration.
+
+Before changing an existing database:
+
+1. Verify its workspace/profile/owner identity and supported schema metadata.
+2. Reject a newer `user_version` or migration history unsupported by this binary.
+3. Compare the applied ledger against the exact known prefix, including names and
+   checksums. Missing, duplicate, reordered or altered history is invalid.
+4. For a risky migration, produce and verify a private SQLite backup first. A
+   failed backup must prevent the migration.
+5. Apply pending SQL statements individually in order inside a transaction. Avoid
+   `executescript`, whose implicit commit behavior can break rollback assumptions.
+6. Record each successful migration and update `user_version` in the same
+   transaction. Validate integrity before committing.
+
+Initial metadata binding belongs to the initialization transaction. A failed
+migration rolls back all pending DDL, data changes and ledger updates; it must not
+leave a partially upgraded database. Repeated initialization of a valid database
+preserves IDs and does not apply migration 1 again. Initialization is an explicit
+module installation operation; status inspection does not migrate.
+
+Shipped schema definitions are retained by version in `storage.SCHEMAS`, so an
+upgrade validates the old shape before applying the next migration and the new
+shape before commit. Append the new shape when adding a migration; do not replace
+the prior definition. Status accepts only the current supported version.
+
+Learning supports DELETE journal format. A bounded header check rejects WAL format
+before SQLite opens the file: a read-only WAL connection can otherwise create
+sidecars. Unexpected application objects are rejected rather than ignored.
+
+SQLite integrity and foreign-key checks supplement schema/ledger validation.
+They do not prove correct business semantics by themselves. Unknown, corrupted or
+mismatched databases fail explicitly; the implementation must not reset them to
+an empty usable database.
+
+### Future risky migration procedure
+
+Migration authors classify table rebuilding, dropping columns, reinterpretation
+of existing values and destructive data conversion as risky. Use SQLite's backup
+API while the existing cooperating workspace lock is held; a raw file copy is
+not a substitute for a consistent SQLite snapshot. Create the backup exclusively
+with private permissions, validate it, and retain it without overwriting an older
+backup. The implemented backup helper uses
+`learning-before-v<VERSION>-<UUID4>.sqlite3` within the same workspace's private
+Learning storage, opens it with exclusive creation and mode `0600`, verifies the
+SQLite snapshot, and synchronizes the file and containing directory. It does not
+use HOME or a global backup directory.
+
+Phase 1 provides the backup prerequisite for risky migrations; migration 1 does
+not need a backup of a prior user database. Automatic rollback of application
+versions, database downgrades, retention policies and backup restore commands are
+not implemented. A future recovery procedure must validate identity and integrity
+before explicitly restoring a retained snapshot.
+
+## Identity strategy — IMPLEMENTED foundation, PLANNED domain reuse
+
+Generate durable entity IDs with `uuid.uuid4()` and serialize canonical lowercase
+hyphenated strings. The Learning database identity already follows this strategy.
+Future domains, concepts, assessments, evidence, activities, sessions, goals,
+resources, relations, reviews and practical experiences follow it as they are
+introduced. UUIDs are generated independently of names, paths, hierarchy, row order
+and timestamps. Renaming or moving an entity never changes its ID.
+
+Pure join tables use composite primary keys of their foreign keys, without a
+redundant UUID. A membership that later needs its own references, lifecycle or
+history becomes an explicitly identified entity through a migration. UUIDs do not
+replace workspace identity checks or authorization.
+
+**PLANNED import/export rules:** exports carry format/schema versions, source
+database identity and original entity IDs. Import preserves valid IDs by default,
+validates all foreign keys and runs atomically. An existing ID with identical
+content may be treated idempotently under a documented contract; divergent content
+must produce an explicit conflict. A deliberate copy-as-new operation generates
+new UUIDs and remaps every internal reference in one transaction. It must never
+silently merge records solely because names match. Importing domain data does not
+copy the source's workspace binding, migration ledger or database identity.
+
+Migrations preserve durable IDs and existing relationships; converting a legacy
+identifier requires an explicit one-to-one mapping reused by every reference.
+No Learning import/export operation exists in Phase 1.
+
+## PLANNED — Conceptual boundaries
+
+| Entity | Meaning | Principal relations |
+| --- | --- | --- |
+| Domain | An area of knowledge, optionally within a parent domain | Self-parent hierarchy; many concepts through `concept_domains` |
+| Concept | Something that can be learned; independent of a learner's score | Many domains, resources, relations and experiences |
+| Knowledge state | Current selected/derived estimate for a concept | One current state per concept and assessment scale/context; provenance to assessment |
+| Assessment | A dated estimate and how it was established | Concept, assessment method/scale, evidence links; append-only revisions |
+| Evidence | A durable record supporting a claim of knowledge | Many assessments through explicit joins; optional source activity/resource |
+| Activity | What the user did at a particular time | Many concepts; optional session; may produce evidence |
+| Learning session | An organized bounded period of learning | Contains activities; can target multiple concepts |
+| Goal | Desired outcome or level by an optional date | Explicit concept/domain target joins and measurable target levels |
+| Resource | A source of knowledge, such as a book, URL or local reference | Many concepts through `concept_resources`; reusable across activities |
+| Concept relation | A typed connection between distinct concepts | Source concept, target concept and relation type |
+| Review | A check of retention, distinct from its scheduling policy | Concept, optional activity and resulting assessment |
+| Project / experience | Practical application and context | Many concepts through explicit joins; related activities/evidence |
+
+A concept is neither its assessment nor an activity. Evidence explains why an
+assessment is credible; an activity alone does not establish mastery. Current
+state is a projection/selection of assessment history, not the history itself.
+One concept is reused across domains and practical contexts rather than copied
+for each connection.
+
+## PLANNED — Relational schema proposal
+
+The following columns are a proposal, not a committed Phase 2 migration. Use
+`id TEXT PRIMARY KEY NOT NULL` for durable UUID identities and explicit UTC
+`created_at`/`updated_at` where records are mutable.
+
+### Domains, concepts and reusable content
+
+- `domains(id, parent_id FK domains, name, description, created_at, updated_at)`.
+  `parent_id` is nullable for roots. Reject self-parenting and cycles transactionally.
+- `concepts(id, name, description, content_revision, created_at, updated_at)`.
+  `content_revision` increases when indexable semantic content changes.
+- `concept_domains(concept_id FK concepts, domain_id FK domains,
+  PRIMARY KEY(concept_id, domain_id))` provides many-to-many membership.
+- `resources(id, resource_type_id FK resource_types, title, locator, description,
+  content_revision, created_at, updated_at)` and
+  `concept_resources(concept_id FK concepts, resource_id FK resources,
+  PRIMARY KEY(concept_id, resource_id))` avoid source duplication.
+- If independently editable notes are introduced, use `notes(id, body,
+  content_revision, created_at, updated_at)` with explicit owner joins such as
+  `concept_notes(concept_id, note_id)`. Do not turn arbitrary note text into a
+  concept or put an unvalidated generic `entity_type/entity_id` reference in a
+  relational table.
+
+Names are not globally unique identifiers. Any sibling-name or normalized-name
+uniqueness rule must be justified by the actual Phase 2 UX and tested for Unicode
+and nullable parent behavior; do not accidentally prohibit legitimate repeated
+concept names in distinct contexts.
+
+### Assessments, evidence and current state
+
+- `assessment_methods(id, code UNIQUE, name)` and
+  `assessment_scales(id, code UNIQUE, name, version)` describe methods and scales.
+  Add explicit scale levels/units as needed; scores from different scales must not
+  be compared as if they were interchangeable.
+- `assessments(id, concept_id FK concepts, method_id FK assessment_methods,
+  scale_id FK assessment_scales, value, assessed_at, rationale,
+  supersedes_id FK assessments NULL)` records an immutable dated judgment.
+  A correction creates a new assessment referencing the old one.
+- `knowledge_states(concept_id FK concepts, scale_id FK assessment_scales,
+  assessment_id FK assessments, updated_at, PRIMARY KEY(concept_id, scale_id))`
+  records the chosen current assessment. Enforce that the referenced assessment
+  belongs to the same concept/scale, using a suitable composite foreign key/unique
+  key rather than trusting a mismatched pair supplied by a caller.
+- `evidence(id, evidence_type_id FK evidence_types, summary, recorded_at, ...)`
+  captures a proof/artifact statement. Use typed detail tables when evidence kinds
+  need different required fields; optional bounded, versioned JSON may hold
+  supplementary properties, never its central references.
+- `assessment_evidence(assessment_id FK assessments, evidence_id FK evidence,
+  PRIMARY KEY(assessment_id, evidence_id))` permits independent reuse.
+- Source links use explicit tables such as `activity_evidence(activity_id,
+  evidence_id)` and `resource_evidence(resource_id, evidence_id)` when required.
+
+Method and evidence types are data in narrowly scoped lookup tables, not a Python
+plugin framework. Adding a kind should not rewrite all existing entity tables.
+Do not overwrite old evidence to make a later judgment look historically correct.
+Corrections/supersession and explicit invalidation preserve provenance.
+
+### Activities, sessions, reviews, goals and practical work
+
+- `learning_sessions(id, title, started_at, ended_at NULL, notes)` groups work.
+  Validate `ended_at >= started_at` when both are present.
+- `activities(id, activity_type_id FK activity_types, session_id FK
+  learning_sessions NULL, started_at, ended_at NULL, summary)` records actions.
+- `activity_concepts(activity_id FK activities, concept_id FK concepts,
+  PRIMARY KEY(activity_id, concept_id))` avoids duplicating the action per concept.
+- `reviews(id, concept_id FK concepts, activity_id FK activities NULL,
+  assessment_id FK assessments NULL, reviewed_at, outcome)` records a retention
+  check. A future schedule is a separate policy/projection, not a fake completed
+  review; no spaced repetition algorithm is introduced here.
+- `goals(id, name, description, due_at NULL, status, created_at, updated_at)` has
+  typed target joins such as `goal_concepts(goal_id, concept_id, scale_id,
+  target_level)` and `goal_domains(goal_id, domain_id)`. Domain goals need a defined
+  aggregation policy before deriving progress.
+- `experiences(id, title, description, started_at, ended_at NULL)` represents
+  practical work, with `experience_concepts(experience_id, concept_id)` and explicit
+  activity/evidence links. A future external Projects module reference is optional
+  and cannot be an enforced cross-database SQLite FK. Keep a local experience
+  record and validate any external reference deliberately through its public
+  contract; do not open other profiles automatically.
+
+Use a separate typed relation between existing entities when a new need arises.
+Avoid a universal EAV table, a single events table substituting for every domain
+entity, or a JSON document containing all relationships.
+
+## PLANNED — Hierarchy and concept relations
+
+An adjacency list (`domains.parent_id`) supports arbitrary depth without encoding
+the path into identity. Query descendants with a recursive CTE. Moving a domain is
+a transactional parent update after checking the prospective parent is not the
+domain itself or any descendant. Renaming affects display only. Concept-domain
+membership continues to refer to the same domain UUID after either operation.
+Materialized paths/closure tables are optional measured optimizations later.
+
+`concept_relations(id, source_concept_id FK concepts, target_concept_id FK concepts,
+relation_type_id FK relation_types, created_at)` expresses connections such as
+prerequisite or related-to. A unique `(source, target, type)` prevents duplicates.
+Reject invalid self-relations. Directed and symmetric relation semantics are
+explicit properties of a type; canonicalize the pair for symmetric types to
+prevent reverse duplicates. Enforce acyclicity only for types whose semantics
+require it, such as strict prerequisites, not for every relation.
+
+Deletion rules are feature-specific. Pure joins may cascade when both sides are
+deliberately removable. Historical assessments/evidence should normally restrict
+hard deletion of referenced entities; archive/supersede them instead. Do not add
+blanket cascading deletion that destroys the user's knowledge history.
+
+## PLANNED — Normalization and indexes
+
+Keep atomic core attributes in typed columns, many-to-many connections in join
+tables, types in small scoped tables and ordered observations in history tables.
+Do not store comma-separated IDs or duplicate a concept to connect it elsewhere.
+Nullable means genuinely unknown/not applicable, not an absent required relation.
+Use foreign keys, `NOT NULL`, meaningful `CHECK` constraints and uniqueness at the
+database layer, supplemented by transaction-level service rules for cycles and
+multi-record invariants.
+
+Primary/unique indexes already cover identity and duplicate checks. Add only
+indexes matching real access paths when the corresponding feature is implemented:
+
+| Query | Candidate index |
+| --- | --- |
+| Direct domain children | `domains(parent_id)` |
+| Concepts in a domain | `concept_domains(domain_id, concept_id)`; reverse direction covered by its primary key |
+| Assessment timeline | `assessments(concept_id, assessed_at, id)` |
+| Recent activities / session history | `activities(started_at, id)`, `activities(session_id, started_at, id)` |
+| Evidence for an assessment | Join primary key; reverse index if evidence-to-assessments is queried |
+| Relations incident to a concept | Source/type index and target/type index according to actual traversal |
+| Review history | `reviews(concept_id, reviewed_at, id)` |
+| Active goals by deadline | Status/deadline index only when used |
+
+Use query plans and representative synthetic data before adding denormalized
+projections or search indexes. Full-text search can be a derived SQLite FTS index
+in a later migration; it is not implemented now.
+
+## PLANNED — Embeddings and semantic search
+
+SQLite remains the source of truth. A vector index is optional derived data,
+rebuildable from source text and metadata. Deleting the index must not delete
+concepts, notes, resources, evidence or assessment history. Phase 1 contains no
+embedding generation, vector storage, model client, adapter interface or semantic
+search command.
+
+### Ownership and identifiers
+
+Keep the optional backend within `.cerebro/learning/` in a separately named index
+directory or separate backend database. Bind its manifest to both the workspace
+profile UUID and `learning_metadata.database_id`. Never use a shared global
+collection or discover indexes belonging to other profiles.
+
+A future relational index registry can record:
+
+- `embedding_models(id UUID, provider, model_name, model_revision,
+  dimensions, preprocessing_version, distance_metric)` with a unique immutable
+  model configuration. A local Ollama model is one possible provider, not a
+  required dependency or hardcoded choice.
+- `embedding_records(id UUID, model_id FK embedding_models, source_revision,
+  content_hash, chunk_key, generated_at, index_generation_id, backend_key)` records
+  provenance and backend placement. The vector itself remains outside core
+  knowledge tables.
+- Typed source links, for example `concept_embeddings(embedding_id FK
+  embedding_records, concept_id FK concepts)` and `note_embeddings(embedding_id,
+  note_id)`, enforce actual source existence. Each record has exactly one source
+  link, validated transactionally; introduce an explicit relational content-source
+  table if shared indexable content later warrants it. Do not rely on an arbitrary
+  `source_type/source_id` pair without foreign-key enforcement.
+
+Stable entity IDs associate vectors with source records; `chunk_key` identifies a
+deterministic chunk within that source revision. One entity may have multiple
+chunks and embeddings for different models. Do not derive source identity from a
+file path or displayed name.
+
+### Invalidation and rebuild
+
+Indexable sources have an increasing content revision and a hash of canonicalized
+index input. A vector is stale if source revision/hash, model revision, dimensions,
+preprocessing/chunking version or required index generation no longer matches.
+Semantic text edits invalidate affected records; a hierarchy move may only require
+filter metadata refresh unless hierarchy text is part of the declared index input.
+Deleted/archived sources must be excluded from results even before cleanup runs.
+
+Reindex using a source snapshot: read text/revision, generate outside the SQLite
+write transaction, then recheck revision before publishing. Discard a result if
+its source changed meanwhile. Failures leave authoritative data intact. Publish a
+new index generation only after validating its manifest and expected records;
+retain or rebuild the prior generation according to an explicit future policy.
+Backend writes and SQLite commits are not one atomic transaction: use idempotent
+record keys, publication state and reconciliation to recover interrupted writes.
+Never claim distributed atomicity between them.
+
+Changing models creates a new configuration/generation and regenerates vectors;
+it does not reinterpret old dimensions or overwrite knowledge identity. Replacing
+a vector backend rebuilds derived data from SQLite through the same indexing
+contract; the core domain schema does not depend on a backend's serialization,
+collection IDs or query language.
+
+### Retrieval and metadata filters
+
+The future retrieval service resolves permitted source IDs and relational filters
+in the selected workspace (domain, current knowledge scale/level, archived state,
+resource type), queries the optional backend, then validates candidates against
+SQLite before returning them. Backend metadata filters may optimize this step but
+cannot be the only enforcement of current relational state. Scope to matching
+model/dimensions/generation and exclude stale records by policy. Combine lexical
+and semantic ranking only under a documented query contract.
+
+No AI or embedding availability may prevent normal relational CRUD, history,
+export or CLI status from working. The backend boundary is a future service
+integration, not a Phase 1 framework to prebuild.

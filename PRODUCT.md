@@ -23,6 +23,15 @@ Current implementation and acceptance status belong in ROADMAP.md; command and
 configuration reference belongs in README.md. The reminder-first proposal and
 HERMES_HOME-only profile targeting were superseded.
 
+## Learning foundation — current priority
+
+Contacts is considered complete by the user, with future extensions possible.
+Learning is the next active module, ahead of the earlier Projects/Shopping order.
+Phase 1 adds only local identity/schema/migrations, validation CLI and editable
+instructions through the existing module lifecycle. Domain features and optional
+embeddings remain planned. See docs/learning/DATABASE_DESIGN.md for the explicit
+implemented/proposed schema boundary and docs/learning/DEVELOPMENT_ROADMAP.md.
+
 ## Profiles and module lifecycle
 
 - The selected workspace is exactly CWD or the explicit `-d` directory. Never

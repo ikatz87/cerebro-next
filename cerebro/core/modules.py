@@ -14,7 +14,10 @@ from .profiles import ProfileError, _check_directory, _read_registration, _works
 
 
 CATALOG = Path(__file__).resolve().parents[1] / "modules" / "catalog"
-MODULE_SOURCES = {"contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py"}
+MODULE_SOURCES = {
+    "contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py",
+    "learning": Path(__file__).resolve().parents[1] / "modules" / "learning" / "service.py",
+}
 MAX_FILE_SIZE = 1024 * 1024
 
 
@@ -29,7 +32,7 @@ def _digest(content):
 def _descriptor(name):
     """Read manifests only from the predefined module catalog."""
     if not isinstance(name, str) or name not in MODULE_SOURCES:
-        _error(f"Unknown module: {name}. Available modules: contacts.", "unknown_module")
+        _error(f"Unknown module: {name}. Available modules: {', '.join(sorted(MODULE_SOURCES))}.", "unknown_module")
     folder = CATALOG / name
     try:
         if folder.resolve() != folder:
@@ -369,9 +372,14 @@ def install_module(root, name):
                     _replace_file(module_fd, "module.json", _json(receipt))
                 if existing_code is None:
                     _write_file(module_fd, descriptor["module_path"], code)
-                from cerebro.modules.contacts import install_contacts
-                result = install_contacts(canonical)
-                from cerebro.modules.contacts_skill import seed_skill
+                if name == "contacts":
+                    from cerebro.modules.contacts import install_contacts
+                    from cerebro.modules.contacts_skill import seed_skill
+                    result = install_contacts(canonical)
+                else:
+                    from cerebro.modules.learning.service import install_learning
+                    from cerebro.modules.learning.skill import seed_skill
+                    result = install_learning(canonical)
                 seed_skill(canonical, skills_dir)
                 receipt["state"] = "installed"
                 _replace_file(module_fd, "module.json", _json(receipt))
@@ -454,7 +462,7 @@ def execute_module_plan(root, name, plan):
             except OSError:
                 pass
             return {"status": "uninstalled", "module": name, "root": str(canonical),
-                    "preserved": ["contacts.sqlite3", "profile.json"]}
+                    "preserved": [f"{name}.sqlite3", "profile.json"]}
     except OSError as exc:
         raise ProfileError("Module removal stopped; some managed files may already be removed. Database and profile were preserved.", "module_uninstall_failed") from exc
 
@@ -481,23 +489,23 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
     from .profiles import _database_present
 
     with _workspace_directory(root) as (_, workspace_fd):
-        legacy = _database_present(workspace_fd)
+        legacy = name == "contacts" and _database_present(workspace_fd)
         with _child(workspace_fd, name, missing=True) as data_fd:
-            current = data_fd is not None and _database_present(data_fd)
+            current = data_fd is not None and _database_present(data_fd, filename=f"{name}.sqlite3")
         if legacy and current:
             _error("Both legacy and current module databases exist; neither was selected.", "database_conflict")
         data_present = legacy or current
     if data_present:
         entry["data_present"] = True
     if modules_fd is None:
-        if data_present:
+        if data_present and name == "contacts":
             entry["legacy_database"] = True
         return entry
     disabled = _marker(modules_fd, name, root, profile)
     if disabled:
         entry["disabled"] = True
     if name not in local_names:
-        if data_present and not disabled:
+        if data_present and not disabled and name == "contacts":
             entry["legacy_database"] = True
         return entry
     with _child(modules_fd, name) as module_fd:

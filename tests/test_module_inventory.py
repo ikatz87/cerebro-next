@@ -30,13 +30,13 @@ def manifest_path(root):
 
 def test_empty_registered_profile_lists_catalog_without_creating_files(workspace):
     before = snapshot(workspace)
-    assert modules.list_modules(workspace) == [{**modules.module_info("contacts"), "status": "available"}]
+    assert modules.list_modules(workspace) == [{**modules.module_info(name), "status": "available"} for name in ("contacts", "learning")]
     assert snapshot(workspace) == before
     assert not (workspace / ".cerebro/modules").exists()
 
 
 def test_inventory_without_registration_has_no_writes(tmp_path):
-    assert modules.list_modules(tmp_path) == [{**modules.module_info("contacts"), "status": "available"}]
+    assert modules.list_modules(tmp_path) == [{**modules.module_info(name), "status": "available"} for name in ("contacts", "learning")]
     assert not (tmp_path / ".cerebro").exists()
 
 
@@ -57,6 +57,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
     before = snapshot(workspace)
     assert modules.list_modules(workspace) == [
         {**modules.module_info("contacts"), "status": "available", "data_present": True, "legacy_database": True},
+        {**modules.module_info("learning"), "status": "available"},
     ]
     assert snapshot(workspace) == before
 
@@ -168,7 +169,8 @@ def test_unknown_local_module_cannot_execute_and_does_not_hide_catalog(workspace
     (unknown / "module.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
     result = modules.list_modules(workspace)
     assert result[0] == {**modules.module_info("contacts"), "status": "available"}
-    assert len(result) == 1
+    assert result[1] == {**modules.module_info("learning"), "status": "available"}
+    assert len(result) == 2
     assert not marker.exists()
 
 

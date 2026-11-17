@@ -1,96 +1,93 @@
-Current local delivery: Contacts groups and shared relationships — 2026-11-17
+Current local delivery: Learning Phase 1 foundation — 2026-11-17
 
-Completion: IMPLEMENTED. Feature, migration, installed-wheel and independent
+Completion: IMPLEMENTED. Local feature, migration, installed-wheel and independent
 QA/Security checks passed. Nine full-suite installation checks remain blocked by
-sandbox ownership; actual shell installation has not passed here. The user
-manually transfers, installs and tests the bundle on the VM with their local model.
+sandbox ownership. Actual shell installation did not pass here. The user manually
+transfers, installs and tests the new bundle on the VM. Contacts is complete by
+user decision; this delivery adds Learning without changing Contacts business logic.
 
 Current candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-0.2.1-groups-relations-bundle-20261117-01
-Source branch: feat/strict-workspace-isolation (see delivery implementation commit).
-Engine version: 0.2.1. Application wheel SHA-256:
-10c0a5e392f76d255e241dc32bbd0a209821f06bdab1732767e80cf18f43d1a5
+/home/ilija/codex/projects/codex-cli/dist/cerebro-0.3.0-learning-bundle-20261117-02
+Source branch: feat/learning-foundation
+Engine version: 0.3.0. Application wheel SHA-256:
+62cb62e75d8d17a44cd514ace93699f32d72701deeec22e6d4f9aea6cc16d975
 
-Confirmed cause of the agent's missing-command results:
-- The previously selected 20261114 bundle contained Engine 0.2.0 without groups,
-  remove-relation or relation filters. The newer implementations were present in
-  the working source but absent from that wheel. The copy script correctly chose
-  the sole current dist/ bundle; it does not build source changes.
-- The old installer treats same-version installation as already_installed. A new
-  0.2.0 bundle would therefore not replace an existing verified 0.2.0 runtime.
-- This candidate packages the current features as 0.2.1 so numeric version checks
-  permit upgrading 0.2.0. No installer safety checks were relaxed.
-
-Included functionality:
-- Registered contact groups: list/create/add/remove/members/delete; empty groups,
-  Unicode/case-insensitive names, idempotent membership changes, confirmed deletion
-  preserving contacts and audit, including membership removal from Trash.
-- One shared relationship per pair/type, visible from either side; replacing one
-  contact's relations changes both sides. remove-relation accepts either ID order.
-- Related active names participate in one-hop search; direct matches rank first.
-  --relation and --relation-type must match the same connection.
-- Transactional migration of known Contacts schemas to v6 preserves identity,
-  contacts, timestamps, Trash and audit. Unknown/corrupt data fails without reset.
-- Strict exact CWD or explicit -d workspace selection remains in effect.
+Included:
+- Existing module lifecycle now installs/removes Learning alongside Contacts.
+- Learning database: .cerebro/learning/learning.sqlite3, schema v1 containing only
+  learning_metadata (UUID4 + workspace/profile/owner binding) and schema_migrations.
+- Consecutive named/checksummed migrations, atomic rollback, unsupported-newer
+  schema rejection, integrity checks and private verified backup prerequisite
+  for future risky migrations. Reinstall is explicit initialization/upgrade.
+- learning --help, status, status --json, skill and exact -d selection.
+- Editable .cerebro/learning/skills/skill.md preserved during removal/reinstall.
+- No concept/assessment/AI/embedding functionality in this phase. Future design:
+  docs/learning/ARCHITECTURE.md, DATABASE_DESIGN.md, DEVELOPMENT_ROADMAP.md.
 
 Executed checks:
-- Final full suite: 820 tests, 811 passed, 9 failed, 0 skipped (149.82s).
-  The same nine packaging/simple-install cases fail on sandbox ancestry ownership
-  at /tmp. No feature failures remain; tests/security restrictions were not bypassed.
-- New feature/SQL assertions check real databases, bidirectional results, group
-  membership, negative cases, migration rollback and independent workspace data.
-  Schema-dependent assertions were updated to read normalized relationship rows.
-  Audit privacy checks assert exact snapshot fields instead of accidentally
-  matching phone digits inside timestamps.
-- Independent Security: 61 tests passed plus direct v4-to-v6 migration, corrupted
-  migration rollback, Trash/audit preservation and stale group approval checks.
-  No confirmed blocking findings; no files modified by the reviewer.
-- Independent QA: 8 new acceptance/packaging tests and 166 existing Contacts
-  regression tests passed. Actual wheel contents/version/hash independently
-  verified; no confirmed blocking findings. Neither review is VM/Hermes acceptance.
-- Offline build from pinned local wheels. All 18 package files and four delivery
-  scripts match current source; all wheel hashes match requirements.txt.
-- 42 real installed CLI calls outside checkout passed. An actual pip wheel upgrade
-  from the old 0.2.0 bundle to 0.2.1 reproduced then corrected the missing-command
-  and asymmetric relationship behavior. Contacts, timestamps, registration,
-  identity and audit survived schema migration. Groups, relation search/removal,
-  confirmation/cancellation, two isolated workspaces and SQLite integrity/FK checks
-  passed. This is wheel-level upgrade verification, not actual Engine activation.
-- Actual disposable shell installation attempted: exit 1, unsafe ownership at
-  /home in this sandbox. Positive shell installation is not claimed.
-- Ruff, shell syntax and git diff --check passed.
-- Previous bundle preserved without overwrite at:
-  dist/history/cerebro-strict-workspace-bundle-20261114-01
-- copy_to_vm.sh --print selects the sole new top-level bundle. No SSH/SCP or VM
-  operations were executed. The copy script remains at its existing location.
+- Full suite: 863 tests, 854 passed, 9 failed, 0 skipped (163.85s).
+  Nine packaging/simple-install checks fail on sandbox ancestor ownership at /tmp.
+  No remaining feature failure was identified; production checks were not bypassed.
+- Learning/migrations: 44 passed. This includes one additional real-database
+  service-upgrade/old-binary test added after the full-suite run.
+- Final combined Learning/lifecycle/workspace regression: 164 passed (11.20s).
+- Independent QA: 163 focused tests passed. Independent Security: 43 tests passed
+  plus direct adversarial schema and WAL checks. Findings were corrected and
+  retested; no confirmed blocking findings remain. Neither review is VM acceptance.
+- Offline bundle: all 28 package files and four scripts match source; all pinned
+  wheel hashes match requirements.txt. No new dependency was added.
+- 22 actual installed CLI calls outside checkout passed. A real pip wheel upgrade
+  0.2.1 to 0.3.0 preserved Contacts and workspace registration, then exercised
+  Learning install/status/JSON/help/skill, two-workspace isolation, explicit -d,
+  confirmed uninstall/reinstall, editable Markdown and SQLite integrity/FK checks.
+- Actual disposable shell installation: exit 1, unsafe ancestor ownership at /home.
+  Wheel installation does not prove actual Engine activation.
+- Ruff, git diff --check and shell syntax checks passed.
+- Prior candidate retained without overwrite at:
+  dist/history/cerebro-0.2.1-groups-relations-bundle-20261117-01
+  dist/history/cerebro-0.3.0-learning-bundle-20261117-01
+- copy_to_vm.sh --print selects the sole new top-level candidate. No SSH/SCP or
+  VM operation was performed. Existing copy_to_vm.sh remains unchanged.
 
-User-run transfer from the development computer:
+User-run transfer from development computer:
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
-Existing VM destinations are refused, never overwritten. Preserve previous
-packages/installations. In the received bundle directory the user runs:
+Existing VM destinations are refused, never overwritten. In the received bundle:
 bash install.sh
 cerebro --version
-Expected: Cerebro 0.2.1. If it still reports 0.2.0, the new runtime is not active;
-do not count missing new commands as feature-test results for this candidate.
-Then give test_test.md to the local agent. It uses disposable synthetic data and
-requires private child-directory permissions. unsafe_permissions is a refused
-unsafe selection, not a substitute for the expected workspace_not_registered
-result from a safely owned unregistered directory.
+Expected: Cerebro 0.3.0. A prior version is not acceptance of this candidate.
 
-Development/VM responsibilities:
-Codex builds and verifies locally in this repository. The user transfers,
-installs and tests on the VM. VM paths and existing personal databases are not
-local development resources and were not probed. Report VM results separately.
-Directory binding is application-level isolation, not a security boundary against
-malicious same-UID agents. Merge, push and deployment need separate approval.
+VM acceptance in NEW disposable directories, preserving all personal data:
+1. mkdir -m 700 /path/to/new-learning-test-A
+   mkdir -m 700 /path/to/new-learning-test-B
+2. cd /path/to/new-learning-test-A
+   cerebro modules list --json
+   cerebro learning --help
+   cerebro modules install learning --yes
+   cerebro learning status
+   cerebro learning status --json
+   cerebro learning skill
+   Expected: success, schema_version=1, migrations_valid=true, integrity="ok".
+3. Repeat Learning installation/status in test-B. database_id and profile_id must
+   differ from A. From B, cerebro learning -d /path/to/new-learning-test-A status
+   --json must select A's identity. An unregistered private child must fail with
+   workspace_not_registered and create no data.
+4. In A edit only .cerebro/learning/skills/skill.md, then run:
+   cerebro modules install learning
+   cerebro learning skill
+   cerebro learning status --json
+   Customization and database/profile IDs must remain unchanged.
+5. In A run cerebro modules uninstall learning --dry-run, then uninstall learning
+   with explicit DELETE if testing removal. Data/skill remain; status fails until
+   cerebro modules install learning. Reinstallation preserves the original IDs.
+6. In a disposable registered workspace install Contacts, create a synthetic
+   contact, install/reinstall Learning and verify the contact remains readable.
+   The public Contacts CLI and legacy modules contacts alias must still work.
 
-Changed files for this delivery:
-CEREBRO_DOCUMENTATION.md, PRODUCT.md, README.md, REAL_TEST.txt, ROADMAP.md,
-cerebro/__init__.py, cerebro/core/main_router.py,
-cerebro/modules/catalog/contacts/skillInit.md, cerebro/modules/contacts.py,
-cerebro/modules/contacts_groups.py, cerebro/modules/contacts_transfer.py,
-pyproject.toml, test_test.md, tests/test_contacts.py,
-tests/test_contacts_new_features.py, tests/test_contacts_pkm.py,
-tests/test_contacts_safe_delete.py, tests/test_packaging.py,
-tests/test_source_install.py.
+No concepts, lessons, quizzes, scoring or embeddings commands should be invented.
+Agents use public CLI only and must never write SQLite directly. Read the installed
+Learning skill for the current JSON contract and supported syntax.
+
+Development owns local build/verification. VM testing and reported VM results are
+separate. No Hermes acceptance is claimed. Merge/push/deployment need separate
+approval. Directory binding is application isolation, not a same-UID OS sandbox.

@@ -107,6 +107,10 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 
 | Command | Purpose |
 | --- | --- |
+| `modules install learning [-d PATH] [--yes]` | Install Learning foundation and editable skill |
+| `learning status [--json]` | Validate Learning identity, schema history and database integrity |
+| `learning skill` | Read editable Learning Markdown instructions |
+| `modules uninstall learning [-d PATH] [--dry-run]` | Remove managed Learning files; preserve its database and skill |
 | `modules install contacts [-d PATH] [--yes]` | Register if needed; install module and database; discover instructions via CLI |
 | `modules list [--json] [-d PATH]` | Discover catalog descriptions and local status, even without registration |
 | `modules info contacts [-d PATH]` | Show module details and local status |
@@ -135,11 +139,33 @@ workflows. Management stays under `modules`; public usage is `cerebro contacts`.
 implementation. Known uninstalled modules return `module_not_installed` with
 installation/discovery guidance; unknown root commands return `unknown_command`.
 Nothing is installed by invoking a data command. Root help lists installed usable
-modules; `modules list` shows the bundled catalog. No future modules are advertised.
+Contacts; Learning foundation remains discoverable in help before installation.
+`modules list` shows the bundled catalog. Planned Learning domain features are not advertised as commands.
 
 Operation results use JSON stdout, errors JSON stderr and exit 1. Group usage
 errors may use Click text and exit 2. Help and cancelled operations exit 0. Skill
 prints Markdown. Discovery is readable text; `modules list --json` returns inventory.
+
+### New in 0.3.0: Learning foundation
+
+```bash
+cerebro modules install learning --yes  # for an authorized installation
+cerebro learning status
+cerebro learning status --json
+cerebro learning skill
+```
+
+Learning reuses the existing registration, module lifecycle and exact CWD/`-d`
+selection. Its independent database is `.cerebro/learning/learning.sqlite3`;
+editable instructions are `.cerebro/learning/skills/skill.md`. Reinstallation
+preserves identity and edits. Status validates without initializing or upgrading.
+Schema v1 contains only database/profile identity and migration history. Knowledge
+organization, assessments, AI and semantic search are planned, not implemented.
+
+Design: [architecture](docs/learning/ARCHITECTURE.md),
+[database](docs/learning/DATABASE_DESIGN.md),
+[future phases](docs/learning/DEVELOPMENT_ROADMAP.md).
+Progress and checks: [learning.md](learning.md).
 
 ### New in 0.2.1: groups and shared relationships
 
