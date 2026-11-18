@@ -10,8 +10,15 @@ from cerebro.core.cli_common import JsonCommand, JsonGroup, resolve_workspace
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .storage import read_status
 from .registry import list_entities, get_node
-from cerebro.modules.graph_adapters import available_modules, sync_workspace
+from cerebro.modules.graph_adapters import available_modules, sync_workspace, entity_resolvers
+from .resolver import resolve_reference, resolve_endpoint, source_lifecycle
+from .relationships import (
+    list_types, create_type, create_relationship, list_relationships, get_relationship,
+    delete_relationship, restore_relationship,
+)
 
+
+_CANCELLED = object()
 
 graph_app = typer.Typer(cls=JsonGroup, help="Inspect the current workspace Graph infrastructure.")
 
@@ -30,8 +37,9 @@ def _report(operation=None):
                                "error": {"code": getattr(exc, "code", "graph_error"), "message": str(exc)},
                                "warnings": []}), err=True)
         raise typer.Exit(1)
-    typer.echo(json.dumps({"status": "success", "data": data, "error": None,
-                           "warnings": ["Typed relationships are not implemented in 0.4.1."]}))
+    cancelled = data is _CANCELLED
+    typer.echo(json.dumps({"status": "cancelled" if cancelled else "success",
+                           "data": None if cancelled else data, "error": None, "warnings": []}))
 
 
 @graph_app.command("status", cls=JsonCommand)
@@ -72,3 +80,114 @@ def nodes_get(node_uid: str):
 def sync():
     """Reconcile installed modules and recover durable pending deliveries."""
     _report(sync_workspace)
+
+
+@nodes_app.command("resolve", cls=JsonCommand)
+def nodes_resolve(reference: str):
+    """Resolve module:entity_type:local_id through its read-only module adapter."""
+    _report(lambda root: resolve_reference(root, reference, adapters=entity_resolvers(),
+                                          available_modules=available_modules(root)))
+
+
+types_app = typer.Typer(cls=JsonGroup, help="Inspect and register immutable relationship types.")
+relate_app = typer.Typer(cls=JsonGroup, help="Create a relationship using entity references or node UIDs.")
+relations_app = typer.Typer(cls=JsonGroup, help="Inspect and manage retained Graph relationships.")
+graph_app.add_typer(types_app, name="types")
+graph_app.add_typer(relate_app, name="relate")
+graph_app.add_typer(relations_app, name="relations")
+
+
+@types_app.command("list", cls=JsonCommand)
+def types_list():
+    _report(list_types)
+
+
+@types_app.command("create", cls=JsonCommand)
+def types_create(name: str, symmetric: Annotated[bool, typer.Option("--symmetric")] = False):
+    """Register an uppercase type; custom types are directed by default."""
+    _report(lambda root: create_type(root, name, symmetric=symmetric))
+
+
+@relate_app.command("create", cls=JsonCommand)
+def relate_create(
+    source: Annotated[str, typer.Option("--from")],
+    target: Annotated[str, typer.Option("--to")],
+    relation_type: Annotated[str, typer.Option("--type")],
+):
+    """Resolve both authoritative entities and idempotently create a typed link."""
+    def operation(root):
+        available, adapters = available_modules(root), entity_resolvers()
+        left = resolve_endpoint(root, source, adapters=adapters, available_modules=available)
+        right = resolve_endpoint(root, target, adapters=adapters, available_modules=available)
+        return create_relationship(root, left["node_uid"], right["node_uid"], relation_type,
+                                   available_modules=available)
+    _report(operation)
+
+
+@relations_app.command("list", cls=JsonCommand)
+def relations_list(
+    node: Annotated[str | None, typer.Option("--node")] = None,
+    relation_type: Annotated[str | None, typer.Option("--type")] = None,
+    include_inactive: Annotated[bool, typer.Option("--include-inactive")] = False,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=500)] = 50,
+    offset: Annotated[int, typer.Option("--offset", min=0)] = 0,
+):
+    """List usable links; history requires --include-inactive (default limit 50)."""
+    def operation(root):
+        available = available_modules(root)
+        node_uid = None
+        if node is not None:
+            if ":" in node:
+                node_uid = resolve_reference(root, node, adapters=entity_resolvers(),
+                                             available_modules=available)["node_uid"]
+            else:
+                node_uid = get_node(root, node, available_modules=available)["node_uid"]
+        return list_relationships(root, node_uid=node_uid, relation_type=relation_type,
+                                  include_inactive=include_inactive, limit=limit, offset=offset,
+                                  available_modules=available,
+                                  node_status=source_lifecycle(root, adapters=entity_resolvers(),
+                                                               available_modules=available))
+    _report(operation)
+
+
+@relations_app.command("get", cls=JsonCommand)
+def relations_get(
+    relationship_uid: str,
+    include_inactive: Annotated[bool, typer.Option("--include-inactive")] = False,
+):
+    def operation(root):
+        available = available_modules(root)
+        return get_relationship(root, relationship_uid, include_inactive=include_inactive,
+                                available_modules=available,
+                                node_status=source_lifecycle(root, adapters=entity_resolvers(),
+                                                             available_modules=available))
+    _report(operation)
+
+
+@relations_app.command("delete", cls=JsonCommand)
+def relations_delete(relationship_uid: str):
+    """Soft delete after the existing y/yes recoverable-deletion confirmation."""
+    def operation(root):
+        from cerebro.core.main_router import confirm_operation
+        available = available_modules(root)
+        preview = get_relationship(root, relationship_uid, include_inactive=True, available_modules=available)
+        if preview["status"] == "soft_deleted":
+            return preview
+        if not confirm_operation("Move this Graph relationship to recoverable Trash? [y/N]",
+                                 {"y", "Y", "yes", "YES"}, require_input=True, nonblocking=True,
+                                 relationship=preview):
+            return _CANCELLED
+        return delete_relationship(root, relationship_uid, expected=preview, available_modules=available)
+    _report(operation)
+
+
+@relations_app.command("restore", cls=JsonCommand)
+def relations_restore(relationship_uid: str):
+    """Restore the original relationship after validating both authoritative entities."""
+    def operation(root):
+        available, adapters = available_modules(root), entity_resolvers()
+        relationship = get_relationship(root, relationship_uid, include_inactive=True, available_modules=available)
+        for field in ("source_node_uid", "target_node_uid"):
+            resolve_endpoint(root, relationship[field], adapters=adapters, available_modules=available)
+        return restore_relationship(root, relationship_uid, available_modules=available)
+    _report(operation)

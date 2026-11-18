@@ -201,13 +201,15 @@ def register_profile(root: Path) -> dict:
 
 
 @contextmanager
-def contacts_database(root: Path, *, install: bool = False) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:
+def contacts_database(root: Path, *, install: bool = False, readonly: bool = False) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:
     """Open only this registered root's database; never use a fallback.
 
     Directory descriptors pin the selected directories while SQLite operates.
     Same-uid adversarial replacement races remain outside this local CLI's
     security boundary; use separate OS identities for that threat model.
     """
+    if install and readonly:
+        raise ProfileError("Read-only database access cannot install storage.", "invalid_database_mode")
     try:
         with _workspace_directory(root) as (canonical, directory_fd):
             _read_registration(directory_fd, canonical)
@@ -245,7 +247,7 @@ def contacts_database(root: Path, *, install: bool = False) -> Iterator[tuple[sq
                 selected_fd = directory_fd if legacy else module_fd
                 if selected_fd is None:
                     raise ProfileError("Contacts is not installed. Run cerebro modules install contacts.", "module_not_installed")
-                yield from _open_contacts_database(selected_fd, canonical, install=install)
+                yield from _open_contacts_database(selected_fd, canonical, install=install, readonly=readonly)
     except sqlite3.Error as exc:
         raise ProfileError("Contacts database is unavailable, corrupt, locked, or incompatible; existing data was not reset.", "database_error") from exc
 
@@ -264,7 +266,7 @@ def _open_database_context(directory_fd, canonical):
     yield from _open_contacts_database(directory_fd, canonical, install=False)
 
 
-def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:
+def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool, readonly: bool = False) -> Iterator[tuple[sqlite3.Connection, Path, bool]]:
     """Keep the database connection inside the registered directory's lifetime."""
     connection = None
     created = False
@@ -284,11 +286,30 @@ def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool
             raise ProfileError("Contacts is not installed in this workspace.", "module_not_installed") from exc
         _check_file(info)
         _check_sidecars(directory_fd)
+        if readonly:
+            # Reject WAL before SQLite can create sidecars, even in read-only mode.
+            descriptor = os.open("contacts.sqlite3", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=directory_fd)
+            try:
+                pinned = os.fstat(descriptor)
+                _check_file(pinned)
+                if (info.st_dev, info.st_ino) != (pinned.st_dev, pinned.st_ino):
+                    raise ProfileError("Database changed while opening the profile.", "unsafe_database")
+                header = os.read(descriptor, 100)
+                if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
+                    raise ProfileError("Contacts requires DELETE journal format; no repair was attempted.",
+                                       "invalid_profile")
+            finally:
+                os.close(descriptor)
         # SQLite resolves sidecars relative to the pinned private directory.
-        connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/contacts.sqlite3?mode=rw", uri=True, timeout=5)
+        mode = "ro" if readonly else "rw"
+        connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/contacts.sqlite3?mode={mode}",
+                                     uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA trusted_schema=OFF")
         connection.execute("PRAGMA foreign_keys=ON")
+        if readonly:
+            connection.execute("PRAGMA query_only=ON")
         after = os.stat("contacts.sqlite3", dir_fd=directory_fd, follow_symlinks=False)
         if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
             raise ProfileError("Database changed while opening the profile.", "unsafe_database")

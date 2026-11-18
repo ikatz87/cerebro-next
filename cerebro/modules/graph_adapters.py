@@ -1,12 +1,13 @@
 """Composition of installed module adapters; Graph Core never imports domain code."""
 
 from contextlib import contextmanager
+import re
 
-from cerebro.core.graph.protocol import Entity
+from cerebro.core.graph.protocol import Entity, ResolvedEntity
 from cerebro.core.graph.registry import synchronize
 from cerebro.core.graph.storage import ensure_graph, mark_unavailable, read_status, upgrade_graph
 from cerebro.core.modules import available_module_keys
-from cerebro.core.profiles import _workspace_directory, contacts_database
+from cerebro.core.profiles import ProfileError, _workspace_directory, contacts_database
 
 
 class ContactsSession:
@@ -42,6 +43,33 @@ class ContactsAdapter:
                 db.execute("BEGIN IMMEDIATE")
                 yield ContactsSession(db)
 
+    def _resolve(self, root, entity_type, predicate, value):
+        from cerebro.modules.contacts import SCHEMA, SCHEMA_VERSION, _validate_profile
+        if entity_type not in ("contact", "person"):
+            raise ProfileError("Contacts supports entity types contact and person (alias).",
+                               "graph_entity_type_unsupported")
+        with contacts_database(root, readonly=True) as (db, canonical, _):
+            db.execute("BEGIN")
+            _validate_profile(db, canonical, SCHEMA, SCHEMA_VERSION)
+            row = db.execute(
+                "SELECT id, entity_uid, created_at, updated_at, deleted_at FROM contacts WHERE " + predicate,
+                (value,),
+            ).fetchone()
+            if row is None:
+                return None
+            if not isinstance(row["entity_uid"], str) or not re.fullmatch("[0-9a-f]{32}", row["entity_uid"]):
+                raise ProfileError("Contacts entity identity is invalid.", "database_error")
+            return ResolvedEntity(Entity("contact", row["entity_uid"], row["created_at"],
+                                         row["updated_at"], row["deleted_at"]), row["id"])
+
+    def resolve_local(self, root, entity_type, local_id):
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", local_id) or int(local_id) > 9223372036854775807:
+            raise ProfileError("Contacts local ID must be a positive SQLite integer.", "invalid_entity_reference")
+        return self._resolve(root, entity_type, "id=?", int(local_id))
+
+    def resolve_uid(self, root, entity_type, entity_uid):
+        return self._resolve(root, entity_type, "entity_uid=?", entity_uid)
+
 
 def available_modules(root):
     """Fail closed for disabled/incomplete receipts, including interrupted lifecycle operations."""
@@ -71,3 +99,8 @@ def sync_workspace(root):
             learning_status(canonical)
             ensure_graph(canonical, "learning", SCHEMA_VERSION)
         return {"modules": result, "graph": read_status(canonical)}
+
+
+def entity_resolvers():
+    """Add future module resolvers here; no Graph Core changes are needed."""
+    return {"contacts": ContactsAdapter()}

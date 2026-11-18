@@ -12,7 +12,7 @@ from cerebro.core.profiles import (
 )
 from .migrations import (
     IDENTITY_SQL, RETAIN_SQL, LEDGER_SQL, METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL,
-    SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
+    RELATIONSHIP_SCHEMA, SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
 )
 
 
@@ -21,6 +21,7 @@ FILENAME = "graph.sqlite3"
 SCHEMAS = {1: {"graph_meta": METADATA_SQL, "schema_migrations": LEDGER_SQL,
                "graph_modules": REGISTRY_SQL, "graph_nodes": NODES_SQL, "graph_nodes_status": NODE_INDEX_SQL}}
 SCHEMAS[2] = {**SCHEMAS[1], "graph_node_identity": IDENTITY_SQL, "graph_node_retained": RETAIN_SQL}
+SCHEMAS[3] = {**SCHEMAS[2], **RELATIONSHIP_SCHEMA}
 
 
 def _sidecars(directory_fd):
@@ -179,6 +180,8 @@ def read_status(root: Path) -> dict:
         modules = [dict(row) for row in connection.execute("SELECT * FROM graph_modules ORDER BY module_name")]
         return {"workspace_id": registration["profile_id"], "modules": modules,
                 "nodes": connection.execute("SELECT count(*) FROM graph_nodes").fetchone()[0],
+                "relationships": connection.execute("SELECT count(*) FROM graph_relationships").fetchone()[0],
+                "relationship_types": connection.execute("SELECT count(*) FROM graph_relationship_types").fetchone()[0],
                 "module": "graph", "available": True, "initialized": True,
                 "database_id": metadata["database_id"], "profile_id": registration["profile_id"],
                 "database": str(canonical / ".cerebro" / FILENAME),

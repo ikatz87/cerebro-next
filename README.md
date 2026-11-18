@@ -1,10 +1,11 @@
 # Cerebro
 
-Graph Registry (0.4.1): `cerebro graph status/check` provide read-only JSON
-diagnostics; `graph nodes list/get` inspect registered entities and `graph sync`
-recovers synchronization. Contacts uses stable identities and a durable outbox.
-Install/reinstall a module to initialize the workspace Graph. Learning has no
-domain entities yet. See [Entity Protocol](docs/graph/ENTITY_PROTOCOL.md).
+Graph Relationships (0.4.2): resolve entities with `graph nodes resolve
+contacts:person:<id>`, connect them with `graph relate create`, and inspect/manage
+links with `graph relations list/get/delete/restore`. `graph types list/create`
+provides typed, directed or symmetric connections. Existing Graph diagnostics,
+Contacts identities and durable synchronization remain supported. Learning has no
+domain entities yet. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Local Linux CLI for agent access to profile-local module databases. Contacts is

@@ -1,8 +1,9 @@
 # Graph Foundation (0.4.0)
 
-Historical Foundation reference. Engine 0.4.1 now implements entity adapters,
-Contacts outbox/reconciliation and node inspection; see
-[Entity Protocol](ENTITY_PROTOCOL.md) for current behavior and upgrade details.
+Historical Foundation reference. Engine 0.4.1 added entity adapters, Contacts
+outbox/reconciliation and node inspection; Engine 0.4.2 adds resolution and typed
+relationships. See [Entity Protocol](ENTITY_PROTOCOL.md) and
+[Relationships](RELATIONSHIPS.md) for current behavior and upgrade details.
 
 The November 18 v0.4 proposal is implemented only through its Foundation stage.
 Graph is Core infrastructure, never a catalog module. Each registered workspace

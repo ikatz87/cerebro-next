@@ -58,9 +58,70 @@ IDENTITY_SQL = (
 )
 RETAIN_SQL = ("CREATE TRIGGER graph_node_retained BEFORE DELETE ON graph_nodes "
               "BEGIN SELECT RAISE(ABORT, 'Graph nodes must be retained'); END")
+BUILTIN_TYPES = (
+    ("RELATED_TO", True), ("KNOWS", True), ("TEACHES", False), ("MENTORS", False),
+    ("PART_OF", False), ("DEPENDS_ON", False), ("USES", False), ("OWNS", False),
+    ("ASSIGNED_TO", False), ("PURCHASED_FOR", False),
+)
+RELATIONSHIP_SCHEMA = {
+    "graph_relationship_types": (
+        "CREATE TABLE graph_relationship_types (name TEXT PRIMARY KEY NOT NULL "
+        "CHECK (length(name) BETWEEN 1 AND 64 AND name NOT GLOB '*[^A-Z0-9_]*' AND name GLOB '[A-Z]*'), "
+        "symmetric INTEGER NOT NULL CHECK (symmetric IN (0, 1)), "
+        "builtin INTEGER NOT NULL CHECK (builtin IN (0, 1)), created_at TEXT NOT NULL)"
+    ),
+    "graph_relationships": (
+        "CREATE TABLE graph_relationships (relationship_uid TEXT PRIMARY KEY NOT NULL, "
+        "source_node_uid TEXT NOT NULL REFERENCES graph_nodes(node_id), "
+        "target_node_uid TEXT NOT NULL REFERENCES graph_nodes(node_id), "
+        "relation_type TEXT NOT NULL REFERENCES graph_relationship_types(name), "
+        "status TEXT NOT NULL CHECK (status IN ('active', 'soft_deleted')), "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, "
+        "CHECK ((status='active' AND deleted_at IS NULL) OR (status='soft_deleted' AND deleted_at IS NOT NULL)), "
+        "UNIQUE(source_node_uid, relation_type, target_node_uid))"
+    ),
+    "graph_relationships_source": (
+        "CREATE INDEX graph_relationships_source ON graph_relationships(source_node_uid, relation_type, status)"
+    ),
+    "graph_relationships_target": (
+        "CREATE INDEX graph_relationships_target ON graph_relationships(target_node_uid, relation_type, status)"
+    ),
+    "graph_relationship_identity": (
+        "CREATE TRIGGER graph_relationship_identity BEFORE UPDATE OF relationship_uid, source_node_uid, "
+        "target_node_uid, relation_type, created_at ON graph_relationships "
+        "WHEN NEW.relationship_uid IS NOT OLD.relationship_uid OR NEW.source_node_uid IS NOT OLD.source_node_uid "
+        "OR NEW.target_node_uid IS NOT OLD.target_node_uid OR NEW.relation_type IS NOT OLD.relation_type "
+        "OR NEW.created_at IS NOT OLD.created_at "
+        "BEGIN SELECT RAISE(ABORT, 'Graph relationship identity is immutable'); END"
+    ),
+    "graph_relationship_retained": (
+        "CREATE TRIGGER graph_relationship_retained BEFORE DELETE ON graph_relationships "
+        "BEGIN SELECT RAISE(ABORT, 'Graph relationships must be retained'); END"
+    ),
+    "graph_relationship_symmetric": (
+        "CREATE TRIGGER graph_relationship_symmetric BEFORE INSERT ON graph_relationships "
+        "WHEN (SELECT symmetric FROM graph_relationship_types WHERE name=NEW.relation_type)=1 "
+        "AND NEW.source_node_uid > NEW.target_node_uid "
+        "BEGIN SELECT RAISE(ABORT, 'Symmetric endpoints must be canonical'); END"
+    ),
+    "graph_relationship_type_immutable": (
+        "CREATE TRIGGER graph_relationship_type_immutable BEFORE UPDATE ON graph_relationship_types "
+        "BEGIN SELECT RAISE(ABORT, 'Graph relationship type definitions are immutable'); END"
+    ),
+    "graph_relationship_type_retained": (
+        "CREATE TRIGGER graph_relationship_type_retained BEFORE DELETE ON graph_relationship_types "
+        "BEGIN SELECT RAISE(ABORT, 'Graph relationship types must be retained'); END"
+    ),
+}
+_TYPE_SEEDS = tuple(
+    "INSERT INTO graph_relationship_types VALUES "
+    f"('{name}', {int(symmetric)}, 1, strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now'))"
+    for name, symmetric in BUILTIN_TYPES
+)
 MIGRATIONS = (
     Migration(1, "graph_foundation", (METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL)),
     Migration(2, "entity_registry", (IDENTITY_SQL, RETAIN_SQL)),
+    Migration(3, "typed_relationships", (*RELATIONSHIP_SCHEMA.values(), *_TYPE_SEEDS)),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 

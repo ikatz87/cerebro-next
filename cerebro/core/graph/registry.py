@@ -44,15 +44,25 @@ def list_entities(root: Path, *, module_key=None, entity_type=None, status="acti
                 and (status is None or row["status"] == status)]
 
 
+def _find_node(root, where, parameters, available_modules):
+    # Predicates are internal constants; all external values are SQL parameters.
+    with database(root) as (db, canonical, registration, *_):
+        db.execute("BEGIN")
+        validate(db, canonical, registration)
+        if available_modules is None:
+            from cerebro.core.modules import available_module_keys
+            available_modules = available_module_keys(canonical)
+        row = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE {where}", parameters).fetchone()
+        return None if row is None else _serialize(row, available_modules)
+
+
 def resolve_entity(root: Path, module_key: str, entity_type: str, entity_uid: str, *, available_modules=None):
-    return next((row for row in list_entities(root, module_key=module_key, entity_type=entity_type,
-                                             status=None, available_modules=available_modules)
-                 if row["entity_uid"] == entity_uid), None)
+    return _find_node(root, "owner_module=? AND entity_type=? AND entity_uid=?",
+                      (module_key, entity_type, entity_uid), available_modules)
 
 
 def get_node(root: Path, node_uid: str, *, available_modules=None):
-    row = next((row for row in list_entities(root, status=None, available_modules=available_modules)
-                if row["node_uid"] == node_uid), None)
+    row = _find_node(root, "node_id=?", (node_uid,), available_modules)
     if row is None:
         raise ProfileError("Graph node was not found.", "graph_node_not_found")
     return row

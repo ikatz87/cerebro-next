@@ -215,7 +215,7 @@ def test_upgrade_foundation_and_contacts_v7(tmp_path, monkeypatch):
     node, = all_nodes(root)
     assert node["entity_uid"] == uid and node["status"] == "soft_deleted"
     assert node["updated_at"] == timestamp
-    assert read_status(root)["schema_version"] == 2
+    assert read_status(root)["schema_version"] == migrations.SCHEMA_VERSION
     backup, = folder.glob("contacts-before-v8-*.sqlite3")
     with sqlite3.connect(backup) as db:
         assert db.execute("SELECT schema_version FROM profile").fetchone()[0] == 7

@@ -53,3 +53,21 @@ def validate_entities(adapter: ModuleAdapter, entities: Iterable[Entity]) -> Ite
             raise ValueError("Adapter returned an invalid or duplicate entity identity or lifecycle.")
         seen.add((entity.entity_type, entity.entity_uid))
         yield entity
+
+
+@dataclass(frozen=True)
+class ResolvedEntity:
+    """Authoritative metadata plus the module's opaque or numeric local identity."""
+
+    entity: Entity
+    local_id: str | int
+
+
+class EntityResolver(Protocol):
+    """Optional read-only extension; synchronization adapters remain compatible."""
+
+    def resolve_local(self, root: Path, entity_type: str, local_id: str) -> ResolvedEntity | None:
+        ...
+
+    def resolve_uid(self, root: Path, entity_type: str, entity_uid: str) -> ResolvedEntity | None:
+        ...

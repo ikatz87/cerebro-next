@@ -1,5 +1,9 @@
 # Entity Registry and Universal Module Protocol (0.4.1)
 
+This is the 0.4.1 protocol reference, retained by 0.4.2. For schema 3, optional
+read-only local-ID resolution and typed connections, see
+[Relationships](RELATIONSHIPS.md). Node identity and outbox semantics are unchanged.
+
 ## Ownership and identity
 
 Every registered workspace owns one private `.cerebro/graph.sqlite3`. Modules own
@@ -217,6 +221,7 @@ repair of damaged storage. Interrupted lifecycle reads fail closed, and explicit
 sync/reinstall repairs stored availability. VM acceptance is user-run and separate
 from local automated checks; consult `REAL_TEST.txt` for the exact candidate.
 
-Graph 0.4.2 will introduce typed relationships referencing these retained node
-identities. This version implements no edges, weights, discovery, inference,
-embeddings, traversal, visualization, global storage or cross-workspace links.
+Graph 0.4.2 adds typed relationships referencing these retained node identities.
+The original 0.4.1 phase implemented no edges. Weights, discovery, inference,
+embeddings, advanced traversal, visualization, global storage and cross-workspace
+links remain outside both phases.

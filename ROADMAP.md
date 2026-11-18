@@ -4,6 +4,17 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Graph Relationships — 2026-11-18
+
+Engine 0.4.2 adds read-only module-local entity resolution, typed directed/symmetric
+relationships, type registration, lifecycle/history queries and bounded pagination.
+Graph schema 3 preserves schema 1/2 identities and source ownership. Contacts
+`person` aliases canonical `contact`; Learning still has no domain entities.
+Relationship CLI verifies authoritative endpoint lifecycle, including pending
+source deletion after synchronization failure. See
+[RELATIONSHIPS.md](docs/graph/RELATIONSHIPS.md). Exact checks/current VM candidate:
+REAL_TEST.txt. Advanced traversal, reinforcement and AI remain deferred.
+
 ## Graph Entity Registry — 2026-11-18
 
 Engine 0.4.1 adds immutable node identity, a reusable module adapter protocol,
@@ -11,7 +22,7 @@ Contacts schema 8 transactional outbox, post-write sync, full reconciliation and
 read-only node inspection. Graph schema 2 upgrades Foundation without rebuilding
 its database. Learning remains infrastructure-only. See
 [ENTITY_PROTOCOL.md](docs/graph/ENTITY_PROTOCOL.md). Actual checks, blockers and
-current local VM candidate: REAL_TEST.txt. Typed relationships remain 0.4.2 work.
+current local VM candidate: REAL_TEST.txt. Typed relationships ship in 0.4.2.
 
 ## Graph Foundation — 2026-11-18
 

@@ -79,7 +79,7 @@ def test_cli_diagnostics_read_only_and_no_implicit_initialization(root, command)
     response = json.loads(result.stdout)
     assert set(response) == {"status", "data", "error", "warnings"}
     assert response["data"]["integrity"] == "ok"
-    assert response["warnings"]
+    assert response["warnings"] == []
     assert snapshot(root) == saved
 
 
