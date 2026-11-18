@@ -23,6 +23,15 @@ Current implementation and acceptance status belong in ROADMAP.md; command and
 configuration reference belongs in README.md. The reminder-first proposal and
 HERMES_HOME-only profile targeting were superseded.
 
+## Graph Foundation
+
+Graph is workspace-local Core infrastructure, initialized by authorized module
+installation, and does not appear in the business module catalog. Modules retain
+their data and local invariants. Stable internal entity UIDs survive contact rename,
+Trash and Restore. Graph diagnostics are read-only. Foundation does not activate
+semantic links or replace Contacts groups/relationships. Design and staged scope:
+[docs/graph/FOUNDATION.md](docs/graph/FOUNDATION.md).
+
 ## Learning foundation — current priority
 
 Contacts is considered complete by the user, with future extensions possible.

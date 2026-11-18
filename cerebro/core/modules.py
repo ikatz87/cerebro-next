@@ -270,6 +270,8 @@ def install_new_workspace_module(root, name):
              Path(f".cerebro/{name}/skills/skill.md"),
              Path(f".cerebro/{name}/{name}.sqlite3"),
              *(Path(f".cerebro/{name}/{name}.sqlite3{suffix}") for suffix in ("-journal", "-wal", "-shm")),
+             Path(".cerebro/graph.sqlite3"),
+             *(Path(f".cerebro/graph.sqlite3{suffix}") for suffix in ("-journal", "-wal", "-shm")),
              Path(".cerebro/profile.json")]
     directories = sorted({parent for path in files for parent in path.parents if parent != Path(".")},
                          key=lambda path: len(path.parts), reverse=True)
@@ -381,6 +383,12 @@ def install_module(root, name):
                     from cerebro.modules.learning.skill import seed_skill
                     result = install_learning(canonical)
                 seed_skill(canonical, skills_dir)
+                from cerebro.core.graph import ensure_graph
+                if name == "contacts":
+                    from cerebro.modules.contacts import SCHEMA_VERSION
+                else:
+                    from cerebro.modules.learning.migrations import SCHEMA_VERSION
+                ensure_graph(canonical, name, SCHEMA_VERSION)
                 receipt["state"] = "installed"
                 _replace_file(module_fd, "module.json", _json(receipt))
                 os.unlink(f"{name}.disabled", dir_fd=modules_fd)
@@ -433,6 +441,8 @@ def execute_module_plan(root, name, plan):
             if _plan(canonical, profile, modules_fd, name, descriptor, skills_dir) != plan:
                 _error("Module installation changed after the removal plan was displayed.", "module_changed")
             _marker(modules_fd, name, canonical, profile, create=True)
+            from cerebro.core.graph.storage import mark_unavailable
+            mark_unavailable(canonical, name)
             with _child(modules_fd, name) as module_fd:
                 with _skills(skills_dir, name) as skill_fd:
                     # Verify identities through the same descriptors used for deletion.

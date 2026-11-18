@@ -142,7 +142,8 @@ def test_failed_first_install_never_deletes_migrated_user_database(workspace):
     contact = c.create_contact(workspace, "Valuable existing data")
     current, legacy = legacy_database(workspace)
     (workspace / ".cerebro/profile.json").unlink()
-    # Model a legacy database-only workspace with lost registration.
+    # Model a pre-Graph, database-only workspace with lost registration.
+    (workspace / ".cerebro/graph.sqlite3").rename(workspace.parent / "saved-graph.sqlite3")
     receipt = workspace / ".cerebro/modules/contacts/module.json"
     receipt.unlink()
     (receipt.parent / "module.py").unlink()

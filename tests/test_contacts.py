@@ -335,6 +335,7 @@ def stored_contact(contact):
 def decoded_stored_contact(row, connection):
     """Compare JSON column semantics independently of encoder whitespace."""
     stored = dict(row)
+    stored.pop("entity_uid", None)
     for field in ("groups", "tags"):
         stored[field] = json.loads(stored[field])
     stored["relations"] = [

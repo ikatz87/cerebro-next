@@ -1,5 +1,11 @@
 # Cerebro
 
+Graph Foundation (0.4.0): `cerebro graph status` and `cerebro graph check` provide
+read-only JSON diagnostics. Install/reinstall a module to initialize the single
+workspace Graph. Entity adapters, sync and relationships are deferred; see
+[Graph Foundation](docs/graph/FOUNDATION.md).
+
+
 Local Linux CLI for agent access to profile-local module databases. Contacts is
 available now; no background service is required. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)

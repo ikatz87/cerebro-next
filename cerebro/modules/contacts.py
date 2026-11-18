@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from cerebro.core.profiles import ProfileError, contacts_database
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 LEGACY_SCHEMA = {
     "profile": "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
@@ -97,11 +97,42 @@ SCHEMA_V5 = {
 }
 
 
-SCHEMA = {
+SCHEMA_V6 = {
     **SCHEMA_V5,
     "contact_groups": "CREATE TABLE contact_groups (key TEXT PRIMARY KEY, name TEXT NOT NULL, "
                       "token TEXT NOT NULL UNIQUE)",
 }
+
+
+SCHEMA = {
+    **SCHEMA_V6,
+    "contacts": SCHEMA_V6["contacts"].replace("UNIQUE (name, surname, phone))", "entity_uid TEXT, UNIQUE (name, surname, phone))"),
+    "contacts_entity_uid": "CREATE UNIQUE INDEX contacts_entity_uid ON contacts(entity_uid)",
+    "contacts_uid_created": "CREATE TRIGGER contacts_uid_created AFTER INSERT ON contacts "
+                            "WHEN NEW.entity_uid IS NULL BEGIN UPDATE contacts SET "
+                            "entity_uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END",
+    "contacts_uid_immutable": "CREATE TRIGGER contacts_uid_immutable BEFORE UPDATE OF entity_uid ON contacts "
+                              "WHEN OLD.entity_uid IS NOT NULL AND NEW.entity_uid IS NOT OLD.entity_uid "
+                              "BEGIN SELECT RAISE(ABORT, 'Entity UID is immutable'); END",
+}
+
+
+def _backup_before_uid(connection):
+    """Čuva proverljiv SQLite snapshot pre dodavanja trajnih identiteta."""
+    source = Path(connection.execute("PRAGMA database_list").fetchone()[2])
+    destination = source.parent / f"contacts-before-v7-{uuid4()}.sqlite3"
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        target = sqlite3.connect(destination)
+        try:
+            connection.backup(target)
+            if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ProfileError("Contacts migration backup failed validation.", "database_error")
+        finally:
+            target.close()
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _validate_profile(connection, root, schema, version):
@@ -113,7 +144,7 @@ def _validate_profile(connection, root, schema, version):
     ).fetchall()
     if len(objects) != len(schema) or any(
         row["type"] != ("trigger" if schema.get(row["name"], "").startswith("CREATE TRIGGER")
-                            else "index" if schema.get(row["name"], "").startswith("CREATE INDEX") else "table")
+                            else "index" if schema.get(row["name"], "").startswith(("CREATE INDEX", "CREATE UNIQUE INDEX")) else "table")
         or schema.get(row["name"]) != row["sql"] for row in objects
     ):
         raise ProfileError("Contacts schema is missing or incompatible; no repair was attempted.", "invalid_profile")
@@ -153,6 +184,11 @@ def _legacy_tags(value):
 
 def _profile(connection, root):
     """Atomski migrira samo poznate stare šeme i čuva sve zapise."""
+    version = connection.execute("SELECT schema_version FROM profile").fetchone()
+    previous = {1: LEGACY_SCHEMA, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6}
+    if version and version[0] in previous:
+        _validate_profile(connection, root, previous[version[0]], version[0])
+        _backup_before_uid(connection)
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         definition = connection.execute(
@@ -196,7 +232,22 @@ def _profile(connection, root):
         if version and version[0] == 5:
             _validate_profile(connection, root, SCHEMA_V5, 5)
             _migrate_groups(connection)
-        return _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
+        version = connection.execute("SELECT schema_version FROM profile").fetchone()
+        if version and version[0] == 6:
+            _validate_profile(connection, root, SCHEMA_V6, 6)
+            connection.execute("ALTER TABLE contacts ADD COLUMN entity_uid TEXT")
+            connection.execute("DROP TRIGGER contacts_updated_at")
+            for row in connection.execute("SELECT id FROM contacts ORDER BY id").fetchall():
+                connection.execute("UPDATE contacts SET entity_uid = ? WHERE id = ?", (uuid4().hex, row["id"]))
+            connection.execute(SCHEMA["contacts_updated_at"])
+            for key in ("contacts_entity_uid", "contacts_uid_created", "contacts_uid_immutable"):
+                connection.execute(SCHEMA[key])
+            connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
+        profile = _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
+        if connection.execute("SELECT 1 FROM contacts WHERE entity_uid IS NULL OR length(entity_uid) != 32 "
+                              "OR entity_uid GLOB '*[^0-9a-f]*' LIMIT 1").fetchone():
+            raise ProfileError("Contacts entity identity is invalid.", "database_error")
+        return profile
 
 
 def _migrate_relations(connection):
@@ -250,7 +301,7 @@ def _migrate_groups(connection):
         if encoded != row["groups"]:
             connection.execute('UPDATE contacts SET "groups" = ? WHERE id = ?', (encoded, row["id"]))
     connection.execute(SCHEMA["contacts_updated_at"])
-    connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
+    connection.execute("UPDATE profile SET schema_version = ?", (6,))
 
 
 def install_contacts(root: Path) -> dict:
@@ -396,6 +447,7 @@ def _stored_array(value, field):
 def _contact(row, connection):
     """Dekodira kolekcije i izvodi kompatibilne aliase bez dupliranja podataka u bazi."""
     contact = dict(row)
+    contact.pop("entity_uid", None)
     for field in ("groups", "tags"):
         contact[field] = _stored_array(contact[field], field)
     contact["relations"] = _relations(connection, contact["id"])

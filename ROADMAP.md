@@ -4,6 +4,15 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Graph Foundation — 2026-11-18
+
+Engine 0.4.0 adds Core Graph schema/identity, module registry, idempotent installation
+and read-only status/check. Contacts schema 7 assigns stable internal entity UIDs;
+Learning Phase 1 still contains no domain entities. Foundation scope and migration:
+[docs/graph/FOUNDATION.md](docs/graph/FOUNDATION.md). Adapters/outbox (0.4.1),
+relations (0.4.2), hardening (0.4.3) and memory intelligence (0.5+) remain planned.
+Current verification and VM limitations: REAL_TEST.txt.
+
 ## Learning Phase 1 — 2026-11-17
 
 Contacts is complete by user decision and set aside for possible future expansion.

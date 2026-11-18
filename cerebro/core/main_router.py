@@ -704,7 +704,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "contacts", "learning", "modules", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "modules", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -801,6 +801,11 @@ def service_uninstall(
     console.print("Cerebro installation tree removed. External data was preserved except explicitly selected purge directories.", style="green")
 
 
+if __package__:
+    from .graph.cli import graph_app
+    app.add_typer(graph_app, name="graph")
+
+
 app.add_typer(service_app, name="service")
 
 
@@ -817,7 +822,7 @@ def main() -> None:
     # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
-        len(sys.argv) < 2 or sys.argv[1] not in {"service", "install", "contacts", "learning", "modules", "register", "uninstall"}
+        len(sys.argv) < 2 or sys.argv[1] not in {"service", "graph", "install", "contacts", "learning", "modules", "register", "uninstall"}
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")
         if skills_dir:
