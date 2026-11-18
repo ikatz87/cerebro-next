@@ -77,6 +77,20 @@ def test_missing_database_is_incomplete_without_recreating_data(workspace):
     assert snapshot(workspace) == before
 
 
+@pytest.mark.parametrize("keep_directory", [False, True])
+def test_legacy_database_cannot_replace_missing_local_module_storage(workspace, tmp_path, keep_directory):
+    modules.install_module(workspace, "contacts")
+    data = workspace / ".cerebro/contacts"
+    (data / "contacts.sqlite3").rename(workspace / ".cerebro/contacts.sqlite3")
+    if not keep_directory:
+        data.rename(tmp_path / "saved-contacts")
+    before = snapshot(workspace)
+    result = modules.list_modules(workspace)[0]
+    assert result["status"] == "incomplete"
+    assert result["missing"] == ["database"]
+    assert snapshot(workspace) == before
+
+
 def test_changed_environment_does_not_hide_valid_installed_module(workspace, tmp_path, monkeypatch):
     modules.install_module(workspace, "contacts")
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(tmp_path / "new-skills"))

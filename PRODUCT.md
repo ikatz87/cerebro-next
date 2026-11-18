@@ -59,6 +59,12 @@ implemented/proposed schema boundary and docs/learning/DEVELOPMENT_ROADMAP.md.
   Legacy modules contacts routing aliases the same implementation.
   Catalog list/info work without registration and expose descriptions plus local
   installation status. No central profile registry or cross-workspace enumeration.
+  Installed status requires the selected workspace's `.cerebro/<module>/`
+  directory and database, plus a valid local `.cerebro/modules/<module>/module.json`
+  receipt and code snapshot. Legacy database presence alone never establishes
+  installation. Missing local artifacts must never produce installed status;
+  partial installations retain incomplete diagnostics. Each listing inspects the
+  filesystem afresh, without inheriting environment, cached or other workspace state.
   Skills remain within the selected workspace; no global/home/system fallback.
 - Each profile has independent module data. Registration and Contacts metadata
   bind root, Linux UID, and profile identity; Contacts also records module/schema.

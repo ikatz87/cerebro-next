@@ -516,7 +516,8 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
         (receipt, _), skills_dir = inspected
         code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
         missing = []
-        if not data_present:
+        # A legacy database cannot stand in for the module's current local storage.
+        if not current:
             missing.append("database")
         if code is None:
             missing.append("module_code")
