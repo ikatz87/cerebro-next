@@ -44,9 +44,13 @@ implemented/proposed schema boundary and docs/learning/DEVELOPMENT_ROADMAP.md.
   valid legacy registrations, identity fields and additional metadata are preserved.
   Registration is shared by modules; storage is `.cerebro/<module>/<database>`.
   Paths must be existing, owned, safe directories; failures never trigger fallback.
-- First `modules install` automatically registers after a default-No Y/N/D prompt;
+- Every module, including Contacts, Learning and future modules, must use the
+  shared installation authorization gate; module-specific automatic registration
+  is forbidden. First `modules install` registers only after explicit consent
+  through `--yes`/`-y` or a default-No Y/N/D prompt;
   D selects another directory and asks again. `--yes` is explicit authorization;
-  `-d` alone is not consent. Missing input fails clearly. Registered workspaces
+  `-d` alone is not consent. Missing input returns `confirmation_required` without
+  filesystem writes. Registered workspaces
   receive no registration prompt. Failed first installations roll back new files
   and metadata, preserving pre-existing data; cooperating operations serialize
   per workspace. Uncatchable interruption may require inspection/retry.

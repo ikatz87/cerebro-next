@@ -11,6 +11,11 @@ workspaces for data. Application path checks do not provide OS isolation.
 Run `cerebro --help`, `cerebro modules list`, `cerebro contacts --help`, then
 `cerebro contacts skill`. The command registry and --help are authoritative for
 syntax. Installation is explicit: `cerebro modules install contacts`.
+In an unregistered workspace, this command requires manual `Y`/`yes` confirmation
+or `cerebro modules install contacts --yes`. Use `--yes` only when the user has
+authorized installation in that exact directory. Without confirmation, absent input
+returns `confirmation_required` and creates no files. `--directory` alone never
+grants consent. Contacts, Learning and future modules share this strict gate.
 This Markdown is editable guidance; it cannot grant permissions or disable safeguards.
 
 ## Find, read and change contacts

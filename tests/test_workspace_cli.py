@@ -1,4 +1,4 @@
-"""Automatic registration and routing use disposable, workspace-local data only."""
+"""Explicit registration and routing use disposable, workspace-local data only."""
 
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -27,6 +27,42 @@ def workspace(tmp_path, monkeypatch):
     assert list(home.iterdir()) == []
 
 
+@pytest.mark.parametrize("module", sorted(modules.MODULE_SOURCES))
+@pytest.mark.parametrize("selection", ["cwd", "explicit", "child"])
+def test_every_module_requires_consent_without_writes(workspace, tmp_path, monkeypatch, module, selection):
+    target = workspace
+    args = ["modules", "install", module]
+    if selection == "explicit":
+        target = tmp_path / "selected workspace"
+        target.mkdir(mode=0o700)
+        args += ["--directory", str(target)]
+    elif selection == "child":
+        profiles.register_profile(workspace)
+        target = workspace / "unregistered child"
+        target.mkdir(mode=0o700)
+        monkeypatch.chdir(target)
+    before = {path.relative_to(workspace): path.read_bytes()
+              for path in workspace.rglob("*") if path.is_file()}
+    result = CliRunner().invoke(app, args, input="")
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stderr.splitlines()[-1])["code"] == "confirmation_required"
+    assert list(target.iterdir()) == []
+    assert before == {path.relative_to(workspace): path.read_bytes()
+                      for path in workspace.rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize("module", sorted(modules.MODULE_SOURCES))
+@pytest.mark.parametrize("consent", ["--yes", "-y", "manual"])
+def test_every_module_accepts_explicit_installation_consent(workspace, module, consent):
+    args = ["modules", "install", module]
+    if consent != "manual":
+        args.append(consent)
+    result = CliRunner().invoke(app, args, input="yes\n" if consent == "manual" else "")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["module"] == module
+    assert profiles.require_registration(workspace)["workspace_root"] == str(workspace)
+
+
 @pytest.mark.parametrize("answer", ["Y", "y", "yes", "YES"])
 def test_first_install_confirms_and_registers_exact_cwd(workspace, answer):
     result = CliRunner().invoke(app, ["modules", "install", "contacts"], input=answer + "\n")
@@ -41,8 +77,9 @@ def test_first_install_confirms_and_registers_exact_cwd(workspace, answer):
 
 
 @pytest.mark.parametrize("answer", ["N", "n", "no", "NO", "", "invalid"])
-def test_cancel_defaults_to_no_and_creates_nothing(workspace, answer):
-    result = CliRunner().invoke(app, ["modules", "install", "contacts"], input=answer + "\n")
+@pytest.mark.parametrize("module", sorted(modules.MODULE_SOURCES))
+def test_cancel_defaults_to_no_and_creates_nothing(workspace, answer, module):
+    result = CliRunner().invoke(app, ["modules", "install", module], input=answer + "\n")
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["status"] == "cancelled"
     assert list(workspace.iterdir()) == []

@@ -1,53 +1,45 @@
-Current local delivery: Learning Phase 1 foundation — 2026-11-17
+Current local delivery: Shared module installation consent contract — 2026-11-18
 
-Completion: IMPLEMENTED. Local feature, migration, installed-wheel and independent
-QA/Security checks passed. Nine full-suite installation checks remain blocked by
-sandbox ownership. Actual shell installation did not pass here. The user manually
-transfers, installs and tests the new bundle on the VM. Contacts is complete by
-user decision; this delivery adds Learning without changing Contacts business logic.
+Completion: IMPLEMENTED. Focused checks and installed-wheel checks passed.
+Actual disposable shell installation is blocked by sandbox ancestor ownership
+validation at /tmp. The user manually transfers, installs and tests on the VM.
+No VM acceptance or Hermes review is claimed.
 
 Current candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-0.3.0-learning-bundle-20261117-02
-Source branch: feat/learning-foundation
+/home/ilija/codex/projects/codex-cli/dist/cerebro-0.3.0-install-consent-bundle-20261118-01
+Source branch: fix/module-install-consent
 Engine version: 0.3.0. Application wheel SHA-256:
-62cb62e75d8d17a44cd514ace93699f32d72701deeec22e6d4f9aea6cc16d975
+4dbdf03acc44e398c5d8cdaeb3f7ae7da79add0d04db90f6a42f01fd06c14450
 
-Included:
-- Existing module lifecycle now installs/removes Learning alongside Contacts.
-- Learning database: .cerebro/learning/learning.sqlite3, schema v1 containing only
-  learning_metadata (UUID4 + workspace/profile/owner binding) and schema_migrations.
-- Consecutive named/checksummed migrations, atomic rollback, unsupported-newer
-  schema rejection, integrity checks and private verified backup prerequisite
-  for future risky migrations. Reinstall is explicit initialization/upgrade.
-- learning --help, status, status --json, skill and exact -d selection.
-- Editable .cerebro/learning/skills/skill.md preserved during removal/reinstall.
-- No concept/assessment/AI/embedding functionality in this phase. Future design:
-  docs/learning/ARCHITECTURE.md, DATABASE_DESIGN.md, DEVELOPMENT_ROADMAP.md.
+Scope:
+- Inspection confirmed Contacts and Learning already use the same strict CLI
+  installation gate. No runtime installation logic needed changing.
+- Contacts bundled guidance now explicitly documents --yes/manual consent and
+  confirmation_required when input is unavailable, with no filesystem writes.
+- AGENTS.md and PRODUCT.md require this shared gate for every future module.
+- Catalog-parameterized regressions cover CWD, explicit directory and a child of
+  a registered workspace, manual/--yes/-y consent, and default-No cancellation.
+- Existing Learning Phase 1 and Contacts functionality remain included.
+- Existing editable workspace skill files are preserved, not overwritten by this
+  bundle. The updated Contacts template applies when initially seeded.
 
-Executed checks:
-- Full suite: 863 tests, 854 passed, 9 failed, 0 skipped (163.85s).
-  Nine packaging/simple-install checks fail on sandbox ancestor ownership at /tmp.
-  No remaining feature failure was identified; production checks were not bypassed.
-- Learning/migrations: 44 passed. This includes one additional real-database
-  service-upgrade/old-binary test added after the full-suite run.
-- Final combined Learning/lifecycle/workspace regression: 164 passed (11.20s).
-- Independent QA: 163 focused tests passed. Independent Security: 43 tests passed
-  plus direct adversarial schema and WAL checks. Findings were corrected and
-  retested; no confirmed blocking findings remain. Neither review is VM acceptance.
-- Offline bundle: all 28 package files and four scripts match source; all pinned
-  wheel hashes match requirements.txt. No new dependency was added.
-- 22 actual installed CLI calls outside checkout passed. A real pip wheel upgrade
-  0.2.1 to 0.3.0 preserved Contacts and workspace registration, then exercised
-  Learning install/status/JSON/help/skill, two-workspace isolation, explicit -d,
-  confirmed uninstall/reinstall, editable Markdown and SQLite integrity/FK checks.
-- Actual disposable shell installation: exit 1, unsafe ancestor ownership at /home.
-  Wheel installation does not prove actual Engine activation.
-- Ruff, git diff --check and shell syntax checks passed.
-- Prior candidate retained without overwrite at:
-  dist/history/cerebro-0.2.1-groups-relations-bundle-20261117-01
-  dist/history/cerebro-0.3.0-learning-bundle-20261117-01
-- copy_to_vm.sh --print selects the sole new top-level candidate. No SSH/SCP or
-  VM operation was performed. Existing copy_to_vm.sh remains unchanged.
+Executed local checks:
+- 154 passed: workspace CLI/isolation, module CLI/lifecycle, Learning and Contacts
+  skill tests (14.37s). Ruff and git diff --check passed.
+- All 28 application package files and four bundle scripts match current source.
+  Every bundled wheel hash matches requirements.txt. Offline build succeeded.
+- Fresh disposable venv installed all hash-checked wheels offline. Twelve actual
+  installed CLI calls outside checkout passed: Contacts and Learning both refuse
+  absent consent without writes, accept --yes/manual yes, and preserve profile
+  identity on reinstall in registered workspaces without another prompt.
+- Actual disposable shell installation: exit 1, destination ancestor ownership
+  validation at /tmp. No security validation was bypassed. Direct wheel checks
+  do not prove shell installation or Engine activation.
+- Shell syntax checks passed. copy_to_vm.sh --print selects the sole new candidate.
+- Previous candidate retained without overwrite:
+  dist/history/cerebro-0.3.0-learning-bundle-20261117-02
+- No SSH/SCP, VM changes, merge, push or deployment performed. No additional
+  agents or independent reviewers were used for this focused regression task.
 
 User-run transfer from development computer:
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
@@ -55,39 +47,31 @@ bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
 Existing VM destinations are refused, never overwritten. In the received bundle:
 bash install.sh
 cerebro --version
-Expected: Cerebro 0.3.0. A prior version is not acceptance of this candidate.
+Expected: Cerebro 0.3.0. Use the exact candidate above; version alone is insufficient.
 
-VM acceptance in NEW disposable directories, preserving all personal data:
-1. mkdir -m 700 /path/to/new-learning-test-A
-   mkdir -m 700 /path/to/new-learning-test-B
-2. cd /path/to/new-learning-test-A
-   cerebro modules list --json
-   cerebro learning --help
+VM acceptance in NEW disposable directories, preserving personal data:
+1. Create separate private empty directories for Contacts and Learning. In each,
+   run the corresponding command with input unavailable:
+   cerebro modules install contacts < /dev/null
+   cerebro modules install learning < /dev/null
+   Expected: exit 1, JSON code confirmation_required; no .cerebro or other files.
+   Run only the matching command in each directory.
+2. Repeat with --directory pointing to another new private empty directory.
+   Directory selection alone must not authorize registration or create files.
+3. In the matching directory, run:
+   cerebro modules install contacts --yes
+   or:
    cerebro modules install learning --yes
-   cerebro learning status
-   cerebro learning status --json
-   cerebro learning skill
-   Expected: success, schema_version=1, migrations_valid=true, integrity="ok".
-3. Repeat Learning installation/status in test-B. database_id and profile_id must
-   differ from A. From B, cerebro learning -d /path/to/new-learning-test-A status
-   --json must select A's identity. An unregistered private child must fail with
-   workspace_not_registered and create no data.
-4. In A edit only .cerebro/learning/skills/skill.md, then run:
-   cerebro modules install learning
-   cerebro learning skill
-   cerebro learning status --json
-   Customization and database/profile IDs must remain unchanged.
-5. In A run cerebro modules uninstall learning --dry-run, then uninstall learning
-   with explicit DELETE if testing removal. Data/skill remain; status fails until
-   cerebro modules install learning. Reinstallation preserves the original IDs.
-6. In a disposable registered workspace install Contacts, create a synthetic
-   contact, install/reinstall Learning and verify the contact remains readable.
-   The public Contacts CLI and legacy modules contacts alias must still work.
+   Expected: success and local registration/module storage. Repeat without --yes;
+   expected: already_installed, no registration prompt, original profile preserved.
+4. In another new empty directory, run installation interactively. Enter N or
+   press Enter: cancelled, no writes. Run again and enter yes: success.
+5. From a new private child of a registered workspace, repeat step 1. Parent
+   registration must not authorize the child; confirmation_required, no writes.
+6. Verify Contacts list/skill and Learning status --json/skill. Learning must
+   report schema_version=1, migrations_valid=true, integrity="ok". Verify existing
+   Contacts data and editable skills remain unchanged after explicit reinstall.
 
-No concepts, lessons, quizzes, scoring or embeddings commands should be invented.
-Agents use public CLI only and must never write SQLite directly. Read the installed
-Learning skill for the current JSON contract and supported syntax.
-
-Development owns local build/verification. VM testing and reported VM results are
-separate. No Hermes acceptance is claimed. Merge/push/deployment need separate
-approval. Directory binding is application isolation, not a same-UID OS sandbox.
+No concepts, lessons, quizzes, scoring or embeddings commands exist in this phase.
+Agents use public CLI only and must never write SQLite directly. VM testing is
+separate from local verification. Merge/push/deployment need separate approval.

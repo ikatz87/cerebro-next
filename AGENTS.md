@@ -10,6 +10,11 @@
   uncertain material. Keep tool calls, output, plans, and reports focused.
 
 ## Implementation and verification
+- Every module must use the shared module installation authorization gate.
+  In an unregistered workspace, installation must require explicit `--yes`/`-y`
+  or manual `Y`/`yes` confirmation; absent input returns `confirmation_required`
+  without filesystem writes. Directory selection alone never authorizes registration.
+  Apply the same strict contract to Contacts, Learning, and every future module.
 - Choose the smallest reliable solution; follow existing conventions, explicit
   interfaces, descriptive names, and minimal dependencies. Validate inputs.
 - Use QUICK for isolated changes, STANDARD for normal development, and RELEASE
