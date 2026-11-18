@@ -14,6 +14,11 @@ for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions.
 
+VM bundles include `TESTER_README.md`, `REAL_TEST.txt`, core project documentation
+and `docs/`. Tester models should start with `TESTER_README.md`. On the development
+computer, `copy_to_vm.sh` refreshes this context before actual transfer; `--print`
+only shows the selected bundle and planned commands.
+
 ## Install and start
 
 Requires Linux and Python 3.12+ with `venv`/pip support. Run as an ordinary

@@ -38,12 +38,16 @@ if [ -z "$bundle_dir" ]; then
     exit 1
 fi
 
-for file in install.sh install_cli.py requirements.txt; do
+for file in install.sh install_cli.py requirements.txt REAL_TEST.txt TESTER_README.md README.md PRODUCT.md ROADMAP.md WORKFLOW.md; do
     if [ ! -f "$bundle_dir/$file" ]; then
         printf 'Current delivery bundle is incomplete or missing: %s\n' "$bundle_dir" >&2
         exit 1
     fi
 done
+if [ ! -d "$bundle_dir/docs" ]; then
+    printf 'Current delivery bundle has no tester documentation: %s\n' "$bundle_dir" >&2
+    exit 1
+fi
 if [ ! -d "$bundle_dir/wheels" ]; then
     printf 'Current delivery bundle has no wheel directory: %s\n' "$bundle_dir" >&2
     exit 1
@@ -54,6 +58,9 @@ if [ "${1-}" = '--print' ]; then
     printf 'scp -r %s %s\n' "$bundle_dir/." "$vm_destination"
     exit 0
 fi
+# The final acceptance report is updated after wheel verification. Include its
+# latest revision and module documentation on every real transfer, before SSH.
+python3 -I "$project_dir/scripts/build_bundle.py" --output "$bundle_dir" --refresh-test-docs
 if ! ssh "$vm_host" "$remote_prepare"; then
     printf 'Cannot create VM bundle directory: %s. Check SSH access and parent permissions; an existing destination will not be overwritten.\n' "$vm_directory" >&2
     exit 1

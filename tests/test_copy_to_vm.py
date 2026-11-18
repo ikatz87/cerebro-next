@@ -20,6 +20,17 @@ def transfer(tmp_path):
     (bundle / "wheels").mkdir(parents=True)
     for name in ("install.sh", "install_cli.py", "requirements.txt"):
         (bundle / name).touch()
+    from scripts.build_bundle import TESTING_FILES
+    source = Path(__file__).resolve().parents[1]
+    (project / "scripts").mkdir()
+    shutil.copyfile(source / "scripts/build_bundle.py", project / "scripts/build_bundle.py")
+    shutil.copytree(source / "docs", project / "docs")
+    for name in TESTING_FILES:
+        (project / name).write_text(f"current {name}\n")
+        (bundle / name).write_text(f"old {name}\n")
+    (bundle / "TESTER_README.md").write_text("old tester guide\n")
+    (bundle / "docs").mkdir()
+    (bundle / "docs/marker.md").write_text("preserve existing material\n")
     commands = tmp_path / "commands"
     commands.mkdir()
     log = tmp_path / "calls.jsonl"
@@ -30,12 +41,20 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import shutil
 with open(os.environ['TRANSFER_LOG'], 'a') as stream:
     stream.write(json.dumps([Path(sys.argv[0]).name, *sys.argv[1:]]) + '\\n')
 if Path(sys.argv[0]).name == 'ssh':
     command = sys.argv[2].replace('/home/ilija/profiles/ilija/cerebro_tester',
                                   str(Path(os.environ['TRANSFER_REMOTE']).parent))
     sys.exit(subprocess.run(['sh', '-c', command]).returncode)
+else:
+    destination = Path(os.environ['TRANSFER_REMOTE'])
+    for entry in Path(sys.argv[2]).iterdir():
+        if entry.is_dir():
+            shutil.copytree(entry, destination / entry.name, dirs_exist_ok=True)
+        else:
+            shutil.copyfile(entry, destination / entry.name)
 """
     for name in ("ssh", "scp"):
         executable = commands / name
@@ -62,6 +81,9 @@ def test_missing_vm_destination_is_created_before_scp(transfer):
     assert calls[0][1] == "ilija@192.168.122.86"
     assert calls[1] == ["scp", "-r", str(bundle) + "/.",
                         "ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing/"]
+    assert (remote / "REAL_TEST.txt").read_text() == "current REAL_TEST.txt\n"
+    assert (remote / "TESTER_README.md").read_bytes() == (bundle.parent.parent / "docs/testing/TESTER_README.md").read_bytes()
+    assert (remote / "docs/graph/RELATIONSHIPS.md").is_file()
 
 
 @pytest.mark.parametrize("existing", ["directory", "file", "symlink", "blocked-parent"])
@@ -91,10 +113,28 @@ def test_failed_vm_preparation_prevents_scp_and_preserves_existing_data(transfer
 
 
 def test_print_does_not_connect_or_create_directories(transfer):
-    _, _, remote, log, _ = transfer
+    _, bundle, remote, log, _ = transfer
+    before = (bundle / "REAL_TEST.txt").read_bytes()
     result = invoke(transfer, "--print")
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("ssh ")
     assert "\nscp -r " in result.stdout
     assert not remote.exists()
     assert not log.exists()
+    assert (bundle / "REAL_TEST.txt").read_bytes() == before
+
+
+
+def test_missing_tester_context_blocks_transfer_before_ssh(transfer):
+    _, bundle, _, log, _ = transfer
+    (bundle / "REAL_TEST.txt").unlink()
+    result = invoke(transfer)
+    assert result.returncode == 1 and not log.exists()
+
+
+def test_missing_source_context_blocks_transfer_before_ssh(transfer):
+    script, _, _, log, _ = transfer
+    (script.parent / "REAL_TEST.txt").unlink()
+    result = invoke(transfer)
+    assert result.returncode == 1 and not log.exists()
+    assert "documentation is incomplete" in result.stderr

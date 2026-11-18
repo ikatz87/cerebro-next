@@ -1,0 +1,41 @@
+# Tester model: start here
+
+This bundle includes the application wheels, offline installer and the project
+context needed for independent VM acceptance. Read the bundled files; developer
+machine paths in reports are provenance, not paths to inspect on the VM.
+
+## Reading order
+
+1. `REAL_TEST.txt`: exact candidate/version/hash, current acceptance commands,
+   actual local results, known failures and remaining VM checks. This is the
+   primary test plan; a successful local test is not a VM PASS.
+2. `README.md`: installation, CLI commands, options and supported workflows.
+3. `PRODUCT.md` and `ROADMAP.md`: requirements, implemented scope and deferred work.
+4. Relevant files under `docs/`: current architecture and module protocols.
+   For Graph, start with `docs/graph/RELATIONSHIPS.md`, then
+   `docs/graph/ENTITY_PROTOCOL.md`. `FOUNDATION.md` is historical context.
+   Learning design documents describe future work as well as implemented scope.
+5. `WORKFLOW.md`: verification/reporting rules and the distinction between
+   modeled installation, installed-wheel checks and actual VM acceptance.
+
+## Testing and reporting
+
+- Follow the current `REAL_TEST.txt`, verify `cerebro --version` and the application
+  wheel SHA-256 before testing. Install using the bundled `install.sh` according to
+  its help and the current plan, not a developer checkout or an older VM bundle.
+- Use new private disposable workspaces. Preserve personal data and existing
+  installations; do not delete a VM destination or bypass ownership checks.
+- Check actual CLI help/JSON before deciding that a command contract is broken.
+  Graph `nodes get` accepts a Graph node UID; `nodes resolve` accepts a module-local
+  reference. Contacts and Graph relationship soft-delete use y/yes confirmation;
+  module uninstall uses DELETE. Different identifiers/confirmations are intentional.
+- Distinguish installation/environment blockers, pre-existing failures, genuine
+  regressions and unsupported future features. Do not invent Learning entities or
+  require a deferred feature solely because an architecture document mentions it.
+- Report the exact candidate/version, commands, exit codes, expected versus actual
+  behavior and concise evidence. Separate PASS, FAIL, BLOCKED and untested cases.
+  Do not claim independent/Hermes or VM acceptance without actually performing it.
+
+Every build contains this context. On the development computer `copy_to_vm.sh`
+refreshes these documents from the checkout before actual SSH/SCP; `--print` only
+shows the planned transfer. Wheels and installers are not changed by that refresh.

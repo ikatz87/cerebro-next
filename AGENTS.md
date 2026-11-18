@@ -26,6 +26,10 @@
   reporting completion. Follow WORKFLOW.md's VM delivery procedure; keep exactly
   one current bundle in dist/, archive predecessors without overwriting, update
   REAL_TEST.txt, and confirm copy_to_vm.sh --print selects the new candidate.
+  Every bundle must include REAL_TEST.txt, TESTER_README.md, README.md, PRODUCT.md,
+  ROADMAP.md, WORKFLOW.md and docs/. Finalize the report, refresh the new candidate
+  with build_bundle.py --refresh-test-docs, then verify bundled context.
+  copy_to_vm.sh refreshes tester context before actual transfer; --print is read-only.
   Documentation-only workflow changes do not require rebuilding unchanged payloads.
   The user manually transfers, installs, and tests on the VM with their local model.
   VM installation/profile paths are not local development resources; do not probe

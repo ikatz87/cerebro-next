@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 
-from scripts.build_bundle import build_bundle
+from scripts.build_bundle import TESTING_FILES, build_bundle, copy_testing_materials
 from scripts.install_cli import install, validate_path
 
 
@@ -275,3 +275,47 @@ def test_version_never_discovers_legacy_skills(monkeypatch):
     with pytest.raises(SystemExit) as result:
         main_router.main()
     assert result.value.code == 0
+
+
+
+def test_bundle_contains_current_tester_context(bundle):
+    for name in TESTING_FILES:
+        assert (bundle / name).read_bytes() == (PROJECT / name).read_bytes()
+    assert (bundle / "TESTER_README.md").read_bytes() == (PROJECT / "docs/testing/TESTER_README.md").read_bytes()
+    for source in (PROJECT / "docs").rglob("*"):
+        if source.is_file():
+            assert (bundle / source.relative_to(PROJECT)).read_bytes() == source.read_bytes()
+
+
+def test_refresh_updates_context_preserving_payload(bundle, tmp_path, monkeypatch):
+    source = tmp_path / "context"
+    source.mkdir()
+    for name in TESTING_FILES:
+        (source / name).write_text(f"updated {name}\n")
+    (source / "docs/testing").mkdir(parents=True)
+    (source / "docs/testing/TESTER_README.md").write_text("updated tester guide\n")
+    (source / "docs/spec.md").write_text("updated specification\n")
+    target = tmp_path / "bundle"
+    shutil.copytree(bundle, target)
+    protected = [target / name for name in ("install.sh", "install_cli.py", "requirements.txt")]
+    protected.extend((target / "wheels").glob("*.whl"))
+    before = {path: path.read_bytes() for path in protected}
+    monkeypatch.setattr("scripts.build_bundle.SOURCE", source)
+    copy_testing_materials(target)
+    assert (target / "REAL_TEST.txt").read_text() == "updated REAL_TEST.txt\n"
+    assert (target / "docs/spec.md").read_text() == "updated specification\n"
+    assert all(path.read_bytes() == content for path, content in before.items())
+    copy_testing_materials(target)
+    assert all(path.read_bytes() == content for path, content in before.items())
+
+
+def test_refresh_rejects_document_symlinks_without_overwriting_external_data(bundle, tmp_path):
+    target = tmp_path / "bundle"
+    shutil.copytree(bundle, target)
+    external = tmp_path / "unrelated.txt"
+    external.write_text("preserve")
+    (target / "REAL_TEST.txt").unlink()
+    (target / "REAL_TEST.txt").symlink_to(external)
+    with pytest.raises(ValueError, match="symbolic links"):
+        copy_testing_materials(target)
+    assert external.read_text() == "preserve"

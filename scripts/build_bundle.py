@@ -13,6 +13,39 @@ import tempfile
 SOURCE = Path(__file__).resolve().parents[1]
 
 
+TESTING_FILES = ("REAL_TEST.txt", "README.md", "PRODUCT.md", "ROADMAP.md", "WORKFLOW.md")
+
+
+def copy_testing_materials(output: Path) -> None:
+    """Refresh tester context only; application wheels and installers stay intact.
+
+    REAL_TEST is finalized after building/verifying the application wheel, so VM
+    transfer refreshes documentation once more before SSH/SCP starts.
+    """
+    files = [(SOURCE / name, output / name) for name in TESTING_FILES]
+    files.append((SOURCE / "docs/testing/TESTER_README.md", output / "TESTER_README.md"))
+    if (any(not source.is_file() or source.is_symlink() for source, _ in files)
+            or not (SOURCE / "docs").is_dir() or (SOURCE / "docs").is_symlink()):
+        raise ValueError("Tester documentation is incomplete; update REAL_TEST.txt and docs before delivery.")
+    if not output.is_dir() or output.is_symlink():
+        raise ValueError("Testing materials require an existing bundle directory.")
+    if (any(not (output / name).is_file() or (output / name).is_symlink()
+            for name in ("install.sh", "install_cli.py", "requirements.txt"))
+            or not (output / "wheels").is_dir() or (output / "wheels").is_symlink()):
+        raise ValueError("Testing materials require a prepared application bundle.")
+    source_paths = list((SOURCE / "docs").rglob("*"))
+    destinations = [destination for _, destination in files] + [output / "docs"]
+    if (output / "docs").is_dir() and not (output / "docs").is_symlink():
+        destinations.extend((output / "docs").rglob("*"))
+    if (any(path.is_symlink() or not (path.is_file() or path.is_dir()) for path in source_paths)
+            or any(path.is_symlink() or (path.exists() and not (path.is_file() or path.is_dir()))
+                   for path in destinations)):
+        raise ValueError("Tester documentation must contain regular files/directories without symbolic links.")
+    for source, destination in files:
+        shutil.copyfile(source, destination)
+    shutil.copytree(SOURCE / "docs", output / "docs", dirs_exist_ok=True)
+
+
 def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
     if output.exists() or output.is_symlink():
         raise ValueError(f"Output already exists: {output}")
@@ -46,6 +79,7 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
         if (SOURCE / "uninstall.sh").is_file():
             shutil.copyfile(SOURCE / "uninstall.sh", staging / "uninstall.sh")
         shutil.copyfile(SOURCE / "scripts/pull_bundle.py", staging / "pull_bundle.py")
+        copy_testing_materials(staging)
         (staging / "install.sh").chmod(0o755)
         # Publishing happens only after every dependency and wheel is available.
         os.rename(staging, output)
@@ -53,14 +87,19 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True, help="New bundle directory; its parent must exist.")
+    parser.add_argument("--output", type=Path, required=True, help="Bundle directory: new for builds, existing for --refresh-test-docs.")
     parser.add_argument("--wheel-source", type=Path, help="Use only wheels in this local directory, without a package index.")
+    parser.add_argument("--refresh-test-docs", action="store_true",
+                        help="Refresh only current tester documentation in an existing bundle, without rebuilding wheels.")
     args = parser.parse_args()
     try:
-        build_bundle(args.output.absolute(), args.wheel_source.resolve() if args.wheel_source else None)
+        if args.refresh_test_docs:
+            copy_testing_materials(args.output.absolute())
+        else:
+            build_bundle(args.output.absolute(), args.wheel_source.resolve() if args.wheel_source else None)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Bundle build failed: {exc}\n")
-    print(f"Bundle ready: {args.output.absolute()}")
+    print(f"{'Tester documentation refreshed' if args.refresh_test_docs else 'Bundle ready'}: {args.output.absolute()}")
 
 
 if __name__ == "__main__":

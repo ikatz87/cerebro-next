@@ -49,12 +49,23 @@ for local delivery. Record user-reported VM results separately from local checks
 - Only after a successful build and applicable verification, archive the previous
   top-level bundle into `dist/history/` without overwriting. Keep one current bundle
   and history directly under dist/. A failed build must leave the prior selection.
+- Every build must include root REAL_TEST.txt, TESTER_README.md, README.md,
+  PRODUCT.md, ROADMAP.md, WORKFLOW.md and the complete docs/ tree. TESTER_README.md
+  comes from docs/testing/TESTER_README.md and tells the tester model what to read.
 - Update REAL_TEST.txt with this candidate, user-run acceptance commands
   and outstanding local verification. Confirm `bash copy_to_vm.sh --print`
   selects the new candidate and check SSH/SCP arguments using local stubs when
   transfer behavior changes. A stale candidate is not a completed delivery.
 - Report the selected bundle and limitations. Local preparation does not authorize
   SSH/SCP, VM destination deletion/overwrite, merge, push, publication, or deployment.
+  Before final local verification, refresh the newly prepared candidate's tester
+  documents after the report is finalized:
+  `.venv/bin/python scripts/build_bundle.py --output dist/<candidate> --refresh-test-docs`.
+  Verify bundled documents against source. The refresh updates documentation only,
+  never application wheels, hashes or installers. Current delivery documentation
+  is refreshed again automatically by copy_to_vm.sh before real SSH/SCP; --print
+  remains read-only. This documentation refresh is authorized for the selected
+  current candidate; archived bundles remain untouched.
   The user runs `./copy_to_vm.sh`; an existing VM destination still causes refusal.
 
 ## RELEASE (explicit request only)
