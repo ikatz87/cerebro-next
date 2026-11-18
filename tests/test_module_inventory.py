@@ -40,6 +40,33 @@ def test_inventory_without_registration_has_no_writes(tmp_path):
     assert not (tmp_path / ".cerebro").exists()
 
 
+def test_unregistered_inventory_never_trusts_existing_receipts(workspace):
+    for name in modules.MODULE_SOURCES:
+        modules.install_module(workspace, name)
+    (workspace / ".cerebro/profile.json").rename(workspace / "saved-profile.json")
+    before = snapshot(workspace)
+    result = modules.list_modules(workspace)
+    assert all(entry["status"] == "incomplete" for entry in result)
+    assert all(entry["code"] == "workspace_not_registered" for entry in result)
+    assert snapshot(workspace) == before
+
+
+def test_unregistered_inventory_rejects_linked_module_directory(tmp_path):
+    local = tmp_path / ".cerebro/modules"
+    local.mkdir(parents=True, mode=0o700)
+    local.parent.chmod(0o700)
+    external = tmp_path / "external"
+    external.mkdir(mode=0o700)
+    (external / "module.py").write_text("Never execute or modify this file")
+    (local / "learning").symlink_to(external, target_is_directory=True)
+    before = snapshot(tmp_path)
+    entries = {entry["name"]: entry for entry in modules.list_modules(tmp_path)}
+    assert entries["learning"]["status"] == "invalid"
+    assert entries["contacts"]["status"] == "available"
+    assert snapshot(tmp_path) == before
+    assert not (tmp_path / ".cerebro/profile.json").exists()
+
+
 def test_installed_module_lists_receipt_and_preserves_all_files(workspace):
     modules.install_module(workspace, "contacts")
     before = snapshot(workspace)

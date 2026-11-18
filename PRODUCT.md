@@ -65,6 +65,9 @@ implemented/proposed schema boundary and docs/learning/DEVELOPMENT_ROADMAP.md.
   installation. Missing local artifacts must never produce installed status;
   partial installations retain incomplete diagnostics. Each listing inspects the
   filesystem afresh, without inheriting environment, cached or other workspace state.
+  An unregistered workspace containing a local `.cerebro/modules/<module>/`
+  directory reports that module as incomplete, even without its manifest; listing
+  never registers the workspace or executes local code to inspect these remnants.
   Skills remain within the selected workspace; no global/home/system fallback.
 - Each profile has independent module data. Registration and Contacts metadata
   bind root, Linux UID, and profile identity; Contacts also records module/schema.

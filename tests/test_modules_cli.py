@@ -47,6 +47,33 @@ def test_cli_inventory_argument_errors_are_json():
     assert json.loads(result.stderr)['code'] == 'invalid_arguments'
 
 
+@pytest.mark.parametrize("module", sorted(MODULE_SOURCES))
+@pytest.mark.parametrize("registered", [False, True])
+def test_module_directory_without_manifest_is_incomplete(tmp_path, monkeypatch, module, registered):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    if registered:
+        register_profile(workspace)
+    local = workspace / f".cerebro/modules/{module}"
+    local.mkdir(parents=True, mode=0o700)
+    for directory in (local.parent, local.parent.parent):
+        directory.chmod(0o700)
+    code = local / "module.py"
+    code.write_text("raise RuntimeError('Inventory must never execute this file')\n")
+    code.chmod(0o600)
+    monkeypatch.chdir(workspace)
+    before = {path.relative_to(workspace): path.read_bytes()
+              for path in workspace.rglob("*") if path.is_file()}
+    result = CliRunner().invoke(app, ["modules", "list", "--json"])
+    assert result.exit_code == 0, result.output
+    entries = json.loads(result.stdout)["modules"]
+    assert next(entry for entry in entries if entry["name"] == module)["status"] == "incomplete"
+    assert all(entry["status"] != "installed" for entry in entries)
+    assert before == {path.relative_to(workspace): path.read_bytes()
+                      for path in workspace.rglob("*") if path.is_file()}
+    assert (workspace / ".cerebro/profile.json").exists() == registered
+
+
 @pytest.mark.parametrize("selection", ["cwd", "command", "group", "child"])
 @pytest.mark.parametrize("registered", [False, True])
 def test_inventory_never_inherits_other_workspace_installations(tmp_path, monkeypatch, selection, registered):

@@ -531,6 +531,29 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
         return entry
 
 
+def _unregistered_inventory(root):
+    """Inspect local installation remnants without trusting or creating a profile."""
+    entries = [{**module_info(name), "status": "available"} for name in sorted(MODULE_SOURCES)]
+    try:
+        with _workspace_directory(root) as (_, workspace_fd):
+            with _child(workspace_fd, "modules", missing=True) as modules_fd:
+                if modules_fd is None:
+                    return entries
+                for entry in entries:
+                    try:
+                        with _child(modules_fd, entry["name"], missing=True) as module_fd:
+                            if module_fd is not None:
+                                entry.update({"status": "incomplete", "code": "workspace_not_registered",
+                                              "error": "Local module directory exists but workspace registration is missing."})
+                    except (ProfileError, OSError) as exc:
+                        entry.update({"status": "invalid", "code": getattr(exc, "code", "unsafe_module"),
+                                      "error": "Module installation cannot be safely inspected."})
+    except ProfileError as exc:
+        if exc.code != "workspace_not_registered":
+            raise
+    return entries
+
+
 def list_modules(root):
     """Prikazuje dostupnost kataloga i proverava lokalne instalacije modula u profilu."""
     root = resolve_workspace(Path(root))
@@ -539,7 +562,7 @@ def list_modules(root):
     except ProfileError as exc:
         if exc.code != "workspace_not_registered":
             raise
-        return [{**module_info(name), "status": "available"} for name in sorted(MODULE_SOURCES)]
+        return _unregistered_inventory(root)
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
         local_names = set(os.listdir(modules_fd)) if modules_fd is not None else set()
         names = set(MODULE_SOURCES)

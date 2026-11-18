@@ -1,48 +1,56 @@
-Current local delivery: Strict workspace module inventory — 2026-11-18
+Current local delivery: Incomplete modules without workspace registration — 2026-11-18
 
-Completion: IMPLEMENTED. Focused tests and installed-wheel checks passed.
-Actual disposable shell installation is blocked by sandbox ancestor ownership
-validation at /tmp. The user manually transfers, installs and tests on the VM.
-No VM acceptance or Hermes review is claimed.
+Completion: IMPLEMENTED. Focused checks and installed-wheel checks passed.
+Actual disposable shell installation remains blocked by sandbox ancestor ownership
+validation at /tmp. The user transfers, installs and tests the candidate on the VM.
+No acceptance of this new candidate or Hermes review is claimed.
 
 Current candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-0.3.0-workspace-inventory-bundle-20261118-01
+/home/ilija/codex/projects/codex-cli/dist/cerebro-0.3.0-workspace-inventory-bundle-20261118-02
 Source branch: fix/workspace-module-inventory
 Engine version: 0.3.0. Application wheel SHA-256:
-b39c21892b7833b479a67012390e50ef7fc7eebb2c77838d5b21243bd98a0bab
+7d37c01265b38359feb2e998dc87303646121e3c762baabfbcea6ad7a528ac14
 
-Scope:
-- Fixed a reproduced ghost installation: a legacy .cerebro/contacts.sqlite3 could
-  satisfy installed status despite missing .cerebro/contacts/ or its database.
-  Installed status now requires the current workspace-local database, valid local
-  manifest and code. Partial installs retain incomplete diagnostics.
-- Fresh/empty workspaces show available catalog entries, zero installed modules.
-  Each listing checks the selected CWD or explicit directory without inheritance.
-- Added regressions for both modules: absent data/manifest/module/all .cerebro,
-  registered/unregistered empty workspaces, parent/child isolation, group/command
-  --directory, changed HOME/CEREBRO_HOME/HERMES_SKILLS_DIR and repeated calls.
-- PRODUCT.md records the filesystem contract. Existing module installation consent
-  protections and Learning Phase 1/Contacts functionality remain included.
+User-reported QA of previous candidate (separate from local verification):
+- User tested using an isolated Python session because their terminal was damaged.
+- bundle_for_testing correctly listed Contacts and Learning as available.
+- Empty workspace: PASS, available. Full install with --yes: PASS, installed.
+- Local .cerebro/modules/learning/module.py without module.json: FAIL,
+  available instead of incomplete. Registration presence was not specified.
+- This report confirms the original ghost fix, not complete acceptance.
+
+Fix in this candidate:
+- Reproduced the report for Contacts and Learning when profile.json is absent.
+  With registration, missing manifest already produced incomplete.
+- Unregistered inventory previously returned available before inspecting files.
+  It now checks local module directories safely, reporting incomplete with
+  workspace_not_registered when remnants exist, without trusting their receipts.
+- Empty workspaces still show available; linked/unsafe module directories are
+  invalid. No workspace registration, file creation or code execution on listing.
+- PRODUCT.md documents this contract. Earlier strict installed-state and explicit
+  installation consent protections remain included.
 
 Executed local checks:
-- Before fix: two new legacy ghost regressions failed with installed instead of
-  incomplete; 40 inventory/CLI tests passed.
-- After fix: 194 passed in 16.44s: inventory, module CLI/lifecycle, workspace
-  CLI/isolation, Learning and Contacts skill. Ruff and git diff --check passed.
-- Offline bundle built successfully. All 28 application files and four scripts
-  match source; every bundled wheel hash matches requirements.txt.
-- Fresh disposable venv installed all wheels offline with required hashes.
-  Fifteen actual installed CLI calls outside checkout passed: two installations,
-  valid installed listing, empty/child CWD and explicit directory isolation under
-  ambient overrides, missing/restored local data and manifests, the legacy ghost
-  regression and complete .cerebro absence with no repair/creation.
+- Before fix: both new unregistered missing-manifest regressions failed; both
+  registered cases passed (2 failed, 2 passed).
+- After fix: 200 passed in 15.72s: inventory, module CLI/lifecycle, workspace
+  CLI/isolation, Learning and Contacts skill. Includes rejection of a linked
+  module directory and refusal to trust receipts after profile removal.
+- Ruff and git diff --check passed. Full suite not rerun.
+- Offline bundle build passed. All 28 application files/four scripts match source;
+  all wheel hashes match requirements.txt.
+- Fresh disposable venv installed hash-checked wheels offline. Fourteen real CLI
+  calls outside checkout passed: both modules available in empty directories,
+  incomplete with local code/no manifest/no registration via CWD and explicit -d,
+  installed after authorized installation, incomplete after removing manifest,
+  and incomplete after removing profile while retaining the manifest.
 - Actual disposable shell installation: exit 1, ancestor ownership validation at
-  /tmp. No security validation bypassed. Wheel checks do not prove shell install.
+  /tmp. Security checks were not bypassed. Wheel checks do not prove shell install.
 - Shell syntax checks passed. copy_to_vm.sh --print selects the sole new candidate.
 - Previous candidate archived without overwrite:
-  dist/history/cerebro-0.3.0-install-consent-bundle-20261118-01
+  dist/history/cerebro-0.3.0-workspace-inventory-bundle-20261118-01
 - No SSH/SCP, VM changes, merge, push or deployment. No additional agents or
-  independent review used for this focused change. Full suite not rerun.
+  independent reviewers used for this focused change.
 
 User-run transfer from development computer:
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
@@ -53,35 +61,24 @@ cerebro --version
 Expected: Cerebro 0.3.0. Use the exact candidate above; version alone is insufficient.
 
 VM acceptance using NEW private disposable workspaces only:
-1. Create empty workspace-A and workspace-B with mkdir -m 700. In A run:
-   cerebro modules list --json
-   Expected: Contacts and Learning available; no .cerebro created.
-2. In A run:
-   cerebro modules install contacts --yes
-   cerebro modules install learning --yes
-   cerebro modules list --json
-   Expected: both installed, local data directories and manifests present.
-3. From B run cerebro modules list --json: both available, zero installed,
-   no files created. From A run cerebro modules list --json --directory /path/to/B
-   and cerebro modules --directory /path/to/B list --json: identical B result.
-   Repeat in a new empty child of A: no inherited installation.
-4. In A move only the disposable .cerebro/contacts directory outside .cerebro.
-   Listing must show Contacts incomplete, never installed; no files recreated.
-   Restore that directory. Move only .cerebro/modules/contacts/module.json aside:
-   listing must show incomplete. Restore it: installed. Repeat for Learning.
-5. Move the disposable A .cerebro directory aside. Listing must show both available
-   and create no files. Restore it. Never perform this on personal workspaces.
-6. Legacy regression in disposable A only: move Contacts database from
-   .cerebro/contacts/contacts.sqlite3 to .cerebro/contacts.sqlite3 and move its data
-   directory aside. Listing must show Contacts incomplete, missing database,
-   never installed. Restore both paths before subsequent functional checks.
-7. Verify cerebro contacts list and cerebro learning status --json. Learning must
-   report schema_version=1, migrations_valid=true, integrity="ok". Confirm original
-   workspace identities and data remain intact after restoring test paths.
-8. Installation consent regression in another new empty directory:
-   cerebro modules install contacts < /dev/null
-   Expected: exit 1, confirmation_required, no writes. Repeat with learning.
+1. In an empty directory run cerebro modules list --json. Both available; no writes.
+2. Without registration, create only private .cerebro/modules/learning/ and an
+   inert module.py. Run cerebro modules list --json. Learning must be incomplete,
+   Contacts available. No profile.json or module.json may be created.
+3. From another empty directory run cerebro modules list --json --directory
+   /path/to/step-2-workspace. It must report the same incomplete Learning result.
+   Repeat step 2 for Contacts in a separate new private disposable workspace.
+4. In another empty directory run cerebro modules install learning --yes.
+   Listing: installed. Move its module.json aside: incomplete. Restore it:
+   installed. Move profile.json aside: incomplete, never installed or available.
+   Restore files before further functional checks. Repeat for Contacts.
+5. Repeat previous ghost/isolation cases: empty sibling and child must show
+   available even when another workspace has both installed. Explicit -d must
+   select only the named workspace. No listing may repair or create files.
+6. In another empty directory run cerebro modules install contacts < /dev/null
+   and repeat with learning. Expected: confirmation_required, no writes.
+7. Confirm Contacts list and Learning status --json still work in complete
+   installations; Learning reports schema_version=1 and integrity="ok".
 
-No concepts, lessons, quizzes, scoring or embeddings commands exist in this phase.
-Agents use public CLI only and never write SQLite directly. VM testing is separate
-from local checks. Merge/push/deployment require separate approval.
+Only use disposable data for moving files. Never edit SQLite directly. Actual VM
+results are separate from local checks. Merge/push/deployment need approval.
