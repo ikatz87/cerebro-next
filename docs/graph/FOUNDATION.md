@@ -1,5 +1,9 @@
 # Graph Foundation (0.4.0)
 
+Historical Foundation reference. Engine 0.4.1 now implements entity adapters,
+Contacts outbox/reconciliation and node inspection; see
+[Entity Protocol](ENTITY_PROTOCOL.md) for current behavior and upgrade details.
+
 The November 18 v0.4 proposal is implemented only through its Foundation stage.
 Graph is Core infrastructure, never a catalog module. Each registered workspace
 has one private `.cerebro/graph.sqlite3`. `workspace_id` is the existing registration

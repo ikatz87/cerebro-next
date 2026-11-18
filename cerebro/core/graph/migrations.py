@@ -50,7 +50,18 @@ class Migration:
         return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-MIGRATIONS = (Migration(1, "graph_foundation", (METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL)),)
+IDENTITY_SQL = (
+    "CREATE TRIGGER graph_node_identity BEFORE UPDATE OF node_id, owner_module, entity_type, entity_uid "
+    "ON graph_nodes WHEN NEW.node_id IS NOT OLD.node_id OR NEW.owner_module IS NOT OLD.owner_module "
+    "OR NEW.entity_type IS NOT OLD.entity_type OR NEW.entity_uid IS NOT OLD.entity_uid "
+    "BEGIN SELECT RAISE(ABORT, 'Graph node identity is immutable'); END"
+)
+RETAIN_SQL = ("CREATE TRIGGER graph_node_retained BEFORE DELETE ON graph_nodes "
+              "BEGIN SELECT RAISE(ABORT, 'Graph nodes must be retained'); END")
+MIGRATIONS = (
+    Migration(1, "graph_foundation", (METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL)),
+    Migration(2, "entity_registry", (IDENTITY_SQL, RETAIN_SQL)),
+)
 SCHEMA_VERSION = MIGRATIONS[-1].version
 
 

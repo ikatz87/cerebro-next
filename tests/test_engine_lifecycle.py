@@ -74,7 +74,7 @@ def releases(tmp_path_factory):
     original = root / "original"
     wheels = Path(os.environ.get("CEREBRO_TEST_WHEEL_SOURCE", PROJECT / ".artifacts/wheels"))
     build_bundle(original, wheels.resolve())
-    return original, _versioned_bundle(original, root / "newer", "0.4.0")
+    return original, _versioned_bundle(original, root / "newer", "0.4.2")
 
 
 @pytest.fixture
@@ -162,14 +162,14 @@ def test_fresh_repeated_upgrade_and_downgrade_preserve_two_profiles(releases, li
     assert install_cli.install(original, prefix, commands) == "already_installed"
     assert before == (manifest.stat().st_ino, manifest.read_bytes(), (commands / "cerebro").read_bytes())
     assert install_cli.install(newer, prefix, commands) == "upgraded"
-    assert invoke("--version").stdout.strip() == "Cerebro 0.4.0"
+    assert invoke("--version").stdout.strip() == "Cerebro 0.4.2"
     upgraded_manifest = manifest.read_bytes()
-    with pytest.raises(ValueError, match="Downgrade rejected: installed 0.4.0, incoming"):
+    with pytest.raises(ValueError, match="Downgrade rejected: installed 0.4.2, incoming"):
         install_cli.install(original, prefix, commands)
     assert manifest.read_bytes() == upgraded_manifest
     assert [_snapshots(root) for root in roots] == snapshots
     record = json.loads(manifest.read_text())
-    assert record["version"] == "0.4.0"
+    assert record["version"] == "0.4.2"
     assert "entries" in record
     assert all(str(root) not in manifest.read_text() for root in roots)
     for root, name in zip(roots, ("Synthetic One", "Synthetic Two"), strict=True):

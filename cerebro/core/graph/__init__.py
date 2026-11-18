@@ -1,4 +1,4 @@
-"""Workspace-local Graph infrastructure; no module adapters or retrieval yet."""
+"""Workspace-local entity registry and module-independent synchronization."""
 
 from .storage import ensure_graph, read_status
 

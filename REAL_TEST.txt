@@ -1,97 +1,182 @@
-Current local delivery: Graph Foundation 0.4.0 — 2026-11-18
+Current local delivery: Graph Entity Registry 0.4.1 — 2026-11-18
 
-Completion: IMPLEMENTED. Graph foundation checks and installed-wheel smoke checks
-passed. The broader regression retains a reproduced pre-existing failure, and
-actual disposable shell installation is blocked by sandbox ancestor ownership.
-VM acceptance and independent/Hermes review have not occurred.
+Completion: IMPLEMENTED. All 27 Graph tests, static checks, adapter reviews and
+installed-wheel smoke checks passed. Required broader checks are not all green:
+10 failures are independently reproduced on the unchanged Foundation baseline.
+Actual disposable shell installation is blocked by sandbox ancestor ownership.
+No commit was created because the task conditions committing on passing checks.
+No merge, push, transfer, publication or deployment occurred. VM acceptance has
+not occurred. This candidate is prepared for independent user-run VM testing.
 
 Current candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-0.4.0-graph-foundation-bundle-20261118-01
-Source branch: feat/graph-foundation
-Engine version: 0.4.0. Application wheel SHA-256:
-f4cccfbc8d7fe9793afec2feff750cb325ac52a31e3624fe595ff09fecce35f5
+/home/ilija/codex/projects/codex-cli/dist/cerebro-0.4.1-graph-registry-bundle-20261118-01
+Source branch: feat/graph-entity-protocol
+Source: uncommitted task working tree based on 1aa91b8 (feat/graph-foundation).
+Engine version: 0.4.1. Application wheel SHA-256:
+6aa2f3fea83e8efc9f55cd5b26d543b3c0c5cfe5a75ce2e21758d1cef8f70bf7
 
-Scope:
-- One private Graph per registered workspace, initialized by authorized module
-  installation. Identity-bound metadata, checksum migration history, module
-  registry and reserved unique node identity schema. No daemon or dependencies.
-- Read-only JSON graph status/check. Graph remains Core, outside modules list.
-- Contacts schema 7: internal stable entity_uid, backfill retaining IDs and
-  timestamps, immutable identity and verified private pre-migration backup.
-- Learning schema remains 1: Phase 1 has no domain entities for UID migration.
-- Uninstall preserves Graph and marks module unavailable; reinstall reuses it.
-- No adapters, node reconciliation, outbox, sync, relations, ranking or embeddings.
-  Full architecture/limitations: docs/graph/FOUNDATION.md.
+Implemented:
+- Graph schema 2 retains Foundation tables/column names and migration checksum;
+  adds immutable-node-identity and no-delete triggers. Identity triple stays unique.
+  Public JSON uses node_uid/module_key; storage retains node_id/owner_module.
+- Generic Entity/EntitySession/ModuleAdapter protocol supports stable external UIDs,
+  multiple types and arbitrary module keys. Graph Core imports no domain logic.
+- Contacts schema 8 adds transactional coalesced graph_outbox(entity_uid, revision)
+  and SQL INSERT/UPDATE/DELETE triggers. Version 7 upgrades preserve UIDs/data/
+  timestamps and produce a verified private contacts-before-v8-<UUID>.sqlite3.
+- Automatic post-commit Contacts sync and install/reinstall reconciliation. Graph
+  commit precedes conditional outbox acknowledgement. Failure explicitly reports
+  graph_sync_pending and that the source write committed. Full snapshots repair
+  missing/stale nodes; absent entities become unavailable without identity deletion.
+- Trash/Restore and uninstall/reinstall preserve Graph identity. Effective queries
+  fail closed for disabled/incomplete installation inventory, including interrupted
+  lifecycle changes. Read commands never migrate, initialize or drain the queue.
+- Read-only graph nodes list/get and explicit graph sync. Existing status/check
+  remain JSON diagnostics. Learning schema 1 still has no domain entities and
+  needs no invented adapter; either module works independently.
+- No Graph edges, inference, embedding, daemon or additional dependency.
+  Architecture/integration example/limits: docs/graph/ENTITY_PROTOCOL.md.
+
+Changed files (all task-related; no pre-existing working changes were present):
+cerebro/core/graph/protocol.py
+cerebro/core/graph/registry.py
+cerebro/core/graph/migrations.py
+cerebro/core/graph/storage.py
+cerebro/core/graph/cli.py
+cerebro/core/graph/__init__.py
+cerebro/core/modules.py
+cerebro/modules/graph_adapters.py
+cerebro/modules/contacts.py
+cerebro/__init__.py
+pyproject.toml
+tests/test_graph_entities.py
+tests/test_graph_foundation.py
+tests/test_source_install.py
+tests/test_packaging.py
+tests/test_engine_lifecycle.py
+docs/graph/ENTITY_PROTOCOL.md
+docs/graph/FOUNDATION.md
+README.md
+ROADMAP.md
+REAL_TEST.txt
+Version assertions and the synthetic newer-release fixture were updated for 0.4.1;
+no unrelated tests were weakened or removed.
 
 Executed local checks:
-- Graph foundation: 12 passed. Learning-first/shared Graph, repeat ensure,
-  two isolated workspaces, copied DB rejection, read-only CLI and no implicit
-  initialization, symlink/corruption/schema/ledger/WAL rejection, uninstall/reinstall,
-  Contacts v6 migration/backup/stable UID/Trash/Restore and migration rollback.
-- Broader Contacts, Learning, module/workspace lifecycle and path/registration
-  regression: 651 passed, 1 failed (47.08s). One known baseline failure remains:
-  tests/test_contacts_architecture.py::test_explicit_migration_preserves_ids_audit_relations_and_metadata
-  CLI denies a flat legacy Contacts DB when an installed receipt exists but the
-  current per-module DB is absent. This also fails on an exported unmodified HEAD
-  from fix/workspace-module-inventory. It is not claimed fixed by Graph Foundation.
-- Updated the legacy database-only lost-registration fixture to move aside its
-  newly introduced Graph, retaining the intended pre-Graph recovery scenario.
-  A Graph bound to lost/recreated registration must never be silently rebound.
-- CLI/source-install/installer metadata: 32 passed.
-- Ruff, git diff --check and shell syntax checks passed. Full suite not run.
-- Offline build passed; all 32 application files and 4 scripts match current
-  source. Every wheel SHA-256 matches requirements.txt.
-- Fresh disposable venv installed hash-checked wheels offline. Twelve real CLI
-  calls outside checkout passed: version, no-write unregistered diagnostics,
-  Learning-first installation, Graph check/status, Contacts creation/reinstall,
-  independent workspace identities, explicit directory selection and read-only
-  byte snapshots. A contact's persistent UID was checked in SQLite.
-- Actual disposable shell installation: exit 1. Diagnostic:
-  CLI installation failed: Destination ancestors must be directories owned by you
-  or root and not writable by other users (except root-owned sticky directories): /home
-  No ownership/security checks were bypassed; wheel installation is a distinct check.
-- copy_to_vm.sh --print selects the new candidate. No transfer executed.
-- Previous candidate archived without overwrite:
-  dist/history/cerebro-0.3.0-workspace-inventory-bundle-20261118-02
-- No extra agents or independent reviewers. No merge, push, publication or deployment.
+1. Final focused Graph run: 27 passed (4.67s). Fresh initialization, Foundation and
+   Contacts v7 upgrade, existing rows, stable UID, no duplicate registrations,
+   Trash/Restore, two workspaces including identical external/local IDs, optional
+   modules, uninstall/reinstall and interrupted marker state, multi-type generic
+   adapter, conditional ack, source rollback, pre-Graph failure, post-Graph/pre-ack
+   interruption, partial Graph transaction rollback, repeat sync byte idempotency,
+   missing/stale reconciliation, invalid lifecycle error reporting, CLI filters/
+   get/sync and read-only snapshots, integrity and damaged/unsafe schema rejection.
+2. Broad Graph/Contacts/Learning/module/workspace/CLI/path/registration/source-
+   install/packaging/engine lifecycle run: 705 passed, 7 failed (194.27s).
+   - Existing baseline Contacts failure:
+     tests/test_contacts_architecture.py::test_explicit_migration_preserves_ids_audit_relations_and_metadata
+     Installed receipt rejects flat legacy storage when current module DB is absent.
+     Reproduced separately from git archive of unchanged 1aa91b8: same failure.
+   - Six packaging failures reject sandbox /tmp ownership before tested behavior:
+     tests/test_packaging.py::test_offline_install_runs_outside_checkout_and_ignores_injected_imports
+     tests/test_packaging.py::test_existing_resources_are_preserved[prefix]
+     tests/test_packaging.py::test_existing_resources_are_preserved[launcher]
+     tests/test_packaging.py::test_existing_resources_are_preserved[dangling-launcher]
+     tests/test_packaging.py::test_hash_mismatch_rolls_back_new_installation_and_preserves_other_files
+     tests/test_packaging.py::test_missing_bundle_is_rejected_without_creating_prefix
+     Baseline with the same offline wheel source: 10 passed, these same 6 failed.
+3. Additional installer/install paths/uninstall/CLI uninstall/engine install safety/
+   simple install run: 136 passed, 3 failed (2.24s). All three simple-install tests
+   fail sandbox ancestor ownership (/tmp); unchanged baseline with offline wheel
+   source reproduces exactly the same three failures (1.51s):
+     tests/test_simple_install.py::test_single_command_install_with_default_destinations[python]
+     tests/test_simple_install.py::test_single_command_install_with_default_destinations[shell]
+     tests/test_simple_install.py::test_invalid_layout_does_not_create_directories
+   These disjoint broad runs total 841 passed and 10 failed. Full suite not run.
+4. Ruff, git diff --check, and bash -n on install.sh, uninstall.sh,
+   scripts/install_bundle.sh and copy_to_vm.sh passed.
+5. Offline fresh bundle built successfully. All 35 application files, 4 bundled
+   scripts and every pinned wheel SHA-256 match current source/requirements.
+6. Fresh disposable venv installed exact hash-checked wheels offline. 28 real CLI
+   calls outside checkout passed: version, no-write unregistered node inspection,
+   Learning-first independent install, Contacts install/create/update/Trash/Restore,
+   stable Graph node UID, reinstall, explicit sync recovery after direct source
+   commit, distinct workspaces, read-only byte snapshots and explicit -d selection.
+7. Actual disposable shell installation attempted separately: exit 1:
+   CLI installation failed: Destination ancestors must be directories owned by you
+   or root and not writable by other users (except root-owned sticky directories): /home
+   No production validation or filesystem permissions were altered. Modeled
+   installer tests and manual wheel installation are distinct from shell acceptance.
+8. Local read-only specialist reviews: architect, QA and Security. No HIGH/CRITICAL
+   findings. QA invalid-adapter ValueError finding fixed with regression coverage;
+   follow-up QA verified 15 entity tests plus Ruff/diff checks. Security additionally
+   injected real Graph corruption: committed contact/outbox persisted, correct
+   pending error returned, damaged Graph bytes unchanged. Source-health limitation
+   below is documented. These are internal agents, not independent Hermes review.
+9. copy_to_vm.sh --print selects the exact new candidate. No SSH/SCP executed.
+   Previous candidate archived intact without overwrite:
+   dist/history/cerebro-0.4.0-graph-foundation-bundle-20261118-01
 
-Reproducible local checks:
-.venv/bin/python -m pytest -q tests/test_graph_foundation.py
-.venv/bin/python -m pytest -q tests/test_graph_foundation.py tests/test_contacts*.py tests/test_learning*.py tests/test_module*.py tests/test_workspace*.py tests/test_registration.py tests/test_paths.py --tb=short
-.venv/bin/python -m pytest -q tests/test_cli.py tests/test_modules_cli.py tests/test_source_install.py tests/test_cli_installer_metadata.py
+Remaining limitations:
+- Graph node status is the last synchronized lifecycle plus current installation
+  availability. Read-only inventory does not prove current domain SQLite health;
+  external source corruption can leave cached active nodes until synchronization.
+  Domain reads validate owning storage; failed source snapshots raise and never
+  authorize missing-row cleanup. This is a documented medium correctness limit,
+  not a workspace isolation or authorization bypass.
+- Full reconciliation/integrity checks run per Contacts write (O(N)); listing is
+  unpaginated. Delivery tokens coalesce; they are not a domain event/audit log.
+- No coordinated multi-database restore, automatic damaged-storage repair or purge.
+- Known baseline migration failure and actual shell install require independent
+  environment/VM acceptance. No new failure observed in the selected task checks.
+- Commit intentionally deferred under the user's passing-check condition. Branch
+  retains the complete reviewable implementation. No merge/push/deploy authorization.
+
+Reproducible checks:
+.venv/bin/python -m pytest -q tests/test_graph_entities.py tests/test_graph_foundation.py
+.venv/bin/python -m pytest -q tests/test_graph_entities.py tests/test_graph_foundation.py tests/test_contacts*.py tests/test_learning*.py tests/test_module*.py tests/test_workspace*.py tests/test_registration.py tests/test_paths.py tests/test_cli.py tests/test_source_install.py tests/test_cli_installer_metadata.py tests/test_packaging.py tests/test_engine_lifecycle.py --tb=short
+.venv/bin/python -m pytest -q tests/test_installer.py tests/test_install_paths.py tests/test_uninstall.py tests/test_cli_uninstall.py tests/test_cli_uninstall_commands.py tests/test_engine_install_safety.py tests/test_simple_install.py --tb=short
 .venv/bin/python -m ruff check
 git diff --check
 bash -n install.sh uninstall.sh scripts/install_bundle.sh copy_to_vm.sh
+bash copy_to_vm.sh --print
 
 User-run transfer from development computer:
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
 bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
 Existing VM destination must remain protected; transfer refuses overwrite.
 In the received candidate run bash install.sh, then cerebro --version.
-Expected: Cerebro 0.4.0. The exact artifact and hash above identify this candidate.
+Expected: Cerebro 0.4.1. Check the exact wheel hash above.
 
-VM acceptance with NEW private disposable workspaces and the user's local model:
-1. In empty workspace A: cerebro graph status must fail without creating .cerebro.
-2. cerebro modules install learning --yes
-   cerebro learning status --json
-   cerebro graph status
-   cerebro graph check
-   Expect schema 1 Graph, Learning registry entry, zero nodes and foundation warning.
-3. cerebro modules install contacts --yes
+VM acceptance (NEW private disposable workspaces, user's local model):
+1. In empty workspace A, cerebro graph nodes list must fail without creating
+   .cerebro. Install Learning: cerebro modules install learning --yes.
+   cerebro learning status --json; cerebro graph check; cerebro graph sync.
+   Expect Learning schema 1, Graph schema 2, zero nodes, no Contacts dependency.
+2. cerebro modules install contacts --yes
    cerebro contacts create --name "Graph VM test"
-   cerebro graph check
-   Expect the same Graph database_id/workspace_id and both registry entries.
-4. Repeat both installs; Graph identity and contact IDs/data must remain unchanged.
-5. Create empty workspace B and install Learning there with --yes. Its Graph IDs
-   must differ and its registry must contain only Learning. No fallback into A.
-6. In A: cerebro modules uninstall learning (confirm its displayed plan), then
-   cerebro graph status. Learning unavailable, Graph DB retained. Reinstall and
-   check the same Graph identity with Learning installed again.
-7. Run existing Contacts CRUD/groups/export/import and Learning status regressions.
-   No Graph relation commands should be advertised as implemented.
-8. Test schema 6 migration ONLY on a disposable synthetic pre-Graph fixture;
-   preserve real VM profiles. Verify numeric IDs, timestamps, stable UIDs and the
-   private contacts-before-v7-<UUID>.sqlite3 integrity. No coordinated backup/restore
-   or crash/outbox acceptance is claimed until the later implementation stages.
+   cerebro graph nodes list --module contacts --entity-type contact
+   Save node_uid/entity_uid; Contacts JSON remains backward compatible.
+3. cerebro contacts update 1 --name "Graph VM renamed"
+   cerebro graph nodes get <saved-node_uid>
+   Expect same identities. cerebro contacts delete 1 (confirm displayed preview),
+   then default graph nodes list must exclude it. --status soft_deleted must show
+   its retained identity. cerebro contacts restore 1 must reactivate the same node.
+4. cerebro graph sync; repeat sync and both module installs. Inspect graph check
+   and --status all: no duplicate nodes or identity changes.
+5. Uninstall Contacts with the existing displayed-plan confirmation flow. Graph
+   node remains unavailable; reinstall Contacts and expect its same node UID,
+   source data, Trash and local relations. Repeat with a trashed contact.
+6. Create workspace B; install only Contacts and create its numeric contact ID 1.
+   Its workspace/node identities must differ; graph -d <A> nodes list selects A.
+7. Existing Contacts CRUD/groups/relations/import/export and Learning status must
+   retain behavior. No Graph relationship commands should appear.
+8. Upgrade synthetic disposable Foundation/Contacts v7 fixture only; verify Graph
+   schema 2, Contacts schema 8, unchanged source UID/IDs/timestamps and private
+   contacts-before-v8-<UUID>.sqlite3 integrity. Do not modify real VM profiles.
+9. For recovery acceptance on a disposable DB, make one source SQLite transaction
+   without a CLI post-write hook (e.g. INSERT contact), confirm graph_outbox remains
+   queued, run cerebro graph sync, then verify exactly one node and empty outbox.
+   Do not delete/corrupt personal databases to test recovery.
 
-Prior user VM reports concerned 0.3.0 workspace inventory behavior, not this delivery.
+No VM/Hermes acceptance result for this 0.4.1 delivery has been reported.

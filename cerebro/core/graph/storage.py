@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import sqlite3
 from uuid import UUID, uuid4
 
@@ -10,7 +11,8 @@ from cerebro.core.profiles import (
     ProfileError, _check_file, _read_registration, _workspace_directory, resolve_workspace,
 )
 from .migrations import (
-    LEDGER_SQL, METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL, SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
+    IDENTITY_SQL, RETAIN_SQL, LEDGER_SQL, METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL,
+    SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
 )
 
 
@@ -18,6 +20,7 @@ FILENAME = "graph.sqlite3"
 # Retain each shipped definition so older schemas can be validated before upgrade.
 SCHEMAS = {1: {"graph_meta": METADATA_SQL, "schema_migrations": LEDGER_SQL,
                "graph_modules": REGISTRY_SQL, "graph_nodes": NODES_SQL, "graph_nodes_status": NODE_INDEX_SQL}}
+SCHEMAS[2] = {**SCHEMAS[1], "graph_node_identity": IDENTITY_SQL, "graph_node_retained": RETAIN_SQL}
 
 
 def _sidecars(directory_fd):
@@ -133,9 +136,8 @@ def _backup(connection, directory_fd, version):
 
 
 def ensure_graph(root: Path, module_name: str, module_schema_version: int):
-    from cerebro.core.modules import MODULE_SOURCES
-
-    if module_name not in MODULE_SOURCES or type(module_schema_version) is not int or module_schema_version < 1:
+    if (not isinstance(module_name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", module_name)
+            or type(module_schema_version) is not int or module_schema_version < 1):
         raise ProfileError("Invalid Graph module registration.", "invalid_graph_module")
     with database(root, install=True) as (connection, canonical, registration, created, directory_fd):
         if not created:
@@ -192,8 +194,21 @@ def mark_unavailable(root: Path, module_name: str):
             _validate_schema(connection)
             _metadata(connection, canonical, registration)
             with connection:
+                connection.execute("UPDATE graph_nodes SET status='unavailable', updated_at=? "
+                                   "WHERE owner_module=? AND status!='unavailable'", (utc_now(), module_name))
                 connection.execute("UPDATE graph_modules SET status='unavailable', updated_at=? "
                                    "WHERE module_name=? AND status!='unavailable'", (utc_now(), module_name))
     except ProfileError as exc:
         if exc.code != "graph_not_initialized":
             raise
+
+
+def upgrade_graph(root: Path):
+    """Explicit recovery upgrades existing Graph without activating any module."""
+    with database(root, install=True, create=False) as (db, canonical, registration, _, directory_fd):
+        validate_history(db)
+        _validate_schema(db)
+        _metadata(db, canonical, registration)
+        migrate(db, validate=lambda connection: (_validate_schema(connection),
+                                                 _metadata(connection, canonical, registration)),
+                backup=lambda version: _backup(db, directory_fd, version))

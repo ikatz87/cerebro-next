@@ -159,7 +159,7 @@ def test_contacts_v6_backfill_backup_and_stable_identity(root):
 
 
 def test_graph_migration_rolls_back_and_rejects_future_history():
-    from cerebro.core.graph.migrations import migrate, validate_history
+    from cerebro.core.graph.migrations import SCHEMA_VERSION, migrate, validate_history
 
     db = sqlite3.connect(":memory:")
     def fail(_):
@@ -169,8 +169,8 @@ def test_graph_migration_rolls_back_and_rejects_future_history():
     assert validate_history(db) == 0
     assert db.execute("SELECT count(*) FROM sqlite_schema").fetchone()[0] == 0
     migrate(db)
-    assert migrate(db) == 1
-    assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 1
+    assert migrate(db) == SCHEMA_VERSION
+    assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == SCHEMA_VERSION
     db.execute("PRAGMA user_version=99")
     with pytest.raises(ProfileError, match="newer unsupported"):
         migrate(db)

@@ -1,0 +1,102 @@
+"""Idempotent workspace node registry and synchronous outbox reconciliation."""
+
+from pathlib import Path
+from uuid import uuid4
+
+from cerebro.core.profiles import ProfileError, _workspace_directory
+from .migrations import SCHEMA_VERSION, check_integrity, utc_now, validate_history
+from .protocol import ModuleAdapter, validate_entities
+from .storage import database, ensure_graph, _metadata, _validate_schema
+
+
+COLUMNS = ("node_id AS node_uid, owner_module AS module_key, entity_type, entity_uid, "
+           "status, created_at, updated_at, deleted_at")
+
+
+def validate(db, canonical, registration):
+    if validate_history(db) != SCHEMA_VERSION:
+        raise ProfileError("Graph needs an upgrade; run cerebro graph sync.", "graph_upgrade_required")
+    _validate_schema(db)
+    _metadata(db, canonical, registration)
+    check_integrity(db)
+
+
+def _serialize(row, available_modules):
+    result = dict(row)
+    if available_modules is not None and result["module_key"] not in available_modules:
+        result["status"] = "unavailable"
+    return result
+
+
+def list_entities(root: Path, *, module_key=None, entity_type=None, status="active", available_modules=None):
+    if status not in (None, "active", "soft_deleted", "unavailable"):
+        raise ProfileError("Unknown Graph node status.", "invalid_graph_status")
+    with database(root) as (db, canonical, registration, *_):
+        db.execute("BEGIN")
+        validate(db, canonical, registration)
+        if available_modules is None:
+            from cerebro.core.modules import available_module_keys
+            available_modules = available_module_keys(canonical)
+        rows = db.execute(f"SELECT {COLUMNS} FROM graph_nodes ORDER BY owner_module, entity_type, entity_uid")
+        result = [_serialize(row, available_modules) for row in rows]
+        return [row for row in result if (module_key is None or row["module_key"] == module_key)
+                and (entity_type is None or row["entity_type"] == entity_type)
+                and (status is None or row["status"] == status)]
+
+
+def resolve_entity(root: Path, module_key: str, entity_type: str, entity_uid: str, *, available_modules=None):
+    return next((row for row in list_entities(root, module_key=module_key, entity_type=entity_type,
+                                             status=None, available_modules=available_modules)
+                 if row["entity_uid"] == entity_uid), None)
+
+
+def get_node(root: Path, node_uid: str, *, available_modules=None):
+    row = next((row for row in list_entities(root, status=None, available_modules=available_modules)
+                if row["node_uid"] == node_uid), None)
+    if row is None:
+        raise ProfileError("Graph node was not found.", "graph_node_not_found")
+    return row
+
+
+def synchronize(root: Path, adapter: ModuleAdapter) -> dict:
+    """Commit Graph first, then acknowledge; retries reuse the stable identity.
+
+    No cross-database atomicity is assumed. Workspace locking serializes CLI
+    writers; adapter sessions also protect the module snapshot and ack locally.
+    """
+    with _workspace_directory(root) as (canonical, _):
+        ensure_graph(canonical, adapter.module_key, adapter.schema_version)
+        with adapter.session(canonical) as session:
+            try:
+                entities = list(validate_entities(adapter, session.entities()))
+            except ValueError as exc:
+                raise ProfileError(str(exc), "invalid_graph_entity") from exc
+            revisions = dict(session.pending())
+            with database(canonical, install=True, create=False) as (db, canonical, registration, *_):
+                validate(db, canonical, registration)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    identities = set()
+                    for entity in entities:
+                        identities.add((entity.entity_type, entity.entity_uid))
+                        state = "active" if entity.deleted_at is None else "soft_deleted"
+                        db.execute(
+                            "INSERT INTO graph_nodes(node_id, owner_module, entity_type, entity_uid, status, "
+                            "created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                            "ON CONFLICT(owner_module, entity_type, entity_uid) DO UPDATE SET "
+                            "status=excluded.status, updated_at=excluded.updated_at, deleted_at=excluded.deleted_at "
+                            "WHERE status IS NOT excluded.status OR updated_at IS NOT excluded.updated_at "
+                            "OR deleted_at IS NOT excluded.deleted_at",
+                            (uuid4().hex, adapter.module_key, entity.entity_type, entity.entity_uid, state,
+                             entity.created_at, entity.updated_at, entity.deleted_at),
+                        )
+                    # Only a complete, validated snapshot authorizes missing-row detection.
+                    for row in db.execute("SELECT node_id, entity_type, entity_uid, status FROM graph_nodes "
+                                          "WHERE owner_module=?", (adapter.module_key,)).fetchall():
+                        if (row["entity_type"] in adapter.entity_types
+                                and (row["entity_type"], row["entity_uid"]) not in identities
+                                and row["status"] != "unavailable"):
+                            db.execute("UPDATE graph_nodes SET status='unavailable', updated_at=? WHERE node_id=?",
+                                       (utc_now(), row["node_id"]))
+            session.acknowledge(revisions)
+            return {"module_key": adapter.module_key, "entities": len(entities), "acknowledged": len(revisions)}

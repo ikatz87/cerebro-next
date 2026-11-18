@@ -1,9 +1,10 @@
 # Cerebro
 
-Graph Foundation (0.4.0): `cerebro graph status` and `cerebro graph check` provide
-read-only JSON diagnostics. Install/reinstall a module to initialize the single
-workspace Graph. Entity adapters, sync and relationships are deferred; see
-[Graph Foundation](docs/graph/FOUNDATION.md).
+Graph Registry (0.4.1): `cerebro graph status/check` provide read-only JSON
+diagnostics; `graph nodes list/get` inspect registered entities and `graph sync`
+recovers synchronization. Contacts uses stable identities and a durable outbox.
+Install/reinstall a module to initialize the workspace Graph. Learning has no
+domain entities yet. See [Entity Protocol](docs/graph/ENTITY_PROTOCOL.md).
 
 
 Local Linux CLI for agent access to profile-local module databases. Contacts is

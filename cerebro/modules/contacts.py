@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from cerebro.core.profiles import ProfileError, contacts_database
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 LEGACY_SCHEMA = {
     "profile": "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
@@ -104,7 +104,7 @@ SCHEMA_V6 = {
 }
 
 
-SCHEMA = {
+SCHEMA_V7 = {
     **SCHEMA_V6,
     "contacts": SCHEMA_V6["contacts"].replace("UNIQUE (name, surname, phone))", "entity_uid TEXT, UNIQUE (name, surname, phone))"),
     "contacts_entity_uid": "CREATE UNIQUE INDEX contacts_entity_uid ON contacts(entity_uid)",
@@ -117,10 +117,25 @@ SCHEMA = {
 }
 
 
-def _backup_before_uid(connection):
-    """Čuva proverljiv SQLite snapshot pre dodavanja trajnih identiteta."""
+# Coalesced durable delivery: the authoritative row supplies the current state.
+OUTBOX_SQL = (
+    "CREATE TABLE graph_outbox (entity_uid TEXT PRIMARY KEY NOT NULL, revision TEXT NOT NULL)"
+)
+SCHEMA = {**SCHEMA_V7, "graph_outbox": OUTBOX_SQL}
+for _operation, _reference in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")):
+    _name = f"contacts_graph_{_operation.lower()}"
+    SCHEMA[_name] = (
+        f"CREATE TRIGGER {_name} AFTER {_operation} ON contacts "
+        f"WHEN {_reference}.entity_uid IS NOT NULL BEGIN "
+        f"INSERT INTO graph_outbox VALUES ({_reference}.entity_uid, lower(hex(randomblob(16)))) "
+        "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision; END"
+    )
+
+
+def _backup_before_migration(connection, target_version=7):
+    """Čuva proverljiv SQLite snapshot pre nadogradnje šeme."""
     source = Path(connection.execute("PRAGMA database_list").fetchone()[2])
-    destination = source.parent / f"contacts-before-v7-{uuid4()}.sqlite3"
+    destination = source.parent / f"contacts-before-v{target_version}-{uuid4()}.sqlite3"
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         target = sqlite3.connect(destination)
@@ -185,10 +200,10 @@ def _legacy_tags(value):
 def _profile(connection, root):
     """Atomski migrira samo poznate stare šeme i čuva sve zapise."""
     version = connection.execute("SELECT schema_version FROM profile").fetchone()
-    previous = {1: LEGACY_SCHEMA, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6}
+    previous = {1: LEGACY_SCHEMA, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7}
     if version and version[0] in previous:
         _validate_profile(connection, root, previous[version[0]], version[0])
-        _backup_before_uid(connection)
+        _backup_before_migration(connection, 8 if version[0] == 7 else 7)
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         definition = connection.execute(
@@ -242,6 +257,13 @@ def _profile(connection, root):
             connection.execute(SCHEMA["contacts_updated_at"])
             for key in ("contacts_entity_uid", "contacts_uid_created", "contacts_uid_immutable"):
                 connection.execute(SCHEMA[key])
+            connection.execute("UPDATE profile SET schema_version = ?", (7,))
+        version = connection.execute("SELECT schema_version FROM profile").fetchone()
+        if version and version[0] == 7:
+            _validate_profile(connection, root, SCHEMA_V7, 7)
+            for key in ("graph_outbox", "contacts_graph_insert", "contacts_graph_update", "contacts_graph_delete"):
+                connection.execute(SCHEMA[key])
+            connection.execute("INSERT INTO graph_outbox SELECT entity_uid, lower(hex(randomblob(16))) FROM contacts")
             connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
         profile = _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
         if connection.execute("SELECT 1 FROM contacts WHERE entity_uid IS NULL OR length(entity_uid) != 32 "
@@ -464,7 +486,18 @@ def _database(root):
     ensure_module_enabled(root, "contacts")
     with contacts_database(root) as (connection, canonical, _):
         _profile(connection, canonical)
+        before = connection.total_changes
         yield connection
+        if connection.total_changes != before:
+            from cerebro.modules.graph_adapters import sync_contacts
+
+            try:
+                sync_contacts(canonical)
+            except (ProfileError, OSError) as exc:
+                raise ProfileError(
+                    "Contacts write committed; Graph synchronization is pending. Run cerebro graph sync. " + str(exc),
+                    "graph_sync_pending",
+                ) from exc
 
 
 def _row(connection, contact_id, *, include_deleted=False):

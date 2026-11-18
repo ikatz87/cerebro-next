@@ -392,6 +392,10 @@ def install_module(root, name):
                 receipt["state"] = "installed"
                 _replace_file(module_fd, "module.json", _json(receipt))
                 os.unlink(f"{name}.disabled", dir_fd=modules_fd)
+                if name == "contacts":
+                    from cerebro.core.graph.registry import synchronize
+                    from cerebro.modules.graph_adapters import ContactsAdapter
+                    synchronize(canonical, ContactsAdapter())
                 return {**result, "status": "already_installed" if previous else "installed",
                         "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
                         "associated_skill": str(canonical / f".cerebro/{name}/skills/skill.md"),
@@ -591,3 +595,9 @@ def list_modules(root):
                 result = {**module_info(name), **result}
             entries.append(result)
         return entries
+
+
+def available_module_keys(root):
+    """Fail closed when lifecycle receipts or activation markers are incomplete."""
+    return {entry["name"] for entry in list_modules(root)
+            if entry["status"] == "installed" or (entry.get("legacy_database") and not entry.get("disabled"))}
