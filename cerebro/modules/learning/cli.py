@@ -105,7 +105,10 @@ def update(concept_id: str, name: str | None = None, description: str | None = N
 
 
 @concepts_app.command("delete", cls=JsonCommand)
-def delete(concept_id: str):
+def delete(
+    concept_id: str,
+    yes: Annotated[bool, typer.Option("--yes", help="Explicitly confirm moving this concept to Trash.")] = False,
+):
     """Move a concept to recoverable Trash after confirmation."""
     def operation(root):
         from cerebro.core.main_router import confirm_operation
@@ -113,9 +116,11 @@ def delete(concept_id: str):
         current = concepts.show_concept(root, concept_id)
         if current["deleted_at"] is not None:
             return current
-        if not confirm_operation("Move this concept to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-                                 require_input=True, nonblocking=True,
-                                 concept={field: current[field] for field in ("id", "name", "namespace")}):
+        if not yes and not confirm_operation(
+            "Move this concept to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
+            require_input=True, nonblocking=True,
+            concept={field: current[field] for field in ("id", "name", "namespace")},
+        ):
             return None
         return concepts.change_concept(root, concept_id, operation="delete", expected_version=current["version"])
 

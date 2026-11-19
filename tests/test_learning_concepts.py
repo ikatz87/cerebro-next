@@ -1,7 +1,10 @@
 """Learning concept lifecycle and Graph delivery in disposable workspaces."""
 
 import json
+from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from uuid import UUID
 
 import pytest
@@ -61,6 +64,11 @@ def pending(root):
         return ConceptSession(db).pending()
 
 
+def database_bytes(root):
+    storage = root / ".cerebro"
+    return tuple((storage / name).read_bytes() for name in ("learning/learning.sqlite3", "graph.sqlite3"))
+
+
 def test_crud_relationship_lifecycle_and_reinstall(root):
     original = create(root, "MQTT", "--description", "A protocol")
     other = create(root, "TCP/IP")
@@ -76,8 +84,10 @@ def test_crud_relationship_lifecycle_and_reinstall(root):
     assert edited["version"] == 2 and edited["namespace"] == "iot"
     assert graph.resolve(reference(concept_id))["node_uid"] == first["node_uid"]
     assert success(command(root, "update", concept_id))["data"] == edited
+    before = database_bytes(root)
     error(command(root, "delete", concept_id), "confirmation_required")
     assert success(command(root, "delete", concept_id, input="n\n"))["status"] == "cancelled"
+    assert database_bytes(root) == before
     deleted = success(command(root, "delete", concept_id, input="yes\n"))["data"]
     assert deleted["deleted_at"] is not None and deleted["version"] == 3
     assert graph.resolve(reference(concept_id))["status"] == "soft_deleted"
@@ -99,8 +109,49 @@ def test_crud_relationship_lifecycle_and_reinstall(root):
     assert graph.relations(node=reference(concept_id))[0]["relationship_uid"] == edge["relationship_uid"]
 
 
+def test_headless_delete_and_restore_repeat_without_extra_writes(root, tmp_path):
+    original = create(root)
+    concept_id = original["id"]
+    graph = Graph(root)
+    node = graph.resolve(reference(concept_id))
+    result = subprocess.run(
+        [sys.executable, "-m", "cerebro", "learning", "-d", str(root), "concepts", "delete", concept_id, "--yes"],
+        cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0 and result.stderr == "", (result.stdout, result.stderr)
+    deleted = json.loads(result.stdout)
+    assert deleted["status"] == "success" and deleted["operation"] == "delete"
+    assert deleted["data"]["deleted_at"] is not None and deleted["data"]["version"] == original["version"] + 1
+    tombstone = graph.resolve(reference(concept_id))
+    assert tombstone["status"] == "soft_deleted" and tombstone["node_uid"] == node["node_uid"]
+    before = database_bytes(root)
+    assert success(command(root, "delete", concept_id, "--yes")) == deleted
+    assert success(command(root, "delete", concept_id)) == deleted
+    assert database_bytes(root) == before
+
+    other = tmp_path / "isolated"
+    other.mkdir(mode=0o700)
+    install(other)
+    other_before = database_bytes(other)
+    error(command(other, "delete", concept_id, "--yes"), "concept_not_found")
+    error(command(other, "restore", concept_id), "concept_not_found")
+    error(command(root, "delete", "../not-a-uuid", "--yes"), "invalid_concept_id")
+    assert database_bytes(other) == other_before and database_bytes(root) == before
+
+    restored = success(command(root, "restore", concept_id))["data"]
+    assert restored["deleted_at"] is None and restored["version"] == deleted["data"]["version"] + 1
+    assert all(restored[field] == original[field] for field in ("id", "entity_uid", "name", "created_at"))
+    assert graph.resolve(reference(concept_id))["node_uid"] == node["node_uid"]
+    before = database_bytes(root)
+    error(command(root, "restore", concept_id), "already_active")
+    assert database_bytes(root) == before
+
+
 def test_normalized_active_uniqueness_restore_conflict_and_pagination(root, tmp_path):
     old = create(root, "  Straße   Café ")
+    graph = Graph(root)
+    original_node = graph.resolve(reference(old["id"]))
     equivalent = "STRASSE Cafe\u0301"
     conflict = error(command(root, "create", equivalent), "name_conflict")
     assert conflict["conflicting_id"] == old["id"]
@@ -109,11 +160,15 @@ def test_normalized_active_uniqueness_restore_conflict_and_pagination(root, tmp_
     success(command(root, "delete", old["id"], input="Y\n"))
     new = create(root, equivalent)
     assert new["entity_uid"] != old["entity_uid"]
+    before = database_bytes(root)
     conflict = error(command(root, "restore", old["id"]), "name_conflict")
     assert conflict["conflicting_id"] == new["id"] and not pending(root)
+    assert database_bytes(root) == before
     assert success(command(root, "show", old["id"]))["data"]["deleted_at"] is not None
     restored = success(command(root, "restore", old["id"], "--name", "Original text"))["data"]
     assert restored["id"] == old["id"] and restored["deleted_at"] is None
+    assert restored["name"] == "Original text" and restored["entity_uid"] == old["entity_uid"]
+    assert graph.resolve(reference(old["id"]))["node_uid"] == original_node["node_uid"]
     page = success(command(root, "list", "--limit", "1"))["data"]
     assert [item["id"] for item in page["items"]] == [old["id"]] and page["next_offset"] == 1
     remainder = success(command(root, "list", "--offset", "1"))["data"]

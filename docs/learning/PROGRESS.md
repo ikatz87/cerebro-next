@@ -1,5 +1,27 @@
 # Learning progress
 
+## 2026-11-19 — Phase 2A.1 QA closure
+
+**Status: IMPLEMENTED.** The owner reported independent Hermes results of
+8 PASS, 0 FAIL and 1 BLOCKED on `2f2dbed`. The headless case awaits Hermes retest
+on the closure candidate.
+
+- **BUG-001:** Human-readable output is the default for `modules list`.
+  `modules list --json` already returns a `modules` array. Verified through the
+  installed CLI and classified as tester guidance.
+- **BUG-002:** Contacts keeps its `contacts` array and Learning keeps
+  `data.items`. Both are existing command-specific contracts. The compatibility
+  decision and actual response shapes are documented in
+  [Learning architecture](ARCHITECTURE.md#command-specific-json-contracts).
+- **BUG-003:** `concepts delete ID --yes` explicitly authorizes the existing
+  soft-delete workflow without stdin. Interactive confirmation is still available.
+  Restore retains the concept and Graph identities. It requires a free name,
+  either the original name or one supplied through `restore ID --name NAME`.
+- 210 focused regressions and 12 installed CLI checks passed. The separate
+  Contacts legacy migration failure was reproduced on `2f2dbed`. The shell
+  installer declined the sandbox's `/home` ownership. See the
+  [current acceptance plan](../../REAL_TEST.txt) for the Hermes retest.
+
 ## 2026-11-19 — Phase 2A.1 Concept Foundation
 
 **Status: IMPLEMENTED.** Ready for independent QA. See the current

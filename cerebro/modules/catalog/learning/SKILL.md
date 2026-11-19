@@ -16,8 +16,8 @@ It works offline without an AI model or server.
 - `cerebro learning concepts create NAME [--description TEXT] [--namespace KEY]`.
 - `cerebro learning concepts list [--namespace KEY] [--limit N] [--offset N] [--include-deleted]`.
 - `cerebro learning concepts show ID`, `update ID` with `--name`, `--description`
-  or `--namespace`, `delete ID` with explicit confirmation, and `restore ID`
-  with optional `--name` to resolve an active-name conflict.
+  or `--namespace`, `delete ID` with interactive confirmation or `--yes`, and
+  `restore ID` with optional `--name` to resolve an active-name conflict.
 - `cerebro learning skill`: read these editable instructions.
 - `cerebro modules uninstall learning`: existing confirmed removal flow; preserves
   Learning data and this Markdown file.
@@ -40,7 +40,12 @@ Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
 or an unsupported future version as a successful initialization. Status validates;
 it never installs, resets, repairs or upgrades a database.
 
-Concept commands return JSON. Use `learning:concept:<id>` as the Graph reference.
+Concept commands return `status`, `operation` and `data` on success. Concept lists
+put entries in `data.items`. For a headless soft delete, use
+`cerebro learning concepts delete ID --yes`. Restore retains the concept and
+Graph identities. A conflicting active name returns `name_conflict` with the
+`conflicting_id`; use `restore ID --name NAME` with a free name.
+Use `learning:concept:<id>` as the Graph reference.
 If a write reports `graph_sync_pending` and `committed: true`, retain the returned
 ID and run `cerebro graph -d PATH sync` for that workspace before using the reference.
 

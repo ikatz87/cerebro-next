@@ -112,8 +112,8 @@ The successful `status --json` contract is:
   "database_id": "7ec3f342-6136-417e-9ae4-cfe33f37d95b",
   "profile_id": "a7ddf795-1405-442d-8174-03e982745e6a",
   "database": "/path/to/workspace/.cerebro/learning/learning.sqlite3",
-  "schema_version": 1,
-  "supported_schema_version": 1,
+  "schema_version": 2,
+  "supported_schema_version": 2,
   "migrations_valid": true,
   "integrity": "ok"
 }
@@ -122,6 +122,29 @@ The successful `status --json` contract is:
 UUIDs and the database path above are illustrative. Failed checks produce an error
 envelope and exit 1 rather than a misleading successful status with valid flags.
 The installed skill and tests carry this same public contract.
+
+### Command-specific JSON contracts
+
+`cerebro modules list` displays a human-readable inventory. Automation uses
+`cerebro modules list --json`, which returns `{"status":"success","modules":[...]}`.
+`cerebro contacts list` returns `{"status":"success","contacts":[...]}`.
+Learning concept commands return `status`, `operation` and `data` on success.
+For `concepts list`, `data` contains `items`, `limit`, `offset` and `next_offset`.
+Other concept commands return a concept record in `data`. `learning status --json`
+continues to use the flat status fields above. Consumers should select an output
+schema by command. These command-specific shapes are retained for compatibility.
+
+`cerebro learning concepts delete ID` prompts for `y` or `yes` on stderr.
+For headless execution use `cerebro learning concepts delete ID --yes`.
+Both paths move the existing record to recoverable Trash and synchronize its
+Graph lifecycle. A declined prompt returns `status: "cancelled"` on stdout with
+exit 0. Missing confirmation returns `confirmation_required` with exit 1.
+Repeating a successful delete returns the retained record. `restore ID` reuses
+the local ID, `entity_uid` and Graph node UID. A conflicting active name yields
+`name_conflict` with `conflicting_id`. `restore ID --name NAME` supplies a free
+name for that same record. Restoring an already active record returns
+`already_active`. A post-commit Graph delivery failure returns
+`graph_sync_pending` with `committed: true` and the concept `id`.
 
 `learning skill` reads the current UTF-8 Markdown on every call. Users can edit
 `.cerebro/learning/skills/skill.md`; reinstalling must not replace customization.
