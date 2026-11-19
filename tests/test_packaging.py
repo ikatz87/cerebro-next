@@ -48,6 +48,10 @@ def test_bundle_matches_current_source_and_contains_agent_features(bundle):
         assert 'name="groups"' in router
         assert '@contacts_app.command("remove-relation"' in router
         assert '"--relation"' in router and '"--relation-type"' in router
+    for name in ("example_inventory.py", "run_vm_example.py"):
+        assert (bundle / "protocol-example" / name).read_bytes() == (
+            PROJECT / "tests/protocol_v1" / name
+        ).read_bytes()
     requirements = (bundle / "requirements.txt").read_text()
     for wheel in (bundle / "wheels").glob("*.whl"):
         assert hashlib.sha256(wheel.read_bytes()).hexdigest() in requirements

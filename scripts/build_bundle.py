@@ -80,6 +80,17 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
             shutil.copyfile(SOURCE / "uninstall.sh", staging / "uninstall.sh")
         shutil.copyfile(SOURCE / "scripts/pull_bundle.py", staging / "pull_bundle.py")
         copy_testing_materials(staging)
+        reference = SOURCE / "tests/protocol_v1"
+        example = reference / "example_inventory.py"
+        # Historical source trees may predate the protocol fixture.
+        if example.exists() or example.is_symlink():
+            destination = staging / "protocol-example"
+            destination.mkdir()
+            for name in ("example_inventory.py", "run_vm_example.py"):
+                path = reference / name
+                if not path.is_file() or path.is_symlink():
+                    raise ValueError(f"Invalid protocol example file: {path}")
+                shutil.copyfile(path, destination / name)
         (staging / "install.sh").chmod(0o755)
         # Publishing happens only after every dependency and wheel is available.
         os.rename(staging, output)

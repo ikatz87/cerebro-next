@@ -9,7 +9,9 @@ The complete runnable reference is
 [`tests/protocol_v1/example_inventory.py`](../../tests/protocol_v1/example_inventory.py).
 Its catalog is explicitly registered by tests; it is not a production module and
 does not appear in normal discovery. The examples below are source-checkout
-examples, not a promise that tests are packaged in an installed application wheel.
+examples. VM acceptance bundles carry a standalone runner and the same fixture
+in `protocol-example/`; see the bundle's `TESTER_README.md`. The application wheel
+does not install the fixture.
 
 ## 1. Structure and ownership
 

@@ -22,6 +22,19 @@ machine paths in reports are provenance, not paths to inspect on the VM.
 5. `WORKFLOW.md`: verification/reporting rules and the distinction between
    modeled installation, installed-wheel checks and actual VM acceptance.
 
+## Run the bundled example module
+
+After installing the wheel, run the test with the Python in the engine prefix:
+
+```sh
+/path/to/engine-prefix/bin/python -I /path/to/bundle/protocol-example/run_vm_example.py
+```
+
+The script uses private temporary data and registers `example_inventory` inside
+the test process. It prints PASS after verifying the shared installer, opaque
+IDs, relationships, soft delete/restore and backed-up repair. It needs no source
+checkout or pytest. Normal `cerebro modules list` excludes this fixture.
+
 ## Testing and reporting
 
 - Follow the current `REAL_TEST.txt`, verify `cerebro --version` and the application
