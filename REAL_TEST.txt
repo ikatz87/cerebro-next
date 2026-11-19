@@ -2,12 +2,23 @@ Current local delivery: Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
 Protocol status: RELEASE CANDIDATE — NOT YET FROZEN
 Delivery status: IMPLEMENTED. Independent VM/Hermes acceptance is pending.
 
-Candidate: dist/cerebro-0.4.5-graph-protocol-v1-bundle-20261119-02
+Candidate: dist/cerebro-0.4.5-repository-cleanup-bundle-20261119-01
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-SHA-256: 3c7a8792fe68ac4fdde715d4d58be98d2a4ec240477ae7406a49b3d106dd602e
-Branch: feat/graph-protocol-v1
-Baseline: b05dbcfb753b21cf59db3269e791a1f5c645aca1
+SHA-256: 4b04b286ba79ff1385a5882d020020339ce7373b771007f219fd45ef85b7f9db
+Branch: chore/repository-cleanup
+Baseline: 23186342bfbd585ef482ff43b80c9bc6bb1019ab
 The final commit accompanies delivery.
+
+Repository cleanup verification:
+- This candidate delivers the reorganized documentation with Engine 0.4.5.
+- Focused packaging, source install, transfer and protocol tests: 71 passed.
+  The same six installer tests failed on both the baseline and the cleanup
+  because sandbox-mapped ownership of /tmp was rejected.
+- The exact candidate wheel installed offline in a disposable venv. Imports,
+  version, Graph and Learning help, module inventory and the bundled example
+  passed outside the checkout. The shell installer resolved its help entry point
+  and refused the disposable destination because of /tmp ownership.
+- VM transfer, installation and acceptance are pending.
 
 Implementation:
 - Explicit trusted module registration and version negotiation through
@@ -23,7 +34,7 @@ Implementation:
 - Public contract: docs/graph/PROTOCOL_V1.md. Working example and packaging workflow:
   docs/modules/MODULE_AUTHORING.md.
 
-Local evidence:
+Prior Engine 0.4.5 verification:
 - Candidate 02 adds the standalone example and runner. The bundled runner passed
   outside the checkout using the exact candidate wheel installed offline.
   Focused packaging, transfer and protocol verification: 59 passed.
@@ -73,9 +84,10 @@ User-run VM acceptance:
 1. On the development computer run `bash copy_to_vm.sh --print`. Confirm the 0.4.5
    candidate above. When ready run `./copy_to_vm.sh`. An existing VM destination
    is refused. Preserve previous bundles, installations and data.
-2. On the VM start with TESTER_README.md and PROTOCOL_V1.md. Verify the exact wheel
-   SHA-256 above. Read `bash /path/to/bundle/install.sh --help` and install into new
-   private destinations. Expected engine version is `cerebro --version` 0.4.5.
+2. On the VM start with TESTER_README.md and docs/graph/PROTOCOL_V1.md. Verify the
+   exact wheel SHA-256 above. Read `bash /path/to/bundle/install.sh --help` and
+   install into new private destinations. Expected engine version is
+   `cerebro --version` 0.4.5.
 3. Select a new private disposable workspace and run these commands in it:
      cerebro modules install contacts < /dev/null
      cerebro modules install contacts --yes

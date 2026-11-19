@@ -55,7 +55,8 @@
   identities, soft deletion, required methods and documented CLI/JSON meanings.
 - Protocol compatibility: `.venv/bin/python -m pytest -q tests/protocol_v1/`.
   The reference inventory module is test-only and must stay out of normal discovery.
-- Start with [docs/README.md](docs/README.md) for subsystem entry points.
+- Start with [docs/README.md](docs/README.md) for subsystem entry points. For
+  Learning planning, start with [the phase roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 - Graph: `cerebro/core/graph/`; adapters compose in `cerebro/modules/graph_adapters.py`.
   Contracts: `docs/graph/ENTITY_PROTOCOL.md`, `RELATIONSHIPS.md`, `TRAVERSAL.md`.
 - Contacts: `cerebro/modules/contacts*.py` and `modules/storage/`; Learning:

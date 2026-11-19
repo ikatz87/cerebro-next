@@ -1,9 +1,9 @@
 # Documentation map
 
-Read only the subsystem needed for the current task. Root README.md covers setup,
-commands and checks; PRODUCT.md covers requirements; ROADMAP.md covers delivered
-scope; WORKFLOW.md covers development and VM delivery. REAL_TEST.txt is the current
-candidate's acceptance plan, not a permanent architecture specification.
+Read only the subsystem needed for the current task. Start with the root
+[README](../README.md) for setup and commands, [PRODUCT](../PRODUCT.md) for
+requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
+[WORKFLOW](../WORKFLOW.md) for development and VM delivery.
 
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
@@ -14,9 +14,13 @@ candidate's acceptance plan, not a permanent architecture specification.
 | Module integration / compatibility | [Protocol v1 (authoritative)](graph/PROTOCOL_V1.md), [Module authoring](modules/MODULE_AUTHORING.md) | Public `module_sdk/`; trusted `modules/registration.py`; `tests/protocol_v1/` |
 | Graph database / migrations | [Foundation (historical)](graph/FOUNDATION.md), then current references above | `core/graph/storage.py`, `migrations.py`; `test_graph_foundation.py` |
 | Contacts | Root README.md Contacts commands | `modules/contacts.py`, `contacts_groups.py`, `contacts_transfer.py`, `contacts_skill.py`, `modules/storage/`; `test_contacts*.py` |
-| Learning | [Architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [roadmap](learning/DEVELOPMENT_ROADMAP.md) | `modules/learning/`; `test_learning*.py` |
+| Learning | [Phase roadmap](learning/DEVELOPMENT_ROADMAP.md), [architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [Phase 1 progress](learning/PROGRESS.md) | `modules/learning/`; `test_learning*.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |
-| VM acceptance | [Tester entry point](testing/TESTER_README.md), root REAL_TEST.txt | `scripts/build_bundle.py`, `copy_to_vm.sh` |
+| VM acceptance | [Current candidate](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [transfer notes](testing/kopiranje-vm.txt) | `scripts/build_bundle.py`, `copy_to_vm.sh` |
 
 Implementation paths are relative to `cerebro/`; test paths are relative to
 `tests/`. Historical design documents may describe proposals beyond current scope.
+
+Historical references include the [Contacts Hermes acceptance plan](testing/HERMES_TEST_PLAN.md),
+the [Engine 0.2.1 reference in Serbian](archive/CEREBRO_DOCUMENTATION.md), and the
+[Engine 0.2.1 Contacts acceptance checklist](archive/test_test.md).

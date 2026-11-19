@@ -30,7 +30,8 @@ Local Linux CLI for agent access to profile-local module databases. Contacts is
 available now; no background service is required. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
-current VM acceptance instructions.
+current VM acceptance instructions. Use the [documentation map](docs/README.md)
+to find subsystem guides, test plans, and historical references.
 
 VM bundles include `TESTER_README.md`, `REAL_TEST.txt`, core project documentation
 and `docs/`. Tester models should start with `TESTER_README.md`. On the development
@@ -92,8 +93,8 @@ root, without group/other write permissions, except root-owned sticky directorie
 such as `/tmp`. Namespaces mapping system ownership to UID 65534 are rejected.
 The launcher uses Python `-I -B`, clears legacy Skill discovery, and works outside
 the checkout. Do not move an installed venv. Hashes detect corruption, not an
-untrusted publisher. See [CEREBRO_DOCUMENTATION.md](CEREBRO_DOCUMENTATION.md) for
-the complete application reference in Serbian.
+untrusted publisher. The [archived Serbian reference](docs/archive/CEREBRO_DOCUMENTATION.md)
+describes Engine 0.2.1.
 
 Use a NEW disposable workspace within trusted, non-writable-by-others ancestors:
 
@@ -196,7 +197,7 @@ organization, assessments, AI and semantic search are planned, not implemented.
 Design: [architecture](docs/learning/ARCHITECTURE.md),
 [database](docs/learning/DATABASE_DESIGN.md),
 [future phases](docs/learning/DEVELOPMENT_ROADMAP.md).
-Progress and checks: [learning.md](learning.md).
+Phase 1 results and checks are in the [Learning progress log](docs/learning/PROGRESS.md).
 
 ### New in 0.2.1: groups and shared relationships
 

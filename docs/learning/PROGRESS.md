@@ -17,7 +17,7 @@ user decision and reserved for future extensions; its business logic was unchang
   sidecars; unknown schemas, copied identities and unsafe links fail closed.
 - Documented architecture, all future entity boundaries, UUID/import rules,
   normalization, history, hierarchy and optional rebuildable semantic indexing in
-  [docs/learning](docs/learning/ARCHITECTURE.md). Phases 2–7 are PLANNED.
+  [Learning architecture](ARCHITECTURE.md). Phases 2–7 are PLANNED.
 - Architecture consultation, documentation worker, independent QA and Security
   participated. Review findings were corrected and retested; no confirmed blocking
   code findings remain. No Hermes or VM review is claimed.
@@ -41,10 +41,11 @@ Verification:
   ownership at `/home` in this sandbox. Wheel checks are not Engine activation
   or VM installation acceptance. Production ownership checks were not relaxed.
 
-Current delivery: Engine **0.3.0**, bundle
+Phase 1 delivery: Engine **0.3.0**, bundle
 `dist/cerebro-0.3.0-learning-bundle-20261117-02`; previous candidate archived without
 overwrite. `bash copy_to_vm.sh --print` selects the new candidate. Actual transfer,
-installation and VM acceptance remain user-run; see [REAL_TEST.txt](REAL_TEST.txt).
+installation and VM acceptance remain user-run; see [REAL_TEST.txt](../../REAL_TEST.txt)
+for the current candidate.
 
 Next: Phase 2 knowledge organization — domains/subdomains, concepts and M:N
 membership, stable IDs, hierarchy moves/renames, CLI and migration from v1.

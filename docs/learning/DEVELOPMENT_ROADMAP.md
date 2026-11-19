@@ -16,7 +16,8 @@ architecture/database design documents.
 The initial database contains only `learning_metadata` and `schema_migrations`.
 No concepts, assessments, evidence, sessions, goals or vectors exist yet. Local
 automated verification and user-run VM acceptance are distinct; consult the current
-`REAL_TEST.txt` and root `learning.md` for actual evidence and limitations.
+[VM acceptance instructions](../../REAL_TEST.txt) and the
+[Phase 1 progress log](PROGRESS.md) for actual evidence and limitations.
 
 ## Phase 2 — Knowledge organization
 

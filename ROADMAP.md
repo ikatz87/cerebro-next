@@ -65,8 +65,10 @@ Contacts is complete by user decision and set aside for possible future expansio
 Learning supersedes the historical Projects/Shopping sequence as the active module.
 Phase 1 implements workspace-local SQLite identity, transactional migration history,
 status/JSON and editable instructions. Domains, concepts, evidence, AI and embeddings
-remain planned. See learning.md for checks and docs/learning/ for architecture,
-normalized future database design and phases 2–7. Current delivery: REAL_TEST.txt.
+remain planned. See the [Phase 1 progress log](docs/learning/PROGRESS.md) for checks
+and the [Learning roadmap](docs/learning/DEVELOPMENT_ROADMAP.md) for phases 2–7.
+The [documentation map](docs/README.md#documentation-map) links to the Learning
+architecture and database design. Current delivery: REAL_TEST.txt.
 
 ## Previous Contacts local delivery — 2026-11-17
 
@@ -213,8 +215,9 @@ depend on generated legacy files. Format 1 import customizes only supplementary
 untrusted prose; built-in command contracts and safety rules remain authoritative.
 Three-workspace isolation, rollback, exact-target confirmation, recovery and
 legacy discovery have automated coverage. QA and Security reviewed local changes;
-no Hermes or actual VM acceptance has been performed. HERMES_TEST_PLAN.md is the
-new-feature-only independent acceptance plan and has not been executed.
+no Hermes or actual VM acceptance has been performed. The
+[Contacts Hermes plan](docs/testing/HERMES_TEST_PLAN.md) covers that milestone
+and has not been executed.
 Application delivery remains IMPLEMENTED while environment-blocked installation
 checks and actual VM acceptance are outstanding. No merge/push/deployment occurred.
 

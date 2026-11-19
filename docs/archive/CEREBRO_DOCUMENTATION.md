@@ -90,7 +90,7 @@ cerebro-cli/
 ├── ROADMAP.md                      zabeleženi status i preostali rad
 ├── WORKFLOW.md                     QUICK / STANDARD / RELEASE postupci
 ├── REAL_TEST.txt                   postupak prihvatanja konkretnog VM bundle-a
-└── CEREBRO_DOCUMENTATION.md         ovaj pregled celog projekta
+└── docs/archive/CEREBRO_DOCUMENTATION.md  ovaj pregled celog projekta
 ```
 
 `dist/`, `.artifacts/`, `.venv/`, cache direktorijumi i testne instalacije su generisani lokalni artefakti, nisu izvorni kod. Novi izvorni kod ne menja već napravljene bundle-ove.

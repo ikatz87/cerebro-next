@@ -86,8 +86,9 @@ for local delivery. Record user-reported VM results separately from local checks
    artifact/acceptance commands. copy_to_vm.sh automatically selects the single
    top-level bundle, excluding history; zero/multiple bundles or incomplete inputs
    fail before SCP. No script path edits or mtime selection are needed. Keep
-   kopiranje-vm.txt generic; preserve the user-configured transfer destination
-   in copy_to_vm.sh unless the user changes it. Syntax-check copy_to_vm.sh and verify SCP arguments
+   the [VM transfer notes](docs/testing/kopiranje-vm.txt) generic. Preserve the
+   user-configured transfer destination in copy_to_vm.sh unless the user changes it.
+   Syntax-check copy_to_vm.sh and verify SCP arguments
    using a local stub. It is the sole user transfer entry point, run on the
    development computer. SSH/SCP execution requires an explicit request; stop if
    the bundle already exists on the VM. Do not change PATH or personal installs.

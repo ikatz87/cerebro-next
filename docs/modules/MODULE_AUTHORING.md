@@ -5,8 +5,8 @@ The protocol document is authoritative. Protocol **1.0.0** is a **release
 candidate**, pending independent acceptance. This guide describes the delivered
 SDK, without requiring knowledge of Graph's SQLite schema.
 
-The complete runnable reference is
-[`tests/protocol_v1/example_inventory.py`](../../tests/protocol_v1/example_inventory.py).
+The complete runnable reference in the source checkout is
+`tests/protocol_v1/example_inventory.py`.
 Its catalog is explicitly registered by tests; it is not a production module and
 does not appear in normal discovery. The examples below are source-checkout
 examples. VM acceptance bundles carry a standalone runner and the same fixture
