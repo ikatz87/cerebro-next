@@ -1,173 +1,111 @@
-Current local delivery: Graph Integrity & Recovery 0.4.4 — 2026-11-19
+Current local delivery: Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
+Protocol status: RELEASE CANDIDATE — NOT YET FROZEN
+Delivery status: IMPLEMENTED. Independent VM/Hermes acceptance is pending.
 
-Status: IMPLEMENTED. Graph-specific verification, local QA/Security review and
-installed-wheel workflows pass. Full regression retains inherited failures and
-actual shell installation is blocked by sandbox ancestor ownership validation.
-This is not a fully VERIFIED application release or actual VM acceptance.
-No merge, push, transfer, deployment or Hermes acceptance was performed.
+Candidate: dist/cerebro-0.4.5-graph-protocol-v1-bundle-20261119-01
+Application: cerebro_engine-0.4.5-py3-none-any.whl
+SHA-256: 35b9a8033e0938bd2d0c55ae965d48366d05c81dca52e39e712fb97f8e95ffb0
+Branch: feat/graph-protocol-v1
+Baseline: b05dbcfb753b21cf59db3269e791a1f5c645aca1
+The final commit accompanies delivery.
 
-Candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-0.4.4-graph-integrity-bundle-20261119-02
-Application: cerebro_engine-0.4.4-py3-none-any.whl
-SHA-256: 02c22c6ff818c6aa2f399b4ab9323c038f93fa0da2f62c88742dc008091b5ab8
-Branch: feat/graph-0.4.4-integrity; prerequisite: 5a7be64.
-Final commit is reported with delivery; no database, profile, venv or bundle is committed.
+Implementation:
+- Explicit trusted module registration and version negotiation through
+  cerebro.module_sdk. Modules without entity types remain installable.
+- Generic installation synchronizes before enabling a module. Entity registration
+  preserves existing identities and rejects a conflicting creation identity.
+- Normal sync and backed-up repair conditionally acknowledge authoritative
+  delivery keys, including explicit composite keys. Orphan deliveries are retained.
+- The private SQLite example_inventory fixture uses the shared installer, SDK,
+  relationship and recovery interfaces. It is enabled only by tests.
+- Graph/Contacts/Learning database schema versions are 3/8/1. Engine and protocol
+  versions are independent. Ordinary delete is recoverable; there is no public purge.
+- Public contract: docs/graph/PROTOCOL_V1.md. Working example and packaging workflow:
+  docs/modules/MODULE_AUTHORING.md.
 
-Implemented:
-- graph check separates SQLite, schema, node, relationship and module checks;
-  stable issue codes, severity/repairability, inspected counts and bounded JSON.
-  Unexecuted checks are not_checked. Structural/execution failures exit 1;
-  unavailable/unverifiable module warnings alone exit 0, without corruption claims.
-- graph reconcile is read-only and never implies applied changes. Compares one
-  complete validated module snapshot with Graph, including soft-deleted records,
-  missing registrations, lifecycle/revision differences, source absence, module
-  availability, identity conflicts and durable pending delivery markers.
-- graph repair defaults to dry-run; --dry-run explicitly previews and --apply
-  explicitly authorizes safe backed-up repair. Conflicting flags fail unchanged.
-  Private verified Graph backups precede writes. Module backups precede outbox
-  acknowledgement. Repairs register missing nodes, correct verified lifecycle and
-  module metadata, and conditionally acknowledge existing delivery revisions.
-- Original node/entity/relationship UIDs and Graph creation times are preserved.
-  Relationships are never removed. Missing authoritative records remain manual
-  investigation; their nodes and orphan pending events are retained. Arbitrary
-  corruption, unsupported schemas and identity conflicts are not guessed away.
-- Graph commits before module acknowledgement. Interrupted acknowledgement/commit
-  leaves durable retry work; repeated replay preserves identity without duplicates.
-  Earlier module repair commits may survive a later failure and are reported.
-  Independent SQLite databases are not an atomic multi-database transaction.
-- Normal delete remains soft delete; Contacts y/yes confirmation is unchanged.
-  Uninstall/reinstall, source Trash and relationships retain identities. Unavailable
-  modules are excluded from ordinary active queries. Trash retention is indefinite.
-- Purge architecture is PROPOSED — NOT IMPLEMENTED. No public purge command,
-  permanent domain deletion, password check or automatic Trash cleanup is added.
-  Future purge requires a separately protected, auditable human authorization
-  boundary; CLI --apply is not a security boundary against same-owner shell access.
-- Existing adapters/protocol/outbox and a shared registry upsert are reused.
-  Optional read_session prevents diagnostic migration/writes; backup capability is
-  required before maintenance acknowledges events. Learning contributes validated
-  infrastructure and an empty entity snapshot. No Universal Module Protocol v1.
-- Schemas unchanged: Graph 3, Contacts 8, Learning 1. No migration or new dependency.
+Local evidence:
+- Graph and protocol combined: 230 passed (182 Graph, 48 protocol). The final
+  focused run including module inventory and workspace isolation passed 286 tests.
+- Independent QA: 144 passed across protocol, maintenance, lifecycle inventory,
+  workspace and Learning CLI; the authoring walkthrough and corruption JSON passed.
+- Security reviewed explicit registration, workspace ownership, activation order
+  and retries. The reference now rejects a copied foreign workspace database.
+  No confirmed HIGH/CRITICAL findings. A resolver test had leaked a monkeypatch
+  into a shared adapter; the test restores the method on exit.
+- Sixty repetitions of cross-module links/traversal passed. The order that exposed
+  the resolver leak passes with resolution before protocol tests (80 passed).
+- Full 0.4.5 regression: 1130 passed / 11 failed in 215.71 seconds. The
+  failure identifiers match the inherited failures below; no new confirmed
+  regression remained. The final resolver test isolation passed in the focused run.
+- Initial regression comparison: baseline 1079 passed / 12 failed. Eleven
+  recurring failures were inherited: a Contacts legacy migration expectation,
+  historical bundle context, and nine installer/path-policy tests. The 12th
+  baseline failure was a wheel version expectation contaminated by concurrent
+  checkout edits. The unchanged isolated worktree run initially lacked an offline
+  wheelhouse and produced setup errors. Repeating its source-install checks with
+  the available wheelhouse passed both tests.
+- Ruff, Git whitespace checks and shell syntax checks passed.
+- Offline candidate verification: ten wheel hashes, 49 packaged source files and
+  four installer/helper scripts matched. Exact wheel installed in a disposable
+  offline venv. Eighteen installed CLI calls outside checkout and SQLite
+  integrity/foreign-key checks passed, including backed-up repair and idempotency.
+  The authoring walkthrough also passed against the exact installed wheel.
+- Local shell installation rejects the sandbox's /home ancestor ownership.
+  Ownership checks were preserved. Installed-wheel checks do not establish shell
+  installation or VM acceptance.
 
-Changed files:
-- cerebro/core/graph/integrity.py, reconcile.py, repair.py; cli.py, protocol.py,
-  registry.py; cerebro/modules/graph_adapters.py.
-- cerebro/__init__.py and pyproject.toml: application version 0.4.4.
-- tests/test_graph_integrity.py, test_graph_recovery.py,
-  test_graph_integrity_performance.py, test_graph_maintenance_cli.py;
-  test_packaging.py and test_source_install.py version expectations.
-- docs/graph/INTEGRITY.md, RECOVERY.md, PURGE_DESIGN.md; docs/README.md,
-  docs/graph/ORGANIZATION.md, docs/testing/TESTER_README.md;
-  README.md, PRODUCT.md, ROADMAP.md and this report.
-
-Verification:
-- Baseline on unchanged 5a7be64 in an isolated /tmp worktree: 1,013 passed,
-  14 failed (219.95s). Includes the 11 inherited failures below and 3 additional
-  uninstall-test failures caused by /tmp's world-writable ancestor. Those three
-  do not occur when testing from the normal project location.
-- Full application regression: 1,067 passed, 11 failed (240.14s). No new
-  failures versus the unchanged baseline. Thirteen additional edge-case tests
-  added after full-suite collection all pass in final focused/Graph verification.
-- Final Graph-specific suite: 180 passed (28.79s). Additional QA focused suite:
-  61 passed (11.47s); CLI maintenance suite adds 3 integration tests.
-- Ruff, git diff --check and bash -n for copy/install/uninstall/bundle scripts pass.
-- Synthetic integrity scans under tracemalloc (one module batch snapshot):
-  1,000 nodes / 10,000 links: 0.0493s, Python peak 0.713 MiB.
-  10,000 / 100,000: 0.5127s, Python peak 6.830 MiB.
-  Measurements cover Graph scans plus the synthetic adapter, not production
-  Contacts source costs; SQLite native allocations are outside Python peak.
-- Lifecycle/recovery tests exercise source commit before Graph registration,
-  interrupted source soft delete, Graph commit before ack, failed module commit,
-  repeated replay, backup failure, identity conflict, orphan source deletion,
-  missing module DB, multiple-module partial failure and workspace isolation.
-- Malformed schema, nullable module names, BLOB identities/timestamps and copied
-  foreign-workspace Graph are rejected with structured diagnostics and no writes.
-  Corrupt binary values use type/length descriptors, never raw binary JSON data.
-- Output cap=1 tests prove that all three module plans still execute; report
-  totals/truncation remain accurate for modules/actions/applied/skipped/backups.
-- Exact candidate wheel Python/catalog content, four installer/helper scripts and
-  all pinned wheel hashes verified. Offline isolated venv installed that wheel;
-  28 actual CLI JSON calls plus version passed outside checkout. Covers install
-  authorization, Contacts/Learning, links/context, Trash/restore, uninstall and
-  reinstall, dry-run/apply/retry, sync, SQLite/FK integrity and workspace isolation.
-- Actual shell installer attempted in disposable paths: exit 1, rejects /home
-  ancestor ownership before creating an installation. Protection is preserved.
-  Direct wheel installation does not establish actual shell or VM acceptance.
-- Local backend, documentation, QA and Security agents participated. QA found
-  premature ack success reporting, adapter/key and malformed registration issues;
-  Security found BLOB JSON failure. Fixes and regressions pass. No remaining
-  confirmed blocking findings in reviewed maintenance scope; no Hermes review.
-- Exactly one current candidate remains in dist/. Prior 0.4.3 and intermediate
-  0.4.4 -01 bundles archived intact without overwrite. copy_to_vm.sh --print
-  selects -02 and performs no transfer. Tester context is refreshed after this
-  report is finalized; bundled documents and unchanged payload are then verified.
-
-Inherited full-suite failures (all reproduced in unchanged baseline):
-1. test_contacts_architecture.py::test_explicit_migration_preserves_ids_audit_relations_and_metadata
-   expects legacy-schema Contacts list success, but current read-only validation
-   requires explicit migration. No deletion/confirmation convention was changed.
-2. test_engine_lifecycle.py::test_historical_release_upgrade_preserves_uninventoried_engine_files
-   attempts to build historical source lacking required current tester context.
-3. Nine installer tests hit existing sandbox ancestor ownership restrictions:
-   test_packaging.py::test_offline_install_runs_outside_checkout_and_ignores_injected_imports
-   test_packaging.py::test_existing_resources_are_preserved[prefix]
-   test_packaging.py::test_existing_resources_are_preserved[launcher]
-   test_packaging.py::test_existing_resources_are_preserved[dangling-launcher]
-   test_packaging.py::test_hash_mismatch_rolls_back_new_installation_and_preserves_other_files
-   test_packaging.py::test_missing_bundle_is_rejected_without_creating_prefix
-   test_simple_install.py::test_single_command_install_with_default_destinations[python]
-   test_simple_install.py::test_single_command_install_with_default_destinations[shell]
-   test_simple_install.py::test_invalid_layout_does_not_create_directories
+Release gates:
+- 1 (public contract), 2 (reference module), 3 (lifecycle), 4 (recovery) and
+  8 (documentation) passed locally.
+- 5 (compatibility): Graph, built-in module and migration checks pass in the
+  covered scope; the legacy Contacts expectation remains a full-suite failure.
+- 6 (security): isolated workspace and installer authorization checks passed;
+  actual shell installation awaits the VM.
+- 7 (testing): the protocol suite passed; the full suite has inherited failures.
+- Independent acceptance remains open. Keep the protocol at release candidate.
 
 User-run VM acceptance:
-1. On the development computer, run bash copy_to_vm.sh --print and verify -02.
-   Manually run ./copy_to_vm.sh when ready. Existing VM destination refusal remains;
-   preserve previous installations/data and never overwrite an earlier bundle.
-2. On the VM, start with TESTER_README.md, this report, INTEGRITY.md and RECOVERY.md.
-   Verify the application wheel SHA-256 above. Install using bundled install.sh
-   --help and a new private destination. Confirm cerebro --version is 0.4.4.
-   Report actual shell-install failures verbatim; do not bypass ownership checks.
-3. Use a new private disposable workspace. modules install contacts without input
-   must return confirmation_required without registration/data writes. Then run:
+1. On the development computer run `bash copy_to_vm.sh --print`. Confirm the 0.4.5
+   candidate above. When ready run `./copy_to_vm.sh`. An existing VM destination
+   is refused. Preserve previous bundles, installations and data.
+2. On the VM start with TESTER_README.md and PROTOCOL_V1.md. Verify the exact wheel
+   SHA-256 above. Read `bash /path/to/bundle/install.sh --help` and install into new
+   private destinations. Expected engine version is `cerebro --version` 0.4.5.
+3. Select a new private disposable workspace and run these commands in it:
+     cerebro modules install contacts < /dev/null
      cerebro modules install contacts --yes
      cerebro modules install learning --yes
+     cerebro modules list --json
      cerebro contacts create --name Marko
      cerebro contacts create --name Petar
+     cerebro graph nodes resolve contacts:contact:1
      cerebro graph relate create --from contacts:contact:1 --to contacts:contact:2 --type KNOWS
+     cerebro graph context --node contacts:contact:1 --depth 2
      cerebro graph check
      cerebro graph reconcile
      cerebro graph repair --dry-run
-   Expect healthy integrity, read_only reconciliation and no applied dry-run work.
-4. Save entity/node/relationship UIDs. contacts delete 1 uses y/yes; ordinary
-   context and relations must exclude unusable links. Include history explicitly,
-   restore contact 1 and verify original IDs and relationship usability.
-5. Uninstall Contacts using its existing DELETE confirmation. Graph check must
-   warn MODULE_UNAVAILABLE, retain relationships and keep SQLite integrity healthy.
-   Reinstall preserved Contacts data, verify original nodes/links and source Trash.
-6. In disposable test data only, simulate an interrupted delivery by inserting a
-   contact through its module SQLite database so its existing outbox trigger queues
-   the UID but no Graph CLI sync runs. Do not edit production databases. check and
-   reconcile should report missing registration/pending events. Hash both DBs;
-   repair --dry-run must preserve bytes and create no backup. repair --apply must
-   create private verified backups, register one node and acknowledge its event.
-   Repeat apply: no changes, no duplicate node, same UID, no extra backups.
-7. Simulate source lifecycle delivery lag only in that disposable database; verify
-   lifecycle mismatch, normal active-context filtering and safe correction. If a
-   source record is missing or DB unavailable, expect manual/unverifiable findings,
-   never deletion of retained Graph nodes/relationships or erased orphan events.
-8. A second private workspace cannot resolve the first workspace's Graph UIDs.
-   Verify graph check and SQLite integrity_check/foreign_key_check on disposable
-   databases. Do not expect Learning topics/entities; that work is deferred.
-9. Confirm no contacts purge command or password authentication exists. Do not
-   purge real data, clean Trash, corrupt production DBs or apply a proposed design.
-10. Report candidate/version, exact commands/exit codes and expected/actual behavior
-    as PASS/FAIL/BLOCKED. Local results are not actual VM or Hermes acceptance.
-
-Limitations/readiness:
-- Ready for manual VM testing with inherited regression and shell-environment gaps.
-- Full explicit integrity/reconciliation scans use O(N) identity/snapshot memory.
-  Existing ordinary query full validation/source lookup costs are unchanged;
-  no background indexing, migration weakening or constant-memory claim is added.
-- No arbitrary corruption repair, automatic source-absence inference, backup
-  expiration, atomic cross-file transaction or protection from unrestricted
-  same-owner shell/file writes. Pending events without backup support remain pending.
-- Merge, push, release publication and production deployment remain unauthorized.
+   The first command must return confirmation_required and leave the workspace
+   untouched. Inventory shows Contacts protocol 1.0.0 and Learning not_applicable.
+   Check reports healthy, reconcile is read_only, and dry-run applies nothing.
+4. Record entity/node/relationship UIDs. Soft delete Contact 1 with
+   `cerebro contacts delete 1` and y/yes. Verify default context/relations exclude
+   the unusable link. Inspect history explicitly, then `cerebro contacts restore 1`
+   and verify unchanged IDs. Run `cerebro modules uninstall contacts` with DELETE.
+   Graph check warns MODULE_UNAVAILABLE. Reinstall Contacts and verify the same IDs.
+5. In the disposable workspace only, inject a recoverable stale lifecycle:
+   use Python sqlite3 to update the authoritative Contacts row 1, setting deleted_at
+   to a valid ISO timestamp without running the CLI. The existing outbox trigger
+   records the delivery. Follow docs/graph/RECOVERY.md. Reconcile should identify
+   the lifecycle mismatch and pending delivery. Hash both databases and compare
+   again after `cerebro graph repair --dry-run`. Run `cerebro graph repair --apply`.
+   Verify private backups, the original node/edge UID, a soft-deleted node and
+   cleared events. Repeating apply must produce no new actions or backups.
+6. Test a second disposable workspace. The first workspace's node UID must not
+   resolve there. Verify SQLite integrity_check and foreign_key_check in both.
+7. Independently run `python -m pytest -q tests/protocol_v1` in a checkout of this
+   commit with the project's test dependencies. The reference module and pytest
+   are source-only; normal installed discovery must not list example_inventory.
+   Follow MODULE_AUTHORING.md to exercise its explicit registration and lifecycle.
+8. Report the candidate, command outcomes, observed/expected behavior, and any
+   untested cases as PASS/FAIL/BLOCKED. Local results and the 0.4.4 VM report do not
+   establish 0.4.5 VM/Hermes acceptance. Never use personal data for repair testing.

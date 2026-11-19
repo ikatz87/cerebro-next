@@ -1,5 +1,12 @@
 # Cerebro
 
+Universal Module Protocol (Engine 0.4.5, Graph Protocol 1.0.0): the public
+[`cerebro.module_sdk`](docs/modules/MODULE_AUTHORING.md) provides explicit trusted
+registration, version negotiation and workspace-aware Graph integration. The
+[authoritative contract](docs/graph/PROTOCOL_V1.md) is a release candidate pending
+independent acceptance; existing Graph CLI commands and database schemas remain
+compatible. No new production module is included.
+
 Graph Integrity & Recovery (0.4.4): `graph check` verifies database, Graph and
 module consistency; `graph reconcile` reports differences without writes.
 `graph repair --dry-run` previews safe recovery; `graph repair --apply` explicitly

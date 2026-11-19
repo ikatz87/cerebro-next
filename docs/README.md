@@ -11,7 +11,7 @@ candidate's acceptance plan, not a permanent architecture specification.
 | Future permanent deletion (design only) | [Purge proposal](graph/PURGE_DESIGN.md) | No executable purge command in 0.4.4 |
 | Graph context and BFS | [Traversal](graph/TRAVERSAL.md) | `core/graph/traversal.py`, `cli_context.py`; `test_graph_traversal*.py`, `test_graph_context_cli.py` |
 | Graph resolution / typed links | [Relationships](graph/RELATIONSHIPS.md) | `core/graph/resolver.py`, `relationships.py`, `relationship_queries.py`; `test_graph_resolution.py`, `test_graph_relationship*.py` |
-| Future module integration | [Entity protocol](graph/ENTITY_PROTOCOL.md) | `core/graph/protocol.py`, `registry.py`, `modules/graph_adapters.py`; `test_graph_entities.py` |
+| Module integration / compatibility | [Protocol v1 (authoritative)](graph/PROTOCOL_V1.md), [Module authoring](modules/MODULE_AUTHORING.md) | Public `module_sdk/`; trusted `modules/registration.py`; `tests/protocol_v1/` |
 | Graph database / migrations | [Foundation (historical)](graph/FOUNDATION.md), then current references above | `core/graph/storage.py`, `migrations.py`; `test_graph_foundation.py` |
 | Contacts | Root README.md Contacts commands | `modules/contacts.py`, `contacts_groups.py`, `contacts_transfer.py`, `contacts_skill.py`, `modules/storage/`; `test_contacts*.py` |
 | Learning | [Architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [roadmap](learning/DEVELOPMENT_ROADMAP.md) | `modules/learning/`; `test_learning*.py` |

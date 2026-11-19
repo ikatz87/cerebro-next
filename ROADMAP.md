@@ -4,6 +4,16 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Universal Module Protocol — 2026-11-19
+
+Engine 0.4.5 implements Graph Protocol 1.0.0 as a RELEASE CANDIDATE — NOT YET FROZEN.
+Public SDK, trusted registration and negotiation reuse existing Graph primitives;
+the test-only inventory module demonstrates integration without domain branches
+in Graph Core. Schema versions remain Graph 3, Contacts 8, Learning 1.
+Local results and remaining blockers are recorded in REAL_TEST.txt. Independent
+VM/Hermes acceptance of this candidate has not occurred. No merge/push/publication.
+See [protocol](docs/graph/PROTOCOL_V1.md) and [authoring](docs/modules/MODULE_AUTHORING.md).
+
 ## Graph Integrity & Recovery — 2026-11-19
 
 Engine 0.4.4 adds explicit integrity, read-only reconciliation and controlled
@@ -11,15 +21,14 @@ backed-up repair using authoritative adapters and the existing durable outbox.
 Graph schema remains 3, Contacts 8 and Learning 1. Permanent deletion remains
 disabled; [purge](docs/graph/PURGE_DESIGN.md) is a proposed administrative design.
 Actual checks, inherited failures and current VM readiness: REAL_TEST.txt.
-Universal Module Protocol v1 (0.4.5) remains future work.
+Universal Module Protocol v1 is implemented as the release candidate above.
 
 ## Graph Traversal — 2026-11-19
 
 Engine 0.4.3 adds `graph context`, bounded BFS and lifecycle-aware historical
 inspection using existing Graph schema 3 and universal adapters. See
 [Traversal](docs/graph/TRAVERSAL.md) and [organization review](docs/graph/ORGANIZATION.md).
-This traversal milestone precedes 0.4.4 recovery. Universal-contract finalization
-remains future work. Actual checks and VM readiness: REAL_TEST.txt.
+This traversal milestone precedes 0.4.4 recovery. Universal-contract finalization is tracked in the 0.4.5 milestone above. Actual checks and VM readiness: REAL_TEST.txt.
 
 ## Graph Relationships — 2026-11-18
 

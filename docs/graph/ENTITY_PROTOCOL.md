@@ -1,6 +1,7 @@
 # Entity Registry and Universal Module Protocol (0.4.1)
 
-This is the 0.4.1 protocol reference, retained by 0.4.2. For schema 3, optional
+This historical document describes the 0.4.1 implementation. For the public
+module integration contract, see [Graph Protocol v1](PROTOCOL_V1.md). For schema 3, optional
 read-only local-ID resolution and typed connections, see
 [Relationships](RELATIONSHIPS.md). Node identity and outbox semantics are unchanged.
 

@@ -12,6 +12,8 @@ machine paths in reports are provenance, not paths to inspect on the VM.
 2. `README.md`: installation, CLI commands, options and supported workflows.
 3. `PRODUCT.md` and `ROADMAP.md`: requirements, implemented scope and deferred work.
 4. Relevant files under `docs/`: current architecture and module protocols.
+   For module integration, start with `docs/graph/PROTOCOL_V1.md` and
+   `docs/modules/MODULE_AUTHORING.md`; protocol freeze requires independent acceptance.
    For Graph maintenance, start with `docs/graph/INTEGRITY.md` and
    `docs/graph/RECOVERY.md`; purge remains proposed only in `PURGE_DESIGN.md`.
    For context, read `docs/graph/TRAVERSAL.md`, then `docs/graph/RELATIONSHIPS.md` and

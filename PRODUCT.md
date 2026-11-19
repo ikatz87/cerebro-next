@@ -23,6 +23,16 @@ Current implementation and acceptance status belong in ROADMAP.md; command and
 configuration reference belongs in README.md. The reminder-first proposal and
 HERMES_HOME-only profile targeting were superseded.
 
+## Universal Module Protocol (0.4.5)
+
+Graph Protocol 1.0.0 versions the public integration contract independently of
+Engine and database schema versions. Modules explicitly register trusted code,
+declare entity types and capabilities, and retain domain ownership. The small
+public SDK reuses existing snapshots, resolvers, outbox delivery and recovery.
+Infrastructure-only modules require no fabricated nodes. See the authoritative
+[protocol](docs/graph/PROTOCOL_V1.md) and [authoring guide](docs/modules/MODULE_AUTHORING.md).
+The contract remains a release candidate until independent acceptance is complete.
+
 ## Graph integrity and recovery (0.4.4)
 
 Explicit maintenance separates SQLite structure, Graph invariants and agreement

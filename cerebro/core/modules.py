@@ -21,6 +21,26 @@ MODULE_SOURCES = {
 MAX_FILE_SIZE = 1024 * 1024
 
 
+def _registrations():
+    from cerebro.modules.registration import get_module_registrations
+    return get_module_registrations()
+
+
+def _registration(name):
+    from cerebro.module_sdk import validate_registration
+    registrations = _registrations()
+    if not isinstance(name, str) or name not in registrations:
+        _error(f"Unknown module: {name}. Available modules: {', '.join(sorted(registrations))}.", "unknown_module")
+    registration = registrations[name]
+    validate_registration(registration)
+    return registration
+
+
+def _catalog(name):
+    # Preserve the existing bundled-catalog override used by offline validation.
+    return CATALOG / name if name in MODULE_SOURCES else _registration(name).catalog
+
+
 def _error(message, code="invalid_module"):
     raise ProfileError(message, code)
 
@@ -31,9 +51,8 @@ def _digest(content):
 
 def _descriptor(name):
     """Read manifests only from the predefined module catalog."""
-    if not isinstance(name, str) or name not in MODULE_SOURCES:
-        _error(f"Unknown module: {name}. Available modules: {', '.join(sorted(MODULE_SOURCES))}.", "unknown_module")
-    folder = CATALOG / name
+    _registration(name)
+    folder = _catalog(name)
     try:
         if folder.resolve() != folder:
             _error("Bundled module directory must not contain symbolic links.")
@@ -49,11 +68,18 @@ def _descriptor(name):
 def module_info(name):
     """Return descriptive catalog metadata without inspecting any other workspace."""
     _descriptor(name)
-    metadata = json.loads(_package_file(CATALOG / name / "module.json"))
+    metadata = json.loads(_package_file(_catalog(name) / "module.json"))
     if any(not isinstance(metadata.get(key), str) or not metadata[key].strip()
            for key in ("description", "details")):
         _error("Bundled module description is missing or invalid.")
-    return {"name": name, "description": metadata["description"], "details": metadata["details"]}
+    declaration = _registration(name).declaration
+    return {"name": name, "description": metadata["description"], "details": metadata["details"],
+            "integration": {"module_key": declaration.module_key,
+                            "module_version": declaration.module_version,
+                            "graph_protocol": declaration.graph_protocol,
+                            "entity_types": list(declaration.entity_types),
+                            "capabilities": list(declaration.capabilities),
+                            "compatibility": "supported" if declaration.entity_types else "not_applicable"}}
 
 
 def _package_file(path):
@@ -345,8 +371,9 @@ def install_new_workspace_module(root, name):
 def install_module(root, name):
     """Install code and database; preserve legacy Skills and discover instructions via CLI."""
     descriptor = _descriptor(name)
-    code = _package_file(MODULE_SOURCES[name])
-    skill = _package_file(CATALOG / name / descriptor["associated_skill"])
+    registration = _registration(name)
+    code = _package_file(registration.source)
+    skill = _package_file(_catalog(name) / descriptor["associated_skill"])
     skills_dir = get_skills_dir(Path(root))
     try:
         with _storage(root, create=True) as (canonical, profile, modules_fd):
@@ -374,28 +401,14 @@ def install_module(root, name):
                     _replace_file(module_fd, "module.json", _json(receipt))
                 if existing_code is None:
                     _write_file(module_fd, descriptor["module_path"], code)
-                if name == "contacts":
-                    from cerebro.modules.contacts import install_contacts
-                    from cerebro.modules.contacts_skill import seed_skill
-                    result = install_contacts(canonical)
-                else:
-                    from cerebro.modules.learning.service import install_learning
-                    from cerebro.modules.learning.skill import seed_skill
-                    result = install_learning(canonical)
-                seed_skill(canonical, skills_dir)
-                from cerebro.core.graph import ensure_graph
-                if name == "contacts":
-                    from cerebro.modules.contacts import SCHEMA_VERSION
-                else:
-                    from cerebro.modules.learning.migrations import SCHEMA_VERSION
-                ensure_graph(canonical, name, SCHEMA_VERSION)
+                result = registration.install(canonical)
+                registration.seed_skill(canonical, skills_dir)
+                from cerebro.core.graph.registry import synchronize
+                # Keep failed/interrupted installs unavailable until delivery succeeds.
+                synchronize(canonical, registration.adapter)
                 receipt["state"] = "installed"
                 _replace_file(module_fd, "module.json", _json(receipt))
                 os.unlink(f"{name}.disabled", dir_fd=modules_fd)
-                if name == "contacts":
-                    from cerebro.core.graph.registry import synchronize
-                    from cerebro.modules.graph_adapters import ContactsAdapter
-                    synchronize(canonical, ContactsAdapter())
                 return {**result, "status": "already_installed" if previous else "installed",
                         "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
                         "associated_skill": str(canonical / f".cerebro/{name}/skills/skill.md"),
@@ -547,7 +560,7 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
 
 def _unregistered_inventory(root):
     """Inspect local installation remnants without trusting or creating a profile."""
-    entries = [{**module_info(name), "status": "available"} for name in sorted(MODULE_SOURCES)]
+    entries = [{**module_info(name), "status": "available"} for name in sorted(_registrations())]
     try:
         with _workspace_directory(root) as (_, workspace_fd):
             with _child(workspace_fd, "modules", missing=True) as modules_fd:
@@ -579,11 +592,11 @@ def list_modules(root):
         return _unregistered_inventory(root)
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
         local_names = set(os.listdir(modules_fd)) if modules_fd is not None else set()
-        names = set(MODULE_SOURCES)
+        names = set(_registrations())
         entries = []
         for name in sorted(names):
             try:
-                if name not in MODULE_SOURCES:
+                if name not in _registrations():
                     _error("Module is not registered in the bundled catalog.", "unknown_module")
                 result = _inventory_entry(canonical, profile, modules_fd, name, local_names)
             except ProfileError as exc:
@@ -591,7 +604,7 @@ def list_modules(root):
             except (OSError, ValueError, UnicodeError, RecursionError, TypeError):
                 result = {"name": name, "status": "invalid",
                           "error": "Module installation cannot be safely inspected.", "code": "unsafe_module"}
-            if name in MODULE_SOURCES and result["status"] != "invalid":
+            if name in _registrations() and result["status"] != "invalid":
                 result = {**module_info(name), **result}
             entries.append(result)
         return entries

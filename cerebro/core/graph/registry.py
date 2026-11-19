@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .migrations import SCHEMA_VERSION, check_integrity, utc_now, validate_history
-from .protocol import ModuleAdapter, validate_entities
+from .protocol import ModuleAdapter, entity_delivery_keys, validate_entities
 from .storage import database, ensure_graph, _metadata, _validate_schema
 
 
@@ -71,6 +71,13 @@ def get_node(root: Path, node_uid: str, *, available_modules=None):
 def apply_entities(db, adapter, entities):
     """Upsert verified snapshots without deleting or hiding absent identities."""
     for entity in entities:
+        existing = db.execute(
+            "SELECT created_at FROM graph_nodes WHERE owner_module=? AND entity_type=? AND entity_uid=?",
+            (adapter.module_key, entity.entity_type, entity.entity_uid),
+        ).fetchone()
+        if existing is not None and existing["created_at"] != entity.created_at:
+            raise ProfileError("Entity UID was reused with a different creation identity.",
+                               "graph_entity_identity_conflict")
         state = "active" if entity.deleted_at is None else "soft_deleted"
         db.execute(
             "INSERT INTO graph_nodes(node_id, owner_module, entity_type, entity_uid, status, "
@@ -91,13 +98,18 @@ def synchronize(root: Path, adapter: ModuleAdapter) -> dict:
     writers; adapter sessions also protect the module snapshot and ack locally.
     """
     with _workspace_directory(root) as (canonical, _):
-        ensure_graph(canonical, adapter.module_key, adapter.schema_version)
         with adapter.session(canonical) as session:
             try:
                 entities = list(validate_entities(adapter, session.entities()))
+                keys = entity_delivery_keys(adapter, entities)
+                pending = dict(session.pending())
+                if any(not isinstance(key, str) or not key or not isinstance(revision, str) or not revision
+                       for key, revision in pending.items()):
+                    raise ValueError("Adapter returned an invalid pending revision.")
             except ValueError as exc:
                 raise ProfileError(str(exc), "invalid_graph_entity") from exc
-            revisions = dict(session.pending())
+            revisions = {key: revision for key, revision in pending.items() if key in keys}
+            ensure_graph(canonical, adapter.module_key, adapter.schema_version)
             with database(canonical, install=True, create=False) as (db, canonical, registration, *_):
                 validate(db, canonical, registration)
                 with db:

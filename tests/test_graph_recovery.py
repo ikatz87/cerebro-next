@@ -288,3 +288,45 @@ def test_legacy_adapter_without_read_only_session_is_not_executed(root):
     adapter = LegacyAdapter([])
     report = reconcile(root, adapters={"contacts": adapter})
     assert "MODULE_CONSISTENCY_UNVERIFIABLE" in codes(report)
+
+
+def test_sync_refuses_reused_uid_without_changing_node_or_acknowledging(root):
+    from cerebro.core.graph.registry import synchronize
+    contacts.create_contact(root, "Original identity")
+    original = nodes(root)
+    with contact_db(root) as db:
+        db.execute("UPDATE contacts SET created_at='reused-identity'")
+    deliveries = pending(root)
+    with pytest.raises(ProfileError) as error:
+        synchronize(root, ContactsAdapter())
+    assert error.value.code == "graph_entity_identity_conflict"
+    assert nodes(root) == original
+    assert pending(root) == deliveries
+
+
+def test_composite_delivery_key_repair_preserves_orphan_events(root):
+    from cerebro.core.graph.registry import synchronize
+    class CompositeAdapter(SnapshotAdapter):
+        def delivery_key(self, entity):
+            return f"{entity.entity_type}:{entity.entity_uid}"
+
+        def pending(self):
+            return self.deliveries.copy()
+
+        def acknowledge(self, revisions):
+            for key, revision in revisions.items():
+                if self.deliveries.get(key) == revision:
+                    del self.deliveries[key]
+
+        def backup(self, directory_fd):
+            # No module DB writes here: this synthetic session owns only memory.
+            return "synthetic-backup"
+
+    adapter = CompositeAdapter([Entity("item", "opaque-uid", "t", "t")])
+    adapter.deliveries = {"item:opaque-uid": "revision", "item:missing": "orphan"}
+    report = repair(root, apply=True, adapters={"fixture": adapter, **module_adapters()},
+                    available_modules={"contacts", "fixture"})
+    assert report["applied"]
+    assert adapter.deliveries == {"item:missing": "orphan"}
+    synchronize(root, adapter)
+    assert adapter.deliveries == {"item:missing": "orphan"}

@@ -6,7 +6,7 @@ import sqlite3
 from cerebro.core.modules import available_module_keys
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .integrity import Issues, inspect_structure
-from .protocol import validate_entities
+from .protocol import entity_delivery_keys, validate_entities
 
 
 def inspect_modules(root, context, issues, *, adapters=None, available_modules=None):
@@ -37,6 +37,7 @@ def inspect_modules(root, context, issues, *, adapters=None, available_modules=N
             with adapter.read_session(root) as session:
                 entities = sorted(validate_entities(adapter, session.entities()),
                                   key=lambda entity: (entity.entity_type, entity.entity_uid))
+                entity_delivery_keys(adapter, entities)
                 pending = dict(session.pending())
                 if any(not isinstance(key, str) or not key or not isinstance(revision, str) or not revision
                        for key, revision in pending.items()):

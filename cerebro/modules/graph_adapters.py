@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from cerebro.core.graph.protocol import Entity, ResolvedEntity
 from cerebro.core.graph.registry import synchronize
-from cerebro.core.graph.storage import ensure_graph, mark_unavailable, read_status, upgrade_graph
+from cerebro.core.graph.storage import mark_unavailable, read_status, upgrade_graph
 from cerebro.core.modules import available_module_keys
 from cerebro.core.profiles import ProfileError, _workspace_directory, contacts_database
 
@@ -123,20 +123,20 @@ def sync_workspace(root):
             if module["module_name"] not in available:
                 mark_unavailable(canonical, module["module_name"])
         result = []
-        if "contacts" in available:
-            result.append(sync_contacts(canonical))
-        # Learning currently has only infrastructure, no domain entities.
-        if "learning" in available:
-            from cerebro.modules.learning.migrations import SCHEMA_VERSION
-            from cerebro.modules.learning.storage import read_status as learning_status
-            learning_status(canonical)
-            ensure_graph(canonical, "learning", SCHEMA_VERSION)
+        from cerebro.modules.registration import get_module_registrations
+        for key, registration in get_module_registrations().items():
+            if key in available:
+                delivery = synchronize(canonical, registration.adapter)
+                if registration.declaration.entity_types:
+                    result.append(delivery)
         return {"modules": result, "graph": read_status(canonical)}
 
 
 def entity_resolvers():
-    """Add future module resolvers here; no Graph Core changes are needed."""
-    return {"contacts": ContactsAdapter()}
+    """Compose declared entity resolvers without module-specific Graph branches."""
+    from cerebro.modules.registration import get_module_registrations
+    return {key: registration.adapter for key, registration in get_module_registrations().items()
+            if registration.declaration.entity_types}
 
 
 class LearningAdapter:
@@ -166,5 +166,6 @@ class LearningAdapter:
 
 
 def module_adapters():
-    """Maintenance adapter composition, including modules without domain entities."""
-    return {"contacts": ContactsAdapter(), "learning": LearningAdapter()}
+    """Compose maintenance adapters, including modules without domain entities."""
+    from cerebro.modules.registration import get_module_registrations
+    return {key: registration.adapter for key, registration in get_module_registrations().items()}

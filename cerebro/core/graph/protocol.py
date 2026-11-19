@@ -87,3 +87,23 @@ class RecoverableEntitySession(Protocol):
     def backup(self, directory_fd: int) -> str:
         """Create and verify a private, unique backup in the pinned directory."""
         ...
+
+
+class DeliveryKeyAdapter(Protocol):
+    """Optional mapping for adapters whose durable keys differ from entity UIDs."""
+
+    def delivery_key(self, entity: Entity) -> str:
+        ...
+
+
+def entity_delivery_keys(adapter: ModuleAdapter, entities: Iterable[Entity]) -> set[str]:
+    """Authorize only unique delivery keys backed by the current snapshot."""
+    encode = getattr(adapter, "delivery_key", None)
+    explicit = callable(encode)
+    keys: set[str] = set()
+    for entity in entities:
+        key = encode(entity) if explicit else entity.entity_uid
+        if not isinstance(key, str) or not key or (explicit and key in keys):
+            raise ValueError("Adapter delivery keys must be nonempty, unique strings.")
+        keys.add(key)
+    return keys

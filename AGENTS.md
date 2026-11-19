@@ -48,6 +48,13 @@
   add counter tools, create handoff files, or change models without approval.
 
 ## Focused navigation
+- New module work: read this file, `docs/graph/PROTOCOL_V1.md` (authoritative
+  public contract), then `docs/modules/MODULE_AUTHORING.md`. Use public
+  `cerebro.module_sdk` imports and explicit trusted `modules/registration.py`
+  composition; do not modify Graph Core for individual modules. Preserve v1
+  identities, soft deletion, required methods and documented CLI/JSON meanings.
+- Protocol compatibility: `.venv/bin/python -m pytest -q tests/protocol_v1/`.
+  The reference inventory module is test-only and must stay out of normal discovery.
 - Start with [docs/README.md](docs/README.md) for subsystem entry points.
 - Graph: `cerebro/core/graph/`; adapters compose in `cerebro/modules/graph_adapters.py`.
   Contracts: `docs/graph/ENTITY_PROTOCOL.md`, `RELATIONSHIPS.md`, `TRAVERSAL.md`.

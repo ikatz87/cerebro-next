@@ -7,7 +7,7 @@ from cerebro.core.modules import available_module_keys
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .integrity import Issues, bound_details, inspect_structure, json_safe
 from .migrations import utc_now
-from .protocol import validate_entities
+from .protocol import entity_delivery_keys, validate_entities
 from .reconcile import inspect_modules
 from .registry import apply_entities, validate
 from .storage import _backup, database
@@ -129,6 +129,7 @@ def repair(root: Path, *, apply=False, adapters=None, available_modules=None, li
                     pending = dict(session.pending())
                     if entities != snapshot["entities"] or pending != snapshot["pending"]:
                         raise ProfileError("Module changed after repair planning; retry diagnostics.", "repair_snapshot_changed")
+                    authoritative_uids = entity_delivery_keys(adapter, entities)
                     with database(canonical, install=True, create=False) as (db, root, registration, *_):
                         validate(db, root, registration)
                         with db:
@@ -139,7 +140,6 @@ def repair(root: Path, *, apply=False, adapters=None, available_modules=None, li
                     result["applied"].append({**plan, "pending_events": 0})
                     # Only a present, validated authoritative identity can authorize
                     # acknowledgement. Orphan events remain durable for investigation.
-                    authoritative_uids = {entity.entity_uid for entity in entities}
                     revisions = {key: revision for key, revision in pending.items() if key in authoritative_uids}
                     if revisions and replay_supported:
                         session.acknowledge(revisions)

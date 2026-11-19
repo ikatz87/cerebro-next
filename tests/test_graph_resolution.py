@@ -153,13 +153,13 @@ def test_opaque_id_adapter_uses_targeted_identity_and_workspace(root):
     assert resolve_endpoint(root, node["node_uid"], adapters=adapters, available_modules=available) == node
 
 
-def test_misbehaving_uid_lookup_cannot_resolve_an_unrelated_node(root):
+def test_misbehaving_uid_lookup_cannot_resolve_an_unrelated_node(root, monkeypatch):
     contacts.create_contact(root, "Requested")
     contacts.create_contact(root, "Unrelated")
     requested = resolve(root, "contacts:person:1")
     adapter = entity_resolvers()["contacts"]
     unrelated = adapter.resolve_local(root, "contact", "2")
-    adapter.resolve_uid = lambda *args: unrelated
+    monkeypatch.setattr(adapter, "resolve_uid", lambda *args: unrelated)
     with pytest.raises(ProfileError) as error:
         resolve_endpoint(root, requested["node_uid"], adapters={"contacts": adapter})
     assert error.value.code == "invalid_graph_entity"

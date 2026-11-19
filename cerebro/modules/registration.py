@@ -1,0 +1,58 @@
+"""Reviewed, explicit module composition; never load Python from a workspace."""
+
+from pathlib import Path
+
+from cerebro.module_sdk import (
+    GRAPH_PROTOCOL_VERSION, REQUIRED_CAPABILITIES, ModuleDeclaration, ModuleRegistration,
+    register_module, registered_modules,
+)
+
+
+_BUILTINS_READY = False
+
+
+
+def _install_contacts(root):
+    from cerebro.modules.contacts import install_contacts
+    return install_contacts(root)
+
+
+def _contacts_skill(root, skills):
+    from cerebro.modules.contacts_skill import seed_skill
+    return seed_skill(root, skills)
+
+
+def _install_learning(root):
+    from cerebro.modules.learning.service import install_learning
+    return install_learning(root)
+
+
+def _learning_skill(root, skills):
+    from cerebro.modules.learning.skill import seed_skill
+    return seed_skill(root, skills)
+
+
+def get_module_registrations() -> dict[str, ModuleRegistration]:
+    """Compose bundled modules once and include explicitly enabled test modules."""
+    global _BUILTINS_READY
+    if not _BUILTINS_READY:
+        from cerebro.modules.graph_adapters import ContactsAdapter, LearningAdapter
+
+        package = Path(__file__).resolve().parent
+        registrations = (
+            ModuleRegistration(
+                ModuleDeclaration("contacts", "1.0.0", GRAPH_PROTOCOL_VERSION,
+                                  ("contact",), REQUIRED_CAPABILITIES),
+                package / "contacts.py", package / "catalog/contacts",
+                _install_contacts, _contacts_skill, ContactsAdapter(),
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("learning", "1.0.0", None, (), ()),
+                package / "learning/service.py", package / "catalog/learning",
+                _install_learning, _learning_skill, LearningAdapter(),
+            ),
+        )
+        for registration in registrations:
+            register_module(registration)
+        _BUILTINS_READY = True
+    return registered_modules()
