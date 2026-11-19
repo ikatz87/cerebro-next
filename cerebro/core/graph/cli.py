@@ -9,9 +9,12 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, resolve_workspace
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .cli_context import register_context
+from .integrity import check_graph
+from .reconcile import reconcile as reconcile_graph
+from .repair import repair as repair_graph
 from .storage import read_status
 from .registry import list_entities, get_node
-from cerebro.modules.graph_adapters import available_modules, sync_workspace, entity_resolvers
+from cerebro.modules.graph_adapters import available_modules, sync_workspace, entity_resolvers, module_adapters
 from .resolver import resolve_reference, resolve_endpoint, source_lifecycle
 from .relationships import (
     list_types, create_type, create_relationship, list_relationships, get_relationship,
@@ -39,8 +42,13 @@ def _report(operation=None):
                                "warnings": []}), err=True)
         raise typer.Exit(1)
     cancelled = data is _CANCELLED
-    typer.echo(json.dumps({"status": "cancelled" if cancelled else "success",
-                           "data": None if cancelled else data, "error": None, "warnings": []}))
+    failed = isinstance(data, dict) and data.get("integrity") == "error"
+    typer.echo(json.dumps({"status": "error" if failed else "cancelled" if cancelled else "success",
+                           "data": None if cancelled else data,
+                           "error": {"code": "graph_integrity_failed", "message": "Graph maintenance found errors."}
+                           if failed else None, "warnings": []}))
+    if failed:
+        raise typer.Exit(1)
 
 
 @graph_app.command("status", cls=JsonCommand)
@@ -51,8 +59,29 @@ def status():
 
 @graph_app.command("check", cls=JsonCommand)
 def check():
-    """Validate migration history, workspace identity, schema and SQLite integrity."""
-    _report()
+    """Check database, Graph and authoritative module consistency without writes."""
+    _report(lambda root: check_graph(root, adapters=module_adapters(), available_modules=available_modules(root)))
+
+
+@graph_app.command("reconcile", cls=JsonCommand)
+def reconcile():
+    """Report differences against authoritative module snapshots without applying changes."""
+    _report(lambda root: reconcile_graph(root, adapters=module_adapters(),
+                                        available_modules=available_modules(root)))
+
+
+@graph_app.command("repair", cls=JsonCommand)
+def repair(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview safe repairs without writes.")] = False,
+    apply: Annotated[bool, typer.Option("--apply", help="Explicitly authorize backed-up non-destructive repairs.")] = False,
+):
+    """Preview by default; --apply explicitly authorizes supported safe repairs."""
+    def operation(root):
+        if apply and dry_run:
+            raise ProfileError("Choose --dry-run or --apply, not both.", "invalid_arguments")
+        return repair_graph(root, apply=apply, adapters=module_adapters(),
+                            available_modules=available_modules(root))
+    _report(operation)
 
 
 nodes_app = typer.Typer(cls=JsonGroup, help="Inspect registered module entities.")

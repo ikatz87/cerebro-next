@@ -1,5 +1,12 @@
 # Cerebro
 
+Graph Integrity & Recovery (0.4.4): `graph check` verifies database, Graph and
+module consistency; `graph reconcile` reports differences without writes.
+`graph repair --dry-run` previews safe recovery; `graph repair --apply` explicitly
+authorizes backed-up non-destructive changes. See [Integrity](docs/graph/INTEGRITY.md),
+[Recovery](docs/graph/RECOVERY.md) and the proposed, unimplemented
+[Purge design](docs/graph/PURGE_DESIGN.md). Ordinary delete remains soft delete.
+
 Graph Traversal (0.4.3): use `graph context --node contacts:contact:<id>
 --depth 2 --limit 50` for bounded, lifecycle-aware BFS context. See
 [Traversal](docs/graph/TRAVERSAL.md) and the [documentation map](docs/README.md).

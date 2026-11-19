@@ -26,3 +26,18 @@ A Contacts agent can start with its own handlers/storage; a traversal agent can
 start with Graph alone. No broad rename, public command move, dependency or generic
 framework was introduced. Larger router/domain splits should be separate tasks
 with explicit compatibility review rather than incidental changes to 0.4.3.
+
+## 0.4.4 maintenance organization
+
+Integrity diagnostics, authoritative reconciliation and controlled repair live
+in `integrity.py`, `reconcile.py` and `repair.py`. Existing Graph CLI composition
+selects universal module adapters; Core does not import module business schemas.
+Maintenance read sessions are separate from writable synchronization sessions so
+inspection cannot migrate or drain a source outbox. Existing registry identity
+and outbox semantics remain shared with normal synchronization.
+
+Start with [Integrity](INTEGRITY.md) for diagnostics and adapter access,
+[Recovery](RECOVERY.md) for safe application/interruption behavior and
+[Purge design](PURGE_DESIGN.md) for proposed administrative deletion. The latter
+contains no executable 0.4.4 deletion contract. No unrelated Contacts/router
+split or Universal Module SDK is introduced.

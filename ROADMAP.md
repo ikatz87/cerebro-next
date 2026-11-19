@@ -4,13 +4,22 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Graph Integrity & Recovery — 2026-11-19
+
+Engine 0.4.4 adds explicit integrity, read-only reconciliation and controlled
+backed-up repair using authoritative adapters and the existing durable outbox.
+Graph schema remains 3, Contacts 8 and Learning 1. Permanent deletion remains
+disabled; [purge](docs/graph/PURGE_DESIGN.md) is a proposed administrative design.
+Actual checks, inherited failures and current VM readiness: REAL_TEST.txt.
+Universal Module Protocol v1 (0.4.5) remains future work.
+
 ## Graph Traversal — 2026-11-19
 
 Engine 0.4.3 adds `graph context`, bounded BFS and lifecycle-aware historical
 inspection using existing Graph schema 3 and universal adapters. See
 [Traversal](docs/graph/TRAVERSAL.md) and [organization review](docs/graph/ORGANIZATION.md).
-Recovery/hardening and universal-contract finalization remain future work; no
-0.4.4 functionality is implemented. Actual checks and VM readiness: REAL_TEST.txt.
+This traversal milestone precedes 0.4.4 recovery. Universal-contract finalization
+remains future work. Actual checks and VM readiness: REAL_TEST.txt.
 
 ## Graph Relationships — 2026-11-18
 

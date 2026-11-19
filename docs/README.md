@@ -7,6 +7,8 @@ candidate's acceptance plan, not a permanent architecture specification.
 
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
+| Graph integrity / recovery | [Integrity](graph/INTEGRITY.md), [Recovery](graph/RECOVERY.md) | `core/graph/integrity.py`, `reconcile.py`, `repair.py`; focused maintenance tests |
+| Future permanent deletion (design only) | [Purge proposal](graph/PURGE_DESIGN.md) | No executable purge command in 0.4.4 |
 | Graph context and BFS | [Traversal](graph/TRAVERSAL.md) | `core/graph/traversal.py`, `cli_context.py`; `test_graph_traversal*.py`, `test_graph_context_cli.py` |
 | Graph resolution / typed links | [Relationships](graph/RELATIONSHIPS.md) | `core/graph/resolver.py`, `relationships.py`, `relationship_queries.py`; `test_graph_resolution.py`, `test_graph_relationship*.py` |
 | Future module integration | [Entity protocol](graph/ENTITY_PROTOCOL.md) | `core/graph/protocol.py`, `registry.py`, `modules/graph_adapters.py`; `test_graph_entities.py` |

@@ -23,6 +23,21 @@ Current implementation and acceptance status belong in ROADMAP.md; command and
 configuration reference belongs in README.md. The reminder-first proposal and
 HERMES_HOME-only profile targeting were superseded.
 
+## Graph integrity and recovery (0.4.4)
+
+Explicit maintenance separates SQLite structure, Graph invariants and agreement
+with authoritative modules. Read-only diagnostics never migrate or acknowledge
+outbox events. Authorized safe repair creates backups and preserves identities
+and relationships; ambiguous missing source entities require manual investigation.
+Independent database commits are recoverable, never claimed atomic. See
+[Integrity](docs/graph/INTEGRITY.md) and [Recovery](docs/graph/RECOVERY.md).
+
+Every ordinary delete of a persistent Graph participant means soft delete.
+Trash retention is indefinite; restore reuses original identities. Permanent
+purge is disabled. Its future human-authorized administrative boundary is
+[proposed only](docs/graph/PURGE_DESIGN.md); CLI confirmation cannot protect
+files from an unrestricted process running as their owner.
+
 ## Graph traversal (0.4.3)
 
 Graph context navigates arbitrary registered entities through bounded, deterministic

@@ -71,3 +71,19 @@ class EntityResolver(Protocol):
 
     def resolve_uid(self, root: Path, entity_type: str, entity_uid: str) -> ResolvedEntity | None:
         ...
+
+
+class ReadOnlyModuleAdapter(Protocol):
+    """Optional maintenance extension; diagnostics never use writable sessions."""
+
+    def read_session(self, root: Path) -> AbstractContextManager[EntitySession]:
+        """Validate and hold a complete snapshot without migration or writes."""
+        ...
+
+
+class RecoverableEntitySession(Protocol):
+    """Optional backup capability required before durable delivery acknowledgement."""
+
+    def backup(self, directory_fd: int) -> str:
+        """Create and verify a private, unique backup in the pinned directory."""
+        ...

@@ -2,6 +2,9 @@
 
 from contextlib import contextmanager
 import re
+import os
+import sqlite3
+from uuid import uuid4
 
 from cerebro.core.graph.protocol import Entity, ResolvedEntity
 from cerebro.core.graph.registry import synchronize
@@ -16,13 +19,35 @@ class ContactsSession:
 
     def entities(self):
         return [Entity("contact", row["entity_uid"], row["created_at"], row["updated_at"], row["deleted_at"])
-                for row in self.connection.execute("SELECT * FROM contacts ORDER BY id")]
+                for row in self.connection.execute(
+                    "SELECT entity_uid, created_at, updated_at, deleted_at FROM contacts ORDER BY id")]
 
     def pending(self):
         return dict(self.connection.execute("SELECT entity_uid, revision FROM graph_outbox"))
 
     def acknowledge(self, revisions):
         self.connection.executemany("DELETE FROM graph_outbox WHERE entity_uid=? AND revision=?", revisions.items())
+
+
+    def backup(self, directory_fd):
+        """Snapshot the authoritative database before acknowledging durable events."""
+        filename = f"contacts-before-repair-{uuid4()}.sqlite3"
+        fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                     0o600, dir_fd=directory_fd)
+        try:
+            target = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode=rw", uri=True)
+            try:
+                self.connection.backup(target)
+                if (target.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+                        or target.execute("PRAGMA foreign_key_check").fetchone() is not None):
+                    raise ProfileError("Module repair backup failed validation.", "graph_backup_failed")
+            finally:
+                target.close()
+            os.fsync(fd)
+            os.fsync(directory_fd)
+        finally:
+            os.close(fd)
+        return filename
 
 
 class ContactsAdapter:
@@ -42,6 +67,14 @@ class ContactsAdapter:
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 yield ContactsSession(db)
+
+    @contextmanager
+    def read_session(self, root):
+        from cerebro.modules.contacts import SCHEMA, SCHEMA_VERSION, _validate_profile
+        with contacts_database(root, readonly=True) as (db, canonical, _):
+            db.execute("BEGIN")
+            _validate_profile(db, canonical, SCHEMA, SCHEMA_VERSION)
+            yield ContactsSession(db)
 
     def _resolve(self, root, entity_type, predicate, value):
         from cerebro.modules.contacts import SCHEMA, SCHEMA_VERSION, _validate_profile
@@ -104,3 +137,34 @@ def sync_workspace(root):
 def entity_resolvers():
     """Add future module resolvers here; no Graph Core changes are needed."""
     return {"contacts": ContactsAdapter()}
+
+
+class LearningAdapter:
+    """Infrastructure-only module: its authoritative entity snapshot is empty."""
+
+    module_key = "learning"
+    entity_types = ()
+    schema_version = 1
+
+    @contextmanager
+    def read_session(self, root):
+        from cerebro.modules.learning.storage import read_status
+        read_status(root)
+        yield self
+
+    session = read_session
+
+    def entities(self):
+        return ()
+
+    def pending(self):
+        return {}
+
+    def acknowledge(self, revisions):
+        if revisions:
+            raise ProfileError("Learning has no entity deliveries.", "invalid_graph_entity")
+
+
+def module_adapters():
+    """Maintenance adapter composition, including modules without domain entities."""
+    return {"contacts": ContactsAdapter(), "learning": LearningAdapter()}

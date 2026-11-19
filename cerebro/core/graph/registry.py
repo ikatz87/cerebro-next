@@ -68,6 +68,22 @@ def get_node(root: Path, node_uid: str, *, available_modules=None):
     return row
 
 
+def apply_entities(db, adapter, entities):
+    """Upsert verified snapshots without deleting or hiding absent identities."""
+    for entity in entities:
+        state = "active" if entity.deleted_at is None else "soft_deleted"
+        db.execute(
+            "INSERT INTO graph_nodes(node_id, owner_module, entity_type, entity_uid, status, "
+            "created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(owner_module, entity_type, entity_uid) DO UPDATE SET "
+            "status=excluded.status, updated_at=excluded.updated_at, deleted_at=excluded.deleted_at "
+            "WHERE status IS NOT excluded.status OR updated_at IS NOT excluded.updated_at "
+            "OR deleted_at IS NOT excluded.deleted_at",
+            (uuid4().hex, adapter.module_key, entity.entity_type, entity.entity_uid, state,
+             entity.created_at, entity.updated_at, entity.deleted_at),
+        )
+
+
 def synchronize(root: Path, adapter: ModuleAdapter) -> dict:
     """Commit Graph first, then acknowledge; retries reuse the stable identity.
 
@@ -89,17 +105,7 @@ def synchronize(root: Path, adapter: ModuleAdapter) -> dict:
                     identities = set()
                     for entity in entities:
                         identities.add((entity.entity_type, entity.entity_uid))
-                        state = "active" if entity.deleted_at is None else "soft_deleted"
-                        db.execute(
-                            "INSERT INTO graph_nodes(node_id, owner_module, entity_type, entity_uid, status, "
-                            "created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                            "ON CONFLICT(owner_module, entity_type, entity_uid) DO UPDATE SET "
-                            "status=excluded.status, updated_at=excluded.updated_at, deleted_at=excluded.deleted_at "
-                            "WHERE status IS NOT excluded.status OR updated_at IS NOT excluded.updated_at "
-                            "OR deleted_at IS NOT excluded.deleted_at",
-                            (uuid4().hex, adapter.module_key, entity.entity_type, entity.entity_uid, state,
-                             entity.created_at, entity.updated_at, entity.deleted_at),
-                        )
+                    apply_entities(db, adapter, entities)
                     # Only a complete, validated snapshot authorizes missing-row detection.
                     for row in db.execute("SELECT node_id, entity_type, entity_uid, status FROM graph_nodes "
                                           "WHERE owner_module=?", (adapter.module_key,)).fetchall():

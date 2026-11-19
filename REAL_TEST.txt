@@ -1,152 +1,173 @@
-Current local delivery: Graph Traversal & Context 0.4.3 — 2026-11-19
+Current local delivery: Graph Integrity & Recovery 0.4.4 — 2026-11-19
 
-Status: IMPLEMENTED. New Graph behavior and targeted QA passed. Full regression
-has inherited failures and actual shell installation is environment-blocked;
-this is not a fully VERIFIED application release or VM acceptance.
-No transfer, push, merge, deployment or Hermes acceptance was performed.
+Status: IMPLEMENTED. Graph-specific verification, local QA/Security review and
+installed-wheel workflows pass. Full regression retains inherited failures and
+actual shell installation is blocked by sandbox ancestor ownership validation.
+This is not a fully VERIFIED application release or actual VM acceptance.
+No merge, push, transfer, deployment or Hermes acceptance was performed.
 
 Candidate:
-/home/ilija/codex/projects/codex-cli/dist/cerebro-0.4.3-graph-context-bundle-20261119-02
-Engine version: 0.4.3. Application wheel SHA-256:
-d9a089640aee31f5051bd521c6d27873c15b648690f74617312a4be2cac8dc95
-Branch: feat/graph-0.4.3-context; prerequisite d45235a.
-Final local commit is reported with delivery; no bundle/profile/database is committed.
+/home/ilija/codex/projects/codex-cli/dist/cerebro-0.4.4-graph-integrity-bundle-20261119-02
+Application: cerebro_engine-0.4.4-py3-none-any.whl
+SHA-256: 02c22c6ff818c6aa2f399b4ab9323c038f93fa0da2f62c88742dc008091b5ab8
+Branch: feat/graph-0.4.4-integrity; prerequisite: 5a7be64.
+Final commit is reported with delivery; no database, profile, venv or bundle is committed.
 
-Implemented scope:
-- New read-only graph context command, stable Graph UID or existing universal
-  module:type:local_id reference, depth 0..5 (default 1), direction out/in/both,
-  one --type filter, --limit 1..500 (default 50, includes root), --include-inactive.
-- Bounded BFS; shortest distances, cycle protection, unique nodes, retained distinct
-  edges, deterministic admission/output. Symmetric links work in either direction;
-  directed stored endpoints are never reversed. Output is the explored subgraph;
-  depth-boundary-only edges are not queried. Every edge has both endpoints in nodes.
-- Separate 5,000-edge and 20,000-candidate caps; explicit truncated/reasons and
-  work/limit metadata. SQL uses existing endpoint/type/status indexes without
-  sorting high-degree adjacency before LIMIT. No schema/index/migration changes.
-- Active lifecycle is checked through existing module-neutral source adapters.
-  Pending source tombstones are hidden without synchronization. History labels
-  effective/stored node states and edge usability. Unavailable historical roots
-  use retained node UIDs. No source writes, reactivation or automatic graph sync.
-- Graph schema remains 3; Contacts 8; Learning 1. Learning has no domain entities.
-  Existing y/yes confirmations, graph nodes get <node_uid>, module authorization,
-  registration, adapter contracts and stable identities are preserved.
+Implemented:
+- graph check separates SQLite, schema, node, relationship and module checks;
+  stable issue codes, severity/repairability, inspected counts and bounded JSON.
+  Unexecuted checks are not_checked. Structural/execution failures exit 1;
+  unavailable/unverifiable module warnings alone exit 0, without corruption claims.
+- graph reconcile is read-only and never implies applied changes. Compares one
+  complete validated module snapshot with Graph, including soft-deleted records,
+  missing registrations, lifecycle/revision differences, source absence, module
+  availability, identity conflicts and durable pending delivery markers.
+- graph repair defaults to dry-run; --dry-run explicitly previews and --apply
+  explicitly authorizes safe backed-up repair. Conflicting flags fail unchanged.
+  Private verified Graph backups precede writes. Module backups precede outbox
+  acknowledgement. Repairs register missing nodes, correct verified lifecycle and
+  module metadata, and conditionally acknowledge existing delivery revisions.
+- Original node/entity/relationship UIDs and Graph creation times are preserved.
+  Relationships are never removed. Missing authoritative records remain manual
+  investigation; their nodes and orphan pending events are retained. Arbitrary
+  corruption, unsupported schemas and identity conflicts are not guessed away.
+- Graph commits before module acknowledgement. Interrupted acknowledgement/commit
+  leaves durable retry work; repeated replay preserves identity without duplicates.
+  Earlier module repair commits may survive a later failure and are reported.
+  Independent SQLite databases are not an atomic multi-database transaction.
+- Normal delete remains soft delete; Contacts y/yes confirmation is unchanged.
+  Uninstall/reinstall, source Trash and relationships retain identities. Unavailable
+  modules are excluded from ordinary active queries. Trash retention is indefinite.
+- Purge architecture is PROPOSED — NOT IMPLEMENTED. No public purge command,
+  permanent domain deletion, password check or automatic Trash cleanup is added.
+  Future purge requires a separately protected, auditable human authorization
+  boundary; CLI --apply is not a security boundary against same-owner shell access.
+- Existing adapters/protocol/outbox and a shared registry upsert are reused.
+  Optional read_session prevents diagnostic migration/writes; backup capability is
+  required before maintenance acknowledges events. Learning contributes validated
+  infrastructure and an empty entity snapshot. No Universal Module Protocol v1.
+- Schemas unchanged: Graph 3, Contacts 8, Learning 1. No migration or new dependency.
 
-Organization:
-- Existing Graph files were already small. Shared relationship SQL, connection,
-  type validation and lifecycle serialization moved to relationship_queries.py;
-  existing relationship API import paths remain intact. New traversal.py and
-  cli_context.py keep BFS and composition separate. New tests are separated into
-  traversal, CLI composition and synthetic performance suites.
-- docs/README.md and concise AGENTS navigation link subsystem references.
-  docs/graph/TRAVERSAL.md documents behavior/API; ORGANIZATION.md records sizes
-  and deferrals. Largest files: Contacts 43,386 bytes/835 lines, main router
-  42,253/834, module lifecycle 30,288/603. Broad splits are deferred because they
-  affect stable domain/lifecycle interfaces outside traversal. No production
-  module, enrichment, ranking, inference, recovery or 0.4.4 work was introduced.
+Changed files:
+- cerebro/core/graph/integrity.py, reconcile.py, repair.py; cli.py, protocol.py,
+  registry.py; cerebro/modules/graph_adapters.py.
+- cerebro/__init__.py and pyproject.toml: application version 0.4.4.
+- tests/test_graph_integrity.py, test_graph_recovery.py,
+  test_graph_integrity_performance.py, test_graph_maintenance_cli.py;
+  test_packaging.py and test_source_install.py version expectations.
+- docs/graph/INTEGRITY.md, RECOVERY.md, PURGE_DESIGN.md; docs/README.md,
+  docs/graph/ORGANIZATION.md, docs/testing/TESTER_README.md;
+  README.md, PRODUCT.md, ROADMAP.md and this report.
 
-Local verification:
-- Baseline full regression before implementation: 984 passed, 11 failed (189.87s).
-- Final full regression: 1,016 passed, 11 failed (204.23s); the same baseline
-  failures, no new failures. Final standalone Graph suite: 116 passed (18.04s).
-  Lifecycle upgrade fixture follow-up: 18 passed, 1 inherited failure (105.61s).
-- Focused new traversal/context/scale tests: 32 passed. Existing+new Graph checks
-  also run as part of full regression. Tests cover depth/directions/symmetry,
-  cycles/self-links, shortest paths, multiple distinct edges, type/limit behavior,
-  lifecycle/history/restore, unavailable modules, pending tombstones, read-only
-  failures, references, root errors, isolation, SQLite integrity and large graphs.
-- QA agent context_review: read-only review plus 264 independent randomized BFS
-  comparisons. Found a MEDIUM SQL performance issue; corrected with indexed type
-  seeks. Follow-up review and 32 focused tests passed; no remaining confirmed
-  blocking finding. This is local QA, not independent external Hermes acceptance.
-- Ruff, git diff --check and bash -n for install/uninstall/copy/bundle scripts pass.
-- Synthetic measurements, including Graph validation + BFS, without source-adapter
-  verification, under tracemalloc: 1,000 nodes/10,000 edges ~0.22s, Python peak
-  4.50 MiB; 10,000/100,000 ~0.40s, 1.91 MiB. Both returned 500 nodes and explicitly
-  truncated at node capacity (2,800/1,011 edges, 10,000 candidates). SQLite native
-  memory is not included. Actual SQL plans verified across type/direction/history
-  combinations. Opposite-direction 10,000-edge stress uses <1,000 SQLite VM steps.
-- Offline fresh bundle built. Wheel Python/catalog content, four installer/helper
-  scripts and all pinned wheel hashes verified against source. Its exact wheel
-  installed into an isolated temporary venv and passed 34 real CLI calls outside
-  checkout: authorization, Contacts/Learning, resolution, context, history,
-  restore, relationship commands, sync, integrity and workspace isolation.
-- Actual shell installer attempted in disposable paths: exit 1 because sandbox
-  /home ancestry is owned by UID 65534; no destination created. Some pytest
-  installer cases similarly reject /tmp ancestry. Security checks were preserved.
-  Direct-wheel checks do not establish actual shell/VM installer acceptance.
-- Exactly one current candidate remains in dist/. Previous 0.4.2 candidate and
-  intermediate 0.4.3 candidate were moved intact to dist/history without overwrite.
-  bash copy_to_vm.sh --print selects the new -02 candidate and performs no transfer.
-  After finalizing this report, refreshed candidate tester context and verified
-  every bundled document byte-for-byte against source, with unchanged payload.
+Verification:
+- Baseline on unchanged 5a7be64 in an isolated /tmp worktree: 1,013 passed,
+  14 failed (219.95s). Includes the 11 inherited failures below and 3 additional
+  uninstall-test failures caused by /tmp's world-writable ancestor. Those three
+  do not occur when testing from the normal project location.
+- Full application regression: 1,067 passed, 11 failed (240.14s). No new
+  failures versus the unchanged baseline. Thirteen additional edge-case tests
+  added after full-suite collection all pass in final focused/Graph verification.
+- Final Graph-specific suite: 180 passed (28.79s). Additional QA focused suite:
+  61 passed (11.47s); CLI maintenance suite adds 3 integration tests.
+- Ruff, git diff --check and bash -n for copy/install/uninstall/bundle scripts pass.
+- Synthetic integrity scans under tracemalloc (one module batch snapshot):
+  1,000 nodes / 10,000 links: 0.0493s, Python peak 0.713 MiB.
+  10,000 / 100,000: 0.5127s, Python peak 6.830 MiB.
+  Measurements cover Graph scans plus the synthetic adapter, not production
+  Contacts source costs; SQLite native allocations are outside Python peak.
+- Lifecycle/recovery tests exercise source commit before Graph registration,
+  interrupted source soft delete, Graph commit before ack, failed module commit,
+  repeated replay, backup failure, identity conflict, orphan source deletion,
+  missing module DB, multiple-module partial failure and workspace isolation.
+- Malformed schema, nullable module names, BLOB identities/timestamps and copied
+  foreign-workspace Graph are rejected with structured diagnostics and no writes.
+  Corrupt binary values use type/length descriptors, never raw binary JSON data.
+- Output cap=1 tests prove that all three module plans still execute; report
+  totals/truncation remain accurate for modules/actions/applied/skipped/backups.
+- Exact candidate wheel Python/catalog content, four installer/helper scripts and
+  all pinned wheel hashes verified. Offline isolated venv installed that wheel;
+  28 actual CLI JSON calls plus version passed outside checkout. Covers install
+  authorization, Contacts/Learning, links/context, Trash/restore, uninstall and
+  reinstall, dry-run/apply/retry, sync, SQLite/FK integrity and workspace isolation.
+- Actual shell installer attempted in disposable paths: exit 1, rejects /home
+  ancestor ownership before creating an installation. Protection is preserved.
+  Direct wheel installation does not establish actual shell or VM acceptance.
+- Local backend, documentation, QA and Security agents participated. QA found
+  premature ack success reporting, adapter/key and malformed registration issues;
+  Security found BLOB JSON failure. Fixes and regressions pass. No remaining
+  confirmed blocking findings in reviewed maintenance scope; no Hermes review.
+- Exactly one current candidate remains in dist/. Prior 0.4.3 and intermediate
+  0.4.4 -01 bundles archived intact without overwrite. copy_to_vm.sh --print
+  selects -02 and performs no transfer. Tester context is refreshed after this
+  report is finalized; bundled documents and unchanged payload are then verified.
 
-Known inherited regression failures (present before traversal):
+Inherited full-suite failures (all reproduced in unchanged baseline):
 1. test_contacts_architecture.py::test_explicit_migration_preserves_ids_audit_relations_and_metadata
-   expects a legacy-schema Contacts list to succeed; current read-only validation
-   rejects that schema until explicit migration. No Contacts syntax was changed.
+   expects legacy-schema Contacts list success, but current read-only validation
+   requires explicit migration. No deletion/confirmation convention was changed.
 2. test_engine_lifecycle.py::test_historical_release_upgrade_preserves_uninventoried_engine_files
-   builds a historical source without today's required tester context; current
-   builder rejects incomplete documentation. This baseline packaging defect is
-   outside traversal. Current 0.4.3 candidate includes all tester materials.
-3. Nine packaging/simple-install tests reject unsafe sandbox ancestor ownership
-   before reaching their intended installation assertions. This environment issue
-   is not bypassed or hidden. Exact failing test names appear in pytest output.
-The lifecycle synthetic upgrade fixture now uses test-only version 99.0.0 rather
-than colliding with production 0.4.3. This is test data, not a future implementation.
+   attempts to build historical source lacking required current tester context.
+3. Nine installer tests hit existing sandbox ancestor ownership restrictions:
+   test_packaging.py::test_offline_install_runs_outside_checkout_and_ignores_injected_imports
+   test_packaging.py::test_existing_resources_are_preserved[prefix]
+   test_packaging.py::test_existing_resources_are_preserved[launcher]
+   test_packaging.py::test_existing_resources_are_preserved[dangling-launcher]
+   test_packaging.py::test_hash_mismatch_rolls_back_new_installation_and_preserves_other_files
+   test_packaging.py::test_missing_bundle_is_rejected_without_creating_prefix
+   test_simple_install.py::test_single_command_install_with_default_destinations[python]
+   test_simple_install.py::test_single_command_install_with_default_destinations[shell]
+   test_simple_install.py::test_invalid_layout_does_not_create_directories
 
-User-run VM acceptance (no VM paths are local development dependencies):
-1. On the development computer, bash copy_to_vm.sh --print must select the candidate
-   above. The user manually runs ./copy_to_vm.sh when ready; an existing VM target
-   remains protected. Transfer has not been performed by Codex.
-2. On the VM, read bundled TESTER_README.md, this report, docs/graph/TRAVERSAL.md,
-   and relevant README sections. Verify the application wheel hash above.
-3. Run bash ./install.sh --help, then install into NEW private user-owned Engine
-   and command directories with --prefix and --bin-dir. Preserve old installations
-   and data. Use the resulting absolute cerebro launcher for all subsequent tests.
-   Confirm --version prints Cerebro 0.4.3. Report real shell-install errors verbatim.
-4. Choose a new private workspace; all commands below run inside it. First attempt
-   cerebro modules install contacts without input: require confirmation_required
-   and no registration/data writes. Then explicitly install:
+User-run VM acceptance:
+1. On the development computer, run bash copy_to_vm.sh --print and verify -02.
+   Manually run ./copy_to_vm.sh when ready. Existing VM destination refusal remains;
+   preserve previous installations/data and never overwrite an earlier bundle.
+2. On the VM, start with TESTER_README.md, this report, INTEGRITY.md and RECOVERY.md.
+   Verify the application wheel SHA-256 above. Install using bundled install.sh
+   --help and a new private destination. Confirm cerebro --version is 0.4.4.
+   Report actual shell-install failures verbatim; do not bypass ownership checks.
+3. Use a new private disposable workspace. modules install contacts without input
+   must return confirmation_required without registration/data writes. Then run:
      cerebro modules install contacts --yes
      cerebro modules install learning --yes
-     cerebro learning status --json
      cerebro contacts create --name Marko
      cerebro contacts create --name Petar
-     cerebro contacts create --name Ana
-     cerebro graph relate create --from contacts:contact:1 --to contacts:contact:2 --type TEACHES
-     cerebro graph relate create --from contacts:contact:2 --to contacts:contact:3 --type KNOWS
-5. Query graph context --node contacts:contact:1 with --depth 0, 1 and 2. Expect
-   respectively 1, 2 and 3 nodes, distances 0/1/2 and no duplicate identities.
-   Use a resolved node UID and contacts:person:1 alias: same context. Repeat queries
-   for byte-stable JSON. graph nodes get still takes the Graph UID, not numeric ID.
-6. Check --direction out/in/both: TEACHES only reverses traversal for in, never
-   stored endpoints. From contact 3, KNOWS traverses in either direction. Check
-   --type KNOWS, a directed type, --limit 1, depth 5, invalid depth 6, invalid
-   reference and missing node. Errors must be JSON/exit 1; truncation must explain
-   node/edge/candidate omissions. Every returned edge must reference returned nodes.
-7. Add TEACHES from 3 to 1 (cycle), plus another distinct type between 1 and 2.
-   Depth 5 must terminate, retain distinct eligible edges and unique nodes.
-8. cerebro contacts delete 2 uses existing y/yes confirmation. Active context must
-   exclude the deleted contact and unusable links. --include-inactive exposes
-   history, status and usable=false; an inactive root requires history. Restore
-   with cerebro contacts restore 2 and verify original Graph/relationship UIDs.
-9. Use recorded relationship UID: graph relations delete <uid> (y/yes), history,
-   then graph relations restore <uid>. Explicit edge deletion must remain hidden
-   until explicit restoration. Module uninstall/reinstall must retain identities;
-   unavailable module nodes are historical only. Do not purge data.
-10. In a second private workspace install Learning only. First-workspace UIDs must
-    not resolve there. Learning must work without Contacts; no fabricated topic
-    entities are expected. Run graph check and verify SQLite/FK integrity.
-11. Confirm ordinary context reads do not sync pending module deliveries, modify
-    databases or reactivate stale registrations. Report actual VM commands/exit
-    codes and PASS/FAIL/BLOCKED separately from local checks. No Hermes result is
-    assumed; preserve all existing VM installations and user data.
+     cerebro graph relate create --from contacts:contact:1 --to contacts:contact:2 --type KNOWS
+     cerebro graph check
+     cerebro graph reconcile
+     cerebro graph repair --dry-run
+   Expect healthy integrity, read_only reconciliation and no applied dry-run work.
+4. Save entity/node/relationship UIDs. contacts delete 1 uses y/yes; ordinary
+   context and relations must exclude unusable links. Include history explicitly,
+   restore contact 1 and verify original IDs and relationship usability.
+5. Uninstall Contacts using its existing DELETE confirmation. Graph check must
+   warn MODULE_UNAVAILABLE, retain relationships and keep SQLite integrity healthy.
+   Reinstall preserved Contacts data, verify original nodes/links and source Trash.
+6. In disposable test data only, simulate an interrupted delivery by inserting a
+   contact through its module SQLite database so its existing outbox trigger queues
+   the UID but no Graph CLI sync runs. Do not edit production databases. check and
+   reconcile should report missing registration/pending events. Hash both DBs;
+   repair --dry-run must preserve bytes and create no backup. repair --apply must
+   create private verified backups, register one node and acknowledge its event.
+   Repeat apply: no changes, no duplicate node, same UID, no extra backups.
+7. Simulate source lifecycle delivery lag only in that disposable database; verify
+   lifecycle mismatch, normal active-context filtering and safe correction. If a
+   source record is missing or DB unavailable, expect manual/unverifiable findings,
+   never deletion of retained Graph nodes/relationships or erased orphan events.
+8. A second private workspace cannot resolve the first workspace's Graph UIDs.
+   Verify graph check and SQLite integrity_check/foreign_key_check on disposable
+   databases. Do not expect Learning topics/entities; that work is deferred.
+9. Confirm no contacts purge command or password authentication exists. Do not
+   purge real data, clean Trash, corrupt production DBs or apply a proposed design.
+10. Report candidate/version, exact commands/exit codes and expected/actual behavior
+    as PASS/FAIL/BLOCKED. Local results are not actual VM or Hermes acceptance.
 
-Limits/readiness:
-- Ready for user-run VM acceptance with inherited regression/environment gaps.
-- Inherited full database integrity/schema checks still scale with database size;
-  per-entity authoritative source validation can dominate large Contacts contexts.
-  Candidate caps bound adjacency processing, not adapter/full-integrity cost.
-- No bulk enrichment, induced boundary graph, pagination cursor, multi-database
-  atomic snapshot or cross-workspace navigation is claimed. See TRAVERSAL.md.
-- Merge, push, production deployment and real VM transfer are outside this task.
+Limitations/readiness:
+- Ready for manual VM testing with inherited regression and shell-environment gaps.
+- Full explicit integrity/reconciliation scans use O(N) identity/snapshot memory.
+  Existing ordinary query full validation/source lookup costs are unchanged;
+  no background indexing, migration weakening or constant-memory claim is added.
+- No arbitrary corruption repair, automatic source-absence inference, backup
+  expiration, atomic cross-file transaction or protection from unrestricted
+  same-owner shell/file writes. Pending events without backup support remain pending.
+- Merge, push, release publication and production deployment remain unauthorized.
