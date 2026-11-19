@@ -36,7 +36,8 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
     """Compose bundled modules once and include explicitly enabled test modules."""
     global _BUILTINS_READY
     if not _BUILTINS_READY:
-        from cerebro.modules.graph_adapters import ContactsAdapter, LearningAdapter
+        from cerebro.modules.graph_adapters import ContactsAdapter
+        from cerebro.modules.learning.graph_adapter import LearningAdapter
 
         package = Path(__file__).resolve().parent
         registrations = (
@@ -47,7 +48,8 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 _install_contacts, _contacts_skill, ContactsAdapter(),
             ),
             ModuleRegistration(
-                ModuleDeclaration("learning", "1.0.0", None, (), ()),
+                ModuleDeclaration("learning", "1.0.0", GRAPH_PROTOCOL_VERSION,
+                                  ("concept",), REQUIRED_CAPABILITIES),
                 package / "learning/service.py", package / "catalog/learning",
                 _install_learning, _learning_skill, LearningAdapter(),
             ),

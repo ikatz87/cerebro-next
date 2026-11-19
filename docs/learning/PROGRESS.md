@@ -1,5 +1,65 @@
 # Learning progress
 
+## 2026-11-19 — Phase 2A.1 Concept Foundation
+
+**Status: IMPLEMENTED.** Ready for independent QA. See the current
+[VM acceptance plan](../../REAL_TEST.txt) for the exact local candidate.
+
+- Learning schema v2 adds `concepts` and `graph_outbox` through migration
+  `learning_concepts`. The profile, database UUID, metadata, and v1 ledger entry
+  are preserved. Upgrade with `cerebro modules install learning` in the registered
+  workspace.
+- The concept stores `id`, `entity_uid`, `name`, `name_key`, `namespace`,
+  `description`, `created_at`, `updated_at`, `deleted_at`, and `version`.
+  The new adapter declares `concept` through the public SDK and resolves
+  `learning:concept:<id>`. Learning commits a concept change and its outbox
+  revision together. Graph delivery follows that commit and acknowledges only
+  captured revisions after the Graph commit.
+- `cerebro learning [-d PATH] concepts` exposes `create`, `list`, `show`, `update`,
+  `delete`, and `restore`. `create` and `update` accept `--namespace` and
+  `--description`. `update` accepts `--name`. `list` returns 50 entries by default
+  and at most 200, with `--offset`, `--namespace`, and `--include-deleted`.
+  Delete requires explicit confirmation before moving the record to Trash.
+- Active names are unique by namespace and a normalized key. A restore conflict
+  returns `name_conflict` with the active ID. `restore ID --name NAME` resolves
+  the conflict atomically and preserves the original concept and node identities.
+- A failure after the local commit returns `graph_sync_pending`, `committed: true`,
+  and the concept ID. Keep that ID and run `cerebro graph -d PATH sync` for recovery.
+  The adapter also supports read-only reconciliation and backed-up Graph repair.
+- Provenance and content confirmation are planned for 2A.2. Deep offsets and
+  full Graph synchronization can become expensive as the workspace grows.
+
+### Synthetic performance
+
+Median of five single-concept creates in a separate measured Python process per
+size, after populating and synchronizing private synthetic workspaces with 10%
+soft-deleted concepts and no Graph relationships. Total time covers the service
+call and excludes CLI startup. The commit column includes SQLite connection
+close. Snapshot and integrity are included in Graph delivery. Peak RSS is the
+whole measured process high-water mark.
+
+| Existing concepts | Learning commit + close (ms) | Snapshot + validation (ms) | Graph integrity checks (ms) | Graph delivery (ms) | Total (ms) | Peak RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 8.151 | 1.263 | 3.325 | 30.253 | 40.223 | 23.69 |
+| 10,000 | 8.077 | 13.008 | 37.606 | 142.824 | 152.233 | 37.15 |
+| 50,000 | 10.642 | 69.715 | 290.889 | 798.853 | 811.518 | 81.29 |
+
+Full Graph delivery dominates single-write latency and performs three integrity
+checks per sample. Dense relationship graphs, lock contention, and cold-cache
+latency remain unmeasured.
+
+### Verification
+
+- Focused Learning, protocol v1, and Graph CLI checks passed 139 tests.
+- Broader Learning, Graph, Contacts, module lifecycle, and workspace regressions
+  passed 839 tests. One inherited Contacts legacy migration assertion failed and
+  was reproduced on baseline commit `8464912`.
+- Ruff, diff whitespace, and shell syntax checks passed. The exact wheel passed
+  15 installed CLI calls outside the checkout, including an upgrade from the
+  previous installed wheel, and the bundled protocol example passed.
+- The shell installer declined the disposable destination under sandbox ownership
+  rules for `/home`. Independent QA and VM acceptance are pending.
+
 ## 2026-11-17 — Phase 1 foundation
 
 **Status: IMPLEMENTED.** Learning is the active module. Contacts is complete by

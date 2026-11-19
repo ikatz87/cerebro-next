@@ -11,14 +11,15 @@ from cerebro.core.profiles import (
     ProfileError, _check_file, _read_registration, _workspace_directory, resolve_workspace,
 )
 from .migrations import (
-    LEDGER_SQL, METADATA_SQL, SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
+    CONCEPT_SCHEMA, LEDGER_SQL, METADATA_SQL, SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
 )
 from .models import LearningStatus
 
 
 FILENAME = "learning.sqlite3"
 # Retain each shipped definition so older schemas can be validated before upgrade.
-SCHEMAS = {1: {"learning_metadata": METADATA_SQL, "schema_migrations": LEDGER_SQL}}
+FOUNDATION_SCHEMA = {"learning_metadata": METADATA_SQL, "schema_migrations": LEDGER_SQL}
+SCHEMAS = {1: FOUNDATION_SCHEMA, 2: {**FOUNDATION_SCHEMA, **CONCEPT_SCHEMA}}
 
 
 def _sidecars(directory_fd):
@@ -31,7 +32,7 @@ def _sidecars(directory_fd):
 
 
 @contextmanager
-def database(root: Path, *, install=False):
+def database(root: Path, *, install=False, write=False):
     """Pin and lock one registered workspace; status never creates missing data."""
     root = resolve_workspace(root)
     try:
@@ -70,13 +71,14 @@ def database(root: Path, *, install=False):
                                            "invalid_learning_schema")
                 finally:
                     os.close(header_fd)
-                mode = "rw" if install else "ro"
+                mode = "rw" if install or write else "ro"
                 connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
                 try:
                     connection.row_factory = sqlite3.Row
                     connection.execute("PRAGMA trusted_schema=OFF")
                     connection.execute("PRAGMA foreign_keys=ON")
-                    if not install:
+                    connection.execute("PRAGMA recursive_triggers=ON")
+                    if mode == "ro":
                         connection.execute("PRAGMA query_only=ON")
                     after = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
                     if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
@@ -115,9 +117,9 @@ def _validate_schema(connection):
         raise ProfileError("Learning database schema is invalid; no repair was attempted.", "invalid_learning_schema")
 
 
-def _backup(connection, directory_fd, version):
-    """Create a verified, private SQLite snapshot before a future risky upgrade."""
-    filename = f"learning-before-v{version}-{uuid4()}.sqlite3"
+def backup_database(connection, directory_fd, purpose):
+    """Create a verified, private SQLite snapshot for migration or Graph repair."""
+    filename = f"learning-before-{purpose}-{uuid4()}.sqlite3"
     fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     try:
         target = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode=rw", uri=True)
@@ -151,23 +153,31 @@ def install_storage(root: Path):
             _metadata(db, canonical, registration)
 
         migrate(connection, initialize=initialize, validate=validate,
-                backup=lambda version: _backup(connection, directory_fd, version))
+                backup=lambda version: backup_database(connection, directory_fd, f"v{version}"))
         return {"status": "installed" if created else "already_installed", "module": "learning",
                 "root": str(canonical), "profile_id": registration["profile_id"],
                 "database": str(canonical / ".cerebro/learning" / FILENAME)}
 
 
+@contextmanager
+def transaction(root: Path, *, write=False):
+    """Open an existing current-schema database under a coherent transaction."""
+    with database(root, write=write) as (connection, canonical, registration, _, _):
+        with connection:
+            connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if validate_history(connection) != SCHEMA_VERSION:
+                raise ProfileError("Learning database needs an upgrade; run cerebro modules install learning.",
+                                   "learning_upgrade_required")
+            _validate_schema(connection)
+            metadata = _metadata(connection, canonical, registration)
+            yield connection, metadata
+
+
 def read_status(root: Path) -> LearningStatus:
-    with database(root) as (connection, canonical, registration, _, _):
-        connection.execute("BEGIN")
-        version = validate_history(connection)
-        if version != SCHEMA_VERSION:
-            raise ProfileError("Learning database needs an upgrade; run cerebro modules install learning.", "learning_upgrade_required")
-        _validate_schema(connection)
-        metadata = _metadata(connection, canonical, registration)
+    with transaction(root) as (connection, metadata):
         check_integrity(connection)
         return {"module": "learning", "available": True, "initialized": True,
-                "database_id": metadata["database_id"], "profile_id": registration["profile_id"],
-                "database": str(canonical / ".cerebro/learning" / FILENAME),
-                "schema_version": version, "supported_schema_version": SCHEMA_VERSION,
+                "database_id": metadata["database_id"], "profile_id": metadata["profile_id"],
+                "database": str(Path(metadata["workspace_root"]) / ".cerebro/learning" / FILENAME),
+                "schema_version": SCHEMA_VERSION, "supported_schema_version": SCHEMA_VERSION,
                 "migrations_valid": True, "integrity": "ok"}

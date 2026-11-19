@@ -20,6 +20,44 @@ METADATA_SQL = (
 )
 
 
+CONCEPT_SCHEMA = {
+    "concepts": (
+        "CREATE TABLE concepts (id TEXT PRIMARY KEY NOT NULL, entity_uid TEXT NOT NULL UNIQUE, "
+        "name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200), "
+        "name_key TEXT NOT NULL CHECK (length(name_key) BETWEEN 1 AND 600), "
+        "namespace TEXT NOT NULL CHECK (length(namespace) BETWEEN 1 AND 64), "
+        "description TEXT NOT NULL CHECK (length(description) <= 4000), "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, "
+        "version INTEGER NOT NULL CHECK (typeof(version) = 'integer' AND version >= 1))"
+    ),
+    "graph_outbox": (
+        "CREATE TABLE graph_outbox (entity_uid TEXT PRIMARY KEY NOT NULL "
+        "REFERENCES concepts(entity_uid) ON DELETE RESTRICT, revision TEXT NOT NULL CHECK (length(revision) > 0))"
+    ),
+    "concepts_active_name": (
+        "CREATE UNIQUE INDEX concepts_active_name ON concepts(namespace, name_key) WHERE deleted_at IS NULL"
+    ),
+    "concepts_list_order": "CREATE INDEX concepts_list_order ON concepts(namespace, name_key, id)",
+    "concepts_identity": (
+        "CREATE TRIGGER concepts_identity BEFORE UPDATE OF id, entity_uid, created_at ON concepts "
+        "WHEN NEW.id IS NOT OLD.id OR NEW.entity_uid IS NOT OLD.entity_uid OR NEW.created_at IS NOT OLD.created_at "
+        "BEGIN SELECT RAISE(ABORT, 'Concept identity is immutable'); END"
+    ),
+    "concepts_retained": (
+        "CREATE TRIGGER concepts_retained BEFORE DELETE ON concepts "
+        "BEGIN SELECT RAISE(ABORT, 'Concepts must be retained'); END"
+    ),
+    **{
+        f"concepts_outbox_{event}": (
+            f"CREATE TRIGGER concepts_outbox_{event} AFTER {event.upper()} ON concepts BEGIN "
+            "INSERT INTO graph_outbox VALUES (NEW.entity_uid, lower(hex(randomblob(16)))) "
+            "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision; END"
+        )
+        for event in ("insert", "update")
+    },
+}
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -37,7 +75,10 @@ class Migration:
         return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-MIGRATIONS = (Migration(1, "learning_foundation", (METADATA_SQL,)),)
+MIGRATIONS = (
+    Migration(1, "learning_foundation", (METADATA_SQL,)),
+    Migration(2, "learning_concepts", tuple(CONCEPT_SCHEMA.values())),
+)
 SCHEMA_VERSION = MIGRATIONS[-1].version
 
 

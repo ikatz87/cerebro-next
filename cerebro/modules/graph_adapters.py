@@ -139,32 +139,6 @@ def entity_resolvers():
             if registration.declaration.entity_types}
 
 
-class LearningAdapter:
-    """Infrastructure-only module: its authoritative entity snapshot is empty."""
-
-    module_key = "learning"
-    entity_types = ()
-    schema_version = 1
-
-    @contextmanager
-    def read_session(self, root):
-        from cerebro.modules.learning.storage import read_status
-        read_status(root)
-        yield self
-
-    session = read_session
-
-    def entities(self):
-        return ()
-
-    def pending(self):
-        return {}
-
-    def acknowledge(self, revisions):
-        if revisions:
-            raise ProfileError("Learning has no entity deliveries.", "invalid_graph_entity")
-
-
 def module_adapters():
     """Compose maintenance adapters, including modules without domain entities."""
     from cerebro.modules.registration import get_module_registrations

@@ -199,7 +199,7 @@ def test_invalid_endpoints_types_and_workspace_isolation_are_no_write(root, tmp_
     assert invoke(root, "relations", "get", "missing", code=1)["error"]["code"] == "relationship_not_found"
     install_module(root, "learning")
     before = graph_bytes(root)
-    assert create(root, target="learning:topic:42", code=1)["error"]["code"] == "graph_resolution_unsupported"
+    assert create(root, target="learning:topic:42", code=1)["error"]["code"] == "graph_entity_type_unsupported"
     assert graph_bytes(root) == before
     with sqlite3.connect(root / ".cerebro/graph.sqlite3") as db:
         assert db.execute("SELECT count(*) FROM graph_relationships").fetchone()[0] == 0

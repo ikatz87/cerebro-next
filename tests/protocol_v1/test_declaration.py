@@ -60,7 +60,9 @@ def test_optional_capabilities_and_entityless_modules():
     sdk.validate_declaration(declaration(capabilities=(*sdk.REQUIRED_CAPABILITIES, "future_optional")))
     sdk.validate_declaration(declaration(graph_protocol=None, entity_types=(), capabilities=()))
     learning = get_module_registrations()["learning"].declaration
-    assert learning.graph_protocol is None and not learning.entity_types
+    assert learning.graph_protocol == sdk.GRAPH_PROTOCOL_VERSION
+    assert learning.entity_types == ("concept",)
+    assert learning.capabilities == sdk.REQUIRED_CAPABILITIES
     assert "example_inventory" not in get_module_registrations()
 
 

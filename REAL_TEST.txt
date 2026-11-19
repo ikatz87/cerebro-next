@@ -1,38 +1,29 @@
 Current local delivery: Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
 Protocol status: RELEASE CANDIDATE — NOT YET FROZEN
-Delivery status: IMPLEMENTED. Independent VM/Hermes acceptance is pending.
+Delivery status: IMPLEMENTED. Independent QA and VM acceptance are pending.
 
-Candidate: dist/cerebro-0.4.5-repository-cleanup-bundle-20261119-01
+Candidate: dist/cerebro-0.4.5-learning-2a1-bundle-20261119-01
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-SHA-256: 4b04b286ba79ff1385a5882d020020339ce7373b771007f219fd45ef85b7f9db
-Branch: chore/repository-cleanup
-Baseline: 23186342bfbd585ef482ff43b80c9bc6bb1019ab
-The final commit accompanies delivery.
+SHA-256: bca1baf83bc79501a55531c671dd3e4c626449b0cdf14b9e5bd1b7836825d768
+Branch: feature/learning-concept-foundation
+Baseline: 8464912f1e77d26b23d88d6d03ef2043480d2e1a
 
-Repository cleanup verification:
-- This candidate delivers the reorganized documentation with Engine 0.4.5.
-- Focused packaging, source install, transfer and protocol tests: 71 passed.
-  The same six installer tests failed on both the baseline and the cleanup
-  because sandbox-mapped ownership of /tmp was rejected.
-- The exact candidate wheel installed offline in a disposable venv. Imports,
-  version, Graph and Learning help, module inventory and the bundled example
-  passed outside the checkout. The shell installer resolved its help entry point
-  and refused the disposable destination because of /tmp ownership.
-- VM transfer, installation and acceptance are pending.
-
-Implementation:
-- Explicit trusted module registration and version negotiation through
-  cerebro.module_sdk. Modules without entity types remain installable.
-- Generic installation synchronizes before enabling a module. Entity registration
-  preserves existing identities and rejects a conflicting creation identity.
-- Normal sync and backed-up repair conditionally acknowledge authoritative
-  delivery keys, including explicit composite keys. Orphan deliveries are retained.
-- The private SQLite example_inventory fixture uses the shared installer, SDK,
-  relationship and recovery interfaces. It is enabled only by tests.
-- Graph/Contacts/Learning database schema versions are 3/8/1. Engine and protocol
-  versions are independent. Ordinary delete is recoverable; there is no public purge.
-- Public contract: docs/graph/PROTOCOL_V1.md. Working example and packaging workflow:
-  docs/modules/MODULE_AUTHORING.md.
+Phase 2A.1 verification
+- Learning schema v2 adds concepts and the transactional Graph outbox.
+  Graph and Contacts remain at schema versions 3 and 8. The public Graph
+  contract remains v1.0.0. The Learning adapter exposes concept identities.
+- Focused Learning, SDK v1 and Graph command regressions passed 139 tests.
+  Wider regressions passed 839 tests. The inherited Contacts legacy migration
+  failure also reproduces on the baseline checkout.
+- The exact wheel installed offline. Fifteen CLI calls outside the checkout
+  passed, including a v1 database created by the previous installed wheel,
+  migration to v2, listing, concept lifecycle and stable Graph resolution.
+  The bundled protocol example also passed against the installed wheel.
+- Ten wheel hashes, 51 packaged source files and four scripts matched. The
+  shell installer refused the disposable prefix due to sandbox ownership
+  of /home. VM installation and acceptance remain pending.
+- Synthetic performance measurements at all three sizes and the supported
+  CLI contract are in docs/learning/PROGRESS.md.
 
 Prior Engine 0.4.5 verification:
 - Candidate 02 adds the standalone example and runner. The bundled runner passed
@@ -80,49 +71,35 @@ Release gates:
 - 7 (testing): the protocol suite passed; the full suite has inherited failures.
 - Independent acceptance remains open. Keep the protocol at release candidate.
 
-User-run VM acceptance:
-1. On the development computer run `bash copy_to_vm.sh --print`. Confirm the 0.4.5
-   candidate above. When ready run `./copy_to_vm.sh`. An existing VM destination
-   is refused. Preserve previous bundles, installations and data.
-2. On the VM start with TESTER_README.md and docs/graph/PROTOCOL_V1.md. Verify the
-   exact wheel SHA-256 above. Read `bash /path/to/bundle/install.sh --help` and
-   install into new private destinations. Expected engine version is
-   `cerebro --version` 0.4.5.
-3. Select a new private disposable workspace and run these commands in it:
-     cerebro modules install contacts < /dev/null
-     cerebro modules install contacts --yes
-     cerebro modules install learning --yes
-     cerebro modules list --json
-     cerebro contacts create --name Marko
-     cerebro contacts create --name Petar
-     cerebro graph nodes resolve contacts:contact:1
-     cerebro graph relate create --from contacts:contact:1 --to contacts:contact:2 --type KNOWS
-     cerebro graph context --node contacts:contact:1 --depth 2
-     cerebro graph check
-     cerebro graph reconcile
-     cerebro graph repair --dry-run
-   The first command must return confirmation_required and leave the workspace
-   untouched. Inventory shows Contacts protocol 1.0.0 and Learning not_applicable.
-   Check reports healthy, reconcile is read_only, and dry-run applies nothing.
-4. Record entity/node/relationship UIDs. Soft delete Contact 1 with
-   `cerebro contacts delete 1` and y/yes. Verify default context/relations exclude
-   the unusable link. Inspect history explicitly, then `cerebro contacts restore 1`
-   and verify unchanged IDs. Run `cerebro modules uninstall contacts` with DELETE.
-   Graph check warns MODULE_UNAVAILABLE. Reinstall Contacts and verify the same IDs.
-5. In the disposable workspace only, inject a recoverable stale lifecycle:
-   use Python sqlite3 to update the authoritative Contacts row 1, setting deleted_at
-   to a valid ISO timestamp without running the CLI. The existing outbox trigger
-   records the delivery. Follow docs/graph/RECOVERY.md. Reconcile should identify
-   the lifecycle mismatch and pending delivery. Hash both databases and compare
-   again after `cerebro graph repair --dry-run`. Run `cerebro graph repair --apply`.
-   Verify private backups, the original node/edge UID, a soft-deleted node and
-   cleared events. Repeating apply must produce no new actions or backups.
-6. Test a second disposable workspace. The first workspace's node UID must not
-   resolve there. Verify SQLite integrity_check and foreign_key_check in both.
-7. Run the bundled example with the installed engine Python:
+User-run VM acceptance
+
+1. Run `bash copy_to_vm.sh --print` on the development machine and check that it
+   selects the candidate above. Transfer with `./copy_to_vm.sh` when ready.
+   Preserve existing VM destinations and installations.
+2. On the VM, verify the wheel SHA-256. Read `bash /path/to/bundle/install.sh
+   --help` and install into new private destinations. Confirm `cerebro --version`
+   reports 0.4.5. Use a new private disposable workspace for all further steps.
+3. Invoke `cerebro modules install learning < /dev/null`. Expect
+   `confirmation_required` and an untouched workspace. Then run
+   `cerebro modules install learning --yes`, `cerebro learning status --json`,
+   and `cerebro modules list --json`. Expect schema v2 and a supported Graph
+   declaration for `concept`.
+4. Run `cerebro learning concepts create MQTT --description 'IoT messaging'`.
+   Record the returned ID. Run `cerebro learning concepts show ID` and
+   `cerebro graph nodes resolve learning:concept:ID`. Record the node UID.
+   Update the description and check that resolution returns the original node.
+5. Delete ID using `cerebro learning concepts delete ID` with y/yes. Verify that
+   it appears only with `list --include-deleted`. Create another `MQTT`,
+   expect `name_conflict` on `restore ID`, then run
+   `cerebro learning concepts restore ID --name 'MQTT original'` and verify
+   the original local ID, entity UID, creation time and Graph node UID.
+6. Run `cerebro graph check`, `cerebro graph reconcile`, and
+   `cerebro graph repair --dry-run`. Verify that a second disposable workspace
+   cannot resolve the first one's Learning reference. If a disposable v1
+   workspace created with the previous wheel is available, check the v1 upgrade
+   through `cerebro modules install learning` and confirm the database UUID.
+7. Optional protocol smoke in the VM using the installed engine Python:
      /path/to/engine-prefix/bin/python -I /path/to/bundle/protocol-example/run_vm_example.py
-   Expect PASS. Normal installed discovery must exclude example_inventory.
-   The complete pytest suite remains available from the source checkout.
-8. Report the candidate, command outcomes, observed/expected behavior, and any
-   untested cases as PASS/FAIL/BLOCKED. Local results and the 0.4.4 VM report do not
-   establish 0.4.5 VM/Hermes acceptance. Never use personal data for repair testing.
+   Expect PASS. Normal discovery must exclude example_inventory.
+8. Report the candidate, command outcomes, and untested cases. Preserve any
+   VM evidence separately from the local results above.

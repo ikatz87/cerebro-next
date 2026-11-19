@@ -6,8 +6,16 @@ import pytest
 
 from cerebro.core.profiles import ProfileError
 from cerebro.modules.learning.migrations import (
-    MIGRATIONS, Migration, check_integrity, migrate, validate_history,
+    MIGRATIONS as SHIPPED_MIGRATIONS, Migration, check_integrity, migrate as run_migrate, validate_history,
 )
+
+
+# Leave a free migration number after the real Phase 1 schema for fault injection.
+MIGRATIONS = SHIPPED_MIGRATIONS[:1]
+
+
+def migrate(db, *, migrations=MIGRATIONS, **kwargs):
+    return run_migrate(db, migrations=migrations, **kwargs)
 
 
 @pytest.fixture

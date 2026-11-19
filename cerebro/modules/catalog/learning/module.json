@@ -1,6 +1,6 @@
 {
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
-  "description": "Validate workspace-local Learning infrastructure.",
-  "details": "Phase 1 provides a private SQLite database, verified migration history and editable instructions. Knowledge organization, assessments and AI features are planned, not implemented. Use cerebro learning --help."
+  "description": "Manage workspace-local Learning concepts.",
+  "details": "Store concepts in private SQLite and use stable Graph references. Includes verified migration history and editable instructions. Use cerebro learning --help."
 }

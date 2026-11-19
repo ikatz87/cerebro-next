@@ -82,7 +82,7 @@ def test_malformed_reference_is_rejected(reference):
     assert error.value.code == "invalid_entity_reference"
 
 
-def test_unavailable_module_and_learning_without_entities(root):
+def test_unavailable_module_and_unsupported_learning_entity_type(root):
     contacts.create_contact(root, "Preserved")
     execute_module_plan(root, "contacts", build_module_plan(root, "contacts"))
     with pytest.raises(ProfileError) as error:
@@ -91,7 +91,7 @@ def test_unavailable_module_and_learning_without_entities(root):
     install_module(root, "learning")
     with pytest.raises(ProfileError) as error:
         resolve(root, "learning:topic:42")
-    assert error.value.code == "graph_resolution_unsupported"
+    assert error.value.code == "graph_entity_type_unsupported"
 
 
 def test_source_without_graph_node_returns_sync_required_without_writes(root):

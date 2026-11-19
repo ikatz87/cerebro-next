@@ -66,7 +66,7 @@ def test_catalog_help_and_import_are_independent_of_initialization(root):
     assert list(root.iterdir()) == []
 
 
-def test_install_status_json_and_minimal_real_schema(root):
+def test_install_status_json_and_real_schema(root):
     result = install(root)
     assert result["installation"] == "installed"
     before = snapshot(root)
@@ -77,18 +77,20 @@ def test_install_status_json_and_minimal_real_schema(root):
                          "schema_version", "supported_schema_version", "migrations_valid", "integrity"}
     assert data == {"status": "success", "module": "learning", "available": True, "initialized": True,
                     "database_id": data["database_id"], "profile_id": result["profile_id"],
-                    "database": str(db_path(root)), "schema_version": 1, "supported_schema_version": 1,
+                    "database": str(db_path(root)), "schema_version": 2, "supported_schema_version": 2,
                     "migrations_valid": True, "integrity": "ok"}
     assert UUID(data["database_id"]).version == 4
-    assert "Schema: 1" in invoke("learning", "status").stdout
+    assert "Schema: 2" in invoke("learning", "status").stdout
     assert json.loads(invoke("modules", "learning", "status", "--json").stdout) == data
     assert snapshot(root) == before
     assert db_path(root).stat().st_mode & 0o777 == 0o600
     with sqlite3.connect(db_path(root)) as db:
         assert {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")} == {
-            "schema_migrations", "learning_metadata"}
+            "schema_migrations", "learning_metadata", "concepts", "graph_outbox"}
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        assert db.execute("SELECT version, name FROM schema_migrations").fetchall() == [(1, "learning_foundation")]
+        assert db.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall() == [
+            (1, "learning_foundation"), (2, "learning_concepts"),
+        ]
     assert install(root)["installation"] == "already_installed"
     assert json.loads(invoke("learning", "status", "--json").stdout) == data
 
@@ -232,7 +234,7 @@ def test_actual_backup_is_private_valid_and_does_not_modify_source(root):
     install(root)
     before = db_path(root).read_bytes()
     with storage.database(root, install=True) as (db, _, _, _, directory_fd):
-        filename = storage._backup(db, directory_fd, 1)
+        filename = storage.backup_database(db, directory_fd, "v1")
     backup = db_path(root).parent / filename
     assert backup.stat().st_mode & 0o777 == 0o600
     with sqlite3.connect(backup) as db:
@@ -291,26 +293,27 @@ def test_unsupported_wal_database_is_rejected_without_creating_sidecars(root):
 def test_service_upgrade_from_real_prior_database_and_old_binary_rejection(root, monkeypatch):
     from cerebro.modules.learning import migrations
 
-    install(root)
-    original = learning_status(root)
-    extra_sql = "CREATE TABLE test_only_extension (id INTEGER PRIMARY KEY)"
-    future = (*migrations.MIGRATIONS, migrations.Migration(2, "test_only_extension", (extra_sql,)))
+    register_profile(root)
+    legacy = migrations.MIGRATIONS[:1]
     with monkeypatch.context() as patched:
-        patched.setattr(storage, "SCHEMA_VERSION", 2)
-        patched.setitem(storage.SCHEMAS, 2, {**storage.SCHEMAS[1], "test_only_extension": extra_sql})
-        patched.setattr(storage, "validate_history", lambda db: migrations.validate_history(db, future))
-        patched.setattr(storage, "migrate", lambda db, **kwargs: migrations.migrate(db, migrations=future, **kwargs))
-        before = db_path(root).read_bytes()
-        with pytest.raises(ProfileError) as exc:
-            learning_status(root)
-        assert exc.value.code == "learning_upgrade_required"
-        assert db_path(root).read_bytes() == before
-        install_module(root, "learning")
-        upgraded = learning_status(root)
-        assert upgraded["schema_version"] == 2
-        assert upgraded["database_id"] == original["database_id"]
-        assert upgraded["profile_id"] == original["profile_id"]
+        patched.setattr(storage, "SCHEMA_VERSION", 1)
+        patched.setattr(storage, "validate_history", lambda db: migrations.validate_history(db, legacy))
+        patched.setattr(storage, "migrate", lambda db, **kwargs: migrations.migrate(db, migrations=legacy, **kwargs))
+        storage.install_storage(root)
+        original = storage.read_status(root)
     before = db_path(root).read_bytes()
+    with pytest.raises(ProfileError) as exc:
+        storage.read_status(root)
+    assert exc.value.code == "learning_upgrade_required"
+    assert db_path(root).read_bytes() == before
+    install_module(root, "learning")
+    upgraded = learning_status(root)
+    assert upgraded["schema_version"] == 2
+    assert upgraded["database_id"] == original["database_id"]
+    assert upgraded["profile_id"] == original["profile_id"]
+    assert json.loads(invoke("learning", "concepts", "list").stdout)["data"]["items"] == []
+    before = db_path(root).read_bytes()
+    monkeypatch.setattr(storage, "validate_history", lambda db: migrations.validate_history(db, legacy))
     with pytest.raises(ProfileError) as exc:
         learning_status(root)
     assert exc.value.code == "unsupported_learning_schema"

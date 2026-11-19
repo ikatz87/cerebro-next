@@ -1,7 +1,7 @@
 # Cerebro Learning development roadmap
 
-Only Phase 1 infrastructure is implemented. Later phases below are planned scope,
-not available commands or database tables. Each phase needs explicit requirements,
+Phase 1 infrastructure and Phase 2A.1 Concept Foundation are implemented.
+Later phases below describe planned scope. Each phase needs explicit requirements,
 numbered migrations, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
 extensions; Learning does not depend on Contacts data.
@@ -13,19 +13,33 @@ workspace-local database identity, migration ledger and transactional initializa
 schema/integrity status, structured CLI output, editable local skill and the
 architecture/database design documents.
 
-The initial database contains only `learning_metadata` and `schema_migrations`.
-No concepts, assessments, evidence, sessions, goals or vectors exist yet. Local
-automated verification and user-run VM acceptance are distinct; consult the current
+The original schema v1 contained only `learning_metadata` and `schema_migrations`.
+Phase 2A.1 adds concepts in schema v2. Local automated verification and user-run
+VM acceptance are distinct. Consult the current
 [VM acceptance instructions](../../REAL_TEST.txt) and the
 [Phase 1 progress log](PROGRESS.md) for actual evidence and limitations.
 
-## Phase 2 — Knowledge organization
+## Phase 2A.1 — Concept Foundation
 
-**PLANNED:** domains/subdomains, concepts, many-to-many membership, descriptions,
-rename/move operations and a minimal CLI for creating, listing and inspecting
-knowledge structure. Stable UUIDs survive renames and hierarchy changes. Reject
-hierarchy cycles and duplicate memberships; prove two-workspace isolation and
-upgrade from schema v1. Define archive/delete semantics before exposing deletion.
+**IMPLEMENTED:** schema v2 adds `concepts` and `graph_outbox`, preserving schema v1
+metadata and the migration ledger. `cerebro learning concepts` provides `create`,
+`list`, `show`, `update`, `delete` and `restore`. Active names are unique within a
+namespace. Restore retains identity and accepts an explicit replacement name if
+necessary. Only `concept` participates in Graph. The public SDK delivers the
+complete Learning snapshot after each changed concept write. See
+[progress](PROGRESS.md) for checks, performance, recovery and limitations.
+
+## Phase 2A.2 — Concept provenance and confirmation
+
+**PLANNED:** minimal provenance and user confirmation of a specific revision of
+concept content.
+
+## Phase 2B — Knowledge organization
+
+**PLANNED:** domains/subdomains, many-to-many concept membership, rename and move
+operations, and a minimal CLI for inspecting the hierarchy. Stable UUIDs survive
+renames and hierarchy changes. Reject hierarchy cycles and duplicate memberships.
+Define archive semantics for areas before exposing area deletion.
 
 Already anticipated: adjacency-list hierarchy, immutable IDs, normalized joins,
 transactional service operations and explicit incremental migrations.
@@ -48,8 +62,9 @@ only when its model/backend and retrieval contract are explicitly selected.
 
 Already anticipated: backend-independent stable source IDs, content revisions and
 hashes, optional workspace-local derived vectors, model/dimension provenance,
-stale-record detection and rebuildable index generations. None are implemented
-in Phase 1. SQLite stays authoritative and ordinary commands remain offline.
+stale-record detection and rebuildable index generations. The optional semantic
+features remain planned. SQLite stays authoritative and ordinary commands remain
+offline.
 
 ## Phase 5 — Goals and progress
 

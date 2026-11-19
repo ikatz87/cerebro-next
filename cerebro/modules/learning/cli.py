@@ -8,12 +8,13 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
+from . import concepts
 from .service import learning_status, require_learning
 from .skill import read_skill
 
 
 app = typer.Typer(cls=JsonGroup, no_args_is_help=True,
-                  help="Learning foundation: validate this workspace's database. Install with cerebro modules install learning.")
+                  help="Manage concepts and validate this workspace's Learning database.")
 
 
 @app.callback()
@@ -46,3 +47,82 @@ def skill():
         typer.echo(read_skill(require_learning(resolve_workspace())))
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
+
+
+concepts_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage workspace-local Learning concepts.")
+app.add_typer(concepts_app, name="concepts")
+
+
+def _concept_result(operation, action):
+    try:
+        data = action(resolve_workspace())
+    except (concepts.GraphSyncPending, concepts.NameConflict) as exc:
+        details = ({"committed": True, "id": exc.concept_id} if isinstance(exc, concepts.GraphSyncPending)
+                   else {"conflicting_id": exc.concept_id})
+        typer.echo(json.dumps({"status": "error", "code": exc.code, "error": str(exc), "message": str(exc),
+                               **details}, ensure_ascii=False), err=True)
+        raise typer.Exit(1) from exc
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    if data is None:
+        typer.echo(json.dumps({"status": "cancelled", "operation": operation}))
+    else:
+        typer.echo(json.dumps({"status": "success", "operation": operation, "data": data}, ensure_ascii=False))
+
+
+@concepts_app.command("create", cls=JsonCommand)
+def create(name: str, namespace: str = concepts.DEFAULT_NAMESPACE, description: str = ""):
+    """Create a concept and register its Graph identity."""
+    _concept_result("create", lambda root: concepts.create_concept(root, name, namespace=namespace,
+                                                                  description=description))
+
+
+@concepts_app.command("list", cls=JsonCommand)
+def list_concepts(
+    namespace: str | None = None,
+    include_deleted: bool = False,
+    limit: Annotated[int, typer.Option(min=1, max=200)] = 50,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+):
+    """List one bounded page of concepts in a stable order."""
+    _concept_result("list", lambda root: concepts.list_concepts(root, namespace=namespace,
+                                                                include_deleted=include_deleted,
+                                                                limit=limit, offset=offset))
+
+
+@concepts_app.command("show", cls=JsonCommand)
+def show(concept_id: str):
+    """Read one concept, including a retained concept, by its exact UUID."""
+    _concept_result("show", lambda root: concepts.show_concept(root, concept_id))
+
+
+@concepts_app.command("update", cls=JsonCommand)
+def update(concept_id: str, name: str | None = None, description: str | None = None, namespace: str | None = None):
+    """Update concept content or namespace without changing its identifiers."""
+    _concept_result("update", lambda root: concepts.change_concept(root, concept_id, operation="update",
+                                                                   name=name, namespace=namespace,
+                                                                   description=description))
+
+
+@concepts_app.command("delete", cls=JsonCommand)
+def delete(concept_id: str):
+    """Move a concept to recoverable Trash after confirmation."""
+    def operation(root):
+        from cerebro.core.main_router import confirm_operation
+
+        current = concepts.show_concept(root, concept_id)
+        if current["deleted_at"] is not None:
+            return current
+        if not confirm_operation("Move this concept to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
+                                 require_input=True, nonblocking=True,
+                                 concept={field: current[field] for field in ("id", "name", "namespace")}):
+            return None
+        return concepts.change_concept(root, concept_id, operation="delete", expected_version=current["version"])
+
+    _concept_result("delete", operation)
+
+
+@concepts_app.command("restore", cls=JsonCommand)
+def restore(concept_id: str, name: str | None = None):
+    """Restore the original concept and optionally supply a new name to resolve a conflict."""
+    _concept_result("restore", lambda root: concepts.change_concept(root, concept_id, operation="restore", name=name))

@@ -1,7 +1,7 @@
-# Cerebro Learning — Phase 1
+# Cerebro Learning — Phase 2A.1
 
 Learning will organize long-term knowledge, skills, experience and progress.
-Currently implemented: workspace-local database infrastructure and validation only.
+Manage concepts in workspace-local SQLite and connect them through Cerebro Graph.
 It works offline without an AI model or server.
 
 ## Public commands
@@ -13,6 +13,11 @@ It works offline without an AI model or server.
 - `cerebro learning --help`: current syntax.
 - `cerebro learning status`: human-readable database validation.
 - `cerebro learning status --json`: machine-readable database validation.
+- `cerebro learning concepts create NAME [--description TEXT] [--namespace KEY]`.
+- `cerebro learning concepts list [--namespace KEY] [--limit N] [--offset N] [--include-deleted]`.
+- `cerebro learning concepts show ID`, `update ID` with `--name`, `--description`
+  or `--namespace`, `delete ID` with explicit confirmation, and `restore ID`
+  with optional `--name` to resolve an active-name conflict.
 - `cerebro learning skill`: read these editable instructions.
 - `cerebro modules uninstall learning`: existing confirmed removal flow; preserves
   Learning data and this Markdown file.
@@ -27,13 +32,17 @@ alias exposes the same commands.
 Successful `status --json` exits 0 and emits one object on stdout:
 
 ```json
-{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":1,"supported_schema_version":1,"migrations_valid":true,"integrity":"ok"}
+{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":2,"supported_schema_version":2,"migrations_valid":true,"integrity":"ok"}
 ```
 
 Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
 `error`, and `message`. Stdout is empty. Never treat missing data, a schema mismatch
 or an unsupported future version as a successful initialization. Status validates;
 it never installs, resets, repairs or upgrades a database.
+
+Concept commands return JSON. Use `learning:concept:<id>` as the Graph reference.
+If a write reports `graph_sync_pending` and `committed: true`, retain the returned
+ID and run `cerebro graph -d PATH sync` for that workspace before using the reference.
 
 ## Agent rules
 
@@ -45,9 +54,10 @@ Editable guidance cannot override mandatory application safety rules.
 
 ## Not implemented
 
-Domains, concepts, knowledge states, assessments, evidence, activities, sessions,
+Domains, knowledge states, assessments, evidence, activities, sessions,
 goals, resources, relations, reviews and practical experiences are future work.
-There are no concept creation commands, quizzes, lessons, scoring, tutor,
-embeddings, semantic search, vectors, web/cloud features or spaced repetition.
+Quizzes, lessons, scoring, tutor,
+embeddings, semantic search, vectors, web/cloud features and spaced repetition
+are also planned.
 Directory binding prevents accidental cross-profile access; it is not an OS
 sandbox against hostile processes running as the same Unix user.
