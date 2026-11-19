@@ -47,6 +47,17 @@
   token estimates are not conversation usage. Do not invent usage percentages,
   add counter tools, create handoff files, or change models without approval.
 
+## Focused navigation
+- Start with [docs/README.md](docs/README.md) for subsystem entry points.
+- Graph: `cerebro/core/graph/`; adapters compose in `cerebro/modules/graph_adapters.py`.
+  Contracts: `docs/graph/ENTITY_PROTOCOL.md`, `RELATIONSHIPS.md`, `TRAVERSAL.md`.
+- Contacts: `cerebro/modules/contacts*.py` and `modules/storage/`; Learning:
+  `cerebro/modules/learning/`. Do not load unrelated module implementations.
+- Focused Graph checks: `.venv/bin/python -m pytest -q tests/test_graph*.py`.
+  Full regression: `.venv/bin/python -m pytest -q`; static: `.venv/bin/python -m ruff check`.
+  Synthetic scale observations: add `-s tests/test_graph_traversal_performance.py`.
+- Organization decisions/deferred large-file splits: `docs/graph/ORGANIZATION.md`.
+
 ## Language
 - Communicate in Serbian Latin script. Use English identifiers, documentation,
   CLI/help/errors/logs, JSON keys/messages, comments, and docstrings, except

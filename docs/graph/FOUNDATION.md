@@ -71,9 +71,9 @@ and [WAL](https://www.sqlite.org/wal.html); FK enabling is documented in
 
 ## Deferred stages and verification
 
-0.4.1 adds providers, node reconciliation, outbox/replay and `sync`; 0.4.2 adds types,
-relations and traversal with endpoint lifecycle filtering; 0.4.3 adds recovery,
-concurrency and coordinated module/Graph backup/restore hardening. Ranking, events,
+0.4.1 adds providers, node reconciliation, outbox/replay and `sync`; 0.4.2 adds types and
+relations with endpoint lifecycle filtering; 0.4.3 adds bounded traversal and
+context. Recovery, concurrency and coordinated backup/restore hardening remain future work. Ranking, events,
 embeddings and memory intelligence remain 0.5+. This stage does not claim all 18
 acceptance criteria from the full proposal: crash replay, edges, traversal and
 coordinated backup/restore depend on those later stages.

@@ -23,6 +23,13 @@ Current implementation and acceptance status belong in ROADMAP.md; command and
 configuration reference belongs in README.md. The reminder-first proposal and
 HERMES_HOME-only profile targeting were superseded.
 
+## Graph traversal (0.4.3)
+
+Graph context navigates arbitrary registered entities through bounded, deterministic
+BFS, with typed directions, lifecycle filtering and explicit historical inspection.
+Modules retain domain ownership; Graph schema remains 3. See
+[Traversal](docs/graph/TRAVERSAL.md) for the API and response contract.
+
 ## Graph Foundation
 
 Graph is workspace-local Core infrastructure, initialized by authorized module

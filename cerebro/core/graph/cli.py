@@ -8,6 +8,7 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, resolve_workspace
 from cerebro.core.profiles import ProfileError, _workspace_directory
+from .cli_context import register_context
 from .storage import read_status
 from .registry import list_entities, get_node
 from cerebro.modules.graph_adapters import available_modules, sync_workspace, entity_resolvers
@@ -191,3 +192,6 @@ def relations_restore(relationship_uid: str):
             resolve_endpoint(root, relationship[field], adapters=adapters, available_modules=available)
         return restore_relationship(root, relationship_uid, available_modules=available)
     _report(operation)
+
+
+register_context(graph_app, _report)

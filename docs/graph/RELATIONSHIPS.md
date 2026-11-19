@@ -1,5 +1,7 @@
 # Graph Relationships Engine (0.4.2)
 
+Retained by 0.4.3; bounded context queries are documented in [Traversal](TRAVERSAL.md).
+
 Modules own domain data. Graph owns workspace-local identities and connections.
 Core integrates modules through explicit adapters. Neither a module nor Graph
 relationship storage needs knowledge of another module's business schema.

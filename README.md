@@ -1,5 +1,9 @@
 # Cerebro
 
+Graph Traversal (0.4.3): use `graph context --node contacts:contact:<id>
+--depth 2 --limit 50` for bounded, lifecycle-aware BFS context. See
+[Traversal](docs/graph/TRAVERSAL.md) and the [documentation map](docs/README.md).
+
 Graph Relationships (0.4.2): resolve entities with `graph nodes resolve
 contacts:person:<id>`, connect them with `graph relate create`, and inspect/manage
 links with `graph relations list/get/delete/restore`. `graph types list/create`

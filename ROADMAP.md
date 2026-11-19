@@ -4,6 +4,14 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Graph Traversal — 2026-11-19
+
+Engine 0.4.3 adds `graph context`, bounded BFS and lifecycle-aware historical
+inspection using existing Graph schema 3 and universal adapters. See
+[Traversal](docs/graph/TRAVERSAL.md) and [organization review](docs/graph/ORGANIZATION.md).
+Recovery/hardening and universal-contract finalization remain future work; no
+0.4.4 functionality is implemented. Actual checks and VM readiness: REAL_TEST.txt.
+
 ## Graph Relationships — 2026-11-18
 
 Engine 0.4.2 adds read-only module-local entity resolution, typed directed/symmetric
@@ -30,7 +38,7 @@ Engine 0.4.0 adds Core Graph schema/identity, module registry, idempotent instal
 and read-only status/check. Contacts schema 7 assigns stable internal entity UIDs;
 Learning Phase 1 still contains no domain entities. Foundation scope and migration:
 [docs/graph/FOUNDATION.md](docs/graph/FOUNDATION.md). Adapters/outbox shipped in 0.4.1;
-relations (0.4.2), hardening (0.4.3) and memory intelligence (0.5+) remain planned.
+relations (0.4.2), future hardening and memory intelligence (0.5+) remain planned.
 Current verification and VM limitations: REAL_TEST.txt.
 
 ## Learning Phase 1 — 2026-11-17

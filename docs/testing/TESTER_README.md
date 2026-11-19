@@ -12,7 +12,7 @@ machine paths in reports are provenance, not paths to inspect on the VM.
 2. `README.md`: installation, CLI commands, options and supported workflows.
 3. `PRODUCT.md` and `ROADMAP.md`: requirements, implemented scope and deferred work.
 4. Relevant files under `docs/`: current architecture and module protocols.
-   For Graph, start with `docs/graph/RELATIONSHIPS.md`, then
+   For Graph, start with `docs/graph/TRAVERSAL.md`, then `docs/graph/RELATIONSHIPS.md` and
    `docs/graph/ENTITY_PROTOCOL.md`. `FOUNDATION.md` is historical context.
    Learning design documents describe future work as well as implemented scope.
 5. `WORKFLOW.md`: verification/reporting rules and the distinction between
