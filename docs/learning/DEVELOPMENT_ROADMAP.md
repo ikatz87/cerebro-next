@@ -1,7 +1,8 @@
 # Cerebro Learning development roadmap
 
 Phase 1 infrastructure, Phase 2A.1 Concept Foundation, Phase 2A.2 Concept
-Quality, Phase 2B.1 Knowledge Areas and Phase 2B.2 Concept Classification are implemented.
+Quality, Phase 2B.1 Knowledge Areas, Phase 2B.2 Concept Classification and
+Phase 3A Declared Progress are implemented.
 Later phases below describe planned scope. Each phase needs explicit requirements,
 numbered migrations, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
@@ -56,7 +57,16 @@ direct classification commands. Classification has no Graph representation.
 Subtree classification queries are not yet supported. See the
 [database and CLI contract](DATABASE_DESIGN.md#implemented--concept-classification).
 
-## Phase 3 — History and evidence
+## Phase 3A — Declared Progress and History
+
+**IMPLEMENTED:** schema v6 adds one current declaration per concept and
+append-only status change events. The `learning progress` CLI reads the
+current status, records a declaration or reset, and pages through its history.
+One workspace represents one learning profile. Progress is declared and
+independent of content verification, Graph and future learning evidence.
+See the [database and CLI contract](DATABASE_DESIGN.md#implemented--declared-progress-and-history).
+
+## Later Phase 3 work — History and evidence
 
 **PLANNED:** learning activities and sessions, reusable resources, practical
 experience, assessments, evidence and retained provenance. Separate completed

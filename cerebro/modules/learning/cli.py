@@ -8,14 +8,14 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
-from . import classification, concepts
+from . import classification, concepts, progress
 from .areas_cli import app as areas_app
 from .service import learning_status, require_learning
 from .skill import read_skill
 
 
 app = typer.Typer(cls=JsonGroup, no_args_is_help=True,
-                  help="Manage concepts and Knowledge Areas, and validate this workspace's Learning database.")
+                  help="Manage concepts, Knowledge Areas and declared progress in this workspace.")
 
 
 @app.callback()
@@ -53,6 +53,8 @@ def skill():
 concepts_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage workspace-local Learning concepts.")
 app.add_typer(concepts_app, name="concepts")
 app.add_typer(areas_app, name="areas")
+progress_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage declared concept progress.")
+app.add_typer(progress_app, name="progress")
 
 
 def _concept_result(operation, action):
@@ -202,3 +204,35 @@ def delete(
 def restore(concept_id: str, name: str | None = None):
     """Restore the original concept and optionally supply a new name to resolve a conflict."""
     _concept_result("restore", lambda root: concepts.change_concept(root, concept_id, operation="restore", name=name))
+
+
+@progress_app.command("show", cls=JsonCommand)
+def show_progress(concept_id: str):
+    """Read the declared status of an active or retained concept."""
+    _concept_result("show", lambda root: progress.show_progress(root, concept_id))
+
+
+@progress_app.command("set", cls=JsonCommand)
+def set_progress(
+    concept_id: str,
+    status: str,
+    actor_kind: Annotated[str | None, typer.Option(help="Declared actor: user, ai or imported.")] = None,
+    actor_ref: Annotated[str | None, typer.Option(help="Opaque, unauthenticated actor reference.")] = None,
+    reason: str | None = None,
+):
+    """Declare a status, or explicitly reset to not_started."""
+    _concept_result("set", lambda root: progress.set_progress(
+        root, concept_id, status, actor_kind=actor_kind, actor_ref=actor_ref, reason=reason,
+    ))
+
+
+@progress_app.command("history", cls=JsonCommand)
+def progress_history(
+    concept_id: str,
+    limit: int = 50,
+    before_sequence: Annotated[int | None, typer.Option(help="Only events below this sequence.")] = None,
+):
+    """Read a bounded page of declared status changes, newest first."""
+    _concept_result("history", lambda root: progress.progress_history(
+        root, concept_id, limit=limit, before_sequence=before_sequence,
+    ))

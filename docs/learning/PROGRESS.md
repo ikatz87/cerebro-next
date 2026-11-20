@@ -1,5 +1,18 @@
 # Learning progress
 
+## Phase 3A — Declared Progress and History
+
+**IMPLEMENTED.** Schema v6 adds a current projection and append-only history.
+Progress declarations are explicit, workspace-local and independent of concept
+content verification, Graph synchronization and future learning evidence.
+Any supported transition is allowed, including going back to learning or
+explicitly resetting to `not_started`. Repeated statuses preserve the previous
+event. Soft delete and restore preserve progress and event identity.
+
+See the [database and CLI contract](DATABASE_DESIGN.md#implemented--declared-progress-and-history)
+and [VM acceptance plan](../../REAL_TEST.txt). Independent Hermes acceptance is pending.
+
+
 ## 2026-11-20 — Phase 2B.2 Concept Classification
 
 - Added a transactional, additive v4 → v5 migration for `concept_areas`, a

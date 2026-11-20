@@ -31,7 +31,7 @@ def root(tmp_path, monkeypatch):
     return workspace
 
 
-def test_v4_to_v5_migration_preserves_existing_tables_and_identities(tmp_path, monkeypatch):
+def test_upgrade_from_v4_preserves_existing_tables_and_identities(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     root = tmp_path / "legacy"
     root.mkdir(mode=0o700)
@@ -62,12 +62,12 @@ def test_v4_to_v5_migration_preserves_existing_tables_and_identities(tmp_path, m
         prior_records = list(db.iterdump())
     before = snapshot(root)
     upgrade_required = error(run(root, "concepts", "areas", concept["id"]), "learning_upgrade_required")
-    assert (upgrade_required["schema_version"], upgrade_required["supported_schema_version"]) == (4, 5)
+    assert (upgrade_required["schema_version"], upgrade_required["supported_schema_version"]) == (4, 6)
     assert snapshot(root) == before
-    assert install(root)["schema_upgrade"] == {"from": 4, "to": 5, "applied": True}
-    assert install(root)["schema_upgrade"] == {"from": 5, "to": 5, "applied": False}
+    assert install(root)["schema_upgrade"] == {"from": 4, "to": 6, "applied": True}
+    assert install(root)["schema_upgrade"] == {"from": 6, "to": 6, "applied": False}
     with sqlite3.connect(database) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
         assert set(prior_records) <= set(db.iterdump())
         assert db.execute("SELECT * FROM concept_areas").fetchall() == []
         migrations.check_integrity(db)

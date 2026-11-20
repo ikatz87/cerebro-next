@@ -1,4 +1,4 @@
-# Cerebro Learning — Phase 2B.2
+# Cerebro Learning — Phase 3A
 
 Learning will organize long-term knowledge, skills, experience and progress.
 Manage concepts and Knowledge Areas in workspace-local SQLite. Only concepts
@@ -36,7 +36,7 @@ alias exposes the same commands.
 Successful `status --json` exits 0 and emits one object on stdout:
 
 ```json
-{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":5,"supported_schema_version":5,"migrations_valid":true,"integrity":"ok"}
+{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":6,"supported_schema_version":6,"migrations_valid":true,"integrity":"ok"}
 ```
 
 Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
@@ -165,3 +165,34 @@ embeddings, semantic search, vectors, web/cloud features and spaced repetition
 are also planned.
 Directory binding prevents accidental cross-profile access; it is not an OS
 sandbox against hostile processes running as the same Unix user.
+
+## Declared progress
+
+Select the workspace explicitly with `cerebro learning -d PATH` and use the
+full canonical concept UUID in these JSON commands:
+
+- `progress show UUID` reads status, UTC `updated_at` and `last_event_id`.
+- `progress set UUID STATUS [--actor-kind KIND] [--actor-ref REF] [--reason TEXT]`
+  records an explicit declaration. Act only on an explicit request.
+- `progress history UUID [--limit N] [--before-sequence N]` reads newest-first
+  events. The default limit is 50 and the maximum is 200. Pass the returned
+  `next_before_sequence` for the next page, stopping when it is null.
+
+The declared labels are `planned`, `learning`, `practicing`, `familiar`
+and `proficient`. Allow any transition. `not_started` is the default with
+null timestamp and event ID. Set `not_started` explicitly to reset a changed
+status while preserving history. Repeating the current status returns
+`changed: false` and preserves the latest event and its provenance.
+
+Use `--actor-kind ai` for an AI declaration. Other values are `user` and
+`imported`. Omission leaves actor kind unknown. Actor references and reasons
+are optional text stored locally. Keep credentials and sensitive data out
+of these fields. Actor metadata is unauthenticated.
+
+Declared progress describes a learning state. Content verification describes
+review of a concept revision. Learning evidence and assessments are outside
+Phase 3A. Never infer progress or mastery from conversations, activities or
+content verification. Soft delete retains the state and history and rejects
+progress writes until restore. Rename, classification and progress changes
+leave their respective records independent. Schema v5 requires an explicit
+`cerebro modules install learning -d PATH` upgrade to v6.

@@ -150,6 +150,58 @@ Subtree classification queries are not yet supported. Membership is explicit,
 with no inheritance or automatic classification. The retained pair is the
 current stored state and does not provide an event-by-event history.
 
+## IMPLEMENTED — Declared progress and history
+
+Migration 6, `learning_declared_progress`, adds two initially empty tables to
+schema v5 and preserves all prior data and migration checksums. Apply the
+upgrade explicitly with `cerebro modules install learning -d PATH`. Progress
+commands on v5 return `learning_upgrade_required`. One workspace is one
+learning profile. Upgrading preserves the editable workspace skill. The updated
+packaged skill is seeded when the local skill file is absent.
+
+| Table | Contract |
+| --- | --- |
+| `concept_progress` | One row per concept, keyed by `concept_id`, with `status`, `last_event_id` and UTC `updated_at`. The composite foreign key ensures the referenced event belongs to the same concept. |
+| `progress_events` | Stable UUID4 `id`, concept foreign key, positive `sequence`, `from_status`, `to_status`, UTC `recorded_at`, nullable `actor_kind`, `actor_ref` and `reason`. The unique `(concept_id, sequence)` index supports reverse iteration and bounded cursor queries. Triggers reject updates and deletes. |
+
+A concept with zero events has no projection and reads as `not_started`
+with null `last_event_id` and `updated_at`. Otherwise the projection matches the
+highest-sequence event's UUID, destination status and timestamp. Progress
+operations check that invariant with indexed lookups and return
+`inconsistent_progress` if it fails. There is no automatic repair or global
+history audit during progress operations.
+
+Setting a new status locks the workspace, validates active concept ownership
+and writes the event and projection in an immediate SQLite transaction.
+Sequences start at 1 and increase by one on each committed change. Rollback
+discards both writes. An unchanged declaration increments neither the sequence
+nor the timestamp and keeps the original provenance.
+
+Use `cerebro learning -d PATH` with these non-interactive JSON commands:
+
+| Command | Behavior |
+| --- | --- |
+| `progress show CONCEPT_UUID` | Read `concept_id`, `status`, `updated_at` and `last_event_id` for an active or retained concept. |
+| `progress set CONCEPT_UUID STATUS [--actor-kind KIND] [--actor-ref REF] [--reason TEXT]` | Declare a status for an active concept. Returns the current state plus `previous_status` and `changed`. |
+| `progress history CONCEPT_UUID [--limit N] [--before-sequence N]` | Return events in descending sequence order for an active or retained concept. Default 50, range 1–200. Pass `next_before_sequence` as the next exclusive cursor. A null cursor marks the final page. |
+
+`planned` expresses intent to study, `learning` active study, `practicing`
+practice or application, `familiar` declared familiarity, and `proficient`
+declared proficiency. Any transition is valid. Setting `not_started` resets a
+changed status with a retained event and a present projection. An unsupported
+label returns `invalid_progress_status`. Soft delete preserves state and history
+and rejects writes with `concept_deleted`. Restore reuses the same concept and
+event identities. Renames and classification changes leave progress intact.
+
+Actor kind is `user`, `ai`, `imported` or null for an unspecified origin.
+The optional opaque reference and reason support up to 1,024 and 4,000
+characters respectively. Events explicitly report `authenticated: false`.
+A declaration is distinct from review of content, future learning evidence
+and independently verified knowledge. Progress does not change content
+revisions, verification, area membership, the Graph outbox or Graph state.
+There are no scores, inference, cross-workspace history or multiple learners
+within one workspace.
+
 ## IMPLEMENTED — Migration and integrity contract
 
 Migrations are immutable ordered definitions with a consecutive positive number,

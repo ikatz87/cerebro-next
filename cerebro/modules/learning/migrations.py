@@ -163,6 +163,38 @@ CONCEPT_AREA_SCHEMA = {
 }
 
 
+PROGRESS_STATUSES = ("not_started", "planned", "learning", "practicing", "familiar", "proficient")
+PROGRESS_ACTORS = ("user", "ai", "imported")
+PROGRESS_SCHEMA = {
+    "progress_events": (
+        "CREATE TABLE progress_events (id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36), "
+        "concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE RESTRICT, "
+        "sequence INTEGER NOT NULL CHECK (typeof(sequence) = 'integer' AND sequence >= 1), "
+        f"from_status TEXT NOT NULL CHECK (from_status IN {PROGRESS_STATUSES}), "
+        f"to_status TEXT NOT NULL CHECK (to_status IN {PROGRESS_STATUSES} AND to_status <> from_status), "
+        "recorded_at TEXT NOT NULL, "
+        f"actor_kind TEXT CHECK (actor_kind IN {PROGRESS_ACTORS}), "
+        "actor_ref TEXT CHECK (length(actor_ref) BETWEEN 1 AND 1024), "
+        "reason TEXT CHECK (length(reason) BETWEEN 1 AND 4000), "
+        "UNIQUE (concept_id, sequence), UNIQUE (concept_id, id))"
+    ),
+    "concept_progress": (
+        "CREATE TABLE concept_progress (concept_id TEXT PRIMARY KEY NOT NULL "
+        "REFERENCES concepts(id) ON DELETE RESTRICT, "
+        f"status TEXT NOT NULL CHECK (status IN {PROGRESS_STATUSES}), "
+        "last_event_id TEXT NOT NULL, updated_at TEXT NOT NULL, "
+        "FOREIGN KEY (concept_id, last_event_id) REFERENCES progress_events(concept_id, id) ON DELETE RESTRICT)"
+    ),
+    **{
+        f"progress_events_no_{event}": (
+            f"CREATE TRIGGER progress_events_no_{event} BEFORE {event.upper()} ON progress_events "
+            "BEGIN SELECT RAISE(ABORT, 'Progress history is append-only'); END"
+        )
+        for event in ("update", "delete")
+    },
+}
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -190,6 +222,7 @@ MIGRATIONS = (
     )),
     Migration(4, "learning_knowledge_areas", tuple(KNOWLEDGE_AREA_SCHEMA.values())),
     Migration(5, "learning_concept_areas", tuple(CONCEPT_AREA_SCHEMA.values())),
+    Migration(6, "learning_declared_progress", tuple(PROGRESS_SCHEMA.values())),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 
