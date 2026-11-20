@@ -82,7 +82,11 @@ installation receipt. Repeating the same version with the same fingerprint
 reports `already_installed` without replacing the Engine. An equal version with
 different artifacts or an older receipt without a fingerprint is rejected. Use
 a newer release for an in-place update, or test the bundle with a fresh prefix
-and command directory. A newer version is prepared in a separate private venv,
+and command directory. Offline builds use a fixed wheel timestamp by default for
+reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
+the wheel fingerprint. The Learning 6B candidate uses Engine 0.4.5 and a distinct
+wheel hash. An eventual in-place release over earlier 0.4.5 builds requires a
+higher numeric Engine version. A newer version is prepared in a separate private venv,
 checked, and activated after verification. Caught activation failures preserve
 or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
 and removal share an advisory lock. Upgrading an old receipt without an Engine
@@ -118,7 +122,8 @@ creating `.cerebro` or a database. Invalid or moved registrations fail without
 fallback. Explicit selection never registers a workspace during reads. For example:
 `cerebro modules install contacts -d /absolute/path` or
 `cerebro contacts -d /absolute/path list`. Direct and legacy group syntax support
-this selection. Paths must already exist and have safe ownership/permissions.
+this selection. Use an existing path without symbolic links or `..` components
+and place workspaces under trusted parents.
 
 On first installation Cerebro displays the module and selected workspace and asks
 whether to register and install. `y`/`Y`/`yes`/`YES` confirms, `n`/`N`/`no`/`NO`

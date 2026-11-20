@@ -1,5 +1,21 @@
 # Learning progress
 
+## Phase 6B — Stabilization and release readiness
+
+Phase 6A is the accepted baseline. Phase 6B is pending independent VM acceptance.
+
+- First initialization publishes the Learning database after commit. Retrying
+  after interruption can use a fresh staging file. An orphaned live-name SQLite
+  sidecar blocks initialization and is preserved for recovery.
+- Explicit workspace paths reject symbolic links and parent traversal. The
+  workspace remains bound to its registered canonical path and owner.
+- Graph sync skips unchanged node writes while keeping the full source snapshot,
+  creation identity validation, stable Graph IDs and outbox recovery.
+- Engine 0.4.5 remains the candidate version, with a reproducible package hash.
+  Learning schema v8 and Graph Protocol v1.0.0 remain the compatibility boundary.
+- See the [6B audit](RELEASE_READINESS.md) and
+  [VM acceptance plan](../../REAL_TEST.txt).
+
 ## Phase 6A — Search and Unified Concept Context
 
 Both commands are non-interactive and always emit JSON. Select the exact

@@ -97,7 +97,9 @@ and [VM acceptance plan](../../REAL_TEST.txt).
 
 ## Phase 6B — Stabilization
 
-**PLANNED:** stabilization follows Phase 6A acceptance.
+The schema remains v8 and the Graph Protocol stays at v1.0.0. See the
+[6B release-readiness audit](RELEASE_READINESS.md) and the
+[independent acceptance plan](../../REAL_TEST.txt) for gates and status.
 
 ## Deferred — Assessments and extended history
 

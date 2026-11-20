@@ -1,4 +1,4 @@
-# Cerebro Learning — Phase 6A
+# Cerebro Learning
 
 Learning will organize long-term knowledge, skills, experience and progress.
 Manage concepts, Knowledge Areas, declared progress, completed sessions and
@@ -28,6 +28,8 @@ It works offline without an AI model or server.
 
 Select the exact workspace with `cerebro learning -d /canonical/workspace status
 --json`, or run in that workspace. Children do not inherit their parent's profile.
+Select a path without symbolic links or `..` components, under trusted parents.
+If a moved workspace reports `profile_mismatch`, use its original canonical path.
 No global profile search or fallback exists. The legacy `cerebro modules learning`
 alias exposes the same commands.
 
@@ -53,6 +55,16 @@ Graph identities. A conflicting active name returns `name_conflict` with the
 Use `learning:concept:<id>` as the Graph reference.
 If a write reports `graph_sync_pending` and `committed: true`, retain the returned
 ID and run `cerebro graph -d PATH sync` for that workspace before using the reference.
+Learning commits the entity and its outbox revision together. Graph delivery and
+outbox acknowledgement commit separately. Use `graph reconcile` to inspect
+discrepancies and `graph sync` to replay pending changes.
+
+Before upgrading, preserve a workspace backup with the profile and both
+databases. Run the explicit `modules install learning -d PATH` to apply
+migrations through v8. After an interrupted install, retry with the same paths.
+If the live database is absent and SQLite sidecars remain, preserve them and
+ask the operator to inspect the workspace backup. A corrupt or newer database
+requires operator review.
 
 ## Knowledge Areas
 

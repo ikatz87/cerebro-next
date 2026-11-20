@@ -364,10 +364,26 @@ leave a partially upgraded database. Repeated initialization of a valid database
 preserves IDs and does not apply migration 1 again. Initialization is an explicit
 module installation operation; status inspection does not migrate.
 
+On first initialization, Learning builds the database in a private staging file
+in its storage directory and publishes it atomically after SQLite commits and
+closes. An interrupted first install can leave a private
+`.learning-init-*.sqlite3` file or its rollback journal. These are ignored on
+retry. A missing live database alongside its live-name journal, WAL or SHM
+is an invalid storage state. Preserve the files for manual recovery.
+
 Shipped schema definitions are retained by version in `storage.SCHEMAS`, so an
 upgrade validates the old shape before applying the next migration and the new
 shape before commit. Append the new shape when adding a migration; do not replace
 the prior definition. Status accepts only the current supported version.
+
+The shipped chain is v1 foundation, v2 Concepts, v3 provenance and verification,
+v4 Knowledge Areas, v5 classification, v6 declared Progress, v7 Sessions and v8
+Evidence. Search and Context use schema v8. The Learning database, Graph database
+and profile are path-bound. Before an operational upgrade, preserve a quiescent
+workspace backup including registration, module receipts, Skills and both
+databases. Restore coordinated backups at the original canonical workspace path.
+Snapshot individual SQLite databases with the SQLite backup API when needed.
+See the [6B migration audit](RELEASE_READINESS.md#migration-and-data-integrity).
 
 Installation preflight opens retained storage read-only under the workspace lock.
 It validates history, schema and workspace identity before activation writes.

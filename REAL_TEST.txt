@@ -1,151 +1,162 @@
 Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
-Learning Phase 6A — Search and Unified Concept Context. Expected Learning schema: 8.
-Candidate: dist/cerebro-0.4.5-learning-phase6a-bundle-20261120-01
+Learning Phase 6B — Stabilization, regression audit and release readiness
+Expected Learning schema: 8
+Candidate: dist/cerebro-0.4.5-learning-phase6b-bundle-20261120-01
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-Application SHA-256: 9b5093288fe46a6cc0df03ba23bcd0f78b7bf38a509e8a1ec4416a2d0b1f4005
-Branch: feat/learning-search-context-phase6a
-Accepted Phase 5A commit: c375337fab87aae4ab3e8a3637f1d02ee5379554
-Phase 5A wheel SHA-256: 645ffe6ba435b318005b9798f5308d5b863c7ad50edb4a8651203d4bde64a020
+Application SHA-256: 98a157fadcd2804a752a0c07c069bdd6c1b3852ad0dbac54a07fbe4fa99b9c2a
+Branch: fix/learning-phase6b-stabilization
+Accepted 6A commit: f86c2ef76cd9b504517f677099932bdc311da267
+
+Release status
+
+NOT READY for official release pending real VM shell lifecycle and independent
+Hermes black-box acceptance. The local candidate is for independent evaluation.
+Engine 0.4.5 is shared with earlier candidates. Install this build in a separate
+prefix and identify it by the SHA-256 above. An in-place final update over a
+different 0.4.5 fingerprint requires a separately approved newer numeric
+Engine version.
 
 Local verification
 
-- The focused Learning, Graph, Protocol v1 and VM transfer suite passed
-  407 tests, including 26 Phase 6A cases. Ruff, shell syntax and Git
-  whitespace checks passed.
-- Full regression: 1,262 passed and 11 failed. All 11 failure IDs were
-  reproduced on Phase 5A, with zero new failures. The shared cases are
-  one Contacts migration, one historical Engine fixture missing tester
-  documentation, and nine installer/packaging cases affected by sandbox
-  ownership validation. The Phase 5A archive run had 1,232 passes and
-  15 failures, including four additional checkout/environment failures.
-- Independent offline virtual environments outside the source checkout
-  installed the Phase 5A and Phase 6A wheels with pinned hashes. Phase 6A
-  read a populated v8 workspace created by the Phase 5A CLI. Search,
-  Context, fresh initialization, workspace isolation, byte-identical
-  read-only snapshots, Graph identity, SQLite integrity and foreign keys,
-  pip check and the bundled Protocol v1 example passed. The local shell
-  installer rejected the sandbox ownership of /tmp before creating the
-  prefix or launcher.
-- Verified 10 pinned wheel hashes, 61 packaged application files and
-  six bundled scripts/examples against source. SHA256SUMS covers the
-  immutable payload. Tester documents are refreshed separately.
-- See docs/learning/PROGRESS.md for the JSON contract and warm database/CLI
-  measurements at 1,000, 10,000 and 50,000 concepts.
-- Local transfer selection identifies the Phase 6A bundle. The Phase 5A
-  bundle is archived. VM shell installation and independent Hermes
-  acceptance are pending.
+- See docs/learning/RELEASE_READINESS.md for full checks, audit and measurements.
+- Full regression: 1,276 PASS, 0 FAIL, 3 SKIP. The accepted 6A baseline
+  reproduced 1,262 PASS and all 11 known failures. The focused Learning,
+  Contacts, Graph, Protocol v1 and CLI run passed 885 tests.
+- The candidate wheel passed hash-pinned v1–v8 migration audits with real
+  historical wheels, including SIGKILL during v7→v8, genuine v7 rejection of v8
+  and idempotent reinstall. The installed wheel, pip check and Protocol v1
+  example passed outside checkout, along with the public Learning workflow.
+  The repeated build produced identical wheel and pinned requirements bytes.
+- This namespace maps system ownership to UID 65534. The real shell installer
+  refused this ownership before creating an Engine or launcher. Three positive
+  shell/installer subprocess cases are VM gates. Test-only modeled checks verified
+  install/reinstall, fingerprint and version guards, failure rollback, launcher
+  behavior and data preservation.
 
-Transfer — development machine
+Transfer — development computer
 
-Run bash copy_to_vm.sh --print and confirm that it selects the Phase 6A
-candidate above. Run ./copy_to_vm.sh manually. The script requires a fresh
-bundle_for_testing destination. Preserve any previous VM delivery in a
-separate directory first.
+Run bash copy_to_vm.sh --print and check that it selects the named candidate.
+Then run ./copy_to_vm.sh manually. The remote bundle_for_testing destination
+must be new. Preserve previous deliveries. No transfer has been run locally.
 
-VM setup — operator only
+VM setup — operator
 
-Run in Bash on the VM as ilija with Python 3.12+ and venv support. Use a
-fresh Phase 6A base directory. Phase 5A has the same Engine and schema
-versions. Verify the explicit wheel SHA-256 to identify this candidate.
+Run in a dedicated Bash session as an ordinary Linux user with Python 3.12+
+and venv/pip support.
+Use a trusted private parent directory. If BASE already exists, choose a new
+BASE so no previous installation can be overwritten.
 
     set -euo pipefail
     umask 077
+    unset HERMES_SKILLS_DIR
     BUNDLE=/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-    BASE=/home/ilija/profiles/ilija/cerebro_tester/learning-phase6a-20261120-01
+    BASE=/home/ilija/profiles/ilija/cerebro_tester/learning-phase6b-20261120-01
     CLI="$BASE/bin/cerebro"
+    PY="$BASE/engine/bin/python"
     WORK="$BASE/workspace"
     OTHER="$BASE/other-workspace"
-    WHEEL_SHA=9b5093288fe46a6cc0df03ba23bcd0f78b7bf38a509e8a1ec4416a2d0b1f4005
+    WHEEL_SHA=98a157fadcd2804a752a0c07c069bdd6c1b3852ad0dbac54a07fbe4fa99b9c2a
     (
       cd "$BUNDLE"
       sha256sum -c SHA256SUMS
       printf '%s  %s\n' "$WHEEL_SHA" wheels/cerebro_engine-0.4.5-py3-none-any.whl | sha256sum -c -
     )
     mkdir -m 700 "$BASE"
-    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
-    test "$("$CLI" --version)" = "Cerebro 0.4.5"
     mkdir -m 700 "$WORK" "$OTHER"
-    for ROOT in "$WORK" "$OTHER"; do
-      env -u HERMES_SKILLS_DIR "$CLI" modules install learning -d "$ROOT" --yes </dev/null
-      "$CLI" learning -d "$ROOT" status --json | python3 -c 'import json,sys; p=json.load(sys.stdin); keys=("status","schema_version","supported_schema_version","migrations_valid","integrity"); assert tuple(p[k] for k in keys) == ("success",8,8,True,"ok"), p; print(json.dumps(p))'
-      "$CLI" learning -d "$ROOT" search "" --status not_started </dev/null
-    done
-    printf 'CLI=%s\nWORK=%s\nOTHER=%s\nBUNDLE=%s\nWHEEL_SHA=%s\n' "$CLI" "$WORK" "$OTHER" "$BUNDLE" "$WHEEL_SHA"
+    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
+    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
+    env -u HERMES_SKILLS_DIR PATH= "$CLI" --version
+    "$PY" -I -m pip check
+    "$PY" -I "$BUNDLE/protocol-example/run_vm_example.py"
 
-Both installs should report 0 → 8 and both filter-only searches should
-return empty items with next_offset null. Hand Hermes the printed absolute
-paths, hash, version and preflight outputs. The isolated Engine and its
-launcher stay separate from both disposable workspaces.
+Expect the first installer run to report installed, the second already_installed,
+the absolute launcher to report Cerebro 0.4.5, pip check to pass and the Protocol
+v1 example to report PASS. The repeated install must preserve Engine identity.
 
-Independent Hermes black-box acceptance — pre-provisioned Engine only
+Independent Hermes acceptance — run only in these disposable workspaces
 
-Use the supplied absolute CLI, WORK, OTHER and BUNDLE. Read TESTER_README.md
-and the Phase 6A section of docs/learning/PROGRESS.md. Recheck the wheel hash,
-CLI version and both Learning status outputs. Report a failed prerequisite
-as BLOCKED to the operator. Installation, upgrades and Engine code changes
-are operator tasks. Use public CLI commands and read-only file inspection.
-Redirect stdin from /dev/null for Learning reads. Keep test data in WORK
-and OTHER. Record PASS, FAIL or BLOCKED for each case with the command,
-exit code, result, version and expected wheel hash.
+1. Test the real installation from outside the checkout and confirm that it
+   preserves the user's shell, unrelated commands and files. From each workspace
+   run the CLI through "$CLI". On a fresh WORK, attempt module install with
+   "-d $WORK" and EOF without --yes. Require confirmation_required and confirm
+   no .cerebro was created. Explicitly install at both WORK and OTHER:
 
-1. Search ranking. In WORK create MQTT in namespaces a and z, "MQTT
-   broker", "A MQTT client", and "Aardvark" with description "Uses MQTT".
-   CLI example: "$CLI" learning -d "$WORK" concepts create MQTT --namespace a.
-   Save all returned UUIDs. Search "mqtt" and confirm exact a, exact z,
-   prefix, name substring and description substring in that order. Repeat
-   the query, page with --limit 2 and successive --offset values from
-   next_offset, and ensure no gaps or duplicates. Try the literal "%_",
-   and case/whitespace/accent variants (e.g. "Straße  Ä" versus
-   "STRASSE A" followed by a combining diaeresis). Search should preserve
-   accents. Check that a match beyond a 160-code-point preview still
-   works and that the preview flag is true.
-2. Filters and errors. Create a parent area and child area with
-   "areas create CHILD --parent PARENT_UUID". Directly classify MQTT a to
-   the parent and MQTT z to the child using "concepts add-area CONCEPT AREA".
-   Run "progress set MQTT_A learning" with the real UUID, then
-   "search mqtt --area PARENT_UUID --status learning" and confirm MQTT a
-   only. Search the parent without status and confirm that the child
-   classification is excluded. Check filter-only "search '' --status
-   not_started" (pass an actual empty argument), including an undeclared
-   concept and an explicit reset. Assert structured errors on stderr
-   for empty unfiltered query, malformed/missing/retained area, unsupported
-   status, limit 201 and negative offset. Remove a classification and
-   confirm it no longer matches, then re-add it for Context.
-3. Context. Check a fresh concept before adding any relations for empty
-   collections, not_started and null progress updated_at. For MQTT a,
-   create a second direct area, set declared provenance with
-   "concepts update UUID --source-kind imported --source-ref notebook:6a",
-   and retain the original progress status/event timestamp. Create several
-   sessions via "sessions create TITLE --at 2026-11-20T10:30:00+01:00
-   --duration-minutes 15 --notes PRIVATE_NOTE", then directly link via
-   "sessions add-concept SESSION_UUID MQTT_A". Create several evidence
-   rows with "evidence create TITLE --type practical_task --at
-   2026-11-20T10:30:00+01:00 --session SESSION_UUID --result RECORDED
-   --artifact-ref /does/not/exist", then use "evidence add-concept
-   EVIDENCE_UUID MQTT_A". An evidence row linked only to a session should
-   be absent from MQTT a context. Compare Context with the authoritative
-   show/list commands. Check ordering on activity time and UUID ties,
-   collection counts and continuation using --areas-limit 1,
-   --sessions-limit 1, --evidence-limit 1 and the corresponding offsets.
-   Check the last page has no continuation. Check the 512/256/160
-   code-point caps and flags using longer values, plus the absence of
-   session notes, evidence descriptions, progress history and artifact data.
-4. Lifecycle and isolation. Unlink one area, session and evidence using
-   their removal commands, and move separate active sessions/evidence to
-   Trash using their delete commands with --yes. Context must exclude
-   those memberships and retained rows. Evidence can retain its session
-   UUID with session_state "inactive". Restore endpoints and check that
-   only explicitly active links return. Move MQTT a to Trash with
-   "concepts delete UUID --yes", then verify search hides it and Context
-   returns concept_deleted. Restore it with "concepts restore UUID" and
-   check the original UUID and Graph node UID. Search in OTHER, and
-   try Context and an area filter using WORK UUIDs. Expect no search match,
-   concept_not_found and area_not_found as applicable.
-5. Read-only boundary. For an active concept, record "progress show UUID",
-   "progress history UUID", "concepts show UUID" and Graph resolution with
-   "$CLI" graph -d "$WORK" nodes resolve "learning:concept:UUID".
-   During an interval with only Search and Context calls, compare SHA-256
-   hashes of the workspace's SQLite files and rerun those commands.
-   Confirm the same declared progress, revisions, Graph identity and bytes.
-   Recheck status in both workspaces. Report outcomes as recorded evidence,
-   without inferring verified knowledge or mastery.
+       for ROOT in "$WORK" "$OTHER"; do
+         env -u HERMES_SKILLS_DIR "$CLI" modules install learning -d "$ROOT" --yes
+         "$CLI" learning -d "$ROOT" status --json
+       done
+
+   Require 0→8, valid migrations, integrity ok, private .cerebro permissions and
+   distinct profile/database IDs. Reinstall WORK and require 8→8 with applied=false.
+
+2. Execute the public Learning acceptance scenario. Use JSON IDs, not names,
+   in later commands. Keep each response as evidence.
+
+       learn() { "$CLI" learning -d "$WORK" "$@"; }
+       item_id() { "$PY" -I -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])'; }
+       AT=2026-01-10T12:30:00Z
+       AREA=$(learn areas create Programming | item_id)
+       CONCEPT=$(learn concepts create MQTT | item_id)
+       learn concepts add-area "$CONCEPT" "$AREA"
+       learn progress set "$CONCEPT" learning
+       SESSION=$(learn sessions create 'Study MQTT' --at "$AT" --duration-minutes 30 | item_id)
+       learn sessions add-concept "$SESSION" "$CONCEPT"
+       EVIDENCE=$(learn evidence create 'Publish a message' --type practical_task --at "$AT" \
+         --session "$SESSION" --result 'Received by a subscriber' | item_id)
+       learn evidence add-concept "$EVIDENCE" "$CONCEPT"
+       learn search MQTT --area "$AREA" --status learning
+       learn context "$CONCEPT"
+       learn progress history "$CONCEPT"
+       "$CLI" graph -d "$WORK" check
+       "$CLI" graph -d "$WORK" reconcile
+       "$CLI" graph -d "$WORK" nodes resolve "learning:concept:$CONCEPT"
+       "$CLI" graph -d "$WORK" nodes list --module learning --status all
+       "$CLI" graph -d "$WORK" relations list --node "learning:concept:$CONCEPT"
+
+   Require one Concept node and zero implicit edges. Context must include
+   Programming, learning, the Session and the Evidence with an active Session.
+   History must contain a single event at sequence 1, from not_started to
+   learning. Repeated search and Context must return the same JSON and leave
+   both database hashes unchanged. Repeated area/session/evidence membership
+   attachment must report no change.
+
+3. Delete with "learn concepts delete UUID --yes" using the real Concept UUID.
+   Verify repeated delete, Search exclusion, Context concept_deleted, and the
+   same Graph node UID with soft_deleted status. Restore with "learn concepts
+   restore UUID". Compare the prior Context, membership IDs, Progress history
+   and Graph node UID. Repeating restore should return already_active. Use
+   "graph sync", "graph reconcile" and "graph check" and require an intact Graph.
+   Learning and Graph commit separately. If a Concept write reports
+   graph_sync_pending and committed=true, retain the ID and run "graph sync"
+   before inspecting the same node.
+
+4. Verify that OTHER cannot read or modify the WORK UUID and has an empty
+   Learning Graph. Test an invalid UUID, missing workspace, unsafe .cerebro
+   permissions, a symlink alias and a path containing .. components. Require
+   structured failure with no writes. Temporarily move the disposable WORK
+   directory and require profile_mismatch. Move it back and verify its identities.
+   Keep unrelated and personal workspaces untouched.
+
+5. Verify module uninstall and Engine uninstall separately. First record the
+   hashes of both SQLite files. Use module uninstall --dry-run, then provide
+   exactly DELETE during module uninstall. Confirm the module data and editable
+   Skill survive. Reinstall Learning and compare original Concept and Graph
+   identities and history. Then run "$CLI" uninstall --dry-run from an unrelated
+   disposable directory. Cancel once, then use exactly DELETE to remove this
+   candidate's Engine. Check preservation of both workspaces, unrelated files
+   and the launcher directory. Reinstall the same candidate to the now-unused
+   prefix and confirm previous workspace data is usable.
+
+6. If an archived Phase 5A or 6A bundle is available on this VM, install it in
+   a second private Engine prefix and create a disposable populated workspace
+   with that launcher. Verify the 6B installer rejects its same-version
+   different build fingerprint without changing the older installation. Use
+   the 6B absolute launcher and explicit module reinstall to open that
+   workspace at its original path. Check schema 8, unchanged UUIDs and
+   history, then compare Search and Context. Record BLOCKED for any missing
+   historical input. Use only genuine wheel packages and disposable data.
+
+Report exact wheel SHA-256, observed command/exit code and expected result for
+each scenario, including PASS, FAIL, BLOCKED and untested cases. Any failure in
+workspace isolation, data preservation, Graph lifecycle, integrity or real
+installation blocks release. The operator reports the independent results.
