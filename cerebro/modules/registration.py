@@ -27,6 +27,11 @@ def _install_learning(root):
     return install_learning(root)
 
 
+def _preflight_learning_install(root):
+    from cerebro.modules.learning.storage import preflight_install
+    return preflight_install(root)
+
+
 def _learning_skill(root, skills):
     from cerebro.modules.learning.skill import seed_skill
     return seed_skill(root, skills)
@@ -52,6 +57,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                                   ("concept",), REQUIRED_CAPABILITIES),
                 package / "learning/service.py", package / "catalog/learning",
                 _install_learning, _learning_skill, LearningAdapter(),
+                preflight_install=_preflight_learning_install,
             ),
         )
         for registration in registrations:

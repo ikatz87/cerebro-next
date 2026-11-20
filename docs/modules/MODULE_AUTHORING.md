@@ -182,6 +182,14 @@ Retry with the same paths after fixing the cause. Uninstall retains domain data
 and marks Graph nodes unavailable. Reinstall must reconnect those same identities,
 including soft-deleted entities. Test disabled markers and interrupted installs.
 
+For modules with a schema compatibility check, `ModuleRegistration` accepts an
+optional `preflight_install(root)` callback. Run strictly read-only validation
+under the shared workspace lock and raise a structured error for incompatible
+storage. Return `True` when installation can proceed normally. Return `False`
+only when storage recovery prevents read-only validation. Engine will then run
+the module install callback before publishing activation metadata. In this path,
+the install callback must validate recovered storage before applying changes.
+
 ## 8. CRUD, synchronization, soft deletion and restore
 
 Service operations must validate input and installation state, commit the source

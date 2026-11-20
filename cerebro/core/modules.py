@@ -376,43 +376,63 @@ def install_module(root, name):
     skill = _package_file(_catalog(name) / descriptor["associated_skill"])
     skills_dir = get_skills_dir(Path(root))
     try:
-        with _storage(root, create=True) as (canonical, profile, modules_fd):
-            _marker(modules_fd, name, canonical, profile)
-            with _child(modules_fd, name, create=True) as module_fd:
+        with ExitStack() as stack:
+            preflight_complete = True
+            if registration.preflight_install is not None:
+                # Keep compatibility checks and activation under the same workspace lock.
+                canonical, _ = stack.enter_context(_workspace_directory(Path(root)))
+                preflight_complete = registration.preflight_install(canonical)
+            open_dirs = {"create": preflight_complete, "missing": not preflight_complete}
+            canonical, profile, modules_fd = stack.enter_context(_storage(root, **open_dirs))
+            module_fd = None
+            if modules_fd is not None:
+                _marker(modules_fd, name, canonical, profile)
+                module_fd = stack.enter_context(_child(modules_fd, name, **open_dirs))
+            previous = None
+            existing_code = None
+            if module_fd is not None:
                 previous = _receipt(module_fd, descriptor, canonical, profile, skills_dir)
-                with _skills(skills_dir, name, create=False):
+            with _skills(skills_dir, name, create=False):
+                if module_fd is not None:
                     existing_code = _read_file(module_fd, descriptor["module_path"], missing=True)
-                    if previous is None and existing_code is not None:
-                        _error("Unmanaged module or skill already exists; it was preserved.", "module_conflict")
-                    if previous is not None:
-                        receipt = previous[0]
-                        _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
-                        if existing_code is not None:
-                            # This is an inert historical snapshot, never executed.
-                            # Preserve its validated bytes/hash across runtime upgrades.
-                            code = existing_code[0]
-                receipt = {**descriptor, "root": str(canonical), "profile_id": profile["profile_id"],
-                           "skills_dir": str(skills_dir), "module_hash": _digest(code),
-                           "skill_hash": _digest(skill), "state": "installing", "skill_mode": "cli"}
-                _marker(modules_fd, name, canonical, profile, create=True)
-                if previous is None:
-                    _write_file(module_fd, "module.json", _json(receipt))
-                else:
-                    _replace_file(module_fd, "module.json", _json(receipt))
-                if existing_code is None:
-                    _write_file(module_fd, descriptor["module_path"], code)
+                if previous is None and existing_code is not None:
+                    _error("Unmanaged module or skill already exists; it was preserved.", "module_conflict")
+                if previous is not None:
+                    _check_content(module_fd, descriptor["module_path"], previous[0]["module_hash"])
+                    if existing_code is not None:
+                        # This is an inert historical snapshot, never executed.
+                        # Preserve its validated bytes/hash across runtime upgrades.
+                        code = existing_code[0]
+            receipt = {**descriptor, "root": str(canonical), "profile_id": profile["profile_id"],
+                       "skills_dir": str(skills_dir), "module_hash": _digest(code),
+                       "skill_hash": _digest(skill), "state": "installing", "skill_mode": "cli"}
+            if not preflight_complete:
+                # The explicit install must recover storage and validate compatibility first.
                 result = registration.install(canonical)
-                registration.seed_skill(canonical, skills_dir)
-                from cerebro.core.graph.registry import synchronize
-                # Keep failed/interrupted installs unavailable until delivery succeeds.
-                synchronize(canonical, registration.adapter)
-                receipt["state"] = "installed"
+                if modules_fd is None:
+                    _, _, modules_fd = stack.enter_context(_storage(root, create=True))
+                if module_fd is None:
+                    module_fd = stack.enter_context(_child(modules_fd, name, create=True))
+            _marker(modules_fd, name, canonical, profile, create=True)
+            if previous is None:
+                _write_file(module_fd, "module.json", _json(receipt))
+            else:
                 _replace_file(module_fd, "module.json", _json(receipt))
-                os.unlink(f"{name}.disabled", dir_fd=modules_fd)
-                return {**result, "status": "already_installed" if previous else "installed",
-                        "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
-                        "associated_skill": str(canonical / f".cerebro/{name}/skills/skill.md"),
-                        "skills_dir": str(skills_dir)}
+            if existing_code is None:
+                _write_file(module_fd, descriptor["module_path"], code)
+            if preflight_complete:
+                result = registration.install(canonical)
+            registration.seed_skill(canonical, skills_dir)
+            from cerebro.core.graph.registry import synchronize
+            # Keep failed/interrupted installs unavailable until delivery succeeds.
+            synchronize(canonical, registration.adapter)
+            receipt["state"] = "installed"
+            _replace_file(module_fd, "module.json", _json(receipt))
+            os.unlink(f"{name}.disabled", dir_fd=modules_fd)
+            return {**result, "status": "already_installed" if previous else "installed",
+                    "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
+                    "associated_skill": str(canonical / f".cerebro/{name}/skills/skill.md"),
+                    "skills_dir": str(skills_dir)}
     except OSError as exc:
         raise ProfileError("Module installation stopped; existing data was preserved. Retry with the same paths to complete it.", "module_install_failed") from exc
 

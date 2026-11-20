@@ -142,12 +142,31 @@ def backup_database(connection, directory_fd, purpose):
     return filename
 
 
+def _validate_existing_database(connection, canonical, registration):
+    version = validate_history(connection)
+    _validate_schema(connection)
+    _metadata(connection, canonical, registration)
+    return version
+
+
+def preflight_install(root: Path) -> bool:
+    """Check a retained database through the normal read-only storage boundary."""
+    try:
+        with database(root) as (connection, canonical, registration, _, _):
+            with connection:
+                connection.execute("BEGIN")
+                _validate_existing_database(connection, canonical, registration)
+    except ProfileError as exc:
+        if getattr(exc.__cause__, "sqlite_errorcode", None) == sqlite3.SQLITE_READONLY_ROLLBACK:
+            return False
+        if exc.code != "module_not_installed":
+            raise
+    return True
+
+
 def install_storage(root: Path):
     with database(root, install=True) as (connection, canonical, registration, created, directory_fd):
-        if not created:
-            validate_history(connection)
-            _validate_schema(connection)
-            _metadata(connection, canonical, registration)
+        previous_version = 0 if created else _validate_existing_database(connection, canonical, registration)
 
         def initialize(db):
             db.execute("INSERT INTO learning_metadata VALUES (1, ?, ?, ?, ?, ?)",
@@ -157,11 +176,12 @@ def install_storage(root: Path):
             _validate_schema(db)
             _metadata(db, canonical, registration)
 
-        migrate(connection, initialize=initialize, validate=validate,
-                backup=lambda version: backup_database(connection, directory_fd, f"v{version}"))
+        version = migrate(connection, initialize=initialize, validate=validate,
+                          backup=lambda version: backup_database(connection, directory_fd, f"v{version}"))
         return {"status": "installed" if created else "already_installed", "module": "learning",
                 "root": str(canonical), "profile_id": registration["profile_id"],
-                "database": str(canonical / ".cerebro/learning" / FILENAME)}
+                "database": str(canonical / ".cerebro/learning" / FILENAME),
+                "schema_upgrade": {"from": previous_version, "to": version, "applied": previous_version != version}}
 
 
 @contextmanager
@@ -170,9 +190,13 @@ def transaction(root: Path, *, write=False):
     with database(root, write=write) as (connection, canonical, registration, _, _):
         with connection:
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            if validate_history(connection) != SCHEMA_VERSION:
-                raise ProfileError("Learning database needs an upgrade; run cerebro modules install learning.",
-                                   "learning_upgrade_required")
+            version = validate_history(connection)
+            if version != SCHEMA_VERSION:
+                raise ProfileError(
+                    "Learning database needs an upgrade; run cerebro modules install learning.",
+                    "learning_upgrade_required",
+                    details={"schema_version": version, "supported_schema_version": SCHEMA_VERSION},
+                )
             _validate_schema(connection)
             metadata = _metadata(connection, canonical, registration)
             yield connection, metadata

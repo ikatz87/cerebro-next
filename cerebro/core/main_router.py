@@ -297,7 +297,7 @@ def install_module(
                 result = install_workspace_module(root, module)
             break
     except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
     typer.echo(json.dumps({**result, "installation": result["status"], "status": "success"}, ensure_ascii=False))
 
 

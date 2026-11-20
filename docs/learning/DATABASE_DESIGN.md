@@ -64,8 +64,10 @@ and any existing outbox entries are preserved. Existing concepts start at conten
 revision 1 with both source fields `NULL` and empty verification and request
 history. Revision 1 establishes a baseline from the stored content. To apply
 the upgrade, run `cerebro modules install learning` in the registered workspace.
-The previous binary rejects schema v3. See [concept quality](ARCHITECTURE.md#implemented--concept-quality)
-for CLI and response details.
+The Learning installer compares the actual validated prior version with the
+version returned by the committed migration. The CLI returns both values and
+whether a migration applied in `schema_upgrade`. See
+[schema maintenance](ARCHITECTURE.md#implemented--schema-maintenance) for CLI details.
 
 ## IMPLEMENTED — Migration and integrity contract
 
@@ -96,6 +98,12 @@ Shipped schema definitions are retained by version in `storage.SCHEMAS`, so an
 upgrade validates the old shape before applying the next migration and the new
 shape before commit. Append the new shape when adding a migration; do not replace
 the prior definition. Status accepts only the current supported version.
+
+Installation preflight opens retained storage read-only under the workspace lock.
+It validates history, schema and workspace identity before activation writes.
+When SQLite reports that its rollback journal needs recovery, the explicit
+installation path lets SQLite restore the committed state before validating
+compatibility and changing activation metadata.
 
 Learning supports DELETE journal format. A bounded header check rejects WAL format
 before SQLite opens the file: a read-only WAL connection can otherwise create

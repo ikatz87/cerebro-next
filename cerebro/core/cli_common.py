@@ -22,8 +22,11 @@ def resolve_workspace(root: Path | None = None) -> Path:
     return resolve_selected_workspace(root)
 
 
-def module_error(message: str, code: str = "operation_failed") -> None:
-    typer.echo(json.dumps({"status": "error", "error": message, "message": message, "code": code}, ensure_ascii=False), err=True)
+def module_error(message: str, code: str = "operation_failed", *, details: dict | None = None) -> None:
+    payload = {"status": "error", "error": message, "message": message, "code": code}
+    if details:
+        payload = {**details, **payload}
+    typer.echo(json.dumps(payload, ensure_ascii=False), err=True)
     raise typer.Exit(code=1)
 
 

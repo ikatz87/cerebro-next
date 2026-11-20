@@ -32,7 +32,7 @@ def status(
     try:
         result = learning_status(resolve_workspace())
     except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
     if json_output:
         typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
     else:
@@ -67,7 +67,7 @@ def _concept_result(operation, action):
                                **exc.details}, ensure_ascii=False), err=True)
         raise typer.Exit(1) from exc
     except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
     if data is None:
         typer.echo(json.dumps({"status": "cancelled", "operation": operation}))
     else:

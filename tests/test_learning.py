@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-from uuid import UUID
+import subprocess
+import sys
+from uuid import UUID, uuid4
 
 import pytest
 from typer.testing import CliRunner
@@ -14,6 +16,7 @@ from typer.testing import CliRunner
 from cerebro.core.main_router import app
 from cerebro.core.modules import build_module_plan, execute_module_plan, install_module, list_modules
 from cerebro.core.profiles import ProfileError, register_profile
+from cerebro.module_sdk import Graph
 from cerebro.modules.contacts import create_contact, list_contacts
 from cerebro.modules.learning import storage
 from cerebro.modules.learning.service import learning_status
@@ -52,6 +55,7 @@ def error(result, code):
     data = json.loads(result.stderr)
     assert data["status"] == "error" and data["code"] == code
     assert data["message"] == data["error"]
+    return data
 
 
 def test_catalog_help_and_import_are_independent_of_initialization(root):
@@ -69,6 +73,7 @@ def test_catalog_help_and_import_are_independent_of_initialization(root):
 def test_install_status_json_and_real_schema(root):
     result = install(root)
     assert result["installation"] == "installed"
+    assert result["schema_upgrade"] == {"from": 0, "to": 3, "applied": True}
     before = snapshot(root)
     response = invoke("learning", "status", "--json")
     assert response.exit_code == 0 and response.stderr == "", response.output
@@ -93,7 +98,9 @@ def test_install_status_json_and_real_schema(root):
         assert db.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall() == [
             (1, "learning_foundation"), (2, "learning_concepts"), (3, "learning_concept_quality"),
         ]
-    assert install(root)["installation"] == "already_installed"
+    repeated = install(root)
+    assert repeated["installation"] == "already_installed"
+    assert repeated["schema_upgrade"] == {"from": 3, "to": 3, "applied": False}
     assert json.loads(invoke("learning", "status", "--json").stdout) == data
 
 
@@ -260,6 +267,7 @@ def test_failed_install_in_existing_profile_preserves_contacts(root, monkeypatch
 
     register_profile(root)
     install_module(root, "contacts")
+    assert "schema_upgrade" not in install_module(root, "contacts")
     create_contact(root, "Synthetic")
     before = (root / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     monkeypatch.setattr(skill, "seed_skill", lambda *args: (_ for _ in ()).throw(ProfileError("Failure")))
@@ -269,8 +277,6 @@ def test_failed_install_in_existing_profile_preserves_contacts(root, monkeypatch
 
 
 def test_legacy_standalone_service_help_outside_checkout(tmp_path):
-    import subprocess
-    import sys
     router = Path(__file__).resolve().parents[1] / "cerebro/core/main_router.py"
     result = subprocess.run([sys.executable, str(router), "service", "--help"], cwd=tmp_path,
                             capture_output=True, text=True, timeout=30)
@@ -320,3 +326,137 @@ def test_service_upgrade_from_real_prior_database_and_old_binary_rejection(root,
         learning_status(root)
     assert exc.value.code == "unsupported_learning_schema"
     assert db_path(root).read_bytes() == before
+
+
+@pytest.fixture
+def learning_v2(root, monkeypatch):
+    from cerebro.modules.learning import migrations
+
+    legacy = migrations.MIGRATIONS[:2]
+    concept_id = "cc4f3f54-a98c-4fee-9763-dc95b4d14496"
+    reference = f"learning:concept:{concept_id}"
+    graph = Graph(root)
+    with monkeypatch.context() as patched:
+        patched.setattr(storage, "SCHEMA_VERSION", 2)
+        patched.setattr(storage, "validate_history", lambda db: migrations.validate_history(db, legacy))
+        patched.setattr(storage, "migrate", lambda db, **kwargs: migrations.migrate(db, migrations=legacy, **kwargs))
+        assert install(root)["schema_upgrade"] == {"from": 0, "to": 2, "applied": True}
+        status = learning_status(root)
+        with storage.transaction(root, write=True) as (db, _):
+            now = migrations.utc_now()
+            db.execute("INSERT INTO concepts VALUES (?, ?, 'MQTT', 'mqtt', 'default', '', ?, ?, NULL, 1)",
+                       (concept_id, "8950225e61534b628095f706b8dfdbc9", now, now))
+        graph.sync("learning")
+        node = graph.resolve(reference)
+    return status, reference, node
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_learning_upgrade_result_and_recovery(root, learning_v2, monkeypatch, interrupt):
+    from cerebro.core.graph import registry
+
+    original, reference, node = learning_v2
+    before = snapshot(root)
+    assert next(entry for entry in list_modules(root) if entry["name"] == "learning")["status"] == "installed"
+    for args in [("learning", "status", "--json"), ("learning", "concepts", "list")]:
+        result = error(invoke(*args), "learning_upgrade_required")
+        assert (result["schema_version"], result["supported_schema_version"]) == (2, 3)
+    assert snapshot(root) == before
+    if interrupt:
+        def fail(*_):
+            raise ProfileError("Interrupted Graph delivery", "graph_upgrade_required")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(registry, "synchronize", fail)
+            error(invoke("modules", "install", "learning"), "graph_upgrade_required")
+        assert next(entry for entry in list_modules(root) if entry["name"] == "learning")["status"] == "incomplete"
+        assert storage.read_status(root)["schema_version"] == 3
+    result = invoke("modules", "install", "learning")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["installation"] == "already_installed"
+    assert data["schema_upgrade"] == {"from": 3 if interrupt else 2, "to": 3, "applied": not interrupt}
+    upgraded = learning_status(root)
+    assert upgraded["schema_version"] == 3
+    assert upgraded["database_id"] == original["database_id"]
+    graph = Graph(root)
+    assert graph.resolve(reference) == node
+    assert graph.reconcile()["integrity"] == "ok"
+    db_before = db_path(root).read_bytes()
+    assert install(root)["schema_upgrade"] == {"from": 3, "to": 3, "applied": False}
+    assert db_path(root).read_bytes() == db_before
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_unsupported_schema_leaves_installation_state_and_graph_unchanged(root, monkeypatch, disabled):
+    from cerebro.modules.learning import migrations
+
+    install(root)
+    if disabled:
+        execute_module_plan(root, "learning", build_module_plan(root, "learning"))
+    inventory = list_modules(root)
+    before = snapshot(root)
+    legacy = migrations.MIGRATIONS[:2]
+    with monkeypatch.context() as patched:
+        patched.setattr(storage, "validate_history", lambda db: migrations.validate_history(db, legacy))
+        result = error(invoke("modules", "install", "learning"), "unsupported_learning_schema")
+        assert (result["schema_version"], result["supported_schema_version"]) == (3, 2)
+        if not disabled:
+            error(invoke("learning", "status", "--json"), "unsupported_learning_schema")
+    assert list_modules(root) == inventory
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize(("future", "disabled"), [(False, False), (True, False), (True, True)])
+def test_explicit_install_recovers_hot_journal_before_activation(root, future, disabled):
+    from cerebro.modules.learning.migrations import utc_now
+
+    install(root)
+    file = db_path(root)
+    now = utc_now()
+    with storage.transaction(root, write=True) as (db, _):
+        db.executemany(
+            "INSERT INTO concepts (id, entity_uid, name, name_key, namespace, description, created_at, updated_at, version) "
+            "VALUES (?, ?, ?, ?, 'default', ?, ?, ?, 1)",
+            [(str(uuid4()), uuid4().hex, f"Test {i}", f"test {i}", "a" * 2500, now, now) for i in range(50)],
+        )
+    graph = Graph(root)
+    graph.sync("learning")
+    if disabled:
+        execute_module_plan(root, "learning", build_module_plan(root, "learning"))
+    if future:
+        with sqlite3.connect(file) as db:
+            db.execute("PRAGMA user_version=99")
+    before = snapshot(root)
+    paths = set(root.rglob("*"))
+    inventory = list_modules(root)
+    child = """
+import os
+import sqlite3
+import sys
+
+db = sqlite3.connect(sys.argv[1])
+db.execute('PRAGMA cache_size=3')
+db.execute('BEGIN IMMEDIATE')
+db.execute("UPDATE concepts SET description=replace(description, 'a', 'b')")
+os._exit(0)
+"""
+    subprocess.run([sys.executable, "-I", "-c", child, str(file)], check=True, timeout=10)
+    journal = file.with_name(file.name + "-journal")
+    assert journal.is_file()
+    with pytest.raises(sqlite3.OperationalError) as exc:
+        with sqlite3.connect(file.as_uri() + "?mode=ro", uri=True) as db:
+            db.execute("PRAGMA user_version").fetchone()
+    assert exc.value.sqlite_errorcode == sqlite3.SQLITE_READONLY_ROLLBACK
+
+    if future:
+        data = error(invoke("modules", "install", "learning"), "unsupported_learning_schema")
+        assert (data["schema_version"], data["supported_schema_version"]) == (99, 3)
+        assert snapshot(root) == before and set(root.rglob("*")) == paths
+    else:
+        assert install(root)["schema_upgrade"] == {"from": 3, "to": 3, "applied": False}
+        assert graph.reconcile()["integrity"] == "ok"
+    assert not journal.exists()
+    assert list_modules(root) == inventory
+    with sqlite3.connect(file) as db:
+        assert db.execute("SELECT DISTINCT description FROM concepts").fetchall() == [("a" * 2500,)]

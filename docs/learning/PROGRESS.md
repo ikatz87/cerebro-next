@@ -1,5 +1,23 @@
 # Learning progress
 
+## 2026-11-20 — Module lifecycle hardening
+
+The owner reported independent functional QA acceptance of Learning 2A.2.
+The follow-up reproduced an ambiguous migration result and an activation change
+when installation rejected a future schema.
+
+- Learning validates retained storage in a read-only preflight under the
+  workspace lock. Unsupported schemas preserve the receipt, activation marker
+  and Graph state. Explicit install can recover a hot SQLite rollback journal
+  before checking compatibility and changing activation metadata.
+- Install retains the legacy `installation` field and returns the migration
+  result in `schema_upgrade`. Read operations report actual and supported
+  schema versions for known version incompatibilities.
+- Engine receipts identify the wheel and pinned runtime requirements. An
+  equal-version bundle with different artifacts is rejected. See
+  [REAL_TEST.txt](../../REAL_TEST.txt) for local evidence and VM checks for this
+  hardening candidate.
+
 ## 2026-11-20 — Phase 2A.2 Concept Quality
 
 **Status: IMPLEMENTED.** Independent Hermes VM acceptance is pending. The

@@ -76,11 +76,15 @@ prefix and launcher paths, runtime inventory, `path_modified`, `path_config_file
 and the exact owned `path_updates` blocks. Upgrades retain this PATH ownership.
 PATH writes and receipt publication roll back on caught installation failures.
 
-Version `0.2.1` supports numeric `major.minor.patch` release comparisons. Repeating
-the same version reports `already_installed` without replacing the Engine. A newer
-version is prepared in a separate private venv, checked, and activated only after
-verification. Caught preparation/activation failures preserve or restore the
-previous Engine; downgrades are rejected before changes to it. Engine activation
+The installer compares numeric `major.minor.patch` versions and records a SHA-256
+fingerprint of the application wheel and pinned `requirements.txt` in the
+installation receipt. Repeating the same version with the same fingerprint
+reports `already_installed` without replacing the Engine. An equal version with
+different artifacts or an older receipt without a fingerprint is rejected. Use
+a newer release for an in-place update, or test the bundle with a fresh prefix
+and command directory. A newer version is prepared in a separate private venv,
+checked, and activated after verification. Caught activation failures preserve
+or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
 and removal share an advisory lock. Upgrading an old receipt without an Engine
 file inventory preserves the complete previous Engine as a reported backup,
 without scanning or deleting its unknown contents. New-format verified backups
@@ -196,9 +200,14 @@ selection. Its independent database is `.cerebro/learning/learning.sqlite3`;
 editable instructions are `.cerebro/learning/skills/skill.md`. Reinstallation
 preserves identity and edits. Status validates without initializing or upgrading.
 Current schema v3 includes concepts, Graph delivery, declared provenance,
-revision-specific verification and workspace-local create request keys. Run
-`cerebro modules install learning` again in an existing registered workspace to
-upgrade its database. See the [concept quality contract](docs/learning/ARCHITECTURE.md#implemented--concept-quality).
+revision-specific verification and workspace-local create request keys. Engine
+installation does not migrate workspace databases. In the existing registered
+workspace, check `cerebro learning status --json` using the new runtime and then
+run `cerebro modules install learning` if an upgrade is required. Inventory
+`installed` describes activation. Learning status checks schema readiness.
+Install retains its `installation` field and reports the schema transition in
+`schema_upgrade`. A future schema is rejected without disabling the module.
+See the [Learning architecture](docs/learning/ARCHITECTURE.md#implemented--schema-maintenance).
 
 Design: [architecture](docs/learning/ARCHITECTURE.md),
 [database](docs/learning/DATABASE_DESIGN.md),

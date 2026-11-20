@@ -1,5 +1,7 @@
 """PATH setup preserves unrelated settings and rejects unsafe targets before writes."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 from unittest.mock import Mock
@@ -194,3 +196,70 @@ def test_main_missing_ensurepip_reports_recovery_without_installing(shell_home, 
     assert "sudo apt install python3-venv" in capsys.readouterr().err
     engine.assert_not_called()
     assert list(shell_home.iterdir()) == []
+
+
+@pytest.mark.parametrize(("version", "payload", "requirements", "legacy", "failure"), [
+    ("0.4.5", b"installed wheel", b"", False, None),
+    ("0.4.5", b"different wheel", b"", False, "pinned requirements differ"),
+    ("0.4.5", b"installed wheel", b"changed pins", False, "pinned requirements differ"),
+    ("0.4.5", b"installed wheel", b"", True, "lacks a runtime artifact fingerprint"),
+    ("0.4.4", b"older wheel", b"", False, "Downgrade rejected"),
+])
+def test_existing_runtime_release_guard(shell_home, monkeypatch, version, payload, requirements, legacy, failure):
+    prefix, bin_dir, bundle = (shell_home / name for name in ("engine", "bin", "bundle"))
+    for directory in (prefix, bin_dir, bundle / "wheels"):
+        directory.mkdir(mode=0o700, parents=True)
+    (bundle / "requirements.txt").write_bytes(requirements)
+    (bundle / "wheels" / f"cerebro_engine-{version}-py3-none-any.whl").write_bytes(payload)
+    launcher = bin_dir / "cerebro"
+    launcher.write_text(install_cli._launcher_content(prefix))
+    (prefix / "pyvenv.cfg").touch()
+    receipt = prefix / "cerebro-install.json"
+    record = {"application": "cerebro-engine", "layout": 1, "version": "0.4.5",
+              "prefix": str(prefix), "launcher": str(launcher), "entries": {}}
+    if not legacy:
+        application_hash = hashlib.sha256(b"installed wheel").hexdigest()
+        requirements_hash = hashlib.sha256(b"").hexdigest()
+        record["runtime_artifact_sha256"] = hashlib.sha256(f"{application_hash}:{requirements_hash}".encode()).hexdigest()
+    receipt.write_text(json.dumps(record))
+    for path in (receipt, launcher, prefix / "pyvenv.cfg"):
+        path.chmod(0o600)
+    workspace_file = shell_home / "workspace-data"
+    workspace_file.write_text("preserve")
+    before = {path: path.read_bytes() for path in (receipt, launcher, workspace_file)}
+    inspect = Mock(side_effect=[
+        Mock(stdout=json.dumps({"targets": {"application": str(prefix), "launcher": str(launcher)}})),
+        Mock(stdout="Cerebro 0.4.5\n"),
+    ])
+    monkeypatch.setattr(install_cli, "_run", inspect)
+    prepare = Mock(side_effect=AssertionError("Candidate preparation must not run"))
+    monkeypatch.setattr(install_cli.venv, "EnvBuilder", prepare)
+    if failure:
+        with pytest.raises(ValueError, match=failure):
+            install_cli.install(bundle, prefix, bin_dir)
+    else:
+        assert install_cli.install(bundle, prefix, bin_dir) == "already_installed"
+    assert inspect.call_count == 2
+    prepare.assert_not_called()
+    assert {path: path.read_bytes() for path in before} == before
+
+
+@pytest.mark.parametrize("kind", ["symlink", "fifo"])
+def test_runtime_artifact_must_be_a_regular_file(shell_home, kind):
+    bundle = shell_home / "bundle"
+    wheels = bundle / "wheels"
+    wheels.mkdir(mode=0o700, parents=True)
+    (bundle / "requirements.txt").touch()
+    application = wheels / "cerebro_engine-0.4.5-py3-none-any.whl"
+    if kind == "symlink":
+        other = shell_home / "other"
+        other.touch()
+        application.symlink_to(other)
+        failure = OSError
+    else:
+        os.mkfifo(application, mode=0o600)
+        failure = ValueError
+    with pytest.raises(failure):
+        install_cli.install(bundle, shell_home / "engine", shell_home / "commands")
+    assert not (shell_home / "engine").exists()
+    assert not (shell_home / "commands").exists()

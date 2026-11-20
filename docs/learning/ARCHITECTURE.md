@@ -93,10 +93,12 @@ cerebro learning -d /path/to/workspace status --json
 cerebro learning skill
 ```
 
-Installation initializes storage; there is no separate `learning init` procedure.
-Status verifies the selected installation, schema version, migration ledger and
-SQLite integrity. It does not create, upgrade or repair a database. Run explicit
-module installation again to perform a supported schema upgrade.
+Installation initializes storage. Status verifies the selected installation,
+schema version, migration ledger and SQLite integrity without writes. Inventory
+`installed` describes activation. Learning status checks schema readiness and
+returns `learning_upgrade_required` with `schema_version` and
+`supported_schema_version` on a known older ledger. Run explicit module
+installation again in that workspace to perform a supported schema upgrade.
 
 Structured success and error output follows Cerebro conventions. Errors use
 `status: "error"`, a stable `code`, human-readable `error`/`message`, stderr and a
@@ -164,6 +166,26 @@ Related changes and initial identity binding are transactional.
 Migration 1 initializes the workspace database. Migration 2 adds concepts and
 the Graph outbox. Migration 3 adds concept quality records. Risky migrations
 require a verified private SQLite backup before schema changes.
+
+Engine updates and workspace upgrades are separate operations. Use the target
+runtime to run `cerebro modules install learning`. On success the response keeps
+its legacy `installation` value and adds the result of that call's migration.
+A fresh database reports `from: 0`. For an existing v2 database the relevant
+fields are:
+
+```json
+{"status":"success","installation":"already_installed","schema_upgrade":{"from":2,"to":3,"applied":true}}
+```
+
+Repeating the command reports `{"from":3,"to":3,"applied":false}`.
+`unsupported_learning_schema` includes the two schema version fields and
+preserves activation, including any existing disabled marker. A read-only
+preflight validates retained storage before installation publishes a marker.
+After an interrupted SQLite write, read-only inspection may require rollback.
+On explicit install, Learning first lets SQLite recover the prior committed
+state and validates it before Engine writes activation metadata. An interruption
+after schema commit can leave activation incomplete. Retry the install to finish
+Graph synchronization without repeating the committed migration.
 
 ## IMPLEMENTED — Concept quality
 

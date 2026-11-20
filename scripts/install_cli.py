@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import re
 import os
@@ -59,6 +60,18 @@ def _version(value: str) -> tuple[int, int, int]:
     if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
         raise ValueError(f"Unsupported release version (expected major.minor.patch): {value}")
     return tuple(int(part) for part in value.split("."))
+
+
+def _artifact_digest(path: Path) -> str:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"Runtime artifact must be a regular file: {path.name}")
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _release_digest(wheel: Path, requirements: Path) -> str:
+    identity = f"{_artifact_digest(wheel)}:{_artifact_digest(requirements)}"
+    return hashlib.sha256(identity.encode("ascii")).hexdigest()
 
 
 def _launcher_content(prefix: Path) -> str:
@@ -148,6 +161,7 @@ def _install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> s
         raise ValueError("The bundle must contain requirements.txt and wheels/cerebro_engine-*.whl.")
     incoming = applications[0].name.split("-")[1]
     incoming_version = _version(incoming)
+    release_digest = _release_digest(applications[0], requirements)
     previous = None
     path_records = []
     legacy = False
@@ -180,6 +194,12 @@ def _install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> s
         if incoming_version < _version(previous):
             raise ValueError(f"Downgrade rejected: installed {previous}, incoming {incoming}.")
         if incoming_version == _version(previous):
+            installed_digest = record.get("runtime_artifact_sha256")
+            if installed_digest != release_digest:
+                reason = ("the application wheel or pinned requirements differ" if installed_digest
+                          else "the installed receipt lacks a runtime artifact fingerprint")
+                raise ValueError(f"Cannot verify an identical Engine at version {incoming}: {reason}. "
+                                 "Use a newer release or install into a separate prefix and command directory.")
             _configure_receipt(prefix, path_updates)
             return "already_installed"
     for directory in (prefix.parent, bin_dir):
@@ -201,12 +221,15 @@ def _install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> s
              "--find-links", str(wheels), "-r", str(requirements)],
             check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
         )
+        if _release_digest(applications[0], requirements) != release_digest:
+            raise ValueError("The runtime artifacts changed during installation.")
         reported = _run(staging, "--version").stdout.strip()
         if reported != f"Cerebro {incoming}":
             raise ValueError(f"Candidate version mismatch: expected {incoming}, received {reported!r}.")
         _run(staging, "--help")
         _relocate_scripts(staging, prefix)
         manifest = {"application": "cerebro-engine", "layout": 1, "version": incoming,
+                    "runtime_artifact_sha256": release_digest,
                     "prefix": str(prefix), "launcher": str(launcher), "entries": _inventory(staging),
                     "path_modified": bool(path_records), "path_updates": path_records,
                     "path_config_files": [item["file"] for item in path_records]}

@@ -151,7 +151,10 @@ def validate_history(connection: sqlite3.Connection, migrations=MIGRATIONS) -> i
         _invalid("Learning migration names must be unique.")
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if version > migrations[-1].version:
-        raise ProfileError("Learning database uses a newer unsupported schema; upgrade Cerebro.", "unsupported_learning_schema")
+        raise ProfileError(
+            "Learning database uses a newer unsupported schema; upgrade Cerebro.", "unsupported_learning_schema",
+            details={"schema_version": version, "supported_schema_version": migrations[-1].version},
+        )
     ledger = connection.execute("SELECT sql FROM sqlite_schema WHERE name = 'schema_migrations'").fetchone()
     if ledger is None:
         if version or connection.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():

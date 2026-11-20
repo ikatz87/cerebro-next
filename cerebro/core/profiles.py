@@ -24,9 +24,10 @@ REGISTRATION_REQUIRED = "Current directory is not a registered Cerebro workspace
 class ProfileError(Exception):
     """A profile cannot safely serve the requested operation."""
 
-    def __init__(self, message: str, code: str = "profile_error") -> None:
+    def __init__(self, message: str, code: str = "profile_error", *, details: dict | None = None) -> None:
         super().__init__(message)
         self.code = code
+        self.details = details
 
 
 def _check_directory(info: os.stat_result, *, private: bool) -> None:

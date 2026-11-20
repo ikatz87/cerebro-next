@@ -18,6 +18,8 @@ class ModuleRegistration:
     install: Callable[[Path], dict]
     seed_skill: Callable[[Path, Path], None]
     adapter: ModuleAdapter
+    # False defers validation to the installer before any activation writes.
+    preflight_install: Callable[[Path], bool] | None = None
 
 
 _REGISTRATIONS: dict[str, ModuleRegistration] = {}
@@ -35,6 +37,7 @@ def validate_registration(registration: ModuleRegistration) -> None:
     if (not isinstance(registration.source, Path) or not registration.source.is_absolute()
             or not isinstance(registration.catalog, Path) or not registration.catalog.is_absolute()
             or not callable(registration.install) or not callable(registration.seed_skill)
+            or (registration.preflight_install is not None and not callable(registration.preflight_install))
             or getattr(adapter, "module_key", None) != registration.declaration.module_key
             or getattr(adapter, "entity_types", None) != registration.declaration.entity_types
             or type(getattr(adapter, "schema_version", None)) is not int or adapter.schema_version < 1
