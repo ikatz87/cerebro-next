@@ -11,7 +11,7 @@ from cerebro.core.profiles import (
     ProfileError, _check_file, _read_registration, _workspace_directory, resolve_workspace,
 )
 from .migrations import (
-    CONCEPT_QUALITY_SCHEMA, CONCEPT_SCHEMA, LEDGER_SQL, METADATA_SQL, SCHEMA_VERSION,
+    CONCEPT_QUALITY_SCHEMA, CONCEPT_SCHEMA, KNOWLEDGE_AREA_SCHEMA, LEDGER_SQL, METADATA_SQL, SCHEMA_VERSION,
     check_integrity, migrate, utc_now, validate_history,
 )
 from .models import LearningStatus
@@ -24,6 +24,7 @@ SCHEMAS = {
     1: FOUNDATION_SCHEMA,
     2: {**FOUNDATION_SCHEMA, **CONCEPT_SCHEMA},
     3: {**FOUNDATION_SCHEMA, **CONCEPT_QUALITY_SCHEMA},
+    4: {**FOUNDATION_SCHEMA, **CONCEPT_QUALITY_SCHEMA, **KNOWLEDGE_AREA_SCHEMA},
 }
 
 

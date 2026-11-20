@@ -115,8 +115,8 @@ The successful `status --json` contract is:
   "database_id": "7ec3f342-6136-417e-9ae4-cfe33f37d95b",
   "profile_id": "a7ddf795-1405-442d-8174-03e982745e6a",
   "database": "/path/to/workspace/.cerebro/learning/learning.sqlite3",
-  "schema_version": 3,
-  "supported_schema_version": 3,
+  "schema_version": 4,
+  "supported_schema_version": 4,
   "migrations_valid": true,
   "integrity": "ok"
 }
@@ -164,20 +164,21 @@ applied prefix; an unsupported newer schema is rejected before schema writes.
 Related changes and initial identity binding are transactional.
 
 Migration 1 initializes the workspace database. Migration 2 adds concepts and
-the Graph outbox. Migration 3 adds concept quality records. Risky migrations
+the Graph outbox. Migration 3 adds concept quality records. Migration 4 adds
+Learning-owned [Knowledge Areas](DATABASE_DESIGN.md#implemented--knowledge-areas). Risky migrations
 require a verified private SQLite backup before schema changes.
 
 Engine updates and workspace upgrades are separate operations. Use the target
 runtime to run `cerebro modules install learning`. On success the response keeps
 its legacy `installation` value and adds the result of that call's migration.
-A fresh database reports `from: 0`. For an existing v2 database the relevant
+A fresh database reports `from: 0`. For an existing v3 database the relevant
 fields are:
 
 ```json
-{"status":"success","installation":"already_installed","schema_upgrade":{"from":2,"to":3,"applied":true}}
+{"status":"success","installation":"already_installed","schema_upgrade":{"from":3,"to":4,"applied":true}}
 ```
 
-Repeating the command reports `{"from":3,"to":3,"applied":false}`.
+Repeating the command reports `{"from":4,"to":4,"applied":false}`.
 `unsupported_learning_schema` includes the two schema version fields and
 preserves activation, including any existing disabled marker. A read-only
 preflight validates retained storage before installation publishes a marker.

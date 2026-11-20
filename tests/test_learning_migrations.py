@@ -56,7 +56,7 @@ def test_upgrade_from_shipped_2a1_preserves_concepts_tombstones_and_outbox(db):
     before = db.execute("SELECT * FROM concepts ORDER BY id").fetchall()
     pending = db.execute("SELECT * FROM graph_outbox ORDER BY entity_uid").fetchall()
     ledger = db.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall()
-    assert run_migrate(db) == 3
+    assert run_migrate(db, migrations=SHIPPED_MIGRATIONS[:3]) == 3
     assert db.execute("SELECT * FROM concepts ORDER BY id").fetchall() == [(*row, None, None, 1) for row in before]
     assert db.execute("SELECT * FROM graph_outbox ORDER BY entity_uid").fetchall() == pending
     assert db.execute("SELECT * FROM schema_migrations WHERE version < 3 ORDER BY version").fetchall() == ledger

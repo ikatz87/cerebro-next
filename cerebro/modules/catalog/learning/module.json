@@ -1,6 +1,6 @@
 {
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
-  "description": "Manage workspace-local Learning concepts.",
-  "details": "Store concepts in private SQLite and use stable Graph references. Includes verified migration history and editable instructions. Use cerebro learning --help."
+  "description": "Manage workspace-local Learning concepts and Knowledge Areas.",
+  "details": "Store concepts and Knowledge Areas in private SQLite. Concepts use stable Graph references. Includes verified migration history and editable instructions. Use cerebro learning --help."
 }

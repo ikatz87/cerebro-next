@@ -1,22 +1,20 @@
 """Validate and persist workspace-local Learning concepts."""
 
-from contextlib import contextmanager
 import hashlib
 import json
 import re
-import unicodedata
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from cerebro.module_sdk import Graph, ModuleError, workspace
+from cerebro.module_sdk import Graph, ModuleError
 
 from .migrations import utc_now
-from .service import require_learning
+from .service import installed_workspace
 from .storage import transaction
+from .validation import SQLITE_MAX_INTEGER, normalize_name, page, validate_page, validate_text
 
 
 DEFAULT_NAMESPACE = "default"
-SQLITE_MAX_INTEGER = 2**63 - 1
 VERIFICATION_FIELDS = "concept_id, content_revision, confirmed_at, declared_verifier, note"
 
 
@@ -49,23 +47,6 @@ def _id(value):
     return value
 
 
-def _text(value, field, maximum, *, multiline=False):
-    if (not isinstance(value, str) or len(value) > maximum
-            or any(unicodedata.category(char) in {"Cc", "Cs"} and (not multiline or char not in "\n\t")
-                   for char in value)):
-        raise ModuleError(f"Invalid {field}; expected at most {maximum} characters.", "invalid_concept")
-    return value.strip()
-
-
-def _name(value):
-    name = _text(value, "name", 200)
-    if not name:
-        raise ModuleError("Concept name cannot be empty.", "invalid_concept")
-    normalized = unicodedata.normalize("NFC", " ".join(name.split()))
-    key = unicodedata.normalize("NFC", normalized.casefold())
-    return name, key
-
-
 def _namespace(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value):
         raise ModuleError("Namespace must start with a lowercase letter and contain up to 64 lowercase letters, "
@@ -80,7 +61,7 @@ def _source_kind(value):
 
 
 def _source_ref(value):
-    value = _text(value, "source reference", 1024)
+    value = validate_text(value, "source reference", 1024, entity="concept")
     if "://" in value or value.startswith("//") or value.lower().startswith(("http:", "https:")):
         try:
             url = urlsplit(value)
@@ -123,15 +104,8 @@ def _check_name(connection, namespace, key, concept_id):
         raise NameConflict(row["id"])
 
 
-@contextmanager
-def _installed_workspace(root):
-    with workspace(root) as canonical:
-        require_learning(canonical)
-        yield canonical
-
-
 def _write(root, change):
-    with _installed_workspace(root) as canonical:
+    with installed_workspace(root) as canonical:
         with transaction(canonical, write=True) as (connection, _):
             concept, deliver = change(connection)
         if deliver:
@@ -145,9 +119,9 @@ def _write(root, change):
 
 def create_concept(root, name, *, namespace=DEFAULT_NAMESPACE, description="", source_kind=None,
                    source_ref=None, request_id=None):
-    name, key = _name(name)
+    name, key = normalize_name(name, entity="concept")
     namespace = _namespace(namespace)
-    description = _text(description, "description", 4000, multiline=True)
+    description = validate_text(description, "description", 4000, entity="concept", multiline=True)
     source_kind = _source_kind(source_kind) if source_kind is not None else None
     source_ref = _source_ref(source_ref) if source_ref is not None else None
     fingerprint = None
@@ -189,19 +163,8 @@ def create_concept(root, name, *, namespace=DEFAULT_NAMESPACE, description="", s
     return _write(root, insert)
 
 
-def _validate_page(limit, offset):
-    if (type(limit) is not int or not 1 <= limit <= 200
-            or type(offset) is not int or not 0 <= offset <= SQLITE_MAX_INTEGER):
-        raise ModuleError("Expected a limit from 1 to 200 and a nonnegative SQLite integer offset.", "invalid_pagination")
-
-
-def _page(rows, limit, offset):
-    return {"items": rows[:limit], "limit": limit, "offset": offset,
-            "next_offset": offset + limit if len(rows) > limit else None}
-
-
 def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offset=0):
-    _validate_page(limit, offset)
+    validate_page(limit, offset)
     filters, parameters = [], []
     if namespace is not None:
         filters.append("namespace=?")
@@ -209,27 +172,27 @@ def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offs
     if not include_deleted:
         filters.append("deleted_at IS NULL")
     where = " WHERE " + " AND ".join(filters) if filters else ""
-    with _installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
+    with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         rows = connection.execute(
             "SELECT id, entity_uid, name, namespace, created_at, updated_at, deleted_at, version, "
             "source_kind, source_ref, content_revision FROM concepts"
             f"{where} ORDER BY namespace, name_key, id LIMIT ? OFFSET ?", (*parameters, limit + 1, offset),
         ).fetchall()
-    return _page([dict(row) for row in rows], limit, offset)
+    return page([dict(row) for row in rows], limit, offset)
 
 
 def show_concept(root, concept_id):
-    with _installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
+    with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         return _read(connection, concept_id)
 
 
 def change_concept(root, concept_id, *, operation, name=None, namespace=None, description=None, expected_version=None,
                    source_kind=None, source_ref=None):
-    replacement_name = _name(name) if name is not None else None
+    replacement_name = normalize_name(name, entity="concept") if name is not None else None
     if namespace is not None:
         namespace = _namespace(namespace)
     if description is not None:
-        description = _text(description, "description", 4000, multiline=True)
+        description = validate_text(description, "description", 4000, entity="concept", multiline=True)
     if source_kind is not None:
         source_kind = _source_kind(source_kind)
     replacement_ref = _source_ref(source_ref) if source_ref is not None else None
@@ -280,11 +243,11 @@ def change_concept(root, concept_id, *, operation, name=None, namespace=None, de
 def verify_concept(root, concept_id, *, expected_revision, verifier, note=None):
     if type(expected_revision) is not int or not 1 <= expected_revision <= SQLITE_MAX_INTEGER:
         raise ModuleError("Expected a positive SQLite integer content revision.", "invalid_content_revision")
-    verifier = _text(verifier, "verifier", 200)
+    verifier = validate_text(verifier, "verifier", 200, entity="concept")
     if not verifier:
         raise ModuleError("A declared verifier is required.", "invalid_verifier")
-    note = (_text(note, "verification note", 4000, multiline=True) or None) if note is not None else None
-    with _installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    note = (validate_text(note, "verification note", 4000, entity="concept", multiline=True) or None) if note is not None else None
+    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         current = _read(connection, concept_id)
         if current["deleted_at"] is not None:
             raise ModuleError("Restore this concept before verifying it.", "concept_deleted")
@@ -298,11 +261,11 @@ def verify_concept(root, concept_id, *, expected_revision, verifier, note=None):
 
 
 def verification_history(root, concept_id, *, limit=50, offset=0):
-    _validate_page(limit, offset)
-    with _installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
+    validate_page(limit, offset)
+    with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         _read(connection, concept_id)
         rows = connection.execute(
             f"SELECT {VERIFICATION_FIELDS} FROM concept_verifications "
             "WHERE concept_id=? ORDER BY event_id DESC LIMIT ? OFFSET ?", (concept_id, limit + 1, offset),
         ).fetchall()
-    return _page([_verification(row) for row in rows], limit, offset)
+    return page([_verification(row) for row in rows], limit, offset)

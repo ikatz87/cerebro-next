@@ -150,6 +150,8 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `learning concepts show ID` | Read a concept's content revision, provenance and current verification |
 | `learning concepts verify ID --expected-revision N --verifier LABEL [--note TEXT]` | Record explicit review of the given revision |
 | `learning concepts verification-history ID [--limit N] [--offset N]` | Read a bounded page of verification events |
+| `learning [-d PATH] areas --help` | Discover Knowledge Area CRUD, subtree moves and recovery |
+| `learning areas list [--parent UUID] [--limit N] [--offset N]` | List one page of roots or direct children |
 | `modules uninstall learning [-d PATH] [--dry-run]` | Remove managed Learning files; preserve its database and skill |
 | `modules install contacts [-d PATH] [--yes]` | Register if needed; install module and database; discover instructions via CLI |
 | `modules list [--json] [-d PATH]` | Discover catalog descriptions and local status, even without registration |
@@ -199,8 +201,9 @@ Learning reuses the existing registration, module lifecycle and exact CWD/`-d`
 selection. Its independent database is `.cerebro/learning/learning.sqlite3`;
 editable instructions are `.cerebro/learning/skills/skill.md`. Reinstallation
 preserves identity and edits. Status validates without initializing or upgrading.
-Current schema v3 includes concepts, Graph delivery, declared provenance,
-revision-specific verification and workspace-local create request keys. Engine
+Current schema v4 includes concepts with Graph delivery, declared provenance,
+revision-specific verification and workspace-local create request keys, plus
+hierarchical Knowledge Areas stored solely in Learning. Engine
 installation does not migrate workspace databases. In the existing registered
 workspace, check `cerebro learning status --json` using the new runtime and then
 run `cerebro modules install learning` if an upgrade is required. Inventory

@@ -1,5 +1,24 @@
 # Learning progress
 
+## 2026-11-20 — Phase 2B.1 Knowledge Areas foundation
+
+- Added workspace-local Knowledge Areas in additive SQLite schema v4. Explicit
+  installation upgrades v3 while preserving database identity, concept data,
+  provenance, verification, create request keys and Graph references.
+- Added `learning areas create/list/show/update/move/delete/restore` with full
+  UUID4 identifiers, JSON output, bounded sibling pages and explicit workspace
+  selection. Area writes do not change the Graph.
+- Active normalized names are unique among siblings, including roots. Moves
+  preserve subtrees and validate ancestry in the write transaction. Soft
+  delete requires zero active children. Restore keeps the UUID and accepts an
+  explicit replacement name or destination.
+- A maximum depth of 512 and a budget of 50,000 records for deeper subtree
+  moves and restores bound validation. Detected corruption and exhausted
+  budgets reject the operation without repair.
+- Phase 2B.2 concept membership remains planned. See the
+  [roadmap](DEVELOPMENT_ROADMAP.md#phase-2b2--concept-membership) and
+  [VM acceptance record](../../REAL_TEST.txt) for verification and handoff.
+
 ## 2026-11-20 — Module lifecycle hardening
 
 The owner reported independent functional QA acceptance of Learning 2A.2.

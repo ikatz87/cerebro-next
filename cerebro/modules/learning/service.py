@@ -1,7 +1,11 @@
 """Learning operations independent of CLI presentation."""
 
+from contextlib import contextmanager
+
 from cerebro.core.modules import list_modules
 from cerebro.core.profiles import ProfileError, require_registration, resolve_workspace
+from cerebro.module_sdk import workspace
+
 from .storage import install_storage, read_status
 
 
@@ -17,6 +21,13 @@ def require_learning(root):
         raise ProfileError(entry.get("error", "Learning is not installed or is incomplete; run cerebro modules install learning."),
                            entry.get("code", "module_not_installed"))
     return root
+
+
+@contextmanager
+def installed_workspace(root):
+    with workspace(root) as canonical:
+        require_learning(canonical)
+        yield canonical
 
 
 def learning_status(root):

@@ -69,6 +69,44 @@ version returned by the committed migration. The CLI returns both values and
 whether a migration applied in `schema_upgrade`. See
 [schema maintenance](ARCHITECTURE.md#implemented--schema-maintenance) for CLI details.
 
+## IMPLEMENTED — Knowledge Areas
+
+Schema v4 appends the additive migration `learning_knowledge_areas`. It creates
+`knowledge_areas` and its indexes and triggers in the existing Learning
+database. It preserves database identity, prior migration checksums, concepts,
+provenance, verification history, create request keys and Graph identities.
+Apply it explicitly with `cerebro modules install learning -d PATH`. Reads of
+schema v3 return `learning_upgrade_required` without migrating.
+
+| Columns | Contract |
+| --- | --- |
+| `id`, `parent_id` | Immutable canonical UUID4 and nullable self-referencing foreign key. A root has a null parent. |
+| `name`, `name_key`, `description` | Name of 1–200 characters and description of up to 4,000 characters. The normalized key collapses whitespace and applies NFC and case folding, using the concept naming convention. |
+| `created_at`, `updated_at`, `deleted_at` | UTC timestamps. A null `deleted_at` means active. Creation time is immutable. |
+| `record_version` | Positive integer beginning at 1. Changed records increment it, and a no-op keeps it. |
+
+Partial unique indexes enforce active sibling and root names. The hierarchy
+index supports ordered direct-child lookup, including retained areas. A
+self-parent check and a hard-delete prevention trigger protect local records.
+Area mutations run within the registered workspace lock and an immediate SQLite
+transaction. Parent existence, active ancestry, cycles, sibling conflicts and
+validation budgets are checked before saving. Area writes have no Graph outbox
+or synchronization side effects.
+
+Soft delete requires zero active direct children. The retained row keeps its UUID
+and parent reference, and descendants remain untouched. Restore keeps the same
+record and may set a new name or active parent, or place the area at the root.
+Existing data is never silently repaired. Operations report inconsistencies
+encountered on the paths they inspect. A normal list reads a page of roots or one
+parent's children, ordered by key and UUID. A page contains 1–200 records. Large
+offsets still scan preceding siblings.
+
+Roots have depth 0 and the maximum depth is 512. Ancestor traversal is bounded.
+A move or restore to a greater depth also validates the subtree, including
+retained descendants, within a budget of 50,000 records including its root. A
+depth or traversal limit rejects the operation atomically. Phase 2B.2 will
+specify concept membership separately.
+
 ## IMPLEMENTED — Migration and integrity contract
 
 Migrations are immutable ordered definitions with a consecutive positive number,
@@ -164,8 +202,8 @@ No Learning import/export operation exists in Phase 1.
 
 | Entity | Meaning | Principal relations |
 | --- | --- | --- |
-| Domain | An area of knowledge, optionally within a parent domain | Self-parent hierarchy; many concepts through `concept_domains` |
-| Concept | Something that can be learned; independent of a learner's score | Many domains, resources, relations and experiences |
+| Knowledge Area | An existing area of knowledge, optionally within a parent area | Future many-to-many membership with concepts |
+| Concept | Something that can be learned; independent of a learner's score | Future area memberships, resources, relations and experiences |
 | Knowledge state | Current selected/derived estimate for a concept | One current state per concept and assessment scale/context; provenance to assessment |
 | Assessment | A dated estimate and how it was established | Concept, assessment method/scale, evidence links; append-only revisions |
 | Evidence | A durable record supporting a claim of knowledge | Many assessments through explicit joins; optional source activity/resource |
@@ -189,12 +227,10 @@ The following columns propose future schema extensions. Use
 `id TEXT PRIMARY KEY NOT NULL` for durable UUID identities and explicit UTC
 `created_at`/`updated_at` where records are mutable.
 
-### Domains, concepts and reusable content
+### Area membership and reusable content
 
-- `domains(id, parent_id FK domains, name, description, created_at, updated_at)`.
-  `parent_id` is nullable for roots. Reject self-parenting and cycles transactionally.
-- `concept_domains(concept_id FK concepts, domain_id FK domains,
-  PRIMARY KEY(concept_id, domain_id))` provides many-to-many membership.
+- Phase 2B.2 will define a many-to-many join between `concepts` and
+  `knowledge_areas`, including active and retained membership behavior.
 - `resources(id, resource_type_id FK resource_types, title, locator, description,
   content_revision, created_at, updated_at)` and
   `concept_resources(concept_id FK concepts, resource_id FK resources,
@@ -204,11 +240,6 @@ The following columns propose future schema extensions. Use
   `concept_notes(concept_id, note_id)`. Do not turn arbitrary note text into a
   concept or put an unvalidated generic `entity_type/entity_id` reference in a
   relational table.
-
-Names are not globally unique identifiers. Any sibling-name or normalized-name
-uniqueness rule must be justified by the actual Phase 2 UX and tested for Unicode
-and nullable parent behavior; do not accidentally prohibit legitimate repeated
-concept names in distinct contexts.
 
 ### Assessments, evidence and current state
 
@@ -253,8 +284,8 @@ Corrections/supersession and explicit invalidation preserve provenance.
   review; no spaced repetition algorithm is introduced here.
 - `goals(id, name, description, due_at NULL, status, created_at, updated_at)` has
   typed target joins such as `goal_concepts(goal_id, concept_id, scale_id,
-  target_level)` and `goal_domains(goal_id, domain_id)`. Domain goals need a defined
-  aggregation policy before deriving progress.
+  target_level)` and a future join to `knowledge_areas`. Area goals need a
+  defined aggregation policy before deriving progress.
 - `experiences(id, title, description, started_at, ended_at NULL)` represents
   practical work, with `experience_concepts(experience_id, concept_id)` and explicit
   activity/evidence links. A future external Projects module reference is optional
@@ -266,14 +297,7 @@ Use a separate typed relation between existing entities when a new need arises.
 Avoid a universal EAV table, a single events table substituting for every domain
 entity, or a JSON document containing all relationships.
 
-## PLANNED — Hierarchy and concept relations
-
-An adjacency list (`domains.parent_id`) supports arbitrary depth without encoding
-the path into identity. Query descendants with a recursive CTE. Moving a domain is
-a transactional parent update after checking the prospective parent is not the
-domain itself or any descendant. Renaming affects display only. Concept-domain
-membership continues to refer to the same domain UUID after either operation.
-Materialized paths/closure tables are optional measured optimizations later.
+## PLANNED — Concept relations
 
 `concept_relations(id, source_concept_id FK concepts, target_concept_id FK concepts,
 relation_type_id FK relation_types, created_at)` expresses connections such as
@@ -303,8 +327,7 @@ indexes matching real access paths when the corresponding feature is implemented
 
 | Query | Candidate index |
 | --- | --- |
-| Direct domain children | `domains(parent_id)` |
-| Concepts in a domain | `concept_domains(domain_id, concept_id)`; reverse direction covered by its primary key |
+| Concepts in a Knowledge Area | Future membership index beginning with area ID, with a reverse access path by concept ID |
 | Assessment timeline | `assessments(concept_id, assessed_at, id)` |
 | Recent activities / session history | `activities(started_at, id)`, `activities(session_id, started_at, id)` |
 | Evidence for an assessment | Join primary key; reverse index if evidence-to-assessments is queried |

@@ -1,87 +1,118 @@
 Current local delivery: Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
-Module lifecycle hardening: IMPLEMENTED. Independent Hermes VM acceptance pending.
-Candidate: dist/cerebro-0.4.5-module-lifecycle-bundle-20261120-01
+Learning Phase 2B.1 Knowledge Areas: IMPLEMENTED. Hermes VM acceptance pending.
+Candidate: dist/cerebro-0.4.5-learning-2b1-bundle-20261120-01
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-SHA-256: 9f51e70bf656e327c533d83fd9bdf26c37c99fbe3ed776f1243ba909a612dc7d
-Branch: fix/module-upgrade-lifecycle
-Baseline: c03a88a90146f0b24f62c084d87bf466d876602e
+SHA-256: 6ad4a71fc110d794982a4eb990ff381d6e8653e554757c4130e6234f823f2bd0
+Branch: feat/learning-knowledge-areas
+Baseline: 16fbbc70668dadbbf9a01800dace15b1ac7ae450
+Prior bundle for the v3 migration: cerebro-0.4.5-module-lifecycle-bundle-20261120-01
 
-Local results
+Local verification
 
-- Focused independent Security verification: 112 tests passed. Findings on
-  non-regular installer inputs and SQLite hot-journal recovery were fixed.
-  No open high or critical findings. Independent Hermes VM QA is pending.
-- Broad regression: 980 passed and 10 failed. All failures reproduced on the
-  baseline checkout. One is the Contacts legacy migration assertion in
-  test_explicit_migration_preserves_ids_audit_relations_and_metadata. Nine
-  installer tests are blocked by sandbox ancestor ownership of /tmp.
-- Ruff, shell syntax, Git whitespace and documentation context checks passed.
-  The artifact matches 10 pinned wheel hashes, 51 application payload files
-  and four scripts.
-- The actual wheel packages installed offline in disposable venvs. The installer
-  test harness modeled sandbox ancestor ownership and uninstall preview. With
-  actual bundles it verified fresh installation, identical release no-op, and
-  conflict without replacement for differing artifacts of the same version and
-  for legacy receipts without a fingerprint. The real shell installer refused
-  sandbox ownership of /tmp before writing destinations.
-- The installed CLI upgraded a database created by the actual 2A.1 runtime
-  from v2 to v3. It reported the migration once, preserved its database and Graph
-  identities, and left activation intact on future-schema rejection. Graph
-  reconciliation, Contacts compatibility and the bundled SDK example passed.
-  Automated tests cover SQLite rollback recovery and retry after interruption
-  between schema migration and Graph synchronization.
+- 412 targeted and regression tests passed across Learning, Graph, Graph
+  Protocol v1, module lifecycle and the VM transfer helper. Ruff, shell syntax
+  and Git whitespace checks passed.
+- Independent focused QA repeated 1,000 operations against a separate
+  hierarchy model. It verified the bounded traversal with 100,000 siblings
+  and the active-list index with 50,001 preceding retained siblings. There
+  are no open blocking findings.
+- All 10 wheel hashes, 54 application payload files and four scripts matched
+  their requirements or source. The previous and candidate wheels installed
+  offline into separate disposable Python environments outside the checkout.
+  The bundled protocol example passed.
+- The previous runtime created a real schema v3 database with a verified
+  concept, a keyed create and a concept in Trash. Candidate reads rejected it
+  without changes. Explicit installation applied v3 to v4 once, then reported
+  v4 to v4 as a no-op. Database/profile identity, stored concepts, provenance,
+  verification, idempotency keys, prior migration ledger and Graph identity
+  survived. SQLite integrity, foreign-key validation and Graph reconcile passed.
+- The installed candidate exercised fresh v4 installation and the area
+  lifecycle, including cycle, Trash, name conflict and cross-workspace errors.
+  Area changes left Graph files and legacy Learning records unchanged.
+- The unmodified shell installer refused sandbox ownership of /tmp before
+  writing installation destinations. Installed-wheel checks passed separately.
+  VM shell installation and independent Hermes acceptance remain pending.
 
 Hermes black-box VM acceptance
 
-1. On the development machine run bash copy_to_vm.sh --print and confirm
-   the candidate above. Transfer with ./copy_to_vm.sh. On the VM verify the
-   wheel SHA-256 and read TESTER_README.md. Use new private disposable
-   installation prefixes, command directories and workspaces. Use explicit
-   paths to launchers. Both release bundles report Engine 0.4.5.
+1. On the development machine run bash copy_to_vm.sh --print and confirm the
+   candidate above. Transfer with ./copy_to_vm.sh. The transfer refuses an
+   existing remote destination. On the VM verify the wheel SHA-256 and read
+   TESTER_README.md. Keep the prior lifecycle bundle available separately for
+   the v3 migration test. Use private disposable installation and workspace
+   directories throughout. Both runtimes report Engine 0.4.5. Install each
+   with its own install.sh --prefix PATH --bin-dir PATH and use absolute
+   launcher paths. The hardened installer rejects using the same destinations
+   for distinct artifacts with identical version numbers.
 
-2. Install the candidate with its bundled install.sh into a fresh prefix and
-   command directory. Run the same command again and expect already_installed.
-   Use the candidate installer with --bundle pointing at the extracted 2A.1
-   or 2A.2 bundle and the existing candidate destinations. Expect a nonzero
-   exit reporting differing artifacts. Confirm the original receipt and CLI
-   remain intact. Use the candidate installer for this conflict check. Older
-   installer code compares versions alone. A legacy receipt without a
-   fingerprint also requires a separate installation or a newer version for
-   replacement. A lower numeric version must be rejected.
+2. Set OLD and NEW to the absolute paths of the prior and candidate launchers.
+   Set WORK and FRESH to two separate private disposable workspace directories.
+   Run the following with the previous runtime, using a new request UUID and
+   the full concept UUID returned by create.
 
-3. Use the prior 2A.1 bundle in a separate disposable installation. With that
-   CLI, run modules install learning --yes in a fresh disposable workspace and
-   create an MQTT concept. Record learning status --json (schema v2, database
-   ID), the concept UUID and graph nodes resolve learning:concept:ID (node UID).
-   Use the candidate CLI in the same workspace. modules list --json reports
-   Learning installed. learning status --json returns learning_upgrade_required
-   with schema_version 2 and supported_schema_version 3. It must leave the
-   schema at v2. Run modules install learning and expect:
-     "installation":"already_installed","schema_upgrade":{"from":2,"to":3,"applied":true}
-   Repeat and expect:
-     "installation":"already_installed","schema_upgrade":{"from":3,"to":3,"applied":false}
-   Confirm v3 with status and the same database, concept and Graph node IDs.
+     "$OLD" modules install learning -d "$WORK" --yes
+     "$OLD" learning -d "$WORK" status --json
+     "$OLD" learning -d "$WORK" concepts create MQTT --source-kind imported --request-id REQUEST_UUID
+     "$OLD" learning -d "$WORK" concepts verify CONCEPT_UUID --expected-revision 1 --verifier Hermes
+     "$OLD" learning -d "$WORK" concepts show CONCEPT_UUID
+     "$OLD" graph -d "$WORK" nodes resolve learning:concept:CONCEPT_UUID
 
-4. In a separate disposable workspace, install Learning with the candidate
-   CLI. Expect installation installed and schema_upgrade from 0 to 3 with
-   applied true. To exercise the future version guard in this disposable
-   workspace only, set the Learning database's PRAGMA user_version to 99 with
-   SQLite. Capture the existing installation receipt, Graph database and
-   absence of the disabled marker. Run modules install learning. Expect exit 1,
-   unsupported_learning_schema, schema_version 99 and supported_schema_version 3.
-   The receipt, marker state and Graph database must match the captured state.
-   modules list --json must still show installed, and learning status --json
-   must still return unsupported_learning_schema.
+   Record schema v3, database ID, concept UUID, verification and Graph node
+   UID. The candidate's learning status --json and areas list must return
+   learning_upgrade_required with versions 3 and 4. Read-only probes must
+   leave the database bytes unchanged. Then run:
 
-5. In a healthy disposable workspace, run graph check and graph reconcile.
-   Install Contacts and verify its existing JSON contract. Test first-install
-   confirmation by invoking modules install learning with stdin closed in an
-   unregistered workspace. Expect confirmation_required and no workspace writes.
-   Record interruption cases as untested on the VM if no controlled fault
-   injection is available. The local automation exercised those cases.
+     "$NEW" modules install learning -d "$WORK"
+     "$NEW" modules install learning -d "$WORK"
+     "$NEW" learning -d "$WORK" status --json
+     "$NEW" learning -d "$WORK" concepts show CONCEPT_UUID
+     "$NEW" graph -d "$WORK" nodes resolve learning:concept:CONCEPT_UUID
+     "$NEW" graph -d "$WORK" reconcile
 
-6. Optional protocol smoke with the candidate Engine interpreter:
-     /path/to/engine-prefix/bin/python -I /path/to/bundle/protocol-example/run_vm_example.py
-   Expect PASS. Normal module discovery excludes example_inventory.
-   Report the exact candidate, commands, exit codes and PASS, FAIL, BLOCKED or
-   untested cases. Preserve evidence separately from disposable workspaces.
+   Expect schema_upgrade {"from":3,"to":4,"applied":true}, then
+   {"from":4,"to":4,"applied":false}. Confirm all recorded identities and
+   verification survived. Retry the exact original keyed create and expect the
+   original UUID and current verification. Graph reconcile should report ok.
+
+3. Create two independent roots and a three-level branch using the candidate:
+
+     "$NEW" learning -d "$WORK" areas create Programming
+     "$NEW" learning -d "$WORK" areas create Mathematics
+     "$NEW" learning -d "$WORK" areas create Python --parent PROGRAMMING_UUID
+     "$NEW" learning -d "$WORK" areas create AsyncIO --parent PYTHON_UUID
+     "$NEW" learning -d "$WORK" areas list --limit 1 --offset 0
+     "$NEW" learning -d "$WORK" areas list --limit 1 --offset 1
+     "$NEW" learning -d "$WORK" areas list --parent PROGRAMMING_UUID
+
+   Substitute full UUIDs from the JSON data. Expect only the two roots in
+   root pages, Mathematics first, then Programming, with next_offset 1 and
+   null. The child page contains Python. Creating " python " under Programming
+   returns name_conflict. The same name under Mathematics succeeds. An unknown
+   parent UUID returns parent_not_found. A short area ID returns invalid_area_id.
+
+4. Update Python with --name "Python 3" and --description "Language". Attempt
+   to move Programming below itself and then below AsyncIO. Both return
+   area_cycle. Delete Programming with --yes while it still has an active
+   child and expect area_has_active_children. Move Python to Mathematics and
+   then to the root with --root. Confirm Python and AsyncIO keep their IDs and
+   AsyncIO still points to Python. Area commands must leave the concept and
+   its Graph identity unchanged.
+
+5. With stdin closed, delete AsyncIO without --yes. Expect confirmation_required
+   in the final stderr JSON line and no change. Delete it with --yes and inspect
+   the retained record with show or list --include-deleted. Create a new AsyncIO
+   under Python. Restoring the old UUID in place returns name_conflict.
+   Restore the original using --name "Archived AsyncIO" and --parent
+   PROGRAMMING_UUID. Check that its UUID and creation time survived.
+   Delete the restored leaf, then delete Programming. Restoring the leaf
+   in place returns parent_deleted. Restore with --root and confirm its
+   parent_id and deleted_at are both null.
+
+6. Install Learning with --yes in FRESH. Expect a 0 to 4 migration, empty
+   area pages and area_not_found for a UUID from WORK. Verify areas --help and
+   learning skill in FRESH. Optional SDK example using the candidate engine
+   Python and the bundled protocol-example/run_vm_example.py should print PASS.
+
+Record the exact candidate, commands, exit codes and PASS, FAIL, BLOCKED or
+untested cases. Keep evidence outside the disposable workspaces. Phase 2B.2
+concept membership is a future phase.

@@ -1,7 +1,8 @@
-# Cerebro Learning — Phase 2A.2
+# Cerebro Learning — Phase 2B.1
 
 Learning will organize long-term knowledge, skills, experience and progress.
-Manage concepts in workspace-local SQLite and connect them through Cerebro Graph.
+Manage concepts and Knowledge Areas in workspace-local SQLite. Only concepts
+participate in Cerebro Graph.
 It works offline without an AI model or server.
 
 ## Public commands
@@ -35,7 +36,7 @@ alias exposes the same commands.
 Successful `status --json` exits 0 and emits one object on stdout:
 
 ```json
-{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":3,"supported_schema_version":3,"migrations_valid":true,"integrity":"ok"}
+{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":4,"supported_schema_version":4,"migrations_valid":true,"integrity":"ok"}
 ```
 
 Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
@@ -52,6 +53,45 @@ Graph identities. A conflicting active name returns `name_conflict` with the
 Use `learning:concept:<id>` as the Graph reference.
 If a write reports `graph_sync_pending` and `committed: true`, retain the returned
 ID and run `cerebro graph -d PATH sync` for that workspace before using the reference.
+
+## Knowledge Areas
+
+Run `cerebro learning -d PATH areas --help`. The area commands are:
+
+| Command after `areas` | Behavior |
+| --- | --- |
+| `create NAME [--parent UUID] [--description TEXT]` | Create a root or a child. |
+| `list [--parent UUID] [--include-deleted] [--limit N] [--offset N]` | List roots or one parent's direct children, in normalized name order with UUID as the tie-breaker. |
+| `show UUID` | Read an active or retained record by its full canonical lowercase UUID4. |
+| `update UUID [--name NAME] [--description TEXT]` | Change the name or description. Pass empty text to clear the description. |
+| `move UUID (--parent UUID \| --root)` | Move an active area and its subtree, keeping their UUIDs. |
+| `delete UUID [--yes]` | Move the area to Trash if it has no active direct children. |
+| `restore UUID [--name NAME] [--parent UUID \| --root]` | Restore the same UUID. The original parent and name are used by default. |
+
+Area commands emit `status`, `operation` and `data` on success. Records include
+`parent_id` (null for roots), `record_version` and `deleted_at` (null when
+active). A list returns `items`, `limit`, `offset` and `next_offset`. The
+default page is 50 and the maximum is 200. Use `--include-deleted` to inspect
+retained children of a deleted parent. There is no implicit tree listing.
+
+Duplicate normalized names among active siblings return `name_conflict` with
+`conflicting_id`. Handle a restore conflict using `--name`, `--parent` or
+`--root`. The destination must be active, within the hierarchy limits and
+outside the area's own subtree. Errors include `invalid_area_id`,
+`invalid_parent_id`, `parent_not_found`, `parent_deleted`, `area_cycle`,
+`invalid_area_hierarchy` and `area_hierarchy_limit`.
+
+Use `--yes` or `-y` for an authorized headless delete. Without it the command
+prompts on stderr. Missing confirmation returns `confirmation_required` and
+a decline returns `status: "cancelled"`. `area_has_active_children` means the
+area and all children were kept. Trash retains data and parent references.
+Restoring children is a separate operation.
+
+Schema v4 adds only area storage. Apply it with `cerebro modules install learning
+-d PATH` in an existing registered workspace. Maximum depth is 512 from a
+root at depth zero. A deeper move or restore can inspect up to 50,000 subtree
+records, including retained descendants. Phase 2B.2 will define concept
+membership separately.
 
 ## Concept quality
 
@@ -92,7 +132,7 @@ Editable guidance cannot override mandatory application safety rules.
 
 ## Not implemented
 
-Domains, knowledge states, assessments, evidence, activities, sessions,
+Concept membership in Knowledge Areas, knowledge states, assessments, evidence, activities, sessions,
 goals, resources, relations, reviews and practical experiences are future work.
 Quizzes, lessons, scoring, tutor,
 embeddings, semantic search, vectors, web/cloud features and spaced repetition

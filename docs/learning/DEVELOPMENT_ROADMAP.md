@@ -1,7 +1,7 @@
 # Cerebro Learning development roadmap
 
-Phase 1 infrastructure, Phase 2A.1 Concept Foundation and Phase 2A.2 Concept
-Quality are implemented.
+Phase 1 infrastructure, Phase 2A.1 Concept Foundation, Phase 2A.2 Concept
+Quality and Phase 2B.1 Knowledge Areas are implemented.
 Later phases below describe planned scope. Each phase needs explicit requirements,
 numbered migrations, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
@@ -39,15 +39,20 @@ verifier label. Create retries retain the original identity and recover pending
 Graph delivery. See [architecture](ARCHITECTURE.md#implemented--concept-quality)
 for public contracts and [progress](PROGRESS.md) for verification and delivery.
 
-## Phase 2B — Knowledge organization
+## Phase 2B.1 — Knowledge Areas foundation
 
-**PLANNED:** domains/subdomains, many-to-many concept membership, rename and move
-operations, and a minimal CLI for inspecting the hierarchy. Stable UUIDs survive
-renames and hierarchy changes. Reject hierarchy cycles and duplicate memberships.
-Define archive semantics for areas before exposing area deletion.
+**IMPLEMENTED:** schema v4 adds workspace-local Knowledge Areas with one optional
+parent, multiple roots and stable UUIDs. The `learning areas` CLI supports paged
+root and child listings, creation, details, edits, moves, soft deletion and
+restore. Sibling names are unique among active records. Area changes preserve
+descendants and do not participate in Graph. See the
+[database design](DATABASE_DESIGN.md#implemented--knowledge-areas).
 
-Already anticipated: adjacency-list hierarchy, immutable IDs, normalized joins,
-transactional service operations and explicit incremental migrations.
+## Phase 2B.2 — Concept membership
+
+**PLANNED:** design and implement many-to-many membership between existing
+concepts and Knowledge Areas. Specify membership uniqueness, behavior for
+retained concepts and areas, and query and CLI contracts in a separate phase.
 
 ## Phase 3 — History and evidence
 

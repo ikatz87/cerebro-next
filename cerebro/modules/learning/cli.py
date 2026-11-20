@@ -9,12 +9,13 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
 from . import concepts
+from .areas_cli import app as areas_app
 from .service import learning_status, require_learning
 from .skill import read_skill
 
 
 app = typer.Typer(cls=JsonGroup, no_args_is_help=True,
-                  help="Manage concepts and validate this workspace's Learning database.")
+                  help="Manage concepts and Knowledge Areas, and validate this workspace's Learning database.")
 
 
 @app.callback()
@@ -51,6 +52,7 @@ def skill():
 
 concepts_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage workspace-local Learning concepts.")
 app.add_typer(concepts_app, name="concepts")
+app.add_typer(areas_app, name="areas")
 
 
 def _concept_result(operation, action):

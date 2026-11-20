@@ -109,6 +109,38 @@ CONCEPT_QUALITY_SCHEMA = {
     "concepts": CONCEPT_SCHEMA["concepts"][:-1] + ", " + ", ".join(QUALITY_COLUMNS) + ")",
 }
 
+KNOWLEDGE_AREA_SCHEMA = {
+    "knowledge_areas": (
+        "CREATE TABLE knowledge_areas (id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36), "
+        "parent_id TEXT REFERENCES knowledge_areas(id) ON DELETE RESTRICT CHECK (parent_id <> id), "
+        "name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200), "
+        "name_key TEXT NOT NULL CHECK (length(name_key) BETWEEN 1 AND 600), "
+        "description TEXT NOT NULL CHECK (length(description) <= 4000), "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, "
+        "record_version INTEGER NOT NULL CHECK (typeof(record_version) = 'integer' AND record_version >= 1))"
+    ),
+    "knowledge_areas_active_siblings": (
+        "CREATE UNIQUE INDEX knowledge_areas_active_siblings ON knowledge_areas(parent_id, name_key) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "knowledge_areas_active_roots": (
+        "CREATE UNIQUE INDEX knowledge_areas_active_roots ON knowledge_areas(name_key) "
+        "WHERE deleted_at IS NULL AND parent_id IS NULL"
+    ),
+    "knowledge_areas_list_order": (
+        "CREATE INDEX knowledge_areas_list_order ON knowledge_areas(parent_id, name_key, id)"
+    ),
+    "knowledge_areas_identity": (
+        "CREATE TRIGGER knowledge_areas_identity BEFORE UPDATE OF id, created_at ON knowledge_areas "
+        "WHEN NEW.id IS NOT OLD.id OR NEW.created_at IS NOT OLD.created_at "
+        "BEGIN SELECT RAISE(ABORT, 'Knowledge Area identity is immutable'); END"
+    ),
+    "knowledge_areas_retained": (
+        "CREATE TRIGGER knowledge_areas_retained BEFORE DELETE ON knowledge_areas "
+        "BEGIN SELECT RAISE(ABORT, 'Knowledge Areas must be retained'); END"
+    ),
+}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -135,6 +167,7 @@ MIGRATIONS = (
         "DROP TRIGGER concepts_outbox_update",
         *QUALITY_SCHEMA.values(),
     )),
+    Migration(4, "learning_knowledge_areas", tuple(KNOWLEDGE_AREA_SCHEMA.values())),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 
