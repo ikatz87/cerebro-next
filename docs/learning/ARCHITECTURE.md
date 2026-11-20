@@ -1,9 +1,8 @@
 # Cerebro Learning architecture
 
-Learning stores workspace-local knowledge and learning records. Phase 1 establishes
-module installation, identity, database validation and migrations. It does not yet
-store concepts or assess knowledge. SQLite and the Python standard library are
-sufficient; no service, network, AI model, ORM or additional dependency is required.
+Learning stores workspace-local concepts, their declared provenance and records
+of content verification. SQLite and the Python standard library provide storage
+and validation. Concept operations work offline without an AI model.
 
 ## IMPLEMENTED — Phase 1 boundaries
 
@@ -14,6 +13,8 @@ plugin registry, profile discovery mechanism or alternate installation procedure
 | --- | --- |
 | `cerebro/modules/learning/cli.py` | Typer commands, argument handling and terminal/JSON output |
 | `service.py` | Public operations and module-level rules, independent of terminal rendering |
+| `concepts.py` | Concept lifecycle, content revisions, verification and create retries |
+| `graph_adapter.py` | Protocol v1 concept identity, lifecycle and delivery acknowledgements |
 | `storage.py` | Workspace-bound SQLite access, metadata identity and schema/integrity validation |
 | `migrations.py` | Ordered schema changes and the migration history contract |
 | `models.py` | Data contracts shared by these components |
@@ -112,8 +113,8 @@ The successful `status --json` contract is:
   "database_id": "7ec3f342-6136-417e-9ae4-cfe33f37d95b",
   "profile_id": "a7ddf795-1405-442d-8174-03e982745e6a",
   "database": "/path/to/workspace/.cerebro/learning/learning.sqlite3",
-  "schema_version": 2,
-  "supported_schema_version": 2,
+  "schema_version": 3,
+  "supported_schema_version": 3,
   "migrations_valid": true,
   "integrity": "ok"
 }
@@ -129,7 +130,8 @@ The installed skill and tests carry this same public contract.
 `cerebro modules list --json`, which returns `{"status":"success","modules":[...]}`.
 `cerebro contacts list` returns `{"status":"success","contacts":[...]}`.
 Learning concept commands return `status`, `operation` and `data` on success.
-For `concepts list`, `data` contains `items`, `limit`, `offset` and `next_offset`.
+For `concepts list` and `concepts verification-history`, `data` contains
+`items`, `limit`, `offset` and `next_offset`.
 Other concept commands return a concept record in `data`. `learning status --json`
 continues to use the flat status fields above. Consumers should select an output
 schema by command. These command-specific shapes are retained for compatibility.
@@ -159,17 +161,106 @@ enables foreign keys. Migration numbers, names and SQL checksums establish an ex
 applied prefix; an unsupported newer schema is rejected before schema writes.
 Related changes and initial identity binding are transactional.
 
-Migration 1 is additive initialization. Future risky migrations must have a verified
-private SQLite backup before schema changes. No current domain migration, automatic
-repair or downgrade is implied by this foundation.
+Migration 1 initializes the workspace database. Migration 2 adds concepts and
+the Graph outbox. Migration 3 adds concept quality records. Risky migrations
+require a verified private SQLite backup before schema changes.
 
-## PLANNED — Adding the first knowledge features
+## IMPLEMENTED — Concept quality
 
-Phase 2 adds domains, concepts and their normalized membership relation through a
-new numbered migration. Add storage queries first, service validation/transactions
-next, then CLI commands and skill instructions. Keep identifiers stable when names
-or hierarchy change. Extend the existing module rather than creating a parallel
-subsystem.
+```bash
+cerebro learning concepts create MQTT --description 'Publish/subscribe protocol' \
+  --source-kind ai --source-ref spec:MQTT --request-id "$REQUEST_UUID"
+cerebro learning concepts show "$CONCEPT_UUID"
+cerebro learning concepts verify "$CONCEPT_UUID" --expected-revision 1 \
+  --verifier 'review-agent' --note 'Reviewed the protocol description'
+cerebro learning concepts verification-history "$CONCEPT_UUID" --limit 20 --offset 0
+```
+
+Use the full concept UUID returned by create. Read the revision from `show` and
+review that content before invoking `verify`. The command itself is the explicit
+confirmation and runs without a prompt. Use `learning -d PATH concepts ...` to
+select an exact workspace.
+
+### Provenance and revision
+
+Concept details include `source_kind`, `source_ref`, `content_revision` and
+`current_verification`. List items include the provenance fields and revision.
+`source_kind` declares the content origin as `user`, `ai` or `imported`.
+`null` represents unknown origin, including all migrated concepts and new
+concepts created without a declaration. Any caller can declare `user`. Treat it
+as an attribution supplied by the caller. The optional `source_ref` is inert
+text up to 1,024 characters, such as a credential-free URL or an external ID.
+Cerebro never opens it. URLs must omit user info, queries and fragments. Keep
+credentials out of opaque identifiers and URL paths as well. `update` accepts
+both provenance flags. Pass `--source-ref ''` to clear a reference.
+
+Revision 1 is the initial content or the migrated baseline. A change to the
+stored name, description or namespace increments `content_revision` once per
+operation. Namespace is part of the reviewed context and controls name scope.
+Trailing or leading whitespace removed by input normalization, unchanged values,
+provenance-only changes, verification, Graph delivery and lifecycle-only changes
+leave the content revision intact. Restoring with a different name increments
+it. The separate `version` field advances on changed concept writes, including
+provenance edits. Verification is stored separately. Provenance-only edits retain
+`updated_at`, the timestamp projected to Graph for content and lifecycle changes.
+
+### Verification
+
+`current_verification` is `null` until an event exists for the current revision.
+Otherwise it is the latest event for that revision. A verification event in
+`current_verification` or `verification-history` has this shape:
+
+```json
+{"concept_id":"c5fcd979-e186-4045-b96d-dc682db3cf8e","content_revision":1,"confirmed_at":"2026-11-20T10:00:00+00:00","declared_verifier":"review-agent","note":null,"authenticated":false}
+```
+
+Cerebro requires a nonempty declared verifier label. The system sets
+`authenticated` to `false` on every event. CLI workspace access supplies no
+trusted human identity, regardless of the value of the label. Verification
+records explicit review of content and has no effect on proficiency. New
+concepts start unverified, regardless of their declared origin.
+
+An outdated `--expected-revision` returns `content_revision_conflict` with
+`id`, `expected_revision` and `current_revision`. Checking the revision and
+adding the event occur in the same write transaction. History remains available
+after edits, soft deletion and restore. Soft-deleted concepts retain their
+verification display and reject new events with `concept_deleted`. History is
+newest first, with a default limit of 50, a range of 1–200, and `next_offset`
+set to `null` on the last page. Repeating a successful verify invocation
+appends another event.
+
+### Create retries and Graph delivery
+
+`--request-id` accepts a canonical lowercase hyphenated UUID. Persist it with
+the original payload before attempting create. The workspace-scoped request
+stores a fingerprint of the normalized display name, namespace, description,
+source kind and source reference. Input trimming and default values apply before
+hashing. Name case and internal spacing remain part of the display name even
+when the separate uniqueness key treats two names as equivalent. A replay
+returns the current record for the original concept, including later edits,
+verification and any tombstone. A different normalized payload with the same
+request ID returns `idempotency_conflict` before any write. Failed validation
+and failed Learning transactions leave the request ID available.
+
+Creation commits the concept, request record and existing Graph outbox together.
+With a pending outbox entry for that concept, repeating its keyed create uses
+the public Learning Graph sync. It may return `graph_sync_pending`, with
+`committed: true` and the same `id`, while delivery still fails. The caller may
+also use `cerebro graph -d PATH sync`. A retry with no pending entry performs no
+delivery. Graph registers only concepts. Verification and provenance-only edits
+never enqueue delivery. Relationships and all three concept identifiers survive
+the lifecycle.
+
+The existing transaction pattern could support retry keys for other mutations.
+Updates and restore would need a defined expected state and replay response.
+Verification would need an operation key to distinguish a retry from a deliberate
+second event. Headless delete already handles repeated requests for a retained
+concept. This phase implements request keys for create.
+
+## PLANNED — Knowledge organization
+
+Add domains and normalized membership through a future migration. Keep concept
+identities stable across hierarchy changes.
 
 Each feature must define its contract, integrity constraints and acceptance cases.
 It must test migration from a real prior schema, rollback, invalid inputs and

@@ -62,6 +62,10 @@ def _concept_result(operation, action):
         typer.echo(json.dumps({"status": "error", "code": exc.code, "error": str(exc), "message": str(exc),
                                **details}, ensure_ascii=False), err=True)
         raise typer.Exit(1) from exc
+    except concepts.ContentRevisionConflict as exc:
+        typer.echo(json.dumps({"status": "error", "code": exc.code, "error": str(exc), "message": str(exc),
+                               **exc.details}, ensure_ascii=False), err=True)
+        raise typer.Exit(1) from exc
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     if data is None:
@@ -71,10 +75,19 @@ def _concept_result(operation, action):
 
 
 @concepts_app.command("create", cls=JsonCommand)
-def create(name: str, namespace: str = concepts.DEFAULT_NAMESPACE, description: str = ""):
+def create(
+    name: str,
+    namespace: str = concepts.DEFAULT_NAMESPACE,
+    description: str = "",
+    source_kind: Annotated[str | None, typer.Option(help="Declared origin: user, ai or imported.")] = None,
+    source_ref: Annotated[str | None, typer.Option(help="Opaque source reference without credentials.")] = None,
+    request_id: Annotated[str | None, typer.Option(help="Canonical UUID reused only for an identical create retry.")] = None,
+):
     """Create a concept and register its Graph identity."""
-    _concept_result("create", lambda root: concepts.create_concept(root, name, namespace=namespace,
-                                                                  description=description))
+    _concept_result("create", lambda root: concepts.create_concept(
+        root, name, namespace=namespace, description=description, source_kind=source_kind,
+        source_ref=source_ref, request_id=request_id,
+    ))
 
 
 @concepts_app.command("list", cls=JsonCommand)
@@ -97,11 +110,44 @@ def show(concept_id: str):
 
 
 @concepts_app.command("update", cls=JsonCommand)
-def update(concept_id: str, name: str | None = None, description: str | None = None, namespace: str | None = None):
-    """Update concept content or namespace without changing its identifiers."""
-    _concept_result("update", lambda root: concepts.change_concept(root, concept_id, operation="update",
-                                                                   name=name, namespace=namespace,
-                                                                   description=description))
+def update(
+    concept_id: str,
+    name: str | None = None,
+    description: str | None = None,
+    namespace: str | None = None,
+    source_kind: Annotated[str | None, typer.Option(help="Declared origin: user, ai or imported.")] = None,
+    source_ref: Annotated[str | None, typer.Option(help="Opaque source reference. Pass empty text to clear it.")] = None,
+):
+    """Update concept content or provenance without changing its identifiers."""
+    _concept_result("update", lambda root: concepts.change_concept(
+        root, concept_id, operation="update", name=name, namespace=namespace, description=description,
+        source_kind=source_kind, source_ref=source_ref,
+    ))
+
+
+@concepts_app.command("verify", cls=JsonCommand)
+def verify(
+    concept_id: str,
+    expected_revision: Annotated[int, typer.Option(help="Exact content_revision that was reviewed.")],
+    verifier: Annotated[str, typer.Option(help="Declared verifier label. This identity is unauthenticated.")],
+    note: str | None = None,
+):
+    """Explicitly record verification of the reviewed revision without prompting."""
+    _concept_result("verify", lambda root: concepts.verify_concept(
+        root, concept_id, expected_revision=expected_revision, verifier=verifier, note=note,
+    ))
+
+
+@concepts_app.command("verification-history", cls=JsonCommand)
+def verification_history(
+    concept_id: str,
+    limit: Annotated[int, typer.Option(min=1, max=200)] = 50,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+):
+    """List a bounded page of verification events, newest first."""
+    _concept_result("verification-history", lambda root: concepts.verification_history(
+        root, concept_id, limit=limit, offset=offset,
+    ))
 
 
 @concepts_app.command("delete", cls=JsonCommand)

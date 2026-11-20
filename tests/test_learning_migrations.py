@@ -41,6 +41,40 @@ def test_fresh_initialization_and_idempotent_restart(db):
     check_integrity(db)
 
 
+def test_upgrade_from_shipped_2a1_preserves_concepts_tombstones_and_outbox(db):
+    legacy = SHIPPED_MIGRATIONS[:2]
+    assert [migration.checksum for migration in legacy] == [
+        "9f3013bbe8ea757334071304b151733a829b0385e0e4fb678ddbce4469ab9938",
+        "6dab1c26614bc9ddf89f855f5d7b75a0c170eb7e55cacbcb5e9008aad675e958",
+    ]
+    assert run_migrate(db, migrations=legacy) == 2
+    db.executemany("INSERT INTO concepts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        ("id-1", "entity-1", "Active", "active", "default", "Description", "created", "updated", None, 7),
+        ("id-2", "entity-2", "Deleted", "deleted", "default", "", "created", "updated", "deleted", 3),
+    ])
+    db.commit()
+    before = db.execute("SELECT * FROM concepts ORDER BY id").fetchall()
+    pending = db.execute("SELECT * FROM graph_outbox ORDER BY entity_uid").fetchall()
+    ledger = db.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall()
+    assert run_migrate(db) == 3
+    assert db.execute("SELECT * FROM concepts ORDER BY id").fetchall() == [(*row, None, None, 1) for row in before]
+    assert db.execute("SELECT * FROM graph_outbox ORDER BY entity_uid").fetchall() == pending
+    assert db.execute("SELECT * FROM schema_migrations WHERE version < 3 ORDER BY version").fetchall() == ledger
+    assert db.execute("SELECT * FROM concept_verifications").fetchall() == []
+    assert db.execute("SELECT * FROM concept_create_requests").fetchall() == []
+
+    for concept_id, revision in (("missing", 1), ("id-1", 2), ("id-2", 1)):
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO concept_verifications VALUES (NULL, ?, ?, 'now', 'agent', NULL)",
+                       (concept_id, revision))
+    db.execute("INSERT INTO concept_verifications VALUES (NULL, 'id-1', 1, 'now', 'agent', NULL)")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE concept_verifications SET concept_id='id-2'")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("DELETE FROM concept_verifications")
+    check_integrity(db)
+
+
 def test_upgrade_applies_numbered_steps_once_and_preserves_existing_rows(db):
     migrate(db)
     db.execute("INSERT INTO learning_metadata VALUES (1, 'synthetic-id', 'profile', '/test', 1, 'time')")

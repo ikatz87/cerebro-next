@@ -68,10 +68,11 @@ semantic links or replace Contacts groups/relationships. Design and staged scope
 
 Contacts is considered complete by the user, with future extensions possible.
 Learning is the next active module, ahead of the earlier Projects/Shopping order.
-Phase 1 adds only local identity/schema/migrations, validation CLI and editable
-instructions through the existing module lifecycle. Domain features and optional
-embeddings remain planned. See docs/learning/DATABASE_DESIGN.md for the explicit
-implemented/proposed schema boundary and docs/learning/DEVELOPMENT_ROADMAP.md.
+Learning provides workspace-local concepts with stable Graph identities,
+declared provenance, revision-specific content verification and safe creation
+retries. Knowledge organization, proficiency assessments and optional
+embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
+and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Profiles and module lifecycle
 

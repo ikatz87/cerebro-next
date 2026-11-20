@@ -1,5 +1,29 @@
 # Learning progress
 
+## 2026-11-20 — Phase 2A.2 Concept Quality
+
+**Status: IMPLEMENTED.** Independent Hermes VM acceptance is pending. The
+implementation starts from the owner-accepted Phase 2A.1 at `b3eb19b`.
+
+- Schema v3 adds nullable declared provenance, a content revision starting at
+  1, append-only verification events and workspace-local create request keys.
+  Migration preserves the v2 records, identifiers, tombstones and outbox.
+- Name, description and namespace define the reviewed content. Verification
+  requires an exact expected revision, records an unauthenticated verifier label
+  and remains in history after an edit invalidates its current status.
+- Keyed create retries match the original normalized input and return the
+  current record for the original identity, including a tombstone. Pending
+  delivery uses public Graph sync. Verification and provenance-only edits
+  leave the Graph snapshot intact.
+- Offline installation of both wheels enabled 32 CLI checks outside the checkout,
+  including a v2 database created with the exact previous wheel, migrated
+  tombstones, stable Graph identities and rejection by the previous binary.
+  The bundled protocol example passed. The local shell installer rejected
+  the sandbox's `/tmp` ancestor ownership.
+- See the [architecture](ARCHITECTURE.md#implemented--concept-quality) for
+  CLI and JSON contracts and [REAL_TEST.txt](../../REAL_TEST.txt) for test results,
+  candidate details and the Hermes acceptance steps.
+
 ## 2026-11-19 — Phase 2A.1 QA closure
 
 **Status: IMPLEMENTED.** The owner reported independent Hermes results of

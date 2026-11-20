@@ -1,127 +1,102 @@
 Current local delivery: Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
-Protocol status: RELEASE CANDIDATE — NOT YET FROZEN
-Delivery status: IMPLEMENTED. Hermes retest of the headless case is pending.
-
-Candidate: dist/cerebro-0.4.5-learning-2a1-qa-bundle-20261119-01
+Learning Phase 2A.2: IMPLEMENTED. Independent Hermes VM acceptance is pending.
+Candidate: dist/cerebro-0.4.5-learning-2a2-bundle-20261120-02
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-SHA-256: 681a6adf3a5da262b121550b8157fc48ffff045680a2092fc87eff9a40f67b76
-Branch: feature/learning-concept-foundation
-QA closure baseline: 2f2dbed4dbcd9465562cf491ec1b1c434f78650f
+SHA-256: db320deae5cc31c4bb931a4b5b2d6a9f20b5f7c3bb4f2a95b66dd16e113ea1f5
+Branch: feature/learning-phase-2a2
+Baseline: b3eb19b6dd301b759533d7a2f118bf4d5cffda81
 
-Phase 2A.1 QA closure verification
-- The owner reported 8 PASS, 0 FAIL and 1 BLOCKED from Hermes on the prior
-  candidate. Independent execution of the headless case on this candidate is
-  pending.
-- Verified command-specific JSON for inventory, Contacts and Learning. Headless
-  `cerebro learning concepts delete ID --yes` uses the existing soft-delete flow.
-- Focused regressions passed 210 tests. The separately checked Contacts legacy
-  migration failure reproduces on the QA closure baseline.
-- The exact QA wheel passed 12 installed CLI checks outside the checkout,
-  including closed-stdin delete and conflicting-name restore. Ten wheel hashes,
-  51 packaged files and four scripts matched. Shell installation was blocked by
-  sandbox ownership of /home.
+Local results
 
-Prior Phase 2A.1 verification
-- Learning schema v2 adds concepts and the transactional Graph outbox.
-  Graph and Contacts remain at schema versions 3 and 8. The public Graph
-  contract remains v1.0.0. The Learning adapter exposes concept identities.
-- Focused Learning, SDK v1 and Graph command regressions passed 139 tests.
-  Wider regressions passed 839 tests. The inherited Contacts legacy migration
-  failure also reproduces on the baseline checkout.
-- The exact wheel installed offline. Fifteen CLI calls outside the checkout
-  passed, including a v1 database created by the previous installed wheel,
-  migration to v2, listing, concept lifecycle and stable Graph resolution.
-  The bundled protocol example also passed against the installed wheel.
-- Ten wheel hashes, 51 packaged source files and four scripts matched. The
-  shell installer refused the disposable prefix due to sandbox ownership
-  of /home. VM installation and acceptance remain pending.
-- Synthetic performance measurements at all three sizes and the supported
-  CLI contract are in docs/learning/PROGRESS.md.
-
-Prior Engine 0.4.5 verification:
-- Candidate 02 adds the standalone example and runner. The bundled runner passed
-  outside the checkout using the exact candidate wheel installed offline.
-  Focused packaging, transfer and protocol verification: 59 passed.
-- Full-suite and review results below describe the Engine 0.4.5 implementation
-  verified before this tester payload was added.
-- Graph and protocol combined: 230 passed (182 Graph, 48 protocol). The final
-  focused run including module inventory and workspace isolation passed 286 tests.
-- Independent QA: 144 passed across protocol, maintenance, lifecycle inventory,
-  workspace and Learning CLI; the authoring walkthrough and corruption JSON passed.
-- Security reviewed explicit registration, workspace ownership, activation order
-  and retries. The reference now rejects a copied foreign workspace database.
-  No confirmed HIGH/CRITICAL findings. A resolver test had leaked a monkeypatch
-  into a shared adapter; the test restores the method on exit.
-- Sixty repetitions of cross-module links/traversal passed. The order that exposed
-  the resolver leak passes with resolution before protocol tests (80 passed).
-- Full 0.4.5 regression: 1130 passed / 11 failed in 215.71 seconds. The
-  failure identifiers match the inherited failures below; no new confirmed
-  regression remained. The final resolver test isolation passed in the focused run.
-- Initial regression comparison: baseline 1079 passed / 12 failed. Eleven
-  recurring failures were inherited: a Contacts legacy migration expectation,
-  historical bundle context, and nine installer/path-policy tests. The 12th
-  baseline failure was a wheel version expectation contaminated by concurrent
-  checkout edits. The unchanged isolated worktree run initially lacked an offline
-  wheelhouse and produced setup errors. Repeating its source-install checks with
-  the available wheelhouse passed both tests.
+- Learning and SDK v1: 114 passed. This includes v2 migration checks,
+  malformed/foreign input, stale and concurrent verification, retained
+  history, request contention, rollback and Graph delivery failures injected
+  both before Graph commit and during acknowledgement. Repeated requests
+  preserve the original concept and leave a single Graph node.
+- Broad regression (Learning, Graph, Protocol v1, Contacts, modules,
+  workspace and transfer): 864 passed, one failed. The failure in
+  tests/test_contacts_architecture.py::test_explicit_migration_preserves_ids_audit_relations_and_metadata
+  reproduced at the same assertion on baseline b3eb19b.
 - Ruff, Git whitespace checks and shell syntax checks passed.
-- Offline candidate verification: ten wheel hashes, 49 packaged source files and
-  four installer/helper scripts matched. Exact wheel installed in a disposable
-  offline venv. Eighteen installed CLI calls outside checkout and SQLite
-  integrity/foreign-key checks passed, including backed-up repair and idempotency.
-  The authoring walkthrough also passed against the exact installed wheel.
-- Local shell installation rejects the sandbox's /home ancestor ownership.
-  Ownership checks were preserved. Installed-wheel checks do not establish shell
-  installation or VM acceptance.
+- Ten wheel hashes, 51 application payload files and four scripts matched.
+  The previous and current wheels installed offline with pinned hashes.
+  Thirty-two CLI invocations outside the checkout passed. A real v2
+  database created with the exact 2A.1 wheel upgraded to v3 with its
+  identity, concepts, tombstones and Graph node UIDs intact. The prior
+  binary rejected schema v3. SQLite integrity and foreign keys checked
+  clean. The bundled protocol example passed.
+- Shell installation was blocked by sandbox ownership of /tmp. Use the
+  actual installer on the VM. The installed-wheel smoke ran separately.
 
-Release gates:
-- 1 (public contract), 2 (reference module), 3 (lifecycle), 4 (recovery) and
-  8 (documentation) passed locally.
-- 5 (compatibility): Graph, built-in module and migration checks pass in the
-  covered scope; the legacy Contacts expectation remains a full-suite failure.
-- 6 (security): isolated workspace and installer authorization checks passed;
-  actual shell installation awaits the VM.
-- 7 (testing): the protocol suite passed; the full suite has inherited failures.
-- Independent acceptance remains open. Keep the protocol at release candidate.
+Hermes black-box VM acceptance
 
-User-run VM acceptance
+1. On the development machine run bash copy_to_vm.sh --print and check the
+   candidate above. Transfer with ./copy_to_vm.sh. On the VM, verify the
+   application wheel SHA-256. Use the bundle's install.sh --help and install
+   into fresh private destinations. Confirm cerebro --version reports 0.4.5.
+   Use disposable workspaces throughout. Read TESTER_README.md and the
+   Concept quality section of docs/learning/ARCHITECTURE.md.
 
-1. Run `bash copy_to_vm.sh --print` on the development machine and check that it
-   selects the candidate above. Transfer with `./copy_to_vm.sh` when ready.
-   Preserve existing VM destinations and installations.
-2. On the VM, verify the wheel SHA-256. Read `bash /path/to/bundle/install.sh
-   --help` and install into new private destinations. Confirm `cerebro --version`
-   reports 0.4.5. Use a new private disposable workspace for all further steps.
-3. Invoke `cerebro modules install learning < /dev/null`. Expect
-   `confirmation_required` and an untouched workspace. Then run
-   `cerebro modules install learning --yes`, `cerebro learning status --json`,
-   and `cerebro modules list --json`. Expect schema v2 and a supported Graph
-   declaration for `concept`.
-4. Run `cerebro learning concepts create MQTT --description 'IoT messaging'`.
-   Record the returned ID. Run `cerebro learning concepts show ID` and
-   `cerebro graph nodes resolve learning:concept:ID`. Record the node UID.
-   Update the description and check that resolution returns the original node.
-5. Retest the blocked headless lifecycle. Replace ID with the captured UUID.
-   Run `cerebro learning concepts delete ID </dev/null` and expect exit 1 with
-   `confirmation_required` and an active record. Then run
-   `cerebro learning concepts delete ID --yes </dev/null` and expect exit 0,
-   JSON with a populated `data.deleted_at`, and no confirmation prompt. Repeat
-   that command and confirm the timestamp and version are unchanged. Confirm
-   the ID appears in `list --include-deleted` and Graph resolves it as soft-deleted.
-   Restore while the original name is free, verify the original identity, then
-   repeat restore and expect `already_active`. Delete the original again and
-   create another `MQTT`. Expect `name_conflict` on `restore ID`, then run
-   `cerebro learning concepts restore ID --name 'MQTT original'` and verify the
-   original local ID, entity UID, creation time and Graph node UID. In a second
-   disposable workspace, delete with `--yes` and restore using the first
-   workspace's ID must both return `concept_not_found`.
-6. Run `cerebro graph check`, `cerebro graph reconcile`, and
-   `cerebro graph repair --dry-run`. Verify that a second disposable workspace
-   cannot resolve the first one's Learning reference. If a disposable v1
-   workspace created with the previous wheel is available, check the v1 upgrade
-   through `cerebro modules install learning` and confirm the database UUID.
-7. Optional protocol smoke in the VM using the installed engine Python:
+2. In a new workspace run cerebro modules install learning </dev/null.
+   Expect confirmation_required, exit 1 and no workspace writes.
+   Run cerebro modules install learning --yes, cerebro learning status --json,
+   and cerebro modules list --json. Expect Learning schema v3 and the
+   existing supported Graph Protocol v1.0.0 declaration for concept.
+
+3. Generate one request UUID and retain it with the original input:
+     REQ=$(python3 -c 'import uuid; print(uuid.uuid4())')
+     cerebro learning concepts create MQTT --description 'IoT messaging' \
+       --source-kind ai --source-ref spec:MQTT --request-id "$REQ"
+   Set ID to data.id and record data.entity_uid. Expect content_revision 1,
+   source_kind ai, source_ref spec:MQTT and current_verification null.
+   Use cerebro learning concepts show "$ID" and
+   cerebro graph nodes resolve "learning:concept:$ID". Save the Graph node UID.
+   Repeat the original create. Expect the same record and one Learning node.
+   Try the same UUID with a different description. Expect idempotency_conflict.
+   Try create with source kinds user and imported, with fresh concept names.
+   An invalid kind and a URL containing user info must fail without a write.
+
+4. Review the content and run:
+     cerebro learning concepts verify "$ID" --expected-revision 1 \
+       --verifier 'QA reviewer' --note 'Reviewed the description' </dev/null
+   Expect current_verification with the concept ID, revision 1, UTC timestamp,
+   label, note and authenticated false. A label claiming human identity must
+   still return authenticated false. Capture the current verification event.
+   Run update "$ID" --description 'IoT messaging' and confirm the revision
+   and current verification are unchanged. Update only source_ref and confirm
+   the same. Update the description to 'Updated messaging'. Expect revision 2
+   and current_verification null. Verify again using the old revision and expect
+   content_revision_conflict with expected_revision 1 and current_revision 2.
+   Run verification-history "$ID" --limit 1 and find the review of revision 1.
+   Repeat the exact original create and expect the latest content at revision 2.
+   The update and history commands all use the cerebro learning concepts prefix.
+
+5. Create a second concept and link it to MQTT with:
+     cerebro graph relate create --from "learning:concept:$ID" \
+       --to "learning:concept:$PEER_ID" --type RELATED_TO
+   Test delete "$ID" </dev/null for confirmation_required, then run
+   cerebro learning concepts delete "$ID" --yes </dev/null. Expect the existing
+   tombstone lifecycle. Repeat the original keyed create and expect the
+   tombstone, with the same IDs and revision. Verify must reject the tombstone.
+   Restore the concept and confirm the original Graph node and relationship.
+   Run cerebro graph nodes list --module learning --status all and count
+   one Graph node per concept. Run cerebro graph check and graph reconcile.
+   In a second disposable workspace, the same request UUID may create a
+   separate concept. The original concept ID and its history are inaccessible
+   there. Runtime Graph interruption was covered locally by fault injection.
+   Record it as untested on the VM if no controlled interruption is available.
+
+6. For migration QA, use the previous Phase 2A.1 package in a separate private
+   installation and workspace. Create one active and one soft-deleted concept
+   with that version and capture the v2 database, concept and Graph identities.
+   Use the new CLI in that workspace. Read-only status should require upgrade.
+   Run cerebro modules install learning. Expect schema v3, stable identities
+   and preserved lifecycle. Each migrated record has source_kind null,
+   source_ref null, content_revision 1 and no verification. Reinstall and
+   confirm the upgrade does not run twice.
+
+7. Optional SDK smoke using the new engine interpreter:
      /path/to/engine-prefix/bin/python -I /path/to/bundle/protocol-example/run_vm_example.py
-   Expect PASS. Normal discovery must exclude example_inventory.
-8. Report the candidate, command outcomes, and untested cases. Preserve any
-   VM evidence separately from the local results above.
+   Expect PASS. Normal module discovery excludes example_inventory.
+   Report the exact bundle, observed outputs and PASS, FAIL, BLOCKED or
+   untested cases. Preserve evidence outside the disposable workspaces.

@@ -1,7 +1,7 @@
 # Cerebro Learning database design
 
-This document separates the implemented foundation from future domain design.
-**IMPLEMENTED** means schema or behavior provided by Phase 1. **PLANNED** means a
+This document separates implemented storage from future domain design.
+**IMPLEMENTED** identifies shipped schema or behavior. **PLANNED** means a
 proposal requiring its own migration, service rules, tests and CLI contract.
 Proposed table names are design vocabulary, not existing commands or runtime APIs.
 
@@ -31,6 +31,41 @@ There are no meaningful entity foreign keys yet: both tables describe local
 infrastructure. Foreign-key enforcement is nevertheless enabled on every
 connection so subsequent schema migrations inherit the correct connection policy.
 Do not add a relational dependency on another workspace or a global profile DB.
+
+## IMPLEMENTED — Concepts and concept quality
+
+Schema v2 adds the `concepts` table with an immutable UUID4 `id`, unique immutable
+`entity_uid`, name/normalized name key, namespace, description, lifecycle
+timestamps and record `version`. A partial unique index enforces one active
+normalized name per namespace. `graph_outbox` references `concepts.entity_uid`
+and coalesces pending delivery. Soft delete retains the row. Graph owns the
+node UID and relationships.
+
+Schema v3, migration `learning_concept_quality`, adds these objects:
+
+| Object | Purpose |
+| --- | --- |
+| `concepts.source_kind`, `concepts.source_ref` | Nullable declared origin and inert optional reference |
+| `concepts.content_revision` | Positive integer beginning at 1, independent of record `version` and outbox tokens |
+| `concept_verifications` | Append-only events with an internal integer primary key, concept foreign key, revision, UTC timestamp, declared verifier and optional note |
+| `concept_create_requests` | Canonical request UUID primary key, original SHA-256 payload fingerprint and unique concept foreign key |
+
+An insert trigger requires an active concept with the event's exact current
+revision. History is indexed by concept and event order. A separate index supports
+the latest event for a specific revision. The request UUID index resolves retries
+independently of mutable fields or an active name. Both tables retain their
+foreign keys when the concept moves to Trash. A keyed create commits all rows
+and the Graph marker in one transaction.
+
+Migration 3 adds columns and tables without rewriting existing concept data.
+It narrows the concept update outbox trigger to changes relevant to Graph
+delivery. Applied migration checksums, workspace binding, identities, tombstones
+and any existing outbox entries are preserved. Existing concepts start at content
+revision 1 with both source fields `NULL` and empty verification and request
+history. Revision 1 establishes a baseline from the stored content. To apply
+the upgrade, run `cerebro modules install learning` in the registered workspace.
+The previous binary rejects schema v3. See [concept quality](ARCHITECTURE.md#implemented--concept-quality)
+for CLI and response details.
 
 ## IMPLEMENTED — Migration and integrity contract
 
@@ -94,7 +129,7 @@ before explicitly restoring a retained snapshot.
 
 Generate durable entity IDs with `uuid.uuid4()` and serialize canonical lowercase
 hyphenated strings. The Learning database identity already follows this strategy.
-Future domains, concepts, assessments, evidence, activities, sessions, goals,
+Concepts also use UUID4 identities. Future domains, assessments, evidence, activities, sessions, goals,
 resources, relations, reviews and practical experiences follow it as they are
 introduced. UUIDs are generated independently of names, paths, hierarchy, row order
 and timestamps. Renaming or moving an entity never changes its ID.
@@ -142,7 +177,7 @@ for each connection.
 
 ## PLANNED — Relational schema proposal
 
-The following columns are a proposal, not a committed Phase 2 migration. Use
+The following columns propose future schema extensions. Use
 `id TEXT PRIMARY KEY NOT NULL` for durable UUID identities and explicit UTC
 `created_at`/`updated_at` where records are mutable.
 
@@ -150,8 +185,6 @@ The following columns are a proposal, not a committed Phase 2 migration. Use
 
 - `domains(id, parent_id FK domains, name, description, created_at, updated_at)`.
   `parent_id` is nullable for roots. Reject self-parenting and cycles transactionally.
-- `concepts(id, name, description, content_revision, created_at, updated_at)`.
-  `content_revision` increases when indexable semantic content changes.
 - `concept_domains(concept_id FK concepts, domain_id FK domains,
   PRIMARY KEY(concept_id, domain_id))` provides many-to-many membership.
 - `resources(id, resource_type_id FK resource_types, title, locator, description,

@@ -1,11 +1,13 @@
 """Learning concept lifecycle and Graph delivery in disposable workspaces."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
-from uuid import UUID
+from threading import Barrier
+from uuid import UUID, uuid4
 
 import pytest
 from typer.testing import CliRunner
@@ -14,6 +16,7 @@ from cerebro.core.graph import registry
 from cerebro.core.main_router import app
 from cerebro.core.modules import build_module_plan, execute_module_plan
 from cerebro.module_sdk import Graph, ModuleError
+from cerebro.modules.learning import concepts
 from cerebro.modules.learning.graph_adapter import ConceptSession
 from cerebro.modules.learning.storage import transaction
 
@@ -182,7 +185,8 @@ def test_normalized_active_uniqueness_restore_conflict_and_pagination(root, tmp_
 
 
 @pytest.mark.parametrize("failure", ["graph_write", "acknowledge"])
-def test_post_commit_failures_replay_with_same_identity(root, monkeypatch, failure):
+@pytest.mark.parametrize("keyed", [False, True])
+def test_post_commit_failures_replay_with_same_identity(root, monkeypatch, failure, keyed):
     original_ack = ConceptSession.acknowledge
 
     def fail(*args):
@@ -192,12 +196,15 @@ def test_post_commit_failures_replay_with_same_identity(root, monkeypatch, failu
         raise sqlite3.OperationalError("Injected transaction failure")
 
     graph = Graph(root)
+    args = ("create", "Replay", "--request-id", str(uuid4())) if keyed else ("create", "Replay")
     with monkeypatch.context() as patched:
         if failure == "graph_write":
             patched.setattr(registry, "apply_entities", fail)
         else:
             patched.setattr(ConceptSession, "acknowledge", fail)
-        result = error(command(root, "create", "Replay"), "graph_sync_pending")
+        result = error(command(root, *args), "graph_sync_pending")
+        if keyed:
+            assert error(command(root, *args), "graph_sync_pending")["id"] == result["id"]
     assert result["committed"] is True
     concept = success(command(root, "show", result["id"]))["data"]
     assert set(pending(root)) == {concept["entity_uid"]}
@@ -209,7 +216,9 @@ def test_post_commit_failures_replay_with_same_identity(root, monkeypatch, failu
     else:
         prior = graph.resolve(reference(concept["id"]))["node_uid"]
     assert any(issue["code"] == "PENDING_SYNC_EVENTS" for issue in graph.reconcile()["issues"])
-    if prior is None:
+    if keyed:
+        assert success(command(root, *args))["data"] == concept
+    elif prior is None:
         repair = graph.repair(apply=True)
         assert repair["integrity"] == "ok" and any(name.startswith("learning-before-repair-") for name in repair["backups"])
     else:
@@ -218,6 +227,10 @@ def test_post_commit_failures_replay_with_same_identity(root, monkeypatch, failu
     assert prior is None or node["node_uid"] == prior
     assert graph.sync("learning")["acknowledged"] == 0
     assert graph.resolve(reference(concept["id"])) == node and not pending(root)
+    if keyed:
+        assert success(command(root, *args))["data"] == concept
+    graph_nodes = success(invoke("graph", "-d", str(root), "nodes", "list", "--module", "learning", "--status", "all"))
+    assert [record["node_uid"] for record in graph_nodes["data"]] == [node["node_uid"]]
 
 
 def test_identity_retention_and_outbox_revision_conditions(root):
@@ -235,3 +248,184 @@ def test_identity_retention_and_outbox_revision_conditions(root):
         assert session.pending() != captured and concept["entity_uid"] in session.pending()
     assert Graph(root).sync("learning")["acknowledged"] == 1
     assert not pending(root)
+
+
+@pytest.mark.parametrize("kind", ["user", "ai", "imported"])
+def test_declared_provenance(root, kind):
+    concept = create(root, "MQTT", "--source-kind", kind, "--source-ref", " https://example.org/spec ")
+    assert concept["source_kind"] == kind and concept["source_ref"] == "https://example.org/spec"
+    assert concept["content_revision"] == 1 and concept["current_verification"] is None
+    item, = success(command(root, "list"))["data"]["items"]
+    assert item["source_kind"] == kind and item["source_ref"] == concept["source_ref"]
+
+
+@pytest.mark.parametrize(("options", "code"), [
+    (("--source-kind", "human"), "invalid_source_kind"),
+    (("--source-ref", "https://name:secret@example.org/spec"), "invalid_source_ref"),
+    (("--source-ref", "https://example.org/spec?token=secret"), "invalid_source_ref"),
+    (("--source-ref", "//user:secret@example.org"), "invalid_source_ref"),
+    (("--source-ref", "https://example.org/spec#secret"), "invalid_source_ref"),
+    (("--request-id", "1234"), "invalid_request_id"),
+])
+def test_invalid_creation_metadata_does_not_write(root, options, code):
+    before = database_bytes(root)
+    error(command(root, "create", "MQTT", *options), code)
+    assert database_bytes(root) == before
+
+
+def test_verification_history_and_graph_lifecycle(root, monkeypatch):
+    original = create(root, "MQTT", "--source-kind", "ai")
+    assert original["source_ref"] is None
+    peer = create(root, "Peer")
+    concept_id = original["id"]
+    graph = Graph(root)
+    node = graph.resolve(reference(concept_id))
+    edge = graph.relate(reference(concept_id), reference(peer["id"]), "RELATED_TO")
+    before = database_bytes(root)
+    error(command(root, "verify", concept_id, "--verifier", "Reviewer"), "invalid_arguments")
+    error(command(root, "verify", concept_id, "--expected-revision", "0", "--verifier", "Reviewer"),
+          "invalid_content_revision")
+    error(command(root, "verify", concept_id[:8], "--expected-revision", "1", "--verifier", "Reviewer"),
+          "invalid_concept_id")
+    error(command(root, "verify", concept_id, "--expected-revision", "1", "--verifier", "Reviewer",
+                  "--authenticated"), "invalid_arguments")
+    assert database_bytes(root) == before
+    with monkeypatch.context() as patch:
+        def unexpected_sync(*_):
+            pytest.fail("Metadata must not invoke Graph delivery")
+
+        patch.setattr(Graph, "sync", unexpected_sync)
+        verified = success(command(root, "verify", concept_id, "--expected-revision", "1", "--verifier",
+                                   "Authenticated human", "--note", "Checked the specification"))["data"]
+        first = verified["current_verification"]
+        assert {key: value for key, value in verified.items() if key != "current_verification"} == {
+            key: value for key, value in original.items() if key != "current_verification"
+        }
+        assert first == {"concept_id": concept_id, "content_revision": 1, "declared_verifier": "Authenticated human",
+                         "note": "Checked the specification", "confirmed_at": first["confirmed_at"],
+                         "authenticated": False}
+        assert first["confirmed_at"]
+        assert database_bytes(root)[1] == before[1] and not pending(root)
+        no_op_before = database_bytes(root)
+        assert success(command(root, "update", concept_id, "--name", " MQTT "))["data"] == verified
+        assert database_bytes(root) == no_op_before
+        metadata = success(command(root, "update", concept_id, "--source-kind", "imported",
+                                   "--source-ref", "spec:MQTT"))["data"]
+        assert metadata["version"] == 2 and metadata["updated_at"] == original["updated_at"]
+        assert metadata["content_revision"] == 1 and metadata["current_verification"] == first
+        assert metadata["source_kind"] == "imported" and metadata["source_ref"] == "spec:MQTT"
+        cleared = success(command(root, "update", concept_id, "--source-ref", ""))["data"]
+        assert cleared["source_ref"] is None and cleared["current_verification"] == first
+        assert database_bytes(root)[1] == before[1] and not pending(root)
+
+    updated = success(command(root, "update", concept_id, "--description", "Messaging"))["data"]
+    assert updated["content_revision"] == 2 and updated["current_verification"] is None
+    moved = success(command(root, "update", concept_id, "--namespace", "iot"))["data"]
+    assert moved["content_revision"] == 3 and moved["current_verification"] is None
+    before = database_bytes(root)
+    stale = error(command(root, "verify", concept_id, "--expected-revision", "1", "--verifier", "agent"),
+                  "content_revision_conflict")
+    assert (stale["id"], stale["expected_revision"], stale["current_revision"]) == (concept_id, 1, 3)
+    assert database_bytes(root) == before
+    second = success(command(root, "verify", concept_id, "--expected-revision", "3", "--verifier",
+                             "agent"))["data"]["current_verification"]
+    assert second["content_revision"] == 3 and second["note"] is None and second["authenticated"] is False
+    deleted = success(command(root, "delete", concept_id, "--yes"))["data"]
+    assert deleted["current_verification"] == second and deleted["content_revision"] == 3
+    error(command(root, "verify", concept_id, "--expected-revision", "3", "--verifier", "agent"), "concept_deleted")
+    page = success(command(root, "verification-history", concept_id, "--limit", "1"))["data"]
+    assert page == {"items": [second], "offset": 0, "limit": 1, "next_offset": 1}
+    assert success(command(root, "verification-history", concept_id, "--offset", "1"))["data"]["items"] == [first]
+    error(command(root, "verification-history", concept_id, "--limit", "201"), "invalid_arguments")
+    restored = success(command(root, "restore", concept_id))["data"]
+    assert restored["current_verification"] == second and restored["content_revision"] == 3
+    assert graph.resolve(reference(concept_id))["node_uid"] == node["node_uid"]
+    assert graph.relations(node=reference(concept_id))[0]["relationship_uid"] == edge["relationship_uid"]
+    success(command(root, "delete", concept_id, "--yes"))
+    renamed = success(command(root, "restore", concept_id, "--name", "Renamed"))["data"]
+    assert renamed["content_revision"] == 4 and renamed["current_verification"] is None
+    assert graph.reconcile()["integrity"] == "ok"
+
+
+def test_create_request_retries_preserve_edits_verification_and_tombstone(root, tmp_path):
+    request_id = str(uuid4())
+    args = ("--request-id", request_id, "--source-kind", "ai")
+    original = create(root, " MQTT ", *args, "--description", " Protocol ")
+    graph = Graph(root)
+    concept_id = original["id"]
+    node = graph.resolve(reference(concept_id))
+    before = database_bytes(root)
+    assert create(root, "MQTT", *args, "--description", "Protocol") == original
+    assert database_bytes(root) == before
+    success(command(root, "update", concept_id, "--name", "MQTT messaging"))
+    verified = success(command(root, "verify", concept_id, "--expected-revision", "2", "--verifier", "agent"))["data"]
+    before = database_bytes(root)
+    error(command(root, "create", "MQTT messaging", *args, "--description", "Protocol"), "idempotency_conflict")
+    error(command(root, "create", "MQTT", *args, "--description", "Protocol", "--source-ref", "new"),
+          "idempotency_conflict")
+    assert create(root, "MQTT", *args, "--description", "Protocol") == verified
+    assert database_bytes(root) == before and not pending(root)
+    deleted = success(command(root, "delete", concept_id, "--yes"))["data"]
+    replacement = create(root, "MQTT")
+    assert create(root, "MQTT", *args, "--description", "Protocol") == deleted
+    assert graph.resolve(reference(concept_id))["node_uid"] == node["node_uid"]
+    items = success(command(root, "list", "--include-deleted"))["data"]["items"]
+    assert {item["id"] for item in items} == {concept_id, replacement["id"]}
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    install(other)
+    assert create(other, "MQTT", *args)["id"] != concept_id
+    error(command(other, "verification-history", concept_id), "concept_not_found")
+
+
+def test_create_request_rolls_back_concept_request_and_outbox_together(root, monkeypatch):
+    before = database_bytes(root)
+    request_id = str(uuid4())
+
+    def fail(*_):
+        raise RuntimeError("Injected failure before Learning commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(concepts, "_read", fail)
+        with pytest.raises(RuntimeError, match="Injected failure"):
+            concepts.create_concept(root, "Uncommitted", request_id=request_id)
+    assert database_bytes(root) == before
+    assert create(root, "Different", "--request-id", request_id)["name"] == "Different"
+
+
+def test_concurrent_creates_and_verification_revision_race(root):
+    request_id = str(uuid4())
+    barrier = Barrier(2, timeout=10)
+
+    def create_request():
+        barrier.wait()
+        return concepts.create_concept(root, "MQTT", request_id=request_id)
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(create_request)
+        second = pool.submit(create_request)
+        assert first.result(timeout=10) == second.result(timeout=10)
+    concept_id = first.result()["id"]
+    assert len(concepts.list_concepts(root)["items"]) == 1
+    barrier = Barrier(2, timeout=10)
+
+    def review():
+        barrier.wait()
+        return concepts.verify_concept(root, concept_id, expected_revision=1, verifier="agent")
+
+    def edit():
+        barrier.wait()
+        return concepts.change_concept(root, concept_id, operation="update", description="Updated")
+
+    with ThreadPoolExecutor(2) as pool:
+        review_future = pool.submit(review)
+        edited = pool.submit(edit).result(timeout=10)
+        assert edited["content_revision"] == 2 and edited["current_verification"] is None
+        try:
+            reviewed = review_future.result(timeout=10)
+        except concepts.ContentRevisionConflict as exc:
+            assert exc.details["current_revision"] == 2
+            assert not concepts.verification_history(root, concept_id)["items"]
+        else:
+            assert reviewed["content_revision"] == 1
+            assert concepts.verification_history(root, concept_id)["items"] == [reviewed["current_verification"]]

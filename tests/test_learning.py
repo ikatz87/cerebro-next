@@ -77,19 +77,21 @@ def test_install_status_json_and_real_schema(root):
                          "schema_version", "supported_schema_version", "migrations_valid", "integrity"}
     assert data == {"status": "success", "module": "learning", "available": True, "initialized": True,
                     "database_id": data["database_id"], "profile_id": result["profile_id"],
-                    "database": str(db_path(root)), "schema_version": 2, "supported_schema_version": 2,
+                    "database": str(db_path(root)), "schema_version": 3, "supported_schema_version": 3,
                     "migrations_valid": True, "integrity": "ok"}
     assert UUID(data["database_id"]).version == 4
-    assert "Schema: 2" in invoke("learning", "status").stdout
+    assert "Schema: 3" in invoke("learning", "status").stdout
     assert json.loads(invoke("modules", "learning", "status", "--json").stdout) == data
     assert snapshot(root) == before
     assert db_path(root).stat().st_mode & 0o777 == 0o600
     with sqlite3.connect(db_path(root)) as db:
         assert {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")} == {
-            "schema_migrations", "learning_metadata", "concepts", "graph_outbox"}
+            "schema_migrations", "learning_metadata", "concepts", "graph_outbox",
+            "concept_verifications", "concept_create_requests",
+        }
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert db.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall() == [
-            (1, "learning_foundation"), (2, "learning_concepts"),
+            (1, "learning_foundation"), (2, "learning_concepts"), (3, "learning_concept_quality"),
         ]
     assert install(root)["installation"] == "already_installed"
     assert json.loads(invoke("learning", "status", "--json").stdout) == data
@@ -308,7 +310,7 @@ def test_service_upgrade_from_real_prior_database_and_old_binary_rejection(root,
     assert db_path(root).read_bytes() == before
     install_module(root, "learning")
     upgraded = learning_status(root)
-    assert upgraded["schema_version"] == 2
+    assert upgraded["schema_version"] == 3
     assert upgraded["database_id"] == original["database_id"]
     assert upgraded["profile_id"] == original["profile_id"]
     assert json.loads(invoke("learning", "concepts", "list").stdout)["data"]["items"] == []

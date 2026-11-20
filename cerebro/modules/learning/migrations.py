@@ -57,6 +57,58 @@ CONCEPT_SCHEMA = {
     },
 }
 
+QUALITY_COLUMNS = (
+    "source_kind TEXT CHECK (source_kind IN ('user', 'ai', 'imported'))",
+    "source_ref TEXT CHECK (length(source_ref) BETWEEN 1 AND 1024)",
+    "content_revision INTEGER NOT NULL DEFAULT 1 "
+    "CHECK (typeof(content_revision) = 'integer' AND content_revision >= 1)",
+)
+QUALITY_SCHEMA = {
+    "concept_verifications": (
+        "CREATE TABLE concept_verifications (event_id INTEGER PRIMARY KEY, concept_id TEXT NOT NULL "
+        "REFERENCES concepts(id) ON DELETE RESTRICT, content_revision INTEGER NOT NULL "
+        "CHECK (typeof(content_revision) = 'integer' AND content_revision >= 1), confirmed_at TEXT NOT NULL, "
+        "declared_verifier TEXT NOT NULL CHECK (length(declared_verifier) BETWEEN 1 AND 200), "
+        "note TEXT CHECK (length(note) BETWEEN 1 AND 4000))"
+    ),
+    "concept_verifications_history": (
+        "CREATE INDEX concept_verifications_history ON concept_verifications(concept_id, event_id DESC)"
+    ),
+    "concept_verifications_current": (
+        "CREATE INDEX concept_verifications_current ON concept_verifications(concept_id, content_revision, event_id DESC)"
+    ),
+    "concept_verifications_valid_revision": (
+        "CREATE TRIGGER concept_verifications_valid_revision BEFORE INSERT ON concept_verifications "
+        "WHEN NOT EXISTS (SELECT 1 FROM concepts WHERE id=NEW.concept_id "
+        "AND content_revision=NEW.content_revision AND deleted_at IS NULL) "
+        "BEGIN SELECT RAISE(ABORT, 'Verification requires an active current content revision'); END"
+    ),
+    **{
+        f"concept_verifications_no_{event}": (
+            f"CREATE TRIGGER concept_verifications_no_{event} BEFORE {event.upper()} ON concept_verifications "
+            "BEGIN SELECT RAISE(ABORT, 'Verification history is append-only'); END"
+        )
+        for event in ("update", "delete")
+    },
+    "concept_create_requests": (
+        "CREATE TABLE concept_create_requests (request_id TEXT PRIMARY KEY NOT NULL CHECK (length(request_id) = 36), "
+        "fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64), "
+        "concept_id TEXT NOT NULL UNIQUE REFERENCES concepts(id) ON DELETE RESTRICT)"
+    ),
+    "concepts_outbox_update": (
+        "CREATE TRIGGER concepts_outbox_update AFTER UPDATE ON concepts "
+        "WHEN NEW.name IS NOT OLD.name OR NEW.namespace IS NOT OLD.namespace "
+        "OR NEW.description IS NOT OLD.description OR NEW.updated_at IS NOT OLD.updated_at "
+        "OR NEW.deleted_at IS NOT OLD.deleted_at BEGIN "
+        "INSERT INTO graph_outbox VALUES (NEW.entity_uid, lower(hex(randomblob(16)))) "
+        "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision; END"
+    ),
+}
+CONCEPT_QUALITY_SCHEMA = {
+    **CONCEPT_SCHEMA, **QUALITY_SCHEMA,
+    "concepts": CONCEPT_SCHEMA["concepts"][:-1] + ", " + ", ".join(QUALITY_COLUMNS) + ")",
+}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -78,6 +130,11 @@ class Migration:
 MIGRATIONS = (
     Migration(1, "learning_foundation", (METADATA_SQL,)),
     Migration(2, "learning_concepts", tuple(CONCEPT_SCHEMA.values())),
+    Migration(3, "learning_concept_quality", (
+        *(f"ALTER TABLE concepts ADD COLUMN {column}" for column in QUALITY_COLUMNS),
+        "DROP TRIGGER concepts_outbox_update",
+        *QUALITY_SCHEMA.values(),
+    )),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 

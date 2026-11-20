@@ -1,6 +1,7 @@
 # Cerebro Learning development roadmap
 
-Phase 1 infrastructure and Phase 2A.1 Concept Foundation are implemented.
+Phase 1 infrastructure, Phase 2A.1 Concept Foundation and Phase 2A.2 Concept
+Quality are implemented.
 Later phases below describe planned scope. Each phase needs explicit requirements,
 numbered migrations, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
@@ -29,10 +30,14 @@ necessary. Only `concept` participates in Graph. The public SDK delivers the
 complete Learning snapshot after each changed concept write. See
 [progress](PROGRESS.md) for checks, performance, recovery and limitations.
 
-## Phase 2A.2 — Concept provenance and confirmation
+## Phase 2A.2 — Concept quality, provenance, verification and idempotency
 
-**PLANNED:** minimal provenance and user confirmation of a specific revision of
-concept content.
+**IMPLEMENTED:** schema v3 adds declared origin, independent content revisions,
+append-only verification history, and workspace-local create request keys.
+Verification requires the reviewed revision and records an unauthenticated
+verifier label. Create retries retain the original identity and recover pending
+Graph delivery. See [architecture](ARCHITECTURE.md#implemented--concept-quality)
+for public contracts and [progress](PROGRESS.md) for verification and delivery.
 
 ## Phase 2B — Knowledge organization
 

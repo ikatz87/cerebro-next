@@ -59,14 +59,15 @@ Learning Phase 1 still contains no domain entities. Foundation scope and migrati
 relations (0.4.2), future hardening and memory intelligence (0.5+) remain planned.
 Current verification and VM limitations: REAL_TEST.txt.
 
-## Learning Phase 1 — 2026-11-17
+## Learning through Phase 2A.2
 
 Contacts is complete by user decision and set aside for possible future expansion.
 Learning supersedes the historical Projects/Shopping sequence as the active module.
-Phase 1 implements workspace-local SQLite identity, transactional migration history,
-status/JSON and editable instructions. Domains, concepts, evidence, AI and embeddings
-remain planned. See the [Phase 1 progress log](docs/learning/PROGRESS.md) for checks
-and the [Learning roadmap](docs/learning/DEVELOPMENT_ROADMAP.md) for phases 2–7.
+Learning implements workspace-local SQLite identity, transactional migrations,
+concepts with Graph delivery, declared provenance, revision-specific content
+verification and safe create retries. Domains, evidence, AI and embeddings
+remain planned. See the [Learning progress log](docs/learning/PROGRESS.md) for
+checks and the [Learning roadmap](docs/learning/DEVELOPMENT_ROADMAP.md) for later phases.
 The [documentation map](docs/README.md#documentation-map) links to the Learning
 architecture and database design. Current delivery: REAL_TEST.txt.
 

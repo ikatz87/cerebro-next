@@ -11,7 +11,8 @@ from cerebro.core.profiles import (
     ProfileError, _check_file, _read_registration, _workspace_directory, resolve_workspace,
 )
 from .migrations import (
-    CONCEPT_SCHEMA, LEDGER_SQL, METADATA_SQL, SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
+    CONCEPT_QUALITY_SCHEMA, CONCEPT_SCHEMA, LEDGER_SQL, METADATA_SQL, SCHEMA_VERSION,
+    check_integrity, migrate, utc_now, validate_history,
 )
 from .models import LearningStatus
 
@@ -19,7 +20,11 @@ from .models import LearningStatus
 FILENAME = "learning.sqlite3"
 # Retain each shipped definition so older schemas can be validated before upgrade.
 FOUNDATION_SCHEMA = {"learning_metadata": METADATA_SQL, "schema_migrations": LEDGER_SQL}
-SCHEMAS = {1: FOUNDATION_SCHEMA, 2: {**FOUNDATION_SCHEMA, **CONCEPT_SCHEMA}}
+SCHEMAS = {
+    1: FOUNDATION_SCHEMA,
+    2: {**FOUNDATION_SCHEMA, **CONCEPT_SCHEMA},
+    3: {**FOUNDATION_SCHEMA, **CONCEPT_QUALITY_SCHEMA},
+}
 
 
 def _sidecars(directory_fd):
