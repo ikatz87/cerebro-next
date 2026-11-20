@@ -1,5 +1,32 @@
 # Learning progress
 
+## 2026-11-20 — Phase 2B.2 Concept Classification
+
+- Added a transactional, additive v4 → v5 migration for `concept_areas`, a
+  workspace-local table with foreign keys and a composite UUID primary key.
+  Existing Learning data and identities survive the upgrade.
+- Added `concepts add-area`, `concepts remove-area`, `concepts areas` and
+  `areas concepts` with structured JSON, explicit workspace selection and
+  bounded, deterministic lists. Subtree classification queries are not yet
+  supported.
+- Memberships retain their original creation timestamps across removal and
+  re-addition. Restore preserves explicit removals. Area deletion rejects
+  effective direct memberships with `area_has_active_concepts`.
+- Classification leaves the Graph outbox, node identities and relationships
+  untouched. Explicit sync and reconcile still pass.
+- An offline installation of the previous 2B.1 wheel created a schema v4
+  database with active and retained records. The v5 wheel upgraded it once
+  and preserved the prior data, migration ledger, verification and Graph
+  identity. SQLite integrity and foreign-key checks passed. Fresh v5
+  installation and classification were also checked in disposable workspaces.
+- 468 targeted tests passed. The full suite reported 1,188 passed and 11
+  failed. All 11 failures reproduced on the baseline commit across Contacts,
+  historical Engine lifecycle, packaging and installer tests. Ruff, shell
+  syntax, Git whitespace, and the bundled Graph Protocol example passed.
+- VM shell installation and independent Hermes acceptance remain pending.
+  See the [acceptance procedure](../../REAL_TEST.txt) and the
+  [classification contract](DATABASE_DESIGN.md#implemented--concept-classification).
+
 ## 2026-11-20 — Phase 2B.1 Knowledge Areas foundation
 
 - Added workspace-local Knowledge Areas in additive SQLite schema v4. Explicit
@@ -15,9 +42,7 @@
 - A maximum depth of 512 and a budget of 50,000 records for deeper subtree
   moves and restores bound validation. Detected corruption and exhausted
   budgets reject the operation without repair.
-- Phase 2B.2 concept membership remains planned. See the
-  [roadmap](DEVELOPMENT_ROADMAP.md#phase-2b2--concept-membership) and
-  [VM acceptance record](../../REAL_TEST.txt) for verification and handoff.
+- Independent Hermes black-box QA accepted Phase 2B.1, as reported by the owner.
 
 ## 2026-11-20 — Module lifecycle hardening
 

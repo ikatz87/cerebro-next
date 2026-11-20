@@ -1,118 +1,116 @@
-Current local delivery: Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
-Learning Phase 2B.1 Knowledge Areas: IMPLEMENTED. Hermes VM acceptance pending.
-Candidate: dist/cerebro-0.4.5-learning-2b1-bundle-20261120-01
+Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
+Learning Phase 2B.2 Concept Classification. Independent VM acceptance pending.
+Candidate: dist/cerebro-0.4.5-learning-2b2-bundle-20261120-01
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-SHA-256: 6ad4a71fc110d794982a4eb990ff381d6e8653e554757c4130e6234f823f2bd0
-Branch: feat/learning-knowledge-areas
-Baseline: 16fbbc70668dadbbf9a01800dace15b1ac7ae450
-Prior bundle for the v3 migration: cerebro-0.4.5-module-lifecycle-bundle-20261120-01
+SHA-256: 12e48658af49c51a2fd55dd66652dd79d8fd472132d7336cabbe2771bf0133ee
+Branch: feat/learning-concept-classification
+Baseline: ca392edf6d903ad3d0fbff6b67da9e43ab37b332
+Prior v4 bundle: cerebro-0.4.5-learning-2b1-bundle-20261120-01
 
 Local verification
 
-- 412 targeted and regression tests passed across Learning, Graph, Graph
-  Protocol v1, module lifecycle and the VM transfer helper. Ruff, shell syntax
-  and Git whitespace checks passed.
-- Independent focused QA repeated 1,000 operations against a separate
-  hierarchy model. It verified the bounded traversal with 100,000 siblings
-  and the active-list index with 50,001 preceding retained siblings. There
-  are no open blocking findings.
-- All 10 wheel hashes, 54 application payload files and four scripts matched
-  their requirements or source. The previous and candidate wheels installed
-  offline into separate disposable Python environments outside the checkout.
-  The bundled protocol example passed.
-- The previous runtime created a real schema v3 database with a verified
-  concept, a keyed create and a concept in Trash. Candidate reads rejected it
-  without changes. Explicit installation applied v3 to v4 once, then reported
-  v4 to v4 as a no-op. Database/profile identity, stored concepts, provenance,
-  verification, idempotency keys, prior migration ledger and Graph identity
-  survived. SQLite integrity, foreign-key validation and Graph reconcile passed.
-- The installed candidate exercised fresh v4 installation and the area
-  lifecycle, including cycle, Trash, name conflict and cross-workspace errors.
-  Area changes left Graph files and legacy Learning records unchanged.
-- The unmodified shell installer refused sandbox ownership of /tmp before
-  writing installation destinations. Installed-wheel checks passed separately.
-  VM shell installation and independent Hermes acceptance remain pending.
+- 468 targeted tests passed across Learning, Graph, Protocol v1, module
+  lifecycle and the bundle pull helper. The full suite reported 1,188 passed
+  and 11 failed. All 11 failures reproduced on the baseline in Contacts,
+  historical Engine lifecycle, portability and installer tests.
+- Ruff, shell syntax and Git whitespace checks passed. The candidate's 10
+  wheel hashes, 55 application files and four scripts matched their pinned
+  requirements or source. The bundled Graph Protocol example passed.
+- An installed 2B.1 wheel created a real v4 database. Explicit installation
+  upgraded it to v5 once and preserved prior rows, the migration ledger,
+  provenance, verification and identities. SQLite integrity, foreign-key
+  checks, fresh v5 installation and classification smoke checks passed.
+- The shell installer rejected the sandbox's ownership of /tmp before writing
+  either installation destination. The prior and candidate wheels were installed
+  offline in separate disposable environments. VM shell installation and
+  independent Hermes black-box acceptance remain pending.
 
 Hermes black-box VM acceptance
 
-1. On the development machine run bash copy_to_vm.sh --print and confirm the
-   candidate above. Transfer with ./copy_to_vm.sh. The transfer refuses an
-   existing remote destination. On the VM verify the wheel SHA-256 and read
-   TESTER_README.md. Keep the prior lifecycle bundle available separately for
-   the v3 migration test. Use private disposable installation and workspace
-   directories throughout. Both runtimes report Engine 0.4.5. Install each
-   with its own install.sh --prefix PATH --bin-dir PATH and use absolute
-   launcher paths. The hardened installer rejects using the same destinations
-   for distinct artifacts with identical version numbers.
+1. On the development machine run bash copy_to_vm.sh --print and check that
+   it selects the candidate listed above. Transfer it using ./copy_to_vm.sh.
+   The transfer refuses an existing remote destination. On the VM check the
+   application wheel SHA-256 and read TESTER_README.md. Keep the previous 2B.1
+   bundle available separately. Install each with its own absolute prefix and
+   command directory using install.sh --prefix PATH --bin-dir PATH. Both
+   packages report Engine 0.4.5 and have distinct artifact identities. Use
+   private disposable workspaces and installation directories throughout.
 
-2. Set OLD and NEW to the absolute paths of the prior and candidate launchers.
-   Set WORK and FRESH to two separate private disposable workspace directories.
-   Run the following with the previous runtime, using a new request UUID and
-   the full concept UUID returned by create.
+2. Set OLD and NEW to the absolute prior and candidate launchers. Use separate
+   private workspace directories WORK and FRESH. Replace UUID placeholders
+   below with full UUIDs returned by the CLI. Use a fresh request UUID.
 
      "$OLD" modules install learning -d "$WORK" --yes
      "$OLD" learning -d "$WORK" status --json
      "$OLD" learning -d "$WORK" concepts create MQTT --source-kind imported --request-id REQUEST_UUID
      "$OLD" learning -d "$WORK" concepts verify CONCEPT_UUID --expected-revision 1 --verifier Hermes
-     "$OLD" learning -d "$WORK" concepts show CONCEPT_UUID
+     "$OLD" learning -d "$WORK" concepts create TCP
+     "$OLD" learning -d "$WORK" areas create Protocols
+     "$OLD" learning -d "$WORK" areas create IoT --parent PARENT_UUID
+     "$OLD" learning -d "$WORK" areas create Retained --parent PARENT_UUID
+     "$OLD" learning -d "$WORK" areas delete RETAINED_UUID --yes
      "$OLD" graph -d "$WORK" nodes resolve learning:concept:CONCEPT_UUID
+     "$OLD" graph -d "$WORK" relate create --from learning:concept:CONCEPT_UUID --to learning:concept:TCP_UUID --type DEPENDS_ON
 
-   Record schema v3, database ID, concept UUID, verification and Graph node
-   UID. The candidate's learning status --json and areas list must return
-   learning_upgrade_required with versions 3 and 4. Read-only probes must
-   leave the database bytes unchanged. Then run:
+   Record v4 status, identity, area records, concept content and Graph node UID.
+   Record the DEPENDS_ON relationship UID. Before upgrade, run NEW's
+   learning status --json and concepts areas CONCEPT_UUID. Both must return
+   learning_upgrade_required for 4 to 5. Check that the Learning DB hash remains
+   the same after these read-only probes.
 
      "$NEW" modules install learning -d "$WORK"
      "$NEW" modules install learning -d "$WORK"
      "$NEW" learning -d "$WORK" status --json
      "$NEW" learning -d "$WORK" concepts show CONCEPT_UUID
-     "$NEW" graph -d "$WORK" nodes resolve learning:concept:CONCEPT_UUID
+     "$NEW" learning -d "$WORK" areas list --parent PARENT_UUID --include-deleted
      "$NEW" graph -d "$WORK" reconcile
 
-   Expect schema_upgrade {"from":3,"to":4,"applied":true}, then
-   {"from":4,"to":4,"applied":false}. Confirm all recorded identities and
-   verification survived. Retry the exact original keyed create and expect the
-   original UUID and current verification. Graph reconcile should report ok.
+   Expect schema_upgrade {"from":4,"to":5,"applied":true}, then
+   {"from":5,"to":5,"applied":false}. Check all identities, retained records,
+   provenance and verification. Replaying the original create request returns
+   the same concept and current verification. Expect Graph reconcile integrity ok.
 
-3. Create two independent roots and a three-level branch using the candidate:
+3. Use the v5 runtime with stdin closed. Capture the Graph DB checksum before
+   the classification commands, after the migration is complete.
 
-     "$NEW" learning -d "$WORK" areas create Programming
-     "$NEW" learning -d "$WORK" areas create Mathematics
-     "$NEW" learning -d "$WORK" areas create Python --parent PROGRAMMING_UUID
-     "$NEW" learning -d "$WORK" areas create AsyncIO --parent PYTHON_UUID
-     "$NEW" learning -d "$WORK" areas list --limit 1 --offset 0
-     "$NEW" learning -d "$WORK" areas list --limit 1 --offset 1
-     "$NEW" learning -d "$WORK" areas list --parent PROGRAMMING_UUID
+     "$NEW" learning -d "$WORK" concepts add-area CONCEPT_UUID CHILD_UUID
+     "$NEW" learning -d "$WORK" concepts add-area CONCEPT_UUID CHILD_UUID
+     "$NEW" learning -d "$WORK" concepts add-area CONCEPT_UUID PARENT_UUID
+     "$NEW" learning -d "$WORK" concepts add-area TCP_UUID CHILD_UUID
+     "$NEW" learning -d "$WORK" concepts areas CONCEPT_UUID --limit 1
+     "$NEW" learning -d "$WORK" concepts areas CONCEPT_UUID --limit 1 --offset 1
+     "$NEW" learning -d "$WORK" areas concepts CHILD_UUID --limit 1
+     "$NEW" learning -d "$WORK" areas concepts CHILD_UUID --limit 1 --offset 1
+     "$NEW" learning -d "$WORK" areas concepts PARENT_UUID
 
-   Substitute full UUIDs from the JSON data. Expect only the two roots in
-   root pages, Mathematics first, then Programming, with next_offset 1 and
-   null. The child page contains Python. Creating " python " under Programming
-   returns name_conflict. The same name under Mathematics succeeds. An unknown
-   parent UUID returns parent_not_found. A short area ID returns invalid_area_id.
+   The duplicate add returns changed:false and the first creation timestamp.
+   The concept's two pages contain IoT then Protocols. The child area's two
+   pages contain MQTT then TCP. The parent lists only MQTT. Confirm that the
+   Graph DB checksum stayed unchanged. After explicit Graph sync and reconcile
+   verify the recorded Graph node UID and relationship UID again.
 
-4. Update Python with --name "Python 3" and --description "Language". Attempt
-   to move Programming below itself and then below AsyncIO. Both return
-   area_cycle. Delete Programming with --yes while it still has an active
-   child and expect area_has_active_children. Move Python to Mathematics and
-   then to the root with --root. Confirm Python and AsyncIO keep their IDs and
-   AsyncIO still points to Python. Area commands must leave the concept and
-   its Graph identity unchanged.
+     "$NEW" graph -d "$WORK" sync
+     "$NEW" graph -d "$WORK" reconcile
+     "$NEW" graph -d "$WORK" nodes resolve learning:concept:CONCEPT_UUID
+     "$NEW" graph -d "$WORK" relations list --node learning:concept:CONCEPT_UUID
 
-5. With stdin closed, delete AsyncIO without --yes. Expect confirmation_required
-   in the final stderr JSON line and no change. Delete it with --yes and inspect
-   the retained record with show or list --include-deleted. Create a new AsyncIO
-   under Python. Restoring the old UUID in place returns name_conflict.
-   Restore the original using --name "Archived AsyncIO" and --parent
-   PROGRAMMING_UUID. Check that its UUID and creation time survived.
-   Delete the restored leaf, then delete Programming. Restoring the leaf
-   in place returns parent_deleted. Restore with --root and confirm its
-   parent_id and deleted_at are both null.
+4. Deleting IoT with --yes returns area_has_active_concepts. Remove MQTT from
+   IoT, repeat the removal and compare deleted_at. Expect changed:true then
+   changed:false with the same tombstone. Re-add and expect the original
+   created_at and null deleted_at. Remove MQTT again and leave TCP classified
+   in IoT. Delete MQTT and restore it, then check that it belongs only to
+   Protocols. Delete TCP and verify that the IoT list is empty. Delete IoT,
+   restore TCP and verify it has no effective areas. Listing IoT or adding TCP
+   to it while it is in Trash returns area_deleted. Restore IoT and confirm
+   it shows TCP only. It must keep the same UUID. Verify that concept and Graph
+   identity stayed stable through these operations.
 
-6. Install Learning with --yes in FRESH. Expect a 0 to 4 migration, empty
-   area pages and area_not_found for a UUID from WORK. Verify areas --help and
-   learning skill in FRESH. Optional SDK example using the candidate engine
-   Python and the bundled protocol-example/run_vm_example.py should print PASS.
+5. Install Learning with --yes in FRESH and verify fresh schema 5. UUIDs from
+   WORK give concept_not_found or area_not_found in FRESH. Malformed concept
+   or area IDs in WORK give invalid_concept_id or invalid_area_id. Verify JSON
+   errors, empty stdout on error, and the presence of all four commands in help.
+   Confirm that limit 201 is rejected and lists report the expected next_offset.
 
-Record the exact candidate, commands, exit codes and PASS, FAIL, BLOCKED or
-untested cases. Keep evidence outside the disposable workspaces. Phase 2B.2
-concept membership is a future phase.
+Keep test evidence outside the disposable workspaces. Record the exact artifact
+hash, commands, exit codes and PASS, FAIL, BLOCKED or untested cases. Subtree
+queries and all subsequent Learning phases are outside this acceptance.

@@ -1,7 +1,7 @@
 # Cerebro Learning development roadmap
 
 Phase 1 infrastructure, Phase 2A.1 Concept Foundation, Phase 2A.2 Concept
-Quality and Phase 2B.1 Knowledge Areas are implemented.
+Quality, Phase 2B.1 Knowledge Areas and Phase 2B.2 Concept Classification are implemented.
 Later phases below describe planned scope. Each phase needs explicit requirements,
 numbered migrations, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
@@ -48,11 +48,13 @@ restore. Sibling names are unique among active records. Area changes preserve
 descendants and do not participate in Graph. See the
 [database design](DATABASE_DESIGN.md#implemented--knowledge-areas).
 
-## Phase 2B.2 — Concept membership
+## Phase 2B.2 — Concept classification
 
-**PLANNED:** design and implement many-to-many membership between existing
-concepts and Knowledge Areas. Specify membership uniqueness, behavior for
-retained concepts and areas, and query and CLI contracts in a separate phase.
+**IMPLEMENTED:** schema v5 adds many-to-many membership between concepts and
+Knowledge Areas. Learning stores soft-deletable UUID pairs and provides four
+direct classification commands. Classification has no Graph representation.
+Subtree classification queries are not yet supported. See the
+[database and CLI contract](DATABASE_DESIGN.md#implemented--concept-classification).
 
 ## Phase 3 — History and evidence
 

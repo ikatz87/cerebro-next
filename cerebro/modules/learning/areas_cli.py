@@ -8,7 +8,7 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
 
-from . import areas
+from . import areas, classification
 
 
 app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage workspace-local Knowledge Areas by full UUID.")
@@ -61,6 +61,16 @@ def show(area_id: str):
     _result("show", lambda root: areas.show_area(root, area_id))
 
 
+@app.command("concepts", cls=JsonCommand)
+def area_concepts(
+    area_id: str,
+    limit: Annotated[int, typer.Option(min=1, max=200)] = 50,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+):
+    """List a bounded page of active concepts directly classified in an area."""
+    _result("concepts", lambda root: classification.list_area_concepts(root, area_id, limit=limit, offset=offset))
+
+
 @app.command("update", cls=JsonCommand)
 def update(area_id: str, name: str | None = None, description: str | None = None):
     """Rename an active area or set its description. Pass empty text to clear the description."""
@@ -79,7 +89,7 @@ def delete(
     area_id: str,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm moving the area to recoverable Trash.")] = False,
 ):
-    """Move an area with no active children to Trash after confirmation."""
+    """Move an area with no active children or direct concepts to Trash after confirmation."""
     def operation(root):
         from cerebro.core.main_router import confirm_operation
 

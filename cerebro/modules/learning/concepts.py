@@ -16,6 +16,10 @@ from .validation import SQLITE_MAX_INTEGER, normalize_name, page, validate_page,
 
 DEFAULT_NAMESPACE = "default"
 VERIFICATION_FIELDS = "concept_id, content_revision, confirmed_at, declared_verifier, note"
+CONCEPT_LIST_FIELDS = (
+    "id, entity_uid, name, namespace, created_at, updated_at, deleted_at, version, "
+    "source_kind, source_ref, content_revision"
+)
 
 
 class NameConflict(ModuleError):
@@ -85,10 +89,15 @@ def _verification(row):
     return {**dict(row), "authenticated": False}
 
 
-def _read(connection, concept_id):
+def read_concept_record(connection, concept_id):
     row = connection.execute("SELECT * FROM concepts WHERE id=?", (_id(concept_id),)).fetchone()
     if row is None:
         raise ModuleError("Concept was not found.", "concept_not_found")
+    return row
+
+
+def _read(connection, concept_id):
+    row = read_concept_record(connection, concept_id)
     event = connection.execute(
         f"SELECT {VERIFICATION_FIELDS} FROM concept_verifications "
         "WHERE concept_id=? AND content_revision=? ORDER BY event_id DESC LIMIT 1",
@@ -174,8 +183,7 @@ def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offs
     where = " WHERE " + " AND ".join(filters) if filters else ""
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         rows = connection.execute(
-            "SELECT id, entity_uid, name, namespace, created_at, updated_at, deleted_at, version, "
-            "source_kind, source_ref, content_revision FROM concepts"
+            f"SELECT {CONCEPT_LIST_FIELDS} FROM concepts"
             f"{where} ORDER BY namespace, name_key, id LIMIT ? OFFSET ?", (*parameters, limit + 1, offset),
         ).fetchall()
     return page([dict(row) for row in rows], limit, offset)

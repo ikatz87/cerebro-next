@@ -142,6 +142,27 @@ KNOWLEDGE_AREA_SCHEMA = {
 }
 
 
+CONCEPT_AREA_SCHEMA = {
+    "concept_areas": (
+        "CREATE TABLE concept_areas (concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE RESTRICT, "
+        "area_id TEXT NOT NULL REFERENCES knowledge_areas(id) ON DELETE RESTRICT, "
+        "created_at TEXT NOT NULL, deleted_at TEXT, PRIMARY KEY (concept_id, area_id))"
+    ),
+    "concept_areas_active_by_concept": (
+        "CREATE INDEX concept_areas_active_by_concept ON concept_areas(concept_id, area_id) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "concept_areas_active_by_area": (
+        "CREATE INDEX concept_areas_active_by_area ON concept_areas(area_id, concept_id) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "concept_areas_retained": (
+        "CREATE TRIGGER concept_areas_retained BEFORE DELETE ON concept_areas "
+        "BEGIN SELECT RAISE(ABORT, 'Concept classifications must be retained'); END"
+    ),
+}
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -168,6 +189,7 @@ MIGRATIONS = (
         *QUALITY_SCHEMA.values(),
     )),
     Migration(4, "learning_knowledge_areas", tuple(KNOWLEDGE_AREA_SCHEMA.values())),
+    Migration(5, "learning_concept_areas", tuple(CONCEPT_AREA_SCHEMA.values())),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 

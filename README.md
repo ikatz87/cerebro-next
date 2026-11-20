@@ -201,9 +201,10 @@ Learning reuses the existing registration, module lifecycle and exact CWD/`-d`
 selection. Its independent database is `.cerebro/learning/learning.sqlite3`;
 editable instructions are `.cerebro/learning/skills/skill.md`. Reinstallation
 preserves identity and edits. Status validates without initializing or upgrading.
-Current schema v4 includes concepts with Graph delivery, declared provenance,
+Current schema v5 includes concepts with Graph delivery, declared provenance,
 revision-specific verification and workspace-local create request keys, plus
-hierarchical Knowledge Areas stored solely in Learning. Engine
+hierarchical Knowledge Areas and direct many-to-many concept classification
+stored solely in Learning. Engine
 installation does not migrate workspace databases. In the existing registered
 workspace, check `cerebro learning status --json` using the new runtime and then
 run `cerebro modules install learning` if an upgrade is required. Inventory

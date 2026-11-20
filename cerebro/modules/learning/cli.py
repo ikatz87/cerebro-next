@@ -8,7 +8,7 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
-from . import concepts
+from . import classification, concepts
 from .areas_cli import app as areas_app
 from .service import learning_status, require_learning
 from .skill import read_skill
@@ -74,6 +74,29 @@ def _concept_result(operation, action):
         typer.echo(json.dumps({"status": "cancelled", "operation": operation}))
     else:
         typer.echo(json.dumps({"status": "success", "operation": operation, "data": data}, ensure_ascii=False))
+
+
+@concepts_app.command("add-area", cls=JsonCommand)
+def add_area(concept_id: str, area_id: str):
+    """Add or reactivate a direct Knowledge Area membership."""
+    _concept_result("add-area", lambda root: classification.add_area(root, concept_id, area_id))
+
+
+@concepts_app.command("remove-area", cls=JsonCommand)
+def remove_area(concept_id: str, area_id: str):
+    """Soft-delete a direct Knowledge Area membership."""
+    _concept_result("remove-area", lambda root: classification.remove_area(root, concept_id, area_id))
+
+
+@concepts_app.command("areas", cls=JsonCommand)
+def concept_areas(
+    concept_id: str,
+    limit: Annotated[int, typer.Option(min=1, max=200)] = 50,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+):
+    """List a bounded page of a concept's active areas."""
+    _concept_result("areas", lambda root: classification.list_concept_areas(root, concept_id,
+                                                                           limit=limit, offset=offset))
 
 
 @concepts_app.command("create", cls=JsonCommand)

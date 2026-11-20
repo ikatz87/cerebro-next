@@ -26,7 +26,7 @@ def _uuid(value, *, parent=False):
     return value
 
 
-def _read(connection, area_id, *, parent=False):
+def read_area_record(connection, area_id, *, parent=False):
     row = connection.execute("SELECT * FROM knowledge_areas WHERE id=?", (_uuid(area_id, parent=parent),)).fetchone()
     if row is None:
         label, code = ("Parent area", "parent_not_found") if parent else ("Knowledge Area", "area_not_found")
@@ -69,7 +69,7 @@ def _depth(connection, area_id, *, forbidden_id=None):
 def _new_depth(connection, parent_id, *, area_id=None):
     if parent_id is None:
         return 0
-    parent = _read(connection, parent_id, parent=True)
+    parent = read_area_record(connection, parent_id, parent=True)
     if parent["id"] == area_id:
         raise ModuleError("An area cannot be placed beneath itself.", "area_cycle")
     if parent["deleted_at"] is not None:
@@ -145,7 +145,7 @@ def create_area(root, name, *, parent_id=None, description=""):
             " deleted_at, record_version) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1)",
             (area_id, parent_id, name, key, description, now, now),
         )
-        return _read(connection, area_id)
+        return read_area_record(connection, area_id)
 
 
 def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=0):
@@ -158,7 +158,7 @@ def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=
                  " WHERE parent_id IS ? AND deleted_at IS NULL ORDER BY name_key")
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         if parent_id is not None:
-            parent = _read(connection, parent_id, parent=True)
+            parent = read_area_record(connection, parent_id, parent=True)
             if _depth(connection, parent_id) == MAX_DEPTH and connection.execute(
                 "SELECT 1 FROM knowledge_areas WHERE parent_id=? LIMIT 1", (parent_id,),
             ).fetchone() is not None:
@@ -174,7 +174,7 @@ def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=
 
 def show_area(root, area_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
-        area = _read(connection, area_id)
+        area = read_area_record(connection, area_id)
         _depth(connection, area_id)
         if area["deleted_at"] is not None and _active_child(connection, area_id):
             raise _invalid_hierarchy()
@@ -188,7 +188,7 @@ def update_area(root, area_id, *, name=None, description=None):
     if replacement is None and description is None:
         raise ModuleError("Provide a name or description to update.", "invalid_arguments")
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
-        current = _read(connection, area_id)
+        current = read_area_record(connection, area_id)
         _depth(connection, area_id)
         if current["deleted_at"] is not None:
             raise ModuleError("Restore this area before updating it.", "area_deleted")
@@ -200,7 +200,7 @@ def update_area(root, area_id, *, name=None, description=None):
 
 def move_area(root, area_id, *, parent_id):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
-        current = _read(connection, area_id)
+        current = read_area_record(connection, area_id)
         old_depth = _depth(connection, area_id)
         if current["deleted_at"] is not None:
             raise ModuleError("Restore this area before moving it.", "area_deleted")
@@ -213,7 +213,7 @@ def move_area(root, area_id, *, parent_id):
 
 def delete_area(root, area_id, *, expected_version):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
-        current = _read(connection, area_id)
+        current = read_area_record(connection, area_id)
         _depth(connection, area_id)
         if current["record_version"] != expected_version:
             raise ModuleError("Area changed; inspect the current version and retry.", "area_changed")
@@ -223,13 +223,19 @@ def delete_area(root, area_id, *, expected_version):
             raise ModuleError("The area has active direct children.", "area_has_active_children")
         if current["deleted_at"] is not None:
             return current
+        if connection.execute(
+            "SELECT 1 FROM concept_areas AS membership JOIN concepts AS concept ON concept.id=membership.concept_id "
+            "WHERE membership.area_id=? AND membership.deleted_at IS NULL AND concept.deleted_at IS NULL LIMIT 1",
+            (area_id,),
+        ).fetchone() is not None:
+            raise ModuleError("The area has active direct concept memberships.", "area_has_active_concepts")
         return _save(connection, current, deleted_at=utc_now())
 
 
 def restore_area(root, area_id, *, parent_id=KEEP_PARENT, name=None):
     replacement = normalize_name(name, entity="area") if name is not None else None
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
-        current = _read(connection, area_id)
+        current = read_area_record(connection, area_id)
         old_depth = _depth(connection, area_id)
         if current["deleted_at"] is None:
             raise ModuleError("The area is already active.", "already_active")

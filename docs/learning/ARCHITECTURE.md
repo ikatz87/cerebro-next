@@ -115,8 +115,8 @@ The successful `status --json` contract is:
   "database_id": "7ec3f342-6136-417e-9ae4-cfe33f37d95b",
   "profile_id": "a7ddf795-1405-442d-8174-03e982745e6a",
   "database": "/path/to/workspace/.cerebro/learning/learning.sqlite3",
-  "schema_version": 4,
-  "supported_schema_version": 4,
+  "schema_version": 5,
+  "supported_schema_version": 5,
   "migrations_valid": true,
   "integrity": "ok"
 }

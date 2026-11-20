@@ -1,4 +1,4 @@
-# Cerebro Learning — Phase 2B.1
+# Cerebro Learning — Phase 2B.2
 
 Learning will organize long-term knowledge, skills, experience and progress.
 Manage concepts and Knowledge Areas in workspace-local SQLite. Only concepts
@@ -36,7 +36,7 @@ alias exposes the same commands.
 Successful `status --json` exits 0 and emits one object on stdout:
 
 ```json
-{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":4,"supported_schema_version":4,"migrations_valid":true,"integrity":"ok"}
+{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":5,"supported_schema_version":5,"migrations_valid":true,"integrity":"ok"}
 ```
 
 Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
@@ -65,7 +65,7 @@ Run `cerebro learning -d PATH areas --help`. The area commands are:
 | `show UUID` | Read an active or retained record by its full canonical lowercase UUID4. |
 | `update UUID [--name NAME] [--description TEXT]` | Change the name or description. Pass empty text to clear the description. |
 | `move UUID (--parent UUID \| --root)` | Move an active area and its subtree, keeping their UUIDs. |
-| `delete UUID [--yes]` | Move the area to Trash if it has no active direct children. |
+| `delete UUID [--yes]` | Move the area to Trash if it has no active direct children or concepts. |
 | `restore UUID [--name NAME] [--parent UUID \| --root]` | Restore the same UUID. The original parent and name are used by default. |
 
 Area commands emit `status`, `operation` and `data` on success. Records include
@@ -84,14 +84,40 @@ outside the area's own subtree. Errors include `invalid_area_id`,
 Use `--yes` or `-y` for an authorized headless delete. Without it the command
 prompts on stderr. Missing confirmation returns `confirmation_required` and
 a decline returns `status: "cancelled"`. `area_has_active_children` means the
-area and all children were kept. Trash retains data and parent references.
+area and all children were kept. `area_has_active_concepts` means the area
+still has effective direct memberships. Trash retains data and parent references.
 Restoring children is a separate operation.
 
-Schema v4 adds only area storage. Apply it with `cerebro modules install learning
--d PATH` in an existing registered workspace. Maximum depth is 512 from a
+Maximum depth is 512 from a
 root at depth zero. A deeper move or restore can inspect up to 50,000 subtree
-records, including retained descendants. Phase 2B.2 will define concept
-membership separately.
+records, including retained descendants.
+
+## Concept classification
+
+Run these non-interactive JSON commands with `cerebro learning -d PATH`:
+
+- `concepts add-area CONCEPT_UUID AREA_UUID` adds or reactivates a direct pair.
+- `concepts remove-area CONCEPT_UUID AREA_UUID` soft-deletes a pair, even if an endpoint is retained in Trash.
+- `concepts areas CONCEPT_UUID [--limit N] [--offset N]` lists direct areas by normalized name and UUID.
+- `areas concepts AREA_UUID [--limit N] [--offset N]` lists direct concepts by namespace, normalized name and UUID.
+
+The lists use the usual page fields, default to 50 items and allow 1–200 items.
+Add and list reject inactive endpoints with `concept_deleted` or `area_deleted`.
+Invalid IDs use `invalid_concept_id` or `invalid_area_id`, and unknown IDs use
+`concept_not_found` or `area_not_found`. Use full canonical lowercase UUID4s.
+Mutation data contains both IDs, `changed`, `created_at` and `deleted_at`.
+Adding an active pair or removing an inactive pair returns `changed: false`.
+Removing a never-added pair returns null timestamps and leaves no row.
+Re-adding preserves the pair's original creation time and clears its tombstone.
+
+An active membership requires both records and the pair to be active. Trash
+retains all pairs, and restore preserves explicit removals. Classification is
+many-to-many and stored in Learning, with one authoritative concept record and
+no Graph delivery. Subtree classification queries are not yet supported.
+
+Schema v5 adds the membership table to schema v4. Use
+`cerebro modules install learning -d PATH` to upgrade a registered workspace
+if commands report `learning_upgrade_required`.
 
 ## Concept quality
 
@@ -132,7 +158,7 @@ Editable guidance cannot override mandatory application safety rules.
 
 ## Not implemented
 
-Concept membership in Knowledge Areas, knowledge states, assessments, evidence, activities, sessions,
+Knowledge states, assessments, evidence, activities, sessions,
 goals, resources, relations, reviews and practical experiences are future work.
 Quizzes, lessons, scoring, tutor,
 embeddings, semantic search, vectors, web/cloud features and spaced repetition

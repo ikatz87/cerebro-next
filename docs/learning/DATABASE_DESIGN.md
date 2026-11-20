@@ -93,7 +93,8 @@ transaction. Parent existence, active ancestry, cycles, sibling conflicts and
 validation budgets are checked before saving. Area writes have no Graph outbox
 or synchronization side effects.
 
-Soft delete requires zero active direct children. The retained row keeps its UUID
+Soft delete requires zero active direct children and zero effective direct concept
+memberships. The retained row keeps its UUID
 and parent reference, and descendants remain untouched. Restore keeps the same
 record and may set a new name or active parent, or place the area at the root.
 Existing data is never silently repaired. Operations report inconsistencies
@@ -104,8 +105,50 @@ offsets still scan preceding siblings.
 Roots have depth 0 and the maximum depth is 512. Ancestor traversal is bounded.
 A move or restore to a greater depth also validates the subtree, including
 retained descendants, within a budget of 50,000 records including its root. A
-depth or traversal limit rejects the operation atomically. Phase 2B.2 will
-specify concept membership separately.
+depth or traversal limit rejects the operation atomically.
+
+## IMPLEMENTED — Concept classification
+
+Migration 5, `learning_concept_areas`, adds `concept_areas` to the same Learning
+database. The primary key is `(concept_id, area_id)` and the two non-null UUID
+foreign keys reference `concepts.id` and `knowledge_areas.id` with delete
+restriction. Partial indexes cover active memberships in both directions. A
+trigger prevents physical deletion. Migration preserves all existing rows and
+starts with an empty membership table. Run `cerebro modules install learning -d PATH`
+in the registered workspace to apply v4 → v5 in a single migration transaction.
+Classification commands on v4 return `learning_upgrade_required` without writing.
+
+Each concept may belong to zero or more areas. Every pair keeps its original UTC
+`created_at`. Removal stores a UTC `deleted_at`. Re-adding clears that tombstone
+on the same row. A membership is effective only while the concept, area and pair
+are all active. Restoring either endpoint makes an otherwise active pair visible
+again. An explicitly removed pair stays removed until added again. Area deletion
+checks active direct memberships in the same write transaction and returns
+`area_has_active_concepts` if any exist. There is no cascading deletion.
+Classification writes do not touch concepts, area records or Graph delivery.
+
+Run these commands with `cerebro learning -d PATH`:
+
+| Command | Behavior |
+| --- | --- |
+| `concepts add-area CONCEPT_UUID AREA_UUID` | Add or reactivate a pair of active endpoints. |
+| `concepts remove-area CONCEPT_UUID AREA_UUID` | Tombstone a stored pair, including when an endpoint is in Trash. |
+| `concepts areas CONCEPT_UUID [--limit N] [--offset N]` | List effective direct areas by normalized name and UUID. |
+| `areas concepts AREA_UUID [--limit N] [--offset N]` | List effective direct concepts by namespace, normalized name and UUID. |
+
+All commands emit JSON and run without prompts. Mutations report `concept_id`,
+`area_id`, `changed`, `created_at` and `deleted_at` in `data`. Repeating an
+active add or inactive remove returns `changed: false` and retains timestamps.
+Removing a pair that never existed returns `changed: false` with null
+timestamps and leaves no row. Lists return `items`, `limit`, `offset` and
+`next_offset`. The default limit is 50 and the allowed range is 1–200.
+Malformed UUIDs return `invalid_concept_id` or `invalid_area_id`. Missing records
+return `concept_not_found` or `area_not_found`. Add and list operations reject
+an inactive endpoint with `concept_deleted` or `area_deleted`.
+
+Subtree classification queries are not yet supported. Membership is explicit,
+with no inheritance or automatic classification. The retained pair is the
+current stored state and does not provide an event-by-event history.
 
 ## IMPLEMENTED — Migration and integrity contract
 
@@ -202,8 +245,8 @@ No Learning import/export operation exists in Phase 1.
 
 | Entity | Meaning | Principal relations |
 | --- | --- | --- |
-| Knowledge Area | An existing area of knowledge, optionally within a parent area | Future many-to-many membership with concepts |
-| Concept | Something that can be learned; independent of a learner's score | Future area memberships, resources, relations and experiences |
+| Knowledge Area | An existing area of knowledge, optionally within a parent area | Direct many-to-many membership with concepts |
+| Concept | Something that can be learned; independent of a learner's score | Area memberships and future resources, relations and experiences |
 | Knowledge state | Current selected/derived estimate for a concept | One current state per concept and assessment scale/context; provenance to assessment |
 | Assessment | A dated estimate and how it was established | Concept, assessment method/scale, evidence links; append-only revisions |
 | Evidence | A durable record supporting a claim of knowledge | Many assessments through explicit joins; optional source activity/resource |
@@ -227,10 +270,8 @@ The following columns propose future schema extensions. Use
 `id TEXT PRIMARY KEY NOT NULL` for durable UUID identities and explicit UTC
 `created_at`/`updated_at` where records are mutable.
 
-### Area membership and reusable content
+### Reusable content
 
-- Phase 2B.2 will define a many-to-many join between `concepts` and
-  `knowledge_areas`, including active and retained membership behavior.
 - `resources(id, resource_type_id FK resource_types, title, locator, description,
   content_revision, created_at, updated_at)` and
   `concept_resources(concept_id FK concepts, resource_id FK resources,
