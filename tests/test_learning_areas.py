@@ -336,17 +336,17 @@ def test_v3_migration_preserves_quality_records_and_identity(tmp_path, monkeypat
 
     before = snapshot(root)
     data = error(invoke(root, "list"), "learning_upgrade_required")
-    assert (data["schema_version"], data["supported_schema_version"]) == (3, 6)
+    assert (data["schema_version"], data["supported_schema_version"]) == (3, 7)
     assert snapshot(root) == before
     with sqlite3.connect(root / ".cerebro/learning" / storage.FILENAME) as db:
         identity = db.execute("SELECT * FROM learning_metadata").fetchone()
         old_ledger = db.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall()
-    assert install(root)["schema_upgrade"] == {"from": 3, "to": 6, "applied": True}
-    assert install(root)["schema_upgrade"] == {"from": 6, "to": 6, "applied": False}
+    assert install(root)["schema_upgrade"] == {"from": 3, "to": 7, "applied": True}
+    assert install(root)["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
     assert concepts.create_concept(root, "Existing", source_kind="imported", request_id=request_id) == previous
     with sqlite3.connect(root / ".cerebro/learning" / storage.FILENAME) as db:
         assert db.execute("SELECT * FROM learning_metadata").fetchone() == identity
         assert db.execute("SELECT * FROM schema_migrations WHERE version < 4 ORDER BY version").fetchall() == old_ledger
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert success(invoke(root, "list"), "list")["items"] == []

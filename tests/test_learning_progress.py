@@ -50,8 +50,8 @@ def test_upgrade_from_shipped_v5(tmp_path, monkeypatch):
     before = snapshot(root)
     error(run(root, "progress", "show", concept_id), "learning_upgrade_required")
     assert snapshot(root) == before
-    assert install(root)["schema_upgrade"] == {"from": 5, "to": 6, "applied": True}
-    assert install(root)["schema_upgrade"] == {"from": 6, "to": 6, "applied": False}
+    assert install(root)["schema_upgrade"] == {"from": 5, "to": 7, "applied": True}
+    assert install(root)["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
     with storage.transaction(root) as (db, _):
         assert old_dump <= set(db.iterdump())
         migrations.check_integrity(db)

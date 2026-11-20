@@ -66,17 +66,25 @@ One workspace represents one learning profile. Progress is declared and
 independent of content verification, Graph and future learning evidence.
 See the [database and CLI contract](DATABASE_DESIGN.md#implemented--declared-progress-and-history).
 
-## Later Phase 3 work — History and evidence
+## Phase 4 — Learning Sessions
 
-**PLANNED:** learning activities and sessions, reusable resources, practical
-experience, assessments, evidence and retained provenance. Separate completed
-activities, knowledge judgments and supporting proof. Add an explicit current
-knowledge-state projection without overwriting assessment history.
+**IMPLEMENTED:** schema v7 records completed activities and their direct concept
+memberships. Sessions and memberships support independent soft deletion and
+restore or reactivation. The CLI provides bounded lists and optional concept
+filtering. Session records leave concept progress and Graph data untouched.
+See the [database and CLI contract](DATABASE_DESIGN.md#implemented--learning-sessions).
+
+## Deferred — History and evidence
+
+**PLANNED:** reusable resources, practical experience, assessments, evidence and
+retained provenance. Keep completed activities, knowledge judgments and supporting
+proof separate. Add an explicit current knowledge-state projection without
+overwriting assessment history.
 
 Already anticipated: typed evidence/method registries, explicit association tables,
 immutable observations with supersession and date-ordered history indexes.
 
-## Phase 4 — Search and scaling
+## Deferred — Search and scaling
 
 **PLANNED:** measured relational filtering, pagination, lexical/full-text search,
 appropriate indexes and representative scale tests. Add optional semantic indexing

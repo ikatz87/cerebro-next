@@ -62,12 +62,12 @@ def test_upgrade_from_v4_preserves_existing_tables_and_identities(tmp_path, monk
         prior_records = list(db.iterdump())
     before = snapshot(root)
     upgrade_required = error(run(root, "concepts", "areas", concept["id"]), "learning_upgrade_required")
-    assert (upgrade_required["schema_version"], upgrade_required["supported_schema_version"]) == (4, 6)
+    assert (upgrade_required["schema_version"], upgrade_required["supported_schema_version"]) == (4, 7)
     assert snapshot(root) == before
-    assert install(root)["schema_upgrade"] == {"from": 4, "to": 6, "applied": True}
-    assert install(root)["schema_upgrade"] == {"from": 6, "to": 6, "applied": False}
+    assert install(root)["schema_upgrade"] == {"from": 4, "to": 7, "applied": True}
+    assert install(root)["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
     with sqlite3.connect(database) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         assert set(prior_records) <= set(db.iterdump())
         assert db.execute("SELECT * FROM concept_areas").fetchall() == []
         migrations.check_integrity(db)

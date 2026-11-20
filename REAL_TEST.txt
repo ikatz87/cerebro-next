@@ -1,112 +1,134 @@
 Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
-Learning Phase 3A Declared Progress and History. Independent VM acceptance pending.
-Candidate: dist/cerebro-0.4.5-learning-3a-bundle-20261120-01
+Learning Phase 4 — Learning Sessions. Expected Learning schema: 7.
+Candidate: dist/cerebro-0.4.5-learning-phase4-bundle-20261120-01
 Application: cerebro_engine-0.4.5-py3-none-any.whl
-SHA-256: ff21af1b65f47a358bbb8cab0b01aee245acef2d46b8a119380b0e5b7863dc19
-Branch: feat/learning-declared-progress
-Baseline: 96b283f413f2e69462d890466bc6da175d24731f
-Prior v5 bundle: cerebro-0.4.5-learning-2b2-bundle-20261120-01
+SHA-256: 3c4882326dcc6ef8abb61a4167ea338ffd19469614b5a8129b673962fefcc011
+Branch: feat/learning-sessions
+Accepted v6 baseline: 53bde5a07b7b1983ee480aa6c7a013460901b851
+Prior bundle: cerebro-0.4.5-learning-3a-bundle-20261120-01
+Prior wheel SHA-256: ff21af1b65f47a358bbb8cab0b01aee245acef2d46b8a119380b0e5b7863dc19
 
 Local verification
 
-- Final focused suite: 341 passed across Learning, Graph, Protocol v1 and VM
-  transfer tests. Ruff, shell syntax and Git whitespace checks passed.
-- The full run reported 1,195 passed and 12 failed. Eleven failures reproduced
-  on baseline 96b283f in Contacts, historical Engine lifecycle and installer
-  tests. The remaining failure was a Path/string mismatch in the new test's
-  snapshot filter. The test was corrected and passed as part of the final
-  focused suite. The full suite was not rerun after that test-only correction.
-- The installed 2B.2 wheel created an actual schema v5 database. The candidate
-  upgraded it once and preserved all prior rows, profile and database identity,
-  retained concepts, content verification, area memberships and Graph identity.
-  The pre-upgrade read left the database unchanged. SQLite integrity and foreign
-  keys, progress declaration and reset, fresh v6 installation, workspace
-  isolation and the bundled Graph Protocol example passed.
-- The offline bundle contains 10 hash-verified wheels. All 56 packaged
-  application files and four bundled scripts match the source.
-- Synthetic in-memory SQLite measurement with 50,000 concepts and 200,000 events:
-  mean of 1,000 current lookups was 4.2 microseconds. Mean of 1,000 cursor queries
-  fetching 51 rows was 43.3 microseconds. SQLite used the concept/sequence index.
-  Measurements exclude CLI startup, workspace locking and disk I/O.
-- The shell installer stopped at the sandbox ownership check for /home before
-  writing either installation destination. Both wheels were installed offline
-  in separate disposable virtual environments. VM shell installation and
-  independent Hermes black-box acceptance are pending.
+- Focused Learning, Graph, Protocol v1 and VM transfer suite: 361 passed.
+  Ruff, installer/transfer shell syntax and Git whitespace checks passed.
+- Final full regression: 1,216 passed and 11 failed. Accepted Phase 3A
+  baseline: 1,196 passed and the same 11 failed test IDs. The failures cover
+  one Contacts migration, one historical Engine fixture missing tester context
+  and nine packaging/installer tests stopped by sandbox ownership checks.
+  No new failures were found.
+- Two separate offline venvs outside the checkout ran the accepted Phase 3A
+  and candidate wheels. The old wheel created and populated a real v6 workspace.
+  The new wheel refused to read it before upgrade without writing the database.
+  Explicit installation upgraded 6 to 7 once and preserved all previous SQL
+  objects and rows, retained concepts, progress, verification, classification,
+  Graph node/relationship data and the workspace and database IDs.
+- The installed candidate passed session and membership lifecycle, fresh v7,
+  explicit registration authorization, workspace isolation, concept hiding and
+  restore, SQLite integrity and foreign keys, pip check and the Protocol v1
+  example. Session operations preserved the Graph database checksum.
+- In-memory SQLite check with 50,000 concepts, 100,000 sessions and 300,000
+  memberships confirmed index use for UUID lookup, newest-first listing and
+  both membership directions. Concept-filtered listing sorts matching rows.
+- Verified 10 pinned wheel hashes, 58 packaged application files and four
+  bundled scripts against source. The shell installer stopped at the sandbox
+  ownership checks for /home and /tmp before writing either installation
+  destination. VM shell installation and independent Hermes acceptance are pending.
 
-Hermes black-box VM acceptance
+Environment preparation — VM operator, before independent QA
 
-1. On the development machine run bash copy_to_vm.sh --print and confirm
-   the candidate above. Transfer it with ./copy_to_vm.sh. On the VM verify
-   the application wheel SHA-256 and start with TESTER_README.md. Install
-   the archived 2B.2 bundle and the candidate using their install.sh and
-   distinct private --prefix and --bin-dir paths. Set OLD and NEW to the
-   absolute installed launchers. Use private disposable WORK and FRESH
-   directories. Use full UUIDs from JSON for all placeholders.
+On the development machine, confirm that bash copy_to_vm.sh --print selects the
+candidate above, then run ./copy_to_vm.sh. The transfer requires a fresh VM
+bundle_for_testing directory. Preserve any previous delivery in a separate
+directory before using the transfer script.
 
-2. Prepare a real schema v5 workspace with OLD. Capture the database and
-   profile IDs, the concept and membership data and the Graph node UID.
+Run the following on the VM as ilija with Python 3.12+ and venv support.
+Use a fresh Phase 4 base directory. The Engine version is also 0.4.5 in Phase 3A,
+so use the new prefix and absolute launcher. The wheel hash and v7 preflight
+identify this candidate.
 
-     "$OLD" modules install learning -d "$WORK" --yes
-     "$OLD" learning -d "$WORK" status --json
-     "$OLD" learning -d "$WORK" concepts create MQTT --source-kind imported
-     "$OLD" learning -d "$WORK" concepts verify CONCEPT_UUID --expected-revision 1 --verifier Hermes
-     "$OLD" learning -d "$WORK" areas create Protocols
-     "$OLD" learning -d "$WORK" concepts add-area CONCEPT_UUID AREA_UUID
-     "$OLD" graph -d "$WORK" nodes resolve learning:concept:CONCEPT_UUID
+    set -eu
+    umask 077
+    BUNDLE=/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
+    BASE=/home/ilija/profiles/ilija/cerebro_tester/learning-phase4-20261120-01
+    CLI=/home/ilija/profiles/ilija/cerebro_tester/learning-phase4-20261120-01/bin/cerebro
+    WORK="$BASE/workspace"
+    OTHER="$BASE/other-workspace"
+    (
+      cd "$BUNDLE"
+      printf '%s  %s\n' 3c4882326dcc6ef8abb61a4167ea338ffd19469614b5a8129b673962fefcc011 \
+        wheels/cerebro_engine-0.4.5-py3-none-any.whl | sha256sum -c -
+    )
+    mkdir -m 700 "$BASE"
+    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
+    "$CLI" --version
+    mkdir -m 700 "$WORK" "$OTHER"
+    env -u HERMES_SKILLS_DIR "$CLI" modules install learning -d "$WORK" --yes </dev/null
+    env -u HERMES_SKILLS_DIR "$CLI" modules install learning -d "$OTHER" --yes </dev/null
+    "$CLI" learning -d "$WORK" status --json | python3 -c 'import json, sys; p=json.load(sys.stdin); assert (p["status"], p["schema_version"], p["supported_schema_version"], p["integrity"]) == ("success", 7, 7, "ok"), p; print(json.dumps(p))'
+    "$CLI" learning -d "$OTHER" status --json
+    "$CLI" learning -d "$WORK" sessions list
 
-   Run NEW's progress show against WORK before upgrade. Expect
-   learning_upgrade_required with schema_version 5 and supported_schema_version
-   6. Verify that the Learning database checksum stays unchanged.
+Both initial installs should report schema_upgrade from 0 to 7. Both preflights
+should report schema_version 7, supported_schema_version 7 and integrity "ok".
+The session list should have zero items. Send Hermes the absolute paths and the
+preflight outputs. An old launcher or schema is an environment blocker.
 
-     "$NEW" modules install learning -d "$WORK"
-     "$NEW" modules install learning -d "$WORK"
-     "$NEW" learning -d "$WORK" status --json
-     "$NEW" learning -d "$WORK" concepts show CONCEPT_UUID
-     "$NEW" learning -d "$WORK" concepts areas CONCEPT_UUID
+Independent Hermes black-box acceptance — pre-provisioned Engine and workspaces
 
-   Expect schema_upgrade {"from":5,"to":6,"applied":true}, then
-   {"from":6,"to":6,"applied":false}. Compare the captured identity, verification
-   and area membership. If inspecting SQLite, verify integrity_check returns ok
-   and foreign_key_check returns zero rows.
+Read TESTER_README.md and recheck the wrapper version, bundled wheel hash and
+status for WORK and OTHER. Use the exact absolute CLI above. Hermes tests only
+the disposable workspaces through CLI commands and read-only inspection. Engine
+installation and upgrades belong to the VM operator. A failed preflight should
+be reported to the operator before testing.
 
-3. Run progress commands with stdin closed. Capture a Graph database checksum
-   after migration and before these commands. Capture concept show and
-   concepts areas JSON for comparison.
+1. In WORK create two concepts with concepts create MQTT and concepts create QoS.
+   Use the returned UUIDs as C1 and C2. Declare progress with
+   progress set C1 learning, verify with
+   concepts verify C1 --expected-revision 1 --verifier Tester, create an area
+   with areas create Protocols and link it using concepts add-area C1 AREA_UUID.
+   Capture JSON from progress show, progress history, concepts show,
+   concepts verification-history and concepts areas for C1. Resolve
+   learning:concept:C1 with graph nodes resolve and record node_uid. Capture
+   sha256sum "$WORK/.cerebro/graph.sqlite3" before the session-only operations.
 
-     "$NEW" learning -d "$WORK" progress show CONCEPT_UUID
-     "$NEW" learning -d "$WORK" progress history CONCEPT_UUID
-     "$NEW" learning -d "$WORK" progress set CONCEPT_UUID proficient --actor-kind ai --actor-ref Hermes --reason "Requested declaration"
-     "$NEW" learning -d "$WORK" progress set CONCEPT_UUID proficient
-     "$NEW" learning -d "$WORK" progress set CONCEPT_UUID learning --actor-kind user
-     "$NEW" learning -d "$WORK" progress set CONCEPT_UUID not_started
-     "$NEW" learning -d "$WORK" progress history CONCEPT_UUID --limit 2
-     "$NEW" learning -d "$WORK" progress history CONCEPT_UUID --limit 2 --before-sequence 2
-     "$NEW" learning -d "$WORK" progress show CONCEPT_UUID
+2. Close stdin for session commands. Use the returned UUID as S and create a
+   second session S2 without optional fields, with an earlier activity date.
 
-   Expect initial not_started with null timestamp and event ID and empty history.
-   The repeat is changed false with the original timestamp and UUID. Expect
-   three UUID events with sequences 3, 2, 1, stable across reads. Check actor
-   fields and reason on the first declaration, the null actor kind on reset
-   and authenticated false in events. Check that show matches the reset event's
-   UUID and timestamp. The Graph checksum, concept JSON including content
-   verification and revision, and classification JSON must stay unchanged.
+     "$CLI" learning -d "$WORK" sessions create "Practice MQTT" --at 2026-11-20T10:30:00+01:00 --duration-minutes 90 --notes "QoS exercises" --actor-kind user --actor-ref notebook:1 </dev/null
+     "$CLI" learning -d "$WORK" sessions create "Read MQTT notes" --at 2026-11-19T12:00Z </dev/null
+     "$CLI" learning -d "$WORK" sessions show S
+     "$CLI" learning -d "$WORK" sessions list --limit 1
+     "$CLI" learning -d "$WORK" sessions list --limit 1 --offset 1
+     "$CLI" learning -d "$WORK" sessions update S --title "Practice MQTT and QoS"
+     "$CLI" learning -d "$WORK" sessions update S --duration-minutes '' --description '' --notes ''
+     "$CLI" learning -d "$WORK" sessions show S
+     "$CLI" learning -d "$WORK" sessions update S --notes "Retained notes"
 
-4. Rename the concept and remove/re-add its area membership. Trash with
-   concepts delete CONCEPT_UUID --yes. Confirm progress show and history work
-   in Trash, and set fails with concept_deleted. Restore and check the exact
-   prior state and history, then resolve the same Graph node UID. Check
-   progress set with an unsupported status returns invalid_progress_status,
-   a UUID prefix returns invalid_concept_id, and history --limit 201 returns
-   invalid_pagination. Errors exit 1 and emit JSON on stderr.
+   Expect UTC activity time 2026-11-20T09:30:00.000000+00:00 and duration 90 for
+   S at creation. S2 has null duration. Both can exist without memberships.
+   Expect newest-first pages, stable UUIDs, and null values after clearing.
 
-5. Install NEW in FRESH with --yes and verify fresh schema v6. Attempts to
-   read or change WORK's concept in FRESH return concept_not_found. In WORK
-   start two concurrent set invocations from not_started to planned. Both
-   should succeed and exactly one should report changed true. Read history and
-   confirm the new event points back to not_started with the next sequence.
-   Run the bundled protocol example as described in TESTER_README.md.
+3. Add C1 to both sessions and C2 to S. Repeat the C1 add to S and expect
+   changed false. Page concepts S with limit 1 and use next_offset. Filter
+   list --concept C1. Remove C2 twice and expect true then false. Re-add C2
+   and confirm original created_at. Remove C2 again. Try to delete S without
+   --yes with stdin closed and expect confirmation_required with exit 1.
+   Delete with --yes, confirm S is absent from list but show retains the row,
+   then restore. Show must return the same UUID and C1 membership while C2
+   stays removed. Compare all captured Learning reads and Graph checksum to
+   the originals. The declared status should still be learning.
 
-6. Report candidate hash, commands and exit codes, observed JSON and checksums,
-   and separate PASS, FAIL, BLOCKED and untested cases. Declared progress is
-   learner state. Content verification is revision review. Evidence,
-   assessments and sessions are outside this acceptance scope.
+4. Delete C1 with concepts delete C1 --yes. Check that the sessions stay
+   active, retained notes are unchanged and the C1 memberships disappear
+   from session results. Restore C1, check both prior memberships reappear
+   while C2 is still unlinked, and confirm the original Graph node UID.
+   Try session show S in OTHER and expect session_not_found. Invalid
+   date, missing timezone, blank title and duration 0 must return stable JSON
+   errors. Verify both workspaces still report schema 7 and integrity ok.
+
+5. Run the bundled example as described in TESTER_README.md using
+   "$BASE/engine/bin/python". Report exact candidate hash, commands and exit
+   codes, observed JSON and checksums. Separate PASS, FAIL, BLOCKED and untested
+   cases. A session records a completed activity and provides no mastery
+   verification. Evidence, assessment and active timers are outside Phase 4.

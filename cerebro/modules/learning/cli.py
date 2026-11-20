@@ -11,11 +11,12 @@ from cerebro.core.profiles import ProfileError
 from . import classification, concepts, progress
 from .areas_cli import app as areas_app
 from .service import learning_status, require_learning
+from .sessions_cli import app as sessions_app
 from .skill import read_skill
 
 
 app = typer.Typer(cls=JsonGroup, no_args_is_help=True,
-                  help="Manage concepts, Knowledge Areas and declared progress in this workspace.")
+                  help="Manage concepts, Knowledge Areas, declared progress and completed learning sessions.")
 
 
 @app.callback()
@@ -53,6 +54,7 @@ def skill():
 concepts_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage workspace-local Learning concepts.")
 app.add_typer(concepts_app, name="concepts")
 app.add_typer(areas_app, name="areas")
+app.add_typer(sessions_app, name="sessions")
 progress_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage declared concept progress.")
 app.add_typer(progress_app, name="progress")
 

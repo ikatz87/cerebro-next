@@ -1,5 +1,19 @@
 # Learning progress
 
+## Phase 4 — Learning Sessions
+
+**IMPLEMENTED.** Schema v7 adds completed activities with optional duration,
+notes, description and declared actor provenance. The `learning sessions` CLI
+creates, edits, lists, shows, soft-deletes and restores activities, and manages
+their direct concept memberships. Sessions can exist without concepts.
+
+Recording activity leaves declared progress, content revisions, verification,
+classification and Graph data untouched. Sessions record what was done. Mastery
+requires separate evidence and assessment.
+
+See the [session data model and CLI](DATABASE_DESIGN.md#implemented--learning-sessions)
+and [VM acceptance plan](../../REAL_TEST.txt).
+
 ## Phase 3A — Declared Progress and History
 
 **IMPLEMENTED.** Schema v6 adds a current projection and append-only history.

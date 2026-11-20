@@ -202,6 +202,75 @@ revisions, verification, area membership, the Graph outbox or Graph state.
 There are no scores, inference, cross-workspace history or multiple learners
 within one workspace.
 
+## IMPLEMENTED — Learning Sessions
+
+Schema v7 appends `learning_sessions`. On a registered schema v6 workspace,
+`cerebro modules install learning -d PATH` applies the additive migration in
+one transaction. It creates two empty tables, their indexes and retention
+triggers, and preserves the existing data and migration ledger entries. A
+v6 read with the new CLI returns `learning_upgrade_required` without writes.
+
+| Table | Contract |
+| --- | --- |
+| `learning_sessions` | Stable UUID4 `id`, required `title` and `activity_at`, nullable `duration_minutes`, `description`, `notes`, `actor_kind` and `actor_ref`, UTC `created_at` and `updated_at`, and nullable UTC `deleted_at`. |
+| `session_concepts` | One row per `(session_id, concept_id)` composite primary key, with restrictive local foreign keys, UTC `created_at` and nullable UTC `deleted_at`. |
+
+`activity_at` describes when the completed activity occurred, independently of
+when it was recorded. Pass an extended ISO timestamp with `T` and `Z` or a
+numeric offset such as `+01:00`. Seconds and up to six fractional digits are
+accepted. Storage normalizes to UTC with six fractional digits so text order
+matches chronological order. Duration is manually supplied as a positive whole
+number of minutes within SQLite's signed integer range. Unknown duration is null.
+Title is bounded to 200 characters. Description and notes allow up to 4,000
+characters each. Actor kind, if declared, is `user`, `ai` or `imported`.
+Actor reference is optional opaque text of up to 1,024 characters. Actor metadata
+is unauthenticated. Keep credentials out of notes and references.
+
+```bash
+cerebro learning -d PATH sessions create "Practice MQTT" --at 2026-11-20T10:30:00+01:00 --duration-minutes 90
+cerebro learning -d PATH sessions list --limit 20 --offset 0
+cerebro learning -d PATH sessions list --concept CONCEPT_UUID
+cerebro learning -d PATH sessions show SESSION_UUID
+cerebro learning -d PATH sessions update SESSION_UUID --title "MQTT practice" --notes "QoS exercises"
+cerebro learning -d PATH sessions update SESSION_UUID --duration-minutes '' --description '' --notes ''
+cerebro learning -d PATH sessions add-concept SESSION_UUID CONCEPT_UUID
+cerebro learning -d PATH sessions remove-concept SESSION_UUID CONCEPT_UUID
+cerebro learning -d PATH sessions concepts SESSION_UUID --limit 20 --offset 0
+cerebro learning -d PATH sessions delete SESSION_UUID --yes
+cerebro learning -d PATH sessions restore SESSION_UUID
+```
+
+Create accepts optional `--description`, `--notes`, `--actor-kind` and
+`--actor-ref`. Update accepts `--title`, `--at`, `--duration-minutes`,
+`--description` and `--notes`. Pass empty text to clear duration, description or
+notes. Omitted update options retain their values. Lists default to 50 and cap
+at 200. Follow `data.next_offset` when it is present. Active session summaries
+sort by activity time descending and UUID ascending on ties. Concept pages sort
+by UUID. `show` includes full details, up to 50 current concept IDs and
+`next_concept_offset` for continuation. Offset pagination reflects the current
+data on each call. Inserts, edits and removals between page reads can shift results.
+
+Session deletion requires `--yes` in non-interactive use. It keeps the row,
+notes and all memberships. Restore clears the session tombstone and preserves its
+UUID. `show` and `concepts` can inspect a retained session. Updating a session
+or adding a membership requires an active session. Adding also requires an active
+concept. Removal can explicitly unlink retained endpoints and keeps the original
+membership row. Re-adding clears that row's tombstone and preserves its creation
+time. Repeated add, remove, delete and restore report `changed: false` when the
+requested state already holds. Membership rows preserve first link time and
+current removal state. There is no event log of link cycles or session edits.
+
+Soft-deleting a concept hides it from membership results. Restoring it exposes
+previously active links again. Explicitly removed links stay removed across
+session or concept restore. Session listing uses a partial newest-first index.
+The membership key and indexes support lookup by either endpoint.
+
+A session records a completed activity. It provides no verified mastery signal.
+All session operations leave declared progress, progress history, concept content
+and revision, verification, Knowledge Area classification and Graph data
+unchanged. Sessions and memberships live only in Learning. Active timers,
+automatic duration, evidence and assessment are outside Phase 4.
+
 ## IMPLEMENTED — Migration and integrity contract
 
 Migrations are immutable ordered definitions with a consecutive positive number,
@@ -303,7 +372,7 @@ No Learning import/export operation exists in Phase 1.
 | Assessment | A dated estimate and how it was established | Concept, assessment method/scale, evidence links; append-only revisions |
 | Evidence | A durable record supporting a claim of knowledge | Many assessments through explicit joins; optional source activity/resource |
 | Activity | What the user did at a particular time | Many concepts; optional session; may produce evidence |
-| Learning session | An organized bounded period of learning | Contains activities; can target multiple concepts |
+| Learning session | An implemented record of a completed learning activity | Direct memberships to multiple concepts |
 | Goal | Desired outcome or level by an optional date | Explicit concept/domain target joins and measurable target levels |
 | Resource | A source of knowledge, such as a book, URL or local reference | Many concepts through `concept_resources`; reusable across activities |
 | Concept relation | A typed connection between distinct concepts | Source concept, target concept and relation type |
@@ -363,10 +432,8 @@ plugin framework. Adding a kind should not rewrite all existing entity tables.
 Do not overwrite old evidence to make a later judgment look historically correct.
 Corrections/supersession and explicit invalidation preserve provenance.
 
-### Activities, sessions, reviews, goals and practical work
+### Activities, reviews, goals and practical work
 
-- `learning_sessions(id, title, started_at, ended_at NULL, notes)` groups work.
-  Validate `ended_at >= started_at` when both are present.
 - `activities(id, activity_type_id FK activity_types, session_id FK
   learning_sessions NULL, started_at, ended_at NULL, summary)` records actions.
 - `activity_concepts(activity_id FK activities, concept_id FK concepts,

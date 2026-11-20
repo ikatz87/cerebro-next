@@ -1,8 +1,8 @@
-# Cerebro Learning — Phase 3A
+# Cerebro Learning — Phase 4
 
 Learning will organize long-term knowledge, skills, experience and progress.
-Manage concepts and Knowledge Areas in workspace-local SQLite. Only concepts
-participate in Cerebro Graph.
+Manage concepts, Knowledge Areas, declared progress and completed sessions in
+workspace-local SQLite. Only concepts participate in Cerebro Graph.
 It works offline without an AI model or server.
 
 ## Public commands
@@ -36,7 +36,7 @@ alias exposes the same commands.
 Successful `status --json` exits 0 and emits one object on stdout:
 
 ```json
-{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":6,"supported_schema_version":6,"migrations_valid":true,"integrity":"ok"}
+{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":7,"supported_schema_version":7,"migrations_valid":true,"integrity":"ok"}
 ```
 
 Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
@@ -158,7 +158,7 @@ Editable guidance cannot override mandatory application safety rules.
 
 ## Not implemented
 
-Knowledge states, assessments, evidence, activities, sessions,
+Knowledge assessments, evidence, active sessions and timers,
 goals, resources, relations, reviews and practical experiences are future work.
 Quizzes, lessons, scoring, tutor,
 embeddings, semantic search, vectors, web/cloud features and spaced repetition
@@ -194,5 +194,38 @@ review of a concept revision. Learning evidence and assessments are outside
 Phase 3A. Never infer progress or mastery from conversations, activities or
 content verification. Soft delete retains the state and history and rejects
 progress writes until restore. Rename, classification and progress changes
-leave their respective records independent. Schema v5 requires an explicit
-`cerebro modules install learning -d PATH` upgrade to v6.
+leave their respective records independent.
+
+## Learning Sessions
+
+Use `cerebro learning -d PATH sessions` with full UUIDs and the following
+subcommands. In a registered v6 workspace, explicitly run
+`cerebro modules install learning -d PATH` to migrate to v7.
+
+- `create TITLE --at ISO_TIMESTAMP` records a completed activity. Optional
+  flags are `--duration-minutes`, `--description`, `--notes`, `--actor-kind`
+  and `--actor-ref`. Zero concept links are valid.
+- `list [--concept CONCEPT_UUID] [--limit N] [--offset N]` lists active
+  sessions newest activity first, with UUID as the tiebreaker.
+- `show SESSION_UUID` reads details, including in Trash, and at most 50 active
+  concept IDs. Continue using `concepts` with `next_concept_offset`.
+- `update SESSION_UUID` accepts `--title`, `--at`, `--duration-minutes`,
+  `--description` and `--notes`. Pass empty text to clear duration, description
+  or notes. Omitted options keep existing values.
+- `add-concept SESSION_UUID CONCEPT_UUID` links two active records.
+  `remove-concept SESSION_UUID CONCEPT_UUID` soft-deletes the link. Re-adding
+  reactivates the same membership. Repeated add or remove is a no-op.
+- `concepts SESSION_UUID [--limit N] [--offset N]` lists linked active concepts
+  sorted by UUID. Both list commands default to 50, cap at 200 and return
+  `next_offset` when another page is available.
+- `delete SESSION_UUID --yes` moves the session to Trash. Non-interactive use
+  requires `--yes`. `restore SESSION_UUID` preserves its UUID, data and link
+  states. A concept in Trash is hidden from membership results. Restoring it
+  reveals its existing links except those explicitly removed.
+
+Use an ISO date/time with `T` and an explicit offset or `Z`. The CLI stores
+the instant in UTC. Duration is a positive integer in minutes when known.
+Actor kinds `user`, `ai` and `imported` and the optional opaque reference
+are unauthenticated. Leave actor fields unset if unknown. Record activities
+without making claims of verified mastery. Session operations leave declared
+progress, concept verification, classification and Graph data unchanged.

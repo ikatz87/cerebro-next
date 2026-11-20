@@ -195,6 +195,44 @@ PROGRESS_SCHEMA = {
 }
 
 
+SESSION_SCHEMA = {
+    "learning_sessions": (
+        "CREATE TABLE learning_sessions (id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36), "
+        "title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 200), activity_at TEXT NOT NULL, "
+        "duration_minutes INTEGER CHECK (duration_minutes IS NULL OR "
+        "(typeof(duration_minutes) = 'integer' AND duration_minutes > 0)), "
+        "description TEXT CHECK (length(description) BETWEEN 1 AND 4000), "
+        "notes TEXT CHECK (length(notes) BETWEEN 1 AND 4000), "
+        f"actor_kind TEXT CHECK (actor_kind IN {PROGRESS_ACTORS}), "
+        "actor_ref TEXT CHECK (length(actor_ref) BETWEEN 1 AND 1024), "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)"
+    ),
+    "session_concepts": (
+        "CREATE TABLE session_concepts (session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE RESTRICT, "
+        "concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE RESTRICT, "
+        "created_at TEXT NOT NULL, deleted_at TEXT, PRIMARY KEY (session_id, concept_id))"
+    ),
+    "learning_sessions_active_order": (
+        "CREATE INDEX learning_sessions_active_order ON learning_sessions(activity_at DESC, id) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "session_concepts_active_by_session": (
+        "CREATE INDEX session_concepts_active_by_session ON session_concepts(session_id, concept_id) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "session_concepts_by_concept": (
+        "CREATE INDEX session_concepts_by_concept ON session_concepts(concept_id, deleted_at, session_id)"
+    ),
+    **{
+        f"{table}_retained": (
+            f"CREATE TRIGGER {table}_retained BEFORE DELETE ON {table} "
+            "BEGIN SELECT RAISE(ABORT, 'Learning sessions and memberships must be retained'); END"
+        )
+        for table in ("learning_sessions", "session_concepts")
+    },
+}
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -223,6 +261,7 @@ MIGRATIONS = (
     Migration(4, "learning_knowledge_areas", tuple(KNOWLEDGE_AREA_SCHEMA.values())),
     Migration(5, "learning_concept_areas", tuple(CONCEPT_AREA_SCHEMA.values())),
     Migration(6, "learning_declared_progress", tuple(PROGRESS_SCHEMA.values())),
+    Migration(7, "learning_sessions", tuple(SESSION_SCHEMA.values())),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 
