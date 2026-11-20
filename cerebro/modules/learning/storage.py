@@ -12,7 +12,7 @@ from cerebro.core.profiles import (
 )
 from .migrations import (
     CONCEPT_AREA_SCHEMA, CONCEPT_QUALITY_SCHEMA, CONCEPT_SCHEMA, KNOWLEDGE_AREA_SCHEMA, LEDGER_SQL, METADATA_SQL,
-    PROGRESS_SCHEMA, SCHEMA_VERSION, SESSION_SCHEMA,
+    EVIDENCE_SCHEMA, PROGRESS_SCHEMA, SCHEMA_VERSION, SESSION_SCHEMA,
     check_integrity, migrate, utc_now, validate_history,
 )
 from .models import LearningStatus
@@ -30,6 +30,7 @@ SCHEMAS = {
 }
 SCHEMAS[6] = {**SCHEMAS[5], **PROGRESS_SCHEMA}
 SCHEMAS[7] = {**SCHEMAS[6], **SESSION_SCHEMA}
+SCHEMAS[8] = {**SCHEMAS[7], **EVIDENCE_SCHEMA}
 
 
 def _sidecars(directory_fd):

@@ -2,8 +2,8 @@
 
 Phase 1 infrastructure, Phase 2A.1 Concept Foundation, Phase 2A.2 Concept
 Quality, Phase 2B.1 Knowledge Areas, Phase 2B.2 Concept Classification and
-Phase 3A Declared Progress are implemented.
-Later phases below describe planned scope. Each phase needs explicit requirements,
+Phase 3A Declared Progress, Phase 4 Learning Sessions and Phase 5A Learning
+Evidence are implemented. Planned work is marked below. Each phase needs explicit requirements,
 numbered migrations, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
 extensions; Learning does not depend on Contacts data.
@@ -74,15 +74,22 @@ restore or reactivation. The CLI provides bounded lists and optional concept
 filtering. Session records leave concept progress and Graph data untouched.
 See the [database and CLI contract](DATABASE_DESIGN.md#implemented--learning-sessions).
 
-## Deferred — History and evidence
+## Phase 5A — Learning Evidence Foundation
 
-**PLANNED:** reusable resources, practical experience, assessments, evidence and
-retained provenance. Keep completed activities, knowledge judgments and supporting
-proof separate. Add an explicit current knowledge-state projection without
-overwriting assessment history.
+**IMPLEMENTED:** schema v8 records typed, dated outcomes with optional reported
+result, description, opaque artifact reference and declared provenance. Evidence
+has explicit many-to-many concept links and an optional session reference. The
+CLI includes bounded listing, filtering, edits, soft deletion and restoration.
+Evidence stays separate from declared progress, content verification and Graph.
+See the [database and CLI contract](DATABASE_DESIGN.md#implemented--learning-evidence)
+and the [progress log](PROGRESS.md#phase-5a--learning-evidence-foundation).
 
-Already anticipated: typed evidence/method registries, explicit association tables,
-immutable observations with supersession and date-ordered history indexes.
+## Deferred — Assessments and extended history
+
+**PLANNED:** reusable resources, practical experience, assessments, evidence
+verification and retained edit history. Keep completed activities, reported
+outcomes and knowledge judgments separate. Any future knowledge-state projection
+must preserve assessment history.
 
 ## Deferred — Search and scaling
 
@@ -96,7 +103,7 @@ stale-record detection and rebuildable index generations. The optional semantic
 features remain planned. SQLite stays authoritative and ordinary commands remain
 offline.
 
-## Phase 5 — Goals and progress
+## Deferred — Goals and assessment-derived progress
 
 **PLANNED:** explicit concept/domain goals, target knowledge scales, deadlines and
 progress derived from recorded assessments. Define aggregation and uncertainty

@@ -54,13 +54,13 @@ def test_v6_migration_preserves_prior_schema_rows_and_rolls_back(tmp_path, monke
 
     before = snapshot(workspace)
     upgrade = fail(workspace, "learning_upgrade_required", "list")
-    assert (upgrade["schema_version"], upgrade["supported_schema_version"]) == (6, 7)
+    assert (upgrade["schema_version"], upgrade["supported_schema_version"]) == (6, 8)
     assert snapshot(workspace) == before
     latest = migrations.MIGRATIONS[-1]
     invalid_step = replace(latest, statements=(*latest.statements, "SELECT * FROM absent_table"))
     with monkeypatch.context() as patched:
         patched.setattr(storage, "migrate",
-                        lambda db, **kwargs: migrations.migrate(db, migrations=(*prior, invalid_step), **kwargs))
+                        lambda db, **kwargs: migrations.migrate(db, migrations=(*migrations.MIGRATIONS[:-1], invalid_step), **kwargs))
         with pytest.raises(storage.ProfileError, match="rolled back"):
             storage.install_storage(workspace)
     assert snapshot(workspace) == before
@@ -68,9 +68,9 @@ def test_v6_migration_preserves_prior_schema_rows_and_rolls_back(tmp_path, monke
     with sqlite3.connect(workspace / DATABASE) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (6,)
         old_dump = set(db.iterdump())
-    assert install(workspace)["schema_upgrade"] == {"from": 6, "to": 7, "applied": True}
-    assert install(workspace)["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
-    assert storage.read_status(workspace) == {**record, "schema_version": 7, "supported_schema_version": 7}
+    assert install(workspace)["schema_upgrade"] == {"from": 6, "to": 8, "applied": True}
+    assert install(workspace)["schema_upgrade"] == {"from": 8, "to": 8, "applied": False}
+    assert storage.read_status(workspace) == {**record, "schema_version": 8, "supported_schema_version": 8}
     with storage.transaction(workspace) as (db, _):
         assert old_dump <= set(db.iterdump())
         migrations.check_integrity(db)

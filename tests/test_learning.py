@@ -73,7 +73,7 @@ def test_catalog_help_and_import_are_independent_of_initialization(root):
 def test_install_status_json_and_real_schema(root):
     result = install(root)
     assert result["installation"] == "installed"
-    assert result["schema_upgrade"] == {"from": 0, "to": 7, "applied": True}
+    assert result["schema_upgrade"] == {"from": 0, "to": 8, "applied": True}
     before = snapshot(root)
     response = invoke("learning", "status", "--json")
     assert response.exit_code == 0 and response.stderr == "", response.output
@@ -82,10 +82,10 @@ def test_install_status_json_and_real_schema(root):
                          "schema_version", "supported_schema_version", "migrations_valid", "integrity"}
     assert data == {"status": "success", "module": "learning", "available": True, "initialized": True,
                     "database_id": data["database_id"], "profile_id": result["profile_id"],
-                    "database": str(db_path(root)), "schema_version": 7, "supported_schema_version": 7,
+                    "database": str(db_path(root)), "schema_version": 8, "supported_schema_version": 8,
                     "migrations_valid": True, "integrity": "ok"}
     assert UUID(data["database_id"]).version == 4
-    assert "Schema: 7" in invoke("learning", "status").stdout
+    assert "Schema: 8" in invoke("learning", "status").stdout
     assert json.loads(invoke("modules", "learning", "status", "--json").stdout) == data
     assert snapshot(root) == before
     assert db_path(root).stat().st_mode & 0o777 == 0o600
@@ -94,16 +94,17 @@ def test_install_status_json_and_real_schema(root):
             "schema_migrations", "learning_metadata", "concepts", "graph_outbox",
             "concept_verifications", "concept_create_requests", "knowledge_areas", "concept_areas",
             "concept_progress", "progress_events", "learning_sessions", "session_concepts",
+            "learning_evidence", "evidence_concepts",
         }
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert db.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall() == [
             (1, "learning_foundation"), (2, "learning_concepts"), (3, "learning_concept_quality"),
             (4, "learning_knowledge_areas"), (5, "learning_concept_areas"), (6, "learning_declared_progress"),
-            (7, "learning_sessions"),
+            (7, "learning_sessions"), (8, "learning_evidence"),
         ]
     repeated = install(root)
     assert repeated["installation"] == "already_installed"
-    assert repeated["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
+    assert repeated["schema_upgrade"] == {"from": 8, "to": 8, "applied": False}
     assert json.loads(invoke("learning", "status", "--json").stdout) == data
 
 
@@ -319,7 +320,7 @@ def test_service_upgrade_from_real_prior_database_and_old_binary_rejection(root,
     assert db_path(root).read_bytes() == before
     install_module(root, "learning")
     upgraded = learning_status(root)
-    assert upgraded["schema_version"] == 7
+    assert upgraded["schema_version"] == 8
     assert upgraded["database_id"] == original["database_id"]
     assert upgraded["profile_id"] == original["profile_id"]
     assert json.loads(invoke("learning", "concepts", "list").stdout)["data"]["items"] == []
@@ -363,7 +364,7 @@ def test_learning_upgrade_result_and_recovery(root, learning_v2, monkeypatch, in
     assert next(entry for entry in list_modules(root) if entry["name"] == "learning")["status"] == "installed"
     for args in [("learning", "status", "--json"), ("learning", "concepts", "list")]:
         result = error(invoke(*args), "learning_upgrade_required")
-        assert (result["schema_version"], result["supported_schema_version"]) == (2, 7)
+        assert (result["schema_version"], result["supported_schema_version"]) == (2, 8)
     assert snapshot(root) == before
     if interrupt:
         def fail(*_):
@@ -373,20 +374,20 @@ def test_learning_upgrade_result_and_recovery(root, learning_v2, monkeypatch, in
             patched.setattr(registry, "synchronize", fail)
             error(invoke("modules", "install", "learning"), "graph_upgrade_required")
         assert next(entry for entry in list_modules(root) if entry["name"] == "learning")["status"] == "incomplete"
-        assert storage.read_status(root)["schema_version"] == 7
+        assert storage.read_status(root)["schema_version"] == 8
     result = invoke("modules", "install", "learning")
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["installation"] == "already_installed"
-    assert data["schema_upgrade"] == {"from": 7 if interrupt else 2, "to": 7, "applied": not interrupt}
+    assert data["schema_upgrade"] == {"from": 8 if interrupt else 2, "to": 8, "applied": not interrupt}
     upgraded = learning_status(root)
-    assert upgraded["schema_version"] == 7
+    assert upgraded["schema_version"] == 8
     assert upgraded["database_id"] == original["database_id"]
     graph = Graph(root)
     assert graph.resolve(reference) == node
     assert graph.reconcile()["integrity"] == "ok"
     db_before = db_path(root).read_bytes()
-    assert install(root)["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
+    assert install(root)["schema_upgrade"] == {"from": 8, "to": 8, "applied": False}
     assert db_path(root).read_bytes() == db_before
 
 
@@ -403,7 +404,7 @@ def test_unsupported_schema_leaves_installation_state_and_graph_unchanged(root, 
     with monkeypatch.context() as patched:
         patched.setattr(storage, "validate_history", lambda db: migrations.validate_history(db, legacy))
         result = error(invoke("modules", "install", "learning"), "unsupported_learning_schema")
-        assert (result["schema_version"], result["supported_schema_version"]) == (7, 2)
+        assert (result["schema_version"], result["supported_schema_version"]) == (8, 2)
         if not disabled:
             error(invoke("learning", "status", "--json"), "unsupported_learning_schema")
     assert list_modules(root) == inventory
@@ -454,10 +455,10 @@ os._exit(0)
 
     if future:
         data = error(invoke("modules", "install", "learning"), "unsupported_learning_schema")
-        assert (data["schema_version"], data["supported_schema_version"]) == (99, 7)
+        assert (data["schema_version"], data["supported_schema_version"]) == (99, 8)
         assert snapshot(root) == before and set(root.rglob("*")) == paths
     else:
-        assert install(root)["schema_upgrade"] == {"from": 7, "to": 7, "applied": False}
+        assert install(root)["schema_upgrade"] == {"from": 8, "to": 8, "applied": False}
         assert graph.reconcile()["integrity"] == "ok"
     assert not journal.exists()
     assert list_modules(root) == inventory

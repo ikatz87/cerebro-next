@@ -196,7 +196,7 @@ event identities. Renames and classification changes leave progress intact.
 Actor kind is `user`, `ai`, `imported` or null for an unspecified origin.
 The optional opaque reference and reason support up to 1,024 and 4,000
 characters respectively. Events explicitly report `authenticated: false`.
-A declaration is distinct from review of content, future learning evidence
+A declaration is distinct from review of content, recorded learning evidence
 and independently verified knowledge. Progress does not change content
 revisions, verification, area membership, the Graph outbox or Graph state.
 There are no scores, inference, cross-workspace history or multiple learners
@@ -205,10 +205,10 @@ within one workspace.
 ## IMPLEMENTED — Learning Sessions
 
 Schema v7 appends `learning_sessions`. On a registered schema v6 workspace,
-`cerebro modules install learning -d PATH` applies the additive migration in
-one transaction. It creates two empty tables, their indexes and retention
-triggers, and preserves the existing data and migration ledger entries. A
-v6 read with the new CLI returns `learning_upgrade_required` without writes.
+`cerebro modules install learning -d PATH` applies pending migrations in
+one transaction. The v7 step creates two empty tables, their indexes and
+retention triggers, and preserves existing data and migration ledger entries.
+A v6 read with the current CLI returns `learning_upgrade_required` without writes.
 
 | Table | Contract |
 | --- | --- |
@@ -270,6 +270,74 @@ All session operations leave declared progress, progress history, concept conten
 and revision, verification, Knowledge Area classification and Graph data
 unchanged. Sessions and memberships live only in Learning. Active timers,
 automatic duration, evidence and assessment are outside Phase 4.
+
+## IMPLEMENTED — Learning Evidence
+
+Schema v8 appends the additive `learning_evidence` migration. A v7 read reports
+`learning_upgrade_required` without writes. On a registered workspace run
+`cerebro modules install learning -d PATH` to apply the migration in one
+transaction. It adds empty tables, indexes and retention triggers. The v1–v7
+ledger and existing data are preserved.
+
+| Table | Contract |
+| --- | --- |
+| `learning_evidence` | Stable UUID4 `id`, non-empty `title`, controlled `evidence_type`, UTC `occurred_at`, optional `result`, `description`, `artifact_ref`, `session_id`, `actor_kind` and `actor_ref`, UTC `created_at` and `updated_at`, nullable UTC `deleted_at`. |
+| `evidence_concepts` | Composite primary key `(evidence_id, concept_id)`, restrictive local foreign keys, first link time `created_at` and nullable `deleted_at`. |
+
+Types are `practical_task`, `project`, `test_result`, `demonstration`,
+`explanation` and `other`. They describe the kind of reported outcome.
+The timestamp takes an ISO date and time with an explicit offset or `Z` and
+stores UTC to microsecond precision, as with sessions. The limits are 200
+characters for title, 1,000 for result, 4,000 for description, 2,048 for
+artifact reference and 1,024 for actor reference. Artifact references are
+opaque text, such as a path, repository reference, URL or document ID.
+Cerebro never accesses the referenced resource. Actor kinds `user`, `ai` and
+`imported` are declared and unauthenticated. Both actor fields may be omitted.
+
+```bash
+cerebro learning -d PATH evidence create "MQTT exercise" --type practical_task --at 2026-11-20T10:30+01:00
+cerebro learning -d PATH evidence list --concept CONCEPT_UUID --session SESSION_UUID --limit 20 --offset 0
+cerebro learning -d PATH evidence show EVIDENCE_UUID
+cerebro learning -d PATH evidence update EVIDENCE_UUID --result "Published and received a message"
+cerebro learning -d PATH evidence add-concept EVIDENCE_UUID CONCEPT_UUID
+cerebro learning -d PATH evidence remove-concept EVIDENCE_UUID CONCEPT_UUID
+cerebro learning -d PATH evidence concepts EVIDENCE_UUID --limit 20 --offset 0
+cerebro learning -d PATH evidence delete EVIDENCE_UUID --yes
+cerebro learning -d PATH evidence restore EVIDENCE_UUID
+```
+
+Create accepts `--result`, `--description`, `--artifact-ref`, `--session`,
+`--actor-kind` and `--actor-ref`, and starts with zero concept links. Update
+accepts `--title`, `--type`, `--at`, `--result`, `--description`,
+`--artifact-ref` and `--session`. Pass empty text to clear result, description,
+artifact or session. Omitted options preserve their values.
+
+A new session association requires an active session in the same workspace.
+Session and evidence concept links are independent. Session deletion preserves
+the evidence association. `session_state` is `active`, `inactive` or null
+when unassociated. Session filtering accepts either active or retained sessions.
+Restoring evidence preserves its existing session reference and session state.
+
+Add requires active evidence and concept records. Explicit removal is allowed
+on retained endpoints. Re-add clears the link tombstone and keeps the first
+association timestamp. Evidence deletion retains the record and its links.
+Evidence and concept restoration preserve explicit membership state. Inactive
+concepts are hidden from membership results. Repeated lifecycle and membership
+operations report `changed: false` when the requested state already holds.
+
+`show` reads one record, including in Trash. `concepts` reads linked active
+concepts in UUID order, including for retained evidence. `list` reads active
+evidence ordered by occurrence descending, then UUID ascending. Both lists
+default to 50, allow up to 200 items and return `next_offset`. The indexes
+support newest-first listing, session filtering and lookups from either side
+of a membership. Concept filtering can sort the matching evidence rows.
+Concurrent changes between page requests can shift offset boundaries.
+
+Evidence is an auditable record of a reported result. It does not authenticate
+the actor, artifact or mastery. Writes are local SQLite transactions and leave
+declared progress/history, concept content/verification, Knowledge Area
+classification, sessions and Graph unchanged. There is no edit history,
+attachment storage, evidence scoring or verification, or hard deletion.
 
 ## IMPLEMENTED — Migration and integrity contract
 
@@ -339,8 +407,8 @@ before explicitly restoring a retained snapshot.
 
 Generate durable entity IDs with `uuid.uuid4()` and serialize canonical lowercase
 hyphenated strings. The Learning database identity already follows this strategy.
-Concepts also use UUID4 identities. Future domains, assessments, evidence, activities, sessions, goals,
-resources, relations, reviews and practical experiences follow it as they are
+Concepts, sessions and evidence also use UUID4 identities. Future assessments,
+activities, goals, resources, relations, reviews and practical experiences follow it as they are
 introduced. UUIDs are generated independently of names, paths, hierarchy, row order
 and timestamps. Renaming or moving an entity never changes its ID.
 
@@ -418,19 +486,13 @@ The following columns propose future schema extensions. Use
   records the chosen current assessment. Enforce that the referenced assessment
   belongs to the same concept/scale, using a suitable composite foreign key/unique
   key rather than trusting a mismatched pair supplied by a caller.
-- `evidence(id, evidence_type_id FK evidence_types, summary, recorded_at, ...)`
-  captures a proof/artifact statement. Use typed detail tables when evidence kinds
-  need different required fields; optional bounded, versioned JSON may hold
-  supplementary properties, never its central references.
-- `assessment_evidence(assessment_id FK assessments, evidence_id FK evidence,
-  PRIMARY KEY(assessment_id, evidence_id))` permits independent reuse.
-- Source links use explicit tables such as `activity_evidence(activity_id,
-  evidence_id)` and `resource_evidence(resource_id, evidence_id)` when required.
+- `assessment_evidence(assessment_id FK assessments, evidence_id FK learning_evidence,
+  PRIMARY KEY(assessment_id, evidence_id))` would allow assessments to reuse
+  recorded outcomes.
+- Source links could use explicit join tables for future activities and resources.
 
-Method and evidence types are data in narrowly scoped lookup tables, not a Python
-plugin framework. Adding a kind should not rewrite all existing entity tables.
-Do not overwrite old evidence to make a later judgment look historically correct.
-Corrections/supersession and explicit invalidation preserve provenance.
+Assessment methods and scales are deferred. Phase 5A uses a fixed vocabulary
+for evidence and has no evidence edit history or supersession.
 
 ### Activities, reviews, goals and practical work
 

@@ -10,13 +10,14 @@ from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolv
 from cerebro.core.profiles import ProfileError
 from . import classification, concepts, progress
 from .areas_cli import app as areas_app
+from .evidence_cli import app as evidence_app
 from .service import learning_status, require_learning
 from .sessions_cli import app as sessions_app
 from .skill import read_skill
 
 
 app = typer.Typer(cls=JsonGroup, no_args_is_help=True,
-                  help="Manage concepts, Knowledge Areas, declared progress and completed learning sessions.")
+                  help="Manage concepts, Knowledge Areas, declared progress, sessions and evidence.")
 
 
 @app.callback()
@@ -55,6 +56,7 @@ concepts_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage wor
 app.add_typer(concepts_app, name="concepts")
 app.add_typer(areas_app, name="areas")
 app.add_typer(sessions_app, name="sessions")
+app.add_typer(evidence_app, name="evidence")
 progress_app = typer.Typer(cls=JsonGroup, no_args_is_help=True, help="Manage declared concept progress.")
 app.add_typer(progress_app, name="progress")
 

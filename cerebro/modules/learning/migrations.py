@@ -233,6 +233,49 @@ SESSION_SCHEMA = {
 }
 
 
+EVIDENCE_TYPES = ("practical_task", "project", "test_result", "demonstration", "explanation", "other")
+EVIDENCE_SCHEMA = {
+    "learning_evidence": (
+        "CREATE TABLE learning_evidence (id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36), "
+        "title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 200), "
+        f"evidence_type TEXT NOT NULL CHECK (evidence_type IN {EVIDENCE_TYPES}), "
+        "result TEXT CHECK (length(result) BETWEEN 1 AND 1000), "
+        "description TEXT CHECK (length(description) BETWEEN 1 AND 4000), "
+        "artifact_ref TEXT CHECK (length(artifact_ref) BETWEEN 1 AND 2048), "
+        "occurred_at TEXT NOT NULL, session_id TEXT REFERENCES learning_sessions(id) ON DELETE RESTRICT, "
+        f"actor_kind TEXT CHECK (actor_kind IN {PROGRESS_ACTORS}), "
+        "actor_ref TEXT CHECK (length(actor_ref) BETWEEN 1 AND 1024), "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)"
+    ),
+    "evidence_concepts": (
+        "CREATE TABLE evidence_concepts (evidence_id TEXT NOT NULL REFERENCES learning_evidence(id) ON DELETE RESTRICT, "
+        "concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE RESTRICT, "
+        "created_at TEXT NOT NULL, deleted_at TEXT, PRIMARY KEY (evidence_id, concept_id))"
+    ),
+    "learning_evidence_active_order": (
+        "CREATE INDEX learning_evidence_active_order ON learning_evidence(occurred_at DESC, id) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "learning_evidence_by_session": (
+        "CREATE INDEX learning_evidence_by_session ON learning_evidence(session_id, deleted_at, occurred_at DESC, id)"
+    ),
+    "evidence_concepts_active_by_evidence": (
+        "CREATE INDEX evidence_concepts_active_by_evidence ON evidence_concepts(evidence_id, concept_id) "
+        "WHERE deleted_at IS NULL"
+    ),
+    "evidence_concepts_by_concept": (
+        "CREATE INDEX evidence_concepts_by_concept ON evidence_concepts(concept_id, deleted_at, evidence_id)"
+    ),
+    **{
+        f"{table}_retained": (
+            f"CREATE TRIGGER {table}_retained BEFORE DELETE ON {table} "
+            "BEGIN SELECT RAISE(ABORT, 'Learning evidence and memberships must be retained'); END"
+        )
+        for table in ("learning_evidence", "evidence_concepts")
+    },
+}
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -262,6 +305,7 @@ MIGRATIONS = (
     Migration(5, "learning_concept_areas", tuple(CONCEPT_AREA_SCHEMA.values())),
     Migration(6, "learning_declared_progress", tuple(PROGRESS_SCHEMA.values())),
     Migration(7, "learning_sessions", tuple(SESSION_SCHEMA.values())),
+    Migration(8, "learning_evidence", tuple(EVIDENCE_SCHEMA.values())),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 

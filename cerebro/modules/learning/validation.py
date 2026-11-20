@@ -1,11 +1,24 @@
-"""Shared Learning text normalization and pagination contracts."""
+"""Shared Learning input validation and pagination contracts."""
 
+from datetime import datetime, timezone
+import re
 import unicodedata
 
 from cerebro.module_sdk import ModuleError
 
 
 SQLITE_MAX_INTEGER = 2**63 - 1
+ISO_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
+
+def normalize_timestamp(value):
+    """Normalize an ISO timestamp with an explicit offset for lexical UTC ordering."""
+    if not isinstance(value, str) or not ISO_TIMESTAMP.fullmatch(value):
+        raise ValueError("Expected an ISO timestamp with an explicit offset")
+    return datetime.fromisoformat(value).astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
 def validate_text(value, field, maximum, *, entity, multiline=False):

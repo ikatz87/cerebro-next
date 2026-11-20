@@ -1,8 +1,8 @@
-# Cerebro Learning — Phase 4
+# Cerebro Learning — Phase 5A
 
 Learning will organize long-term knowledge, skills, experience and progress.
-Manage concepts, Knowledge Areas, declared progress and completed sessions in
-workspace-local SQLite. Only concepts participate in Cerebro Graph.
+Manage concepts, Knowledge Areas, declared progress, completed sessions and
+recorded evidence in workspace-local SQLite. Only concepts participate in Cerebro Graph.
 It works offline without an AI model or server.
 
 ## Public commands
@@ -36,7 +36,7 @@ alias exposes the same commands.
 Successful `status --json` exits 0 and emits one object on stdout:
 
 ```json
-{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":7,"supported_schema_version":7,"migrations_valid":true,"integrity":"ok"}
+{"status":"success","module":"learning","available":true,"initialized":true,"database_id":"<UUID4>","profile_id":"<workspace UUID>","database":"<workspace>/.cerebro/learning/learning.sqlite3","schema_version":8,"supported_schema_version":8,"migrations_valid":true,"integrity":"ok"}
 ```
 
 Errors exit 1 and emit an object on stderr with `status: "error"`, `code`,
@@ -158,7 +158,7 @@ Editable guidance cannot override mandatory application safety rules.
 
 ## Not implemented
 
-Knowledge assessments, evidence, active sessions and timers,
+Knowledge assessments, active sessions and timers,
 goals, resources, relations, reviews and practical experiences are future work.
 Quizzes, lessons, scoring, tutor,
 embeddings, semantic search, vectors, web/cloud features and spaced repetition
@@ -190,17 +190,16 @@ are optional text stored locally. Keep credentials and sensitive data out
 of these fields. Actor metadata is unauthenticated.
 
 Declared progress describes a learning state. Content verification describes
-review of a concept revision. Learning evidence and assessments are outside
-Phase 3A. Never infer progress or mastery from conversations, activities or
-content verification. Soft delete retains the state and history and rejects
+review of a concept revision. Evidence records a reported outcome. Never infer
+progress or mastery from evidence, conversations, activities or verification. Soft delete retains the state and history and rejects
 progress writes until restore. Rename, classification and progress changes
 leave their respective records independent.
 
 ## Learning Sessions
 
 Use `cerebro learning -d PATH sessions` with full UUIDs and the following
-subcommands. In a registered v6 workspace, explicitly run
-`cerebro modules install learning -d PATH` to migrate to v7.
+subcommands. The session tables were introduced in schema v7. Explicitly run
+`cerebro modules install learning -d PATH` to apply any pending migrations.
 
 - `create TITLE --at ISO_TIMESTAMP` records a completed activity. Optional
   flags are `--duration-minutes`, `--description`, `--notes`, `--actor-kind`
@@ -229,3 +228,44 @@ Actor kinds `user`, `ai` and `imported` and the optional opaque reference
 are unauthenticated. Leave actor fields unset if unknown. Record activities
 without making claims of verified mastery. Session operations leave declared
 progress, concept verification, classification and Graph data unchanged.
+
+## Learning Evidence
+
+Use `cerebro learning -d PATH evidence` with full UUIDs. Explicitly run
+`cerebro modules install learning -d PATH` to upgrade a registered v7 workspace
+to schema v8. Read operations never migrate.
+
+- `create TITLE --type TYPE --at ISO_TIMESTAMP` records an outcome with no
+  initial concept links. Types are `practical_task`, `project`, `test_result`,
+  `demonstration`, `explanation` and `other`. Use an explicit timestamp
+  offset or `Z`. Optional flags are `--result`, `--description`,
+  `--artifact-ref`, `--session`, `--actor-kind` and `--actor-ref`.
+- `list [--concept CONCEPT_UUID] [--session SESSION_UUID] [--limit N] [--offset N]`
+  lists active evidence newest occurrence first, then UUID ascending.
+- `show EVIDENCE_UUID` reads the full record, including in Trash.
+- `update EVIDENCE_UUID` accepts `--title`, `--type`, `--at`, `--result`,
+  `--description`, `--artifact-ref` and `--session`. Empty text clears result,
+  description, artifact or session. Omitted fields and actor provenance are kept.
+- `add-concept EVIDENCE_UUID CONCEPT_UUID` requires two active records. Re-add
+  reactivates the original link and keeps its first association timestamp.
+  `remove-concept EVIDENCE_UUID CONCEPT_UUID` soft-deletes the link.
+  Repeated operations return `changed: false` once the state already holds.
+- `concepts EVIDENCE_UUID [--limit N] [--offset N]` lists linked active
+  concepts by UUID. Both list commands default to 50, cap at 200 and use
+  `next_offset` for continuation.
+- `delete EVIDENCE_UUID --yes` moves evidence to Trash and keeps fields and
+  links. `restore EVIDENCE_UUID` restores the same UUID and preserves link
+  state. Deleted concepts are hidden until restored. Explicitly removed links
+  stay removed across either restore.
+
+A new association requires an active session from the same workspace. A
+session contributes no automatic concept links. A retained session association
+continues to appear with `session_state: "inactive"`, including in session-filtered
+lists. Restoring either record never changes the other record.
+
+Artifact references are opaque text. Cerebro never fetches or validates them.
+Actor kinds `user`, `ai` and `imported` and optional actor references are
+declared and unauthenticated. Keep credentials out of references. Evidence
+records a reported outcome without proving mastery. Its lifecycle leaves
+declared progress, concept revisions, verification, classification, sessions
+and Graph state unchanged. Evidence has no edit history, scoring or file storage.

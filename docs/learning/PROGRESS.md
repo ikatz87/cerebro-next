@@ -1,5 +1,19 @@
 # Learning progress
 
+## Phase 5A — Learning Evidence Foundation
+
+- Added additive schema v8 with typed evidence, optional session references and
+  explicit many-to-many concept memberships in the workspace Learning database.
+- Added the `learning evidence` CLI for creation, bounded listing and filtering,
+  inspection, updates, link management, soft deletion and restoration.
+- Retained evidence and links across endpoint soft deletion. Read results
+  identify inactive session references and hide inactive concepts. Explicitly
+  removed concept links stay removed until re-added.
+- Evidence writes leave declared progress/history, concept revisions,
+  verification, classification, sessions and Graph data unchanged.
+- See the [database and CLI contract](DATABASE_DESIGN.md#implemented--learning-evidence)
+  and [current delivery and acceptance record](../../REAL_TEST.txt).
+
 ## Phase 4 — Learning Sessions
 
 **IMPLEMENTED.** Schema v7 adds completed activities with optional duration,
