@@ -2,9 +2,10 @@
 
 Phase 1 infrastructure, Phase 2A.1 Concept Foundation, Phase 2A.2 Concept
 Quality, Phase 2B.1 Knowledge Areas, Phase 2B.2 Concept Classification and
-Phase 3A Declared Progress, Phase 4 Learning Sessions and Phase 5A Learning
-Evidence are implemented. Planned work is marked below. Each phase needs explicit requirements,
-numbered migrations, tests, updated editable skill guidance and a fresh verified
+Phase 3A Declared Progress, Phase 4 Learning Sessions, Phase 5A Learning Evidence
+and Phase 6A Search and Unified Concept Context are implemented. Planned work is
+marked below. Each phase needs explicit requirements, numbered migrations when
+the schema changes, tests, updated editable skill guidance and a fresh verified
 local delivery. Contacts remains a separate completed module with possible future
 extensions; Learning does not depend on Contacts data.
 
@@ -84,6 +85,20 @@ Evidence stays separate from declared progress, content verification and Graph.
 See the [database and CLI contract](DATABASE_DESIGN.md#implemented--learning-evidence)
 and the [progress log](PROGRESS.md#phase-5a--learning-evidence-foundation).
 
+## Phase 6A — Search and Unified Concept Context
+
+**IMPLEMENTED:** deterministic lexical search over active concept names and
+descriptions, direct Knowledge Area and declared Progress filters, and a
+bounded context combining an active concept with its directly linked areas,
+sessions and evidence and its current declared status. Both commands read the
+same workspace-local schema v8 through the existing read-only boundary.
+See the [CLI contract and measurements](PROGRESS.md#phase-6a--search-and-unified-concept-context)
+and [VM acceptance plan](../../REAL_TEST.txt).
+
+## Phase 6B — Stabilization
+
+**PLANNED:** stabilization follows Phase 6A acceptance.
+
 ## Deferred — Assessments and extended history
 
 **PLANNED:** reusable resources, practical experience, assessments, evidence
@@ -91,11 +106,11 @@ verification and retained edit history. Keep completed activities, reported
 outcomes and knowledge judgments separate. Any future knowledge-state projection
 must preserve assessment history.
 
-## Deferred — Search and scaling
+## Deferred — Extended search and scaling
 
-**PLANNED:** measured relational filtering, pagination, lexical/full-text search,
-appropriate indexes and representative scale tests. Add optional semantic indexing
-only when its model/backend and retrieval contract are explicitly selected.
+**PLANNED:** evaluate full-text indexing and subtree filtering when usage calls
+for them. Optional semantic indexing requires a separately selected model,
+backend and retrieval contract.
 
 Already anticipated: backend-independent stable source IDs, content revisions and
 hashes, optional workspace-local derived vectors, model/dimension provenance,
@@ -113,7 +128,7 @@ automatically prove learning.
 Already anticipated: goals separated from evidence/current state, typed target
 relations and assessment scale/version compatibility.
 
-## Phase 6 — Optional AI integration
+## Deferred — Optional AI integration
 
 **PLANNED:** an optional AI adapter using public service/CLI contracts for assisted
 organization and user-approved suggestions. Select model behavior, privacy and
@@ -140,7 +155,7 @@ registry are not part of the foundation.
 ## Acceptance rule for every phase
 
 Do not mark a feature complete based on documentation or a proposed table. Require
-implemented CLI/service/storage behavior, migration and rollback tests, foreign-key
+implemented CLI/service/storage behavior, migration and rollback tests for schema changes, foreign-key
 integrity, independent workspace checks, relevant Cerebro/Contacts regression
 checks and actual recorded delivery results. Preserve existing user data and
 editable instructions across upgrades. Dates and scope follow verified behavior,

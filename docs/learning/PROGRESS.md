@@ -1,5 +1,129 @@
 # Learning progress
 
+## Phase 6A — Search and Unified Concept Context
+
+Both commands are non-interactive and always emit JSON. Select the exact
+registered workspace with `learning -d PATH` before the command. Success
+exits 0 with `{"status":"success","operation":"search|context","data":{...}}`,
+where `operation` is the invoked command. Errors exit 1 with `status`, `code`,
+`error` and `message` on stderr. Both commands validate the same workspace
+and schema v8 as existing Learning reads. They open SQLite in read-only mode
+and perform no installation, migration, timestamp or Graph outbox writes.
+
+### Search
+
+```bash
+cerebro learning -d PATH search "MQTT" --area AREA_UUID --status learning --limit 50 --offset 0
+cerebro learning -d PATH search "" --status not_started
+```
+
+Search compares literal substrings over active concept names and their full
+stored descriptions. Normalization collapses runs of Unicode whitespace to
+one space and removes leading and trailing whitespace, applies Unicode NFC,
+then Python Unicode case folding and NFC again. For example, `Straße`
+matches `STRASSE` and decomposed accents match their canonically equivalent
+characters. Accents are preserved. The comparison is locale independent and
+does no additional compatibility normalization, stemming, tokenization,
+wildcards or fuzzy matching. Exact normalized name outranks name prefix, then
+name substring, then description substring. Within each rank sort normalized
+name, namespace and UUID ascending using SQLite binary order. Filter-only
+search uses the same secondary order.
+
+`--area` requires an explicit active membership in that active area. It does
+not expand descendants. An invalid, missing or retained area returns
+`invalid_area_id`, `area_not_found` or `area_deleted`, respectively.
+`--status` accepts `not_started`, `planned`, `learning`, `practicing`,
+`familiar`, `proficient` and is case-sensitive. `not_started` matches both
+undeclared concepts and explicit resets. Both filters compose with AND.
+An unknown status returns `invalid_progress_status`. An empty or
+whitespace-only query requires at least one filter, otherwise `empty_search`.
+Queries are limited to 4,000 code points before normalization and accept
+tabs and newlines alongside ordinary text. Other control characters and
+surrogates return `invalid_search_query`.
+
+`data` has `items`, `limit`, `offset` and `next_offset`. Each item has `id`,
+`name`, `namespace`, `description_preview`, `description_truncated` and
+`progress_status`. The preview contains at most 160 code points of original
+description text. A match can occur beyond the preview. Limit defaults to
+50 and accepts 1–200. Offsets start at zero and are nonnegative SQLite
+integers. Pass `next_offset` as `--offset` to continue with the same search.
+`null` marks the last page. Out-of-range pagination returns
+`invalid_pagination`. Parser errors such as absent arguments or non-integer
+options return `invalid_arguments`.
+
+### Unified Concept Context
+
+```bash
+cerebro learning -d PATH context CONCEPT_UUID
+cerebro learning -d PATH context CONCEPT_UUID --sessions-limit 5 --sessions-offset 10
+```
+
+The concept must be active and identified by a canonical lowercase UUID4.
+Malformed, missing and retained concepts return `invalid_concept_id`,
+`concept_not_found` and `concept_deleted`, respectively. The response data
+contains the following fields.
+
+| Field | Value |
+| --- | --- |
+| `concept` | `id`, `name`, `namespace`, `description`, `description_truncated`, `content_revision`, `source_kind`, `source_ref`, `source_ref_truncated`. Provenance fields can be null. |
+| `progress` | `status` and `updated_at`, the timestamp of the most recent recorded status change. An undeclared concept returns `not_started` and null. Use `progress history UUID` for the audit history. |
+| `areas` | Page of direct active areas. Each item has `id`, `name` and nullable `parent_id`. Sort normalized name ascending, then UUID ascending. |
+| `sessions` | Page of direct active sessions. Each item has `id`, `title`, `activity_at` and nullable `duration_minutes`. Sort activity time descending, then UUID ascending. |
+| `evidence` | Page of direct active evidence. Each item has `id`, `title`, `evidence_type`, nullable `result`, `result_truncated`, `occurred_at`, nullable `session_id` and nullable `session_state`. Sort occurrence time descending, then UUID ascending. A retained session reference still has its UUID and state `inactive`, even when the session is absent from the sessions page. |
+
+Every collection has `items`, `returned_count`, `has_more`, `limit`,
+`offset` and `next_offset`. Defaults are 20 for areas, 10 for sessions and
+10 for evidence. Each limit accepts 1–50 through `--areas-limit`,
+`--sessions-limit` or `--evidence-limit`. The corresponding `--areas-offset`,
+`--sessions-offset` or `--evidence-offset` accepts that collection's
+`next_offset`. Empty or final pages return `has_more: false` and a null
+`next_offset`. As with search, concurrent edits between calls can shift
+offset boundaries. Within one context response all reads share a single
+snapshot. Collection rows and memberships must both be active. A session's
+relationship to evidence does not substitute for the direct concept link.
+
+Descriptions, source references and evidence results in Context are capped at
+512, 256 and 160 Unicode code points respectively. A boolean truncation flag
+accompanies each field. Truncation preserves the original prefix, adds no
+ellipsis and may split a grapheme cluster. Names and titles retain their
+existing 200-code-point limit and namespaces their 64-character limit. Use
+`concepts show`, `sessions show` or `evidence show` for the full domain
+record where needed. Context omits session notes, evidence descriptions and
+verification history. References are opaque. Artifacts are never opened.
+Progress is declared, and evidence describes reported outcomes. The response
+does not assign verified knowledge, proficiency or mastery.
+
+### Local performance
+
+Synthetic on-disk v8 workspaces used 48 areas, 1–3 area memberships per
+concept, progress declarations for about two thirds of concepts, twice as
+many sessions and evidence records as concepts per collection, and two
+concept memberships per session and evidence record. A subset of records
+and links were in Trash. Results below are warm median/p95 milliseconds
+from 31 samples per case after four warm-ups, using Python 3.12.3 and SQLite
+3.45.1 on an Intel Core i7-14700F. SQL timings exclude process startup and
+workspace/schema validation. Search cases use the default first page.
+
+| Concepts | Search `MQTT` (exact name present) | Description substring `broker` | `broker` with area + status | Typical Context | High-fanout Context |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 0.948 / 0.958 | 1.208 / 1.216 | 0.093 / 0.096 | 0.023 / 0.025 | 0.079 / 0.083 |
+| 10,000 | 13.222 / 13.403 | 15.912 / 16.248 | 1.447 / 1.465 | 0.024 / 0.026 | 1.474 / 1.505 |
+| 50,000 | 70.172 / 71.583 | 86.675 / 88.270 | 7.813 / 7.940 | 0.023 / 0.026 | 8.802 / 9.286 |
+
+At 50,000 concepts the fresh CLI process medians were 94.1 ms for
+`--version`, 166.8 ms for `search MQTT` and 94.8 ms for Context. The high
+fanout case had 2,995 active linked sessions at that size and a similarly
+large set of evidence. Unfiltered text search scans active concepts and
+uses a temporary sort for ranking since exact, prefix, substring and
+description candidates share the same result page. Description normalization
+is evaluated at query time. Area filtering starts from
+`concept_areas_active_by_area`; concept and progress join by primary key.
+Context uses UUID and progress sequence indexes, plus the existing
+concept-first membership indexes. SQLite sorts matching collection rows
+to satisfy the requested order. Large fanout and deep offsets can increase
+work even when the returned page is small. These are observations for one
+dataset and environment. No new table, index or migration was added.
+
 ## Phase 5A — Learning Evidence Foundation
 
 - Added additive schema v8 with typed evidence, optional session references and

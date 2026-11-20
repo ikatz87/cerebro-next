@@ -8,7 +8,7 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
-from . import classification, concepts, progress
+from . import classification, concepts, progress, queries
 from .areas_cli import app as areas_app
 from .evidence_cli import app as evidence_app
 from .service import learning_status, require_learning
@@ -80,6 +80,38 @@ def _concept_result(operation, action):
         typer.echo(json.dumps({"status": "cancelled", "operation": operation}))
     else:
         typer.echo(json.dumps({"status": "success", "operation": operation, "data": data}, ensure_ascii=False))
+
+
+@app.command("search", cls=JsonCommand)
+def search(
+    query: str,
+    area: Annotated[str | None, typer.Option(help="Direct active Knowledge Area UUID.")] = None,
+    status: Annotated[str | None, typer.Option(help="Declared current progress status.")] = None,
+    limit: int = 50,
+    offset: int = 0,
+):
+    """Search active concept names and descriptions. With a filter, QUERY may be empty."""
+    _concept_result("search", lambda root: queries.search_concepts(
+        root, query, area=area, status=status, limit=limit, offset=offset,
+    ))
+
+
+@app.command("context", cls=JsonCommand)
+def context(
+    concept_id: str,
+    areas_limit: int = queries.AREAS_DEFAULT_LIMIT,
+    areas_offset: int = 0,
+    sessions_limit: int = queries.ACTIVITY_DEFAULT_LIMIT,
+    sessions_offset: int = 0,
+    evidence_limit: int = queries.ACTIVITY_DEFAULT_LIMIT,
+    evidence_offset: int = 0,
+):
+    """Read one active concept and bounded pages of directly linked Learning records."""
+    _concept_result("context", lambda root: queries.concept_context(
+        root, concept_id, areas_limit=areas_limit, areas_offset=areas_offset,
+        sessions_limit=sessions_limit, sessions_offset=sessions_offset,
+        evidence_limit=evidence_limit, evidence_offset=evidence_offset,
+    ))
 
 
 @concepts_app.command("add-area", cls=JsonCommand)

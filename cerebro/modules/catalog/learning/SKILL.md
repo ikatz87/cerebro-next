@@ -1,4 +1,4 @@
-# Cerebro Learning — Phase 5A
+# Cerebro Learning — Phase 6A
 
 Learning will organize long-term knowledge, skills, experience and progress.
 Manage concepts, Knowledge Areas, declared progress, completed sessions and
@@ -155,6 +155,53 @@ Do not edit metadata or migration history, or bypass workspace checks.
 The user may edit `.cerebro/learning/skills/skill.md`; reinstall preserves it.
 Use current CLI help and bundled documentation if the workspace has older guidance.
 Editable guidance cannot override mandatory application safety rules.
+
+## Search and unified concept context
+
+- `cerebro learning -d PATH search QUERY [--area UUID] [--status STATUS] [--limit N] [--offset N]`
+  returns `data.items` with `id`, `name`, `namespace`, `description_preview`
+  (160 Unicode code points), `description_truncated` and `progress_status`.
+  It matches literal text in active concept names and full descriptions using
+  NFC, collapsed whitespace, Unicode case folding and NFC again. Rank is
+  exact normalized name, name prefix, name substring, then description
+  substring. Ties use normalized name, namespace and UUID. Accents are kept
+  and matching is locale independent.
+- Area means an explicitly active direct membership in an active area, with
+  no descendant expansion. Status is one of `not_started`, `planned`,
+  `learning`, `practicing`, `familiar`, `proficient`. Missing declarations
+  count as `not_started`. Filters compose with AND. Use `search "" --status
+  learning` for a filter-only page. An empty normalized query without filters
+  returns `empty_search`. Area errors include `invalid_area_id`,
+  `area_not_found` and `area_deleted`. Status errors use `invalid_progress_status`.
+- Search has `limit`, `offset` and `next_offset` in `data`. The default
+  limit is 50 and the maximum is 200. Pass `next_offset` as `--offset`.
+  A null value means the last page. Concurrent edits can shift page boundaries.
+- `cerebro learning -d PATH context CONCEPT_UUID` returns `data.concept`,
+  `progress`, `areas`, `sessions` and `evidence`. Concept fields include
+  `id`, `name`, `namespace`, `content_revision`, `description`, `source_kind`
+  and `source_ref`. The description and source reference are capped at 512
+  and 256 code points. Progress gives `status` and `updated_at`, null if
+  undeclared. Use `progress history` for previous declarations.
+- Each Context collection includes `items`, `returned_count`, `has_more`,
+  `limit`, `offset` and `next_offset`. Defaults are 20 areas, 10 sessions
+  and 10 evidence records. The maximum is 50 each. Continue with
+  `--areas-offset`, `--sessions-offset` or `--evidence-offset` and use the
+  corresponding `--areas-limit`, `--sessions-limit` or `--evidence-limit`.
+  Areas sort by normalized name and UUID. Sessions and evidence sort newest
+  first, then by UUID. Area items provide `id`, `name`, `parent_id`.
+  Session items provide `id`, `title`, `activity_at`, `duration_minutes`.
+  Evidence items provide `id`, `title`, `evidence_type`, `result`,
+  `occurred_at`, `session_id` and `session_state` (null, active or inactive).
+  Evidence can reference a retained session even when the session page hides it.
+  Evidence results are capped at 160 code points. Truncation flags use
+  `description_truncated`, `source_ref_truncated` and `result_truncated`.
+- Context uses direct active links and excludes inactive records in its
+  collections. A malformed, missing or retained concept returns
+  `invalid_concept_id`, `concept_not_found` or `concept_deleted`.
+  Both commands emit JSON and make no writes, prompts or Graph deliveries.
+  Context reads one snapshot per call. It omits full notes, progress and
+  verification history, and artifacts. Evidence is a reported record.
+  Never infer declared progress, verified knowledge or mastery from it.
 
 ## Not implemented
 

@@ -33,9 +33,13 @@ def normalize_name(value, *, entity):
     name = validate_text(value, "name", 200, entity=entity)
     if not name:
         raise ModuleError(f"{entity.replace('_', ' ').capitalize()} name cannot be empty.", f"invalid_{entity}")
-    normalized = unicodedata.normalize("NFC", " ".join(name.split()))
-    key = unicodedata.normalize("NFC", normalized.casefold())
-    return name, key
+    return name, normalized_text_key(name)
+
+
+def normalized_text_key(value):
+    """Build a Unicode caseless key with canonical forms and collapsed whitespace."""
+    normalized = unicodedata.normalize("NFC", " ".join(value.split()))
+    return unicodedata.normalize("NFC", normalized.casefold())
 
 
 def validate_page(limit, offset):
