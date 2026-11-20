@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from cerebro.core.modules import _child
 from cerebro.core.profiles import (
-    ProfileError, _check_file, _read_registration, _workspace_directory, resolve_workspace,
+    ProfileError, _check_file, _database_present, _read_registration, _workspace_directory, resolve_workspace,
 )
 from .migrations import (
     CONCEPT_AREA_SCHEMA, CONCEPT_QUALITY_SCHEMA, CONCEPT_SCHEMA, KNOWLEDGE_AREA_SCHEMA, LEDGER_SQL, METADATA_SQL,
@@ -34,12 +34,45 @@ SCHEMAS[8] = {**SCHEMAS[7], **EVIDENCE_SCHEMA}
 
 
 def _sidecars(directory_fd):
+    present = False
     for suffix in ("-journal", "-wal", "-shm"):
         try:
             info = os.stat(FILENAME + suffix, dir_fd=directory_fd, follow_symlinks=False)
         except FileNotFoundError:
             continue
         _check_file(info)
+        present = True
+    return present
+
+
+@contextmanager
+def _database_file(directory_fd, install, sidecars_present):
+    if _database_present(directory_fd, filename=FILENAME):
+        yield FILENAME, False
+        return
+    if sidecars_present:
+        raise ProfileError("Learning database is missing but SQLite sidecars remain; no recovery was attempted.",
+                           "invalid_learning_schema")
+    if not install:
+        raise ProfileError("Learning database is missing; run cerebro modules install learning.", "module_not_installed")
+
+    # A killed process must not leave an empty file at the live database path.
+    # Only publish after SQLite commits and closes the initialized database.
+    staging = f".learning-init-{uuid4()}.sqlite3"
+    fd = os.open(staging, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
+    os.close(fd)
+    try:
+        yield staging, True
+        if _database_present(directory_fd, filename=FILENAME):
+            raise ProfileError("Learning database appeared during initialization.", "unsafe_database")
+        os.rename(staging, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        os.fsync(directory_fd)
+    finally:
+        for name in (staging, staging + "-journal"):
+            try:
+                os.unlink(name, dir_fd=directory_fd)
+            except FileNotFoundError:
+                pass
 
 
 @contextmanager
@@ -52,54 +85,48 @@ def database(root: Path, *, install=False, write=False):
             with _child(workspace_fd, "learning", create=install, missing=not install) as directory_fd:
                 if directory_fd is None:
                     raise ProfileError("Learning is not installed; run cerebro modules install learning.", "module_not_installed")
-                created = False
-                if install:
-                    try:
-                        fd = os.open(FILENAME, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
-                                     0o600, dir_fd=directory_fd)
-                    except FileExistsError:
-                        pass
-                    else:
-                        os.close(fd)
-                        created = True
-                try:
-                    info = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
-                except FileNotFoundError as exc:
-                    raise ProfileError("Learning database is missing; run cerebro modules install learning.", "module_not_installed") from exc
-                _check_file(info)
-                _sidecars(directory_fd)
-                # Read-only SQLite may create WAL sidecars before any PRAGMA.
-                # Reject unsupported WAL format from its bounded header first.
-                header_fd = os.open(FILENAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
-                try:
-                    pinned = os.fstat(header_fd)
-                    _check_file(pinned)
-                    if (info.st_dev, info.st_ino) != (pinned.st_dev, pinned.st_ino):
-                        raise ProfileError("Learning database changed while opening.", "unsafe_database")
-                    header = os.read(header_fd, 100)
-                    if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
-                        raise ProfileError("Learning requires DELETE journal format; no repair was attempted.",
-                                           "invalid_learning_schema")
-                finally:
-                    os.close(header_fd)
-                mode = "rw" if install or write else "ro"
-                connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
-                try:
-                    connection.row_factory = sqlite3.Row
-                    connection.execute("PRAGMA trusted_schema=OFF")
-                    connection.execute("PRAGMA foreign_keys=ON")
-                    connection.execute("PRAGMA recursive_triggers=ON")
-                    if mode == "ro":
-                        connection.execute("PRAGMA query_only=ON")
-                    after = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
-                    if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
-                        raise ProfileError("Learning database changed while opening.", "unsafe_database")
-                    yield connection, canonical, registration, created, directory_fd
-                finally:
-                    connection.close()
+                sidecars_present = _sidecars(directory_fd)
+                with _database_file(directory_fd, install, sidecars_present) as (filename, created):
+                    mode = "rw" if install or write else "ro"
+                    with _connect(directory_fd, filename, mode) as connection:
+                        yield connection, canonical, registration, created, directory_fd
     except sqlite3.Error as exc:
         raise ProfileError("Learning database is unavailable, corrupt, locked, or incompatible; no reset was attempted.",
                            "learning_database_error") from exc
+
+
+@contextmanager
+def _connect(directory_fd, filename, mode):
+    info = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
+    _check_file(info)
+    # Read-only SQLite may create WAL sidecars before any PRAGMA.
+    # Reject unsupported WAL format from its bounded header first.
+    header_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+    try:
+        pinned = os.fstat(header_fd)
+        _check_file(pinned)
+        if (info.st_dev, info.st_ino) != (pinned.st_dev, pinned.st_ino):
+            raise ProfileError("Learning database changed while opening.", "unsafe_database")
+        header = os.read(header_fd, 100)
+        if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
+            raise ProfileError("Learning requires DELETE journal format; no repair was attempted.",
+                               "invalid_learning_schema")
+    finally:
+        os.close(header_fd)
+    connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA recursive_triggers=ON")
+        if mode == "ro":
+            connection.execute("PRAGMA query_only=ON")
+        after = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
+        if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
+            raise ProfileError("Learning database changed while opening.", "unsafe_database")
+        yield connection
+    finally:
+        connection.close()
 
 
 def _metadata(connection, canonical, registration):

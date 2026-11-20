@@ -12,7 +12,7 @@ from scripts.install_cli import install
 
 
 @pytest.mark.parametrize("entrypoint", ["python", "shell"])
-def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
+def test_single_command_install_with_default_destinations(tmp_path, entrypoint, installer_path_rejection):
     project = Path(__file__).resolve().parents[1]
     wheels = Path(os.environ.get("CEREBRO_TEST_WHEEL_SOURCE", project / ".artifacts/wheels"))
     bundle = tmp_path / "bundle with spaces"
@@ -33,6 +33,11 @@ def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
     result = subprocess.run(
         command, env=environment, cwd=tmp_path, capture_output=True, text=True, timeout=120, umask=0o002,
     )
+    if installer_path_rejection is not None:
+        assert result.returncode == 1, result.stderr
+        assert f"CLI installation failed: {installer_path_rejection}" in result.stderr
+        assert not (home / ".local").exists()
+        pytest.skip(f"Real installer refused an unmapped system owner: {installer_path_rejection}")
     assert result.returncode == 0, result.stderr
     launcher = home / ".local/bin/cerebro"
     assert launcher.is_file()
@@ -55,6 +60,7 @@ def test_single_command_install_with_default_destinations(tmp_path, entrypoint):
     assert database.read_bytes() == original
 
 
+@pytest.mark.usefixtures("model_system_ancestor_ownership")
 def test_invalid_layout_does_not_create_directories(tmp_path):
     prefix = tmp_path / "application"
     with pytest.raises(ValueError, match="outside the installation prefix"):

@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import zipfile
 
@@ -79,21 +80,9 @@ def releases(tmp_path_factory):
 
 
 @pytest.fixture
-def lifecycle(tmp_path, monkeypatch):
+def lifecycle(tmp_path, monkeypatch, mapped_system_ancestors, model_system_ancestor_ownership):
     """Model known Linux system ancestors without changing production validation."""
-    ancestors = {path for path in tmp_path.parents if path.stat().st_uid == 65534}
-    identities = {(path.stat().st_dev, path.stat().st_ino) for path in ancestors}
-    original_lstat = Path.lstat
-
-    def system_lstat(path):
-        info = original_lstat(path)
-        if path in ancestors:
-            fields = list(info)
-            fields[4] = 0
-            return os.stat_result(fields)
-        return info
-
-    monkeypatch.setattr(Path, "lstat", system_lstat)
+    identities = {(device, inode) for _, device, inode in mapped_system_ancestors}
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(home))
@@ -110,7 +99,7 @@ def lifecycle(tmp_path, monkeypatch):
             "original_fstat=os.fstat\n"
             "def modeled_fstat(fd):\n"
             "    info=original_fstat(fd)\n"
-            "    if (info.st_dev,info.st_ino) in system_ids:\n"
+            "    if (info.st_dev,info.st_ino) in system_ids and info.st_uid==65534:\n"
             "        fields=list(info); fields[4]=0; return os.stat_result(fields)\n"
             "    return info\n"
             "os.fstat=modeled_fstat\n"
@@ -157,11 +146,22 @@ def test_fresh_repeated_upgrade_and_downgrade_preserve_two_profiles(releases, li
     prefix, commands, _, invoke = lifecycle
     assert install_cli.install(original, prefix, commands) == "installed"
     roots = _profiles(tmp_path, invoke)
+    invoke("modules", "install", "learning", "--yes", cwd=roots[0])
+    learning_args = ("modules", "learning", "concepts")
+    concept_id = json.loads(invoke(*learning_args, "create", "MQTT", cwd=roots[0]).stdout)["data"]["id"]
     snapshots = [_snapshots(root) for root in roots]
     manifest = prefix / "cerebro-install.json"
     before = manifest.stat().st_ino, manifest.read_bytes(), (commands / "cerebro").read_bytes()
     assert install_cli.install(original, prefix, commands) == "already_installed"
     assert before == (manifest.stat().st_ino, manifest.read_bytes(), (commands / "cerebro").read_bytes())
+    different = tmp_path / "different-build"
+    shutil.copytree(original, different)
+    with (different / "requirements.txt").open("a", encoding="utf-8") as stream:
+        stream.write("# Different build fingerprint at the same version.\n")
+    with pytest.raises(ValueError, match="Cannot verify an identical Engine at version"):
+        install_cli.install(different, prefix, commands)
+    assert before == (manifest.stat().st_ino, manifest.read_bytes(), (commands / "cerebro").read_bytes())
+    assert [_snapshots(root) for root in roots] == snapshots
     assert install_cli.install(newer, prefix, commands) == "upgraded"
     assert invoke("--version").stdout.strip() == "Cerebro 99.0.0"
     upgraded_manifest = manifest.read_bytes()
@@ -175,6 +175,8 @@ def test_fresh_repeated_upgrade_and_downgrade_preserve_two_profiles(releases, li
     assert all(str(root) not in manifest.read_text() for root in roots)
     for root, name in zip(roots, ("Synthetic One", "Synthetic Two"), strict=True):
         assert [item["name"] for item in json.loads(invoke("modules", "contacts", "list", cwd=root).stdout)["contacts"]] == [name]
+    concept = json.loads(invoke(*learning_args, "show", concept_id, cwd=roots[0]).stdout)["data"]
+    assert concept["id"] == concept_id and concept["name"] == "MQTT"
 
 
 def test_failed_fresh_install_can_retry(releases, lifecycle, tmp_path):
@@ -237,6 +239,9 @@ def test_engine_uninstall_anywhere_preserves_profiles_and_reinstall(releases, li
     prefix, commands, home, invoke = lifecycle
     install_cli.install(original, prefix, commands)
     roots = _profiles(tmp_path, invoke)
+    invoke("modules", "install", "learning", "--yes", cwd=roots[0])
+    learning_args = ("modules", "learning", "concepts")
+    concept_id = json.loads(invoke(*learning_args, "create", "MQTT", cwd=roots[0]).stdout)["data"]["id"]
     unrelated = tmp_path / "unrelated"
     unrelated.mkdir(mode=0o700)
     (unrelated / "notes.txt").write_text("synthetic unrelated data")
@@ -259,6 +264,8 @@ def test_engine_uninstall_anywhere_preserves_profiles_and_reinstall(releases, li
     assert install_cli.install(original, prefix, commands) == "installed"
     for root in roots:
         assert len(json.loads(invoke("modules", "contacts", "list", cwd=root).stdout)["contacts"]) == 1
+    concept = json.loads(invoke(*learning_args, "show", concept_id, cwd=roots[0]).stdout)["data"]
+    assert concept["id"] == concept_id and concept["name"] == "MQTT"
     assert [_snapshots(root) for root in roots_to_preserve] == snapshots
 
 
@@ -319,22 +326,22 @@ def test_historical_release_upgrade_preserves_uninventoried_engine_files(
     releases, lifecycle, tmp_path, monkeypatch,
 ):
     """Upgrade the actual committed pre-task release without scanning its tree."""
-    from scripts import build_bundle as bundle_builder
-
     current, _ = releases
     prefix, commands, _, invoke = lifecycle
     historical_source = tmp_path / "historical-source"
     historical_source.mkdir(mode=0o700)
     archive = subprocess.run(
-        ["git", "archive", HISTORICAL_COMMIT], cwd=PROJECT, capture_output=True, check=True, timeout=30,
+        ["git", "archive", "--format=tar", HISTORICAL_COMMIT],
+        cwd=PROJECT, capture_output=True, check=True, timeout=30,
     )
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as source_archive:
         source_archive.extractall(historical_source, filter="data")
     historical_bundle = tmp_path / "historical-bundle"
     wheels = Path(os.environ.get("CEREBRO_TEST_WHEEL_SOURCE", PROJECT / ".artifacts/wheels"))
-    with monkeypatch.context() as historical_build:
-        historical_build.setattr(bundle_builder, "SOURCE", historical_source)
-        build_bundle(historical_bundle, wheels.resolve())
+    subprocess.run(
+        [sys.executable, "-I", str(historical_source / "scripts/build_bundle.py"), "--output", str(historical_bundle),
+         "--wheel-source", str(wheels.resolve())], cwd=historical_source, check=True, timeout=120,
+    )
     assert _release_version(historical_bundle) == "0.1.0"
     spec = importlib.util.spec_from_file_location(
         "historical_cerebro_installer", historical_bundle / "install_cli.py",

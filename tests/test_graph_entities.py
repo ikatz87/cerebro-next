@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 from typer.testing import CliRunner
 
-from cerebro.core.graph import migrations
+from cerebro.core.graph import migrations, registry
 from cerebro.core.graph.registry import get_node, list_entities, resolve_entity, synchronize
 from cerebro.core.graph.protocol import Entity
 from cerebro.core.graph.storage import database, read_status
@@ -64,10 +64,15 @@ def test_contacts_create_update_trash_restore_identity(root):
     assert get_node(root, first["node_uid"]) == restored
 
 
-def test_repeat_sync_is_byte_idempotent_and_identity_is_immutable(root):
+def test_repeat_sync_is_byte_idempotent_and_identity_is_immutable(root, monkeypatch):
     contacts.create_contact(root, "Stable")
     paths = [root / ".cerebro/graph.sqlite3", root / ".cerebro/contacts/contacts.sqlite3"]
     before = [path.read_bytes() for path in paths]
+
+    def unexpected_new_id():
+        pytest.fail("Unchanged node was submitted for an upsert")
+
+    monkeypatch.setattr(registry, "uuid4", unexpected_new_id)
     for _ in range(3):
         sync_workspace(root)
     assert [path.read_bytes() for path in paths] == before

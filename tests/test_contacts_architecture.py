@@ -91,7 +91,11 @@ def test_explicit_migration_preserves_ids_audit_relations_and_metadata(workspace
     before = c.contacts_audit(workspace)
     current, legacy = legacy_database(workspace)
     old_bytes = legacy.read_bytes()
-    assert invoke("contacts", "list").exit_code == 0
+    # The current receipt requires the current database path. This is an
+    # incomplete managed install, unlike a legacy database without a receipt.
+    result = invoke("contacts", "list")
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["code"] == "module_not_installed"
     assert legacy.read_bytes() == old_bytes and not current.exists()
     install_module(workspace, "contacts")
     assert current.exists() and not legacy.exists()

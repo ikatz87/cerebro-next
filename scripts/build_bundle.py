@@ -56,16 +56,19 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
         wheels = staging / "wheels"
         wheels.mkdir()
         pip = [sys.executable, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check"]
+        build_environment = {**os.environ, "PIP_CONFIG_FILE": os.devnull}
+        # Use the ZIP epoch by default so a checkout rebuild retains its runtime fingerprint.
+        build_environment.setdefault("SOURCE_DATE_EPOCH", "315532800")
         source_args = ["--no-index", "--find-links", str(wheel_source)] if wheel_source else []
         subprocess.run(
             [*pip, "download", "--no-cache-dir", "--only-binary=:all:", "--require-hashes",
              "--dest", str(wheels), *source_args, "-r", str(SOURCE / "scripts/requirements-runtime.txt")],
-            check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
+            check=True, env=build_environment,
         )
         subprocess.run(
             [*pip, "wheel", "--no-cache-dir", "--no-deps", "--no-build-isolation",
              "--wheel-dir", str(wheels), str(SOURCE)],
-            check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
+            check=True, env=build_environment,
         )
         application, = wheels.glob("cerebro_engine-*.whl")
         version = application.name.split("-")[1]

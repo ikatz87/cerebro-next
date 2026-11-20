@@ -152,6 +152,8 @@ def resolve_workspace(root: Path | None = None) -> Path:
         if any(char in str(selected) for char in "\x00\n\r"):
             raise ProfileError("Workspace directory contains an invalid character.", "unsafe_path")
         current = selected.resolve(strict=True)
+        if selected.absolute() != current:
+            raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
         _check_directory(current.stat(), private=False)
         engine = Path(sys.prefix).resolve()
         if current.is_relative_to(engine) and (engine / "cerebro-install.json").exists():

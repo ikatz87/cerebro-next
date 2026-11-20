@@ -1,0 +1,55 @@
+"""Fixtures for Engine installation tests on ordinary and namespaced Linux."""
+
+import os
+from pathlib import Path
+import stat
+
+import pytest
+
+from scripts.install_cli import validate_path
+
+
+@pytest.fixture
+def mapped_system_ancestors(tmp_path):
+    """Recognize unmapped owners only at the known system ancestors of scratch paths."""
+    uid_map = Path("/proc/self/uid_map").read_text(encoding="ascii").splitlines()
+    if any(line.split()[0] == "0" for line in uid_map):
+        return ()
+    candidates = {Path("/"), Path("/tmp"), Path("/home"), Path("/var"), Path("/var/tmp")}
+    identities = []
+    for path in tmp_path.parents:
+        if path in candidates:
+            info = path.lstat()
+            if info.st_uid == 65534 and stat.S_ISDIR(info.st_mode):
+                identities.append((path, info.st_dev, info.st_ino))
+    return tuple(identities)
+
+
+@pytest.fixture
+def installer_path_rejection(tmp_path, mapped_system_ancestors):
+    """Return the real preflight error only for an unmapped system ancestor."""
+    try:
+        validate_path(tmp_path)
+    except ValueError as exc:
+        if any(str(exc).endswith(f": {path}") for path, _, _ in mapped_system_ancestors):
+            return str(exc)
+    return None
+
+
+@pytest.fixture
+def model_system_ancestor_ownership(monkeypatch, mapped_system_ancestors):
+    """Exercise deeper branches with system metadata modeled in-process only."""
+    if not mapped_system_ancestors:
+        return
+    original_lstat = Path.lstat
+    identities = {path: (device, inode) for path, device, inode in mapped_system_ancestors}
+
+    def modeled_lstat(path):
+        info = original_lstat(path)
+        if identities.get(path) == (info.st_dev, info.st_ino) and info.st_uid == 65534:
+            fields = list(info)
+            fields[4] = 0
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", modeled_lstat)

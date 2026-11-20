@@ -72,13 +72,19 @@ def apply_entities(db, adapter, entities):
     """Upsert verified snapshots without deleting or hiding absent identities."""
     for entity in entities:
         existing = db.execute(
-            "SELECT created_at FROM graph_nodes WHERE owner_module=? AND entity_type=? AND entity_uid=?",
+            "SELECT created_at, status, updated_at, deleted_at FROM graph_nodes "
+            "WHERE owner_module=? AND entity_type=? AND entity_uid=?",
             (adapter.module_key, entity.entity_type, entity.entity_uid),
         ).fetchone()
-        if existing is not None and existing["created_at"] != entity.created_at:
-            raise ProfileError("Entity UID was reused with a different creation identity.",
-                               "graph_entity_identity_conflict")
         state = "active" if entity.deleted_at is None else "soft_deleted"
+        if existing is not None:
+            if existing["created_at"] != entity.created_at:
+                raise ProfileError("Entity UID was reused with a different creation identity.",
+                                   "graph_entity_identity_conflict")
+            if (existing["status"], existing["updated_at"], existing["deleted_at"]) == (
+                state, entity.updated_at, entity.deleted_at,
+            ):
+                continue
         db.execute(
             "INSERT INTO graph_nodes(node_id, owner_module, entity_type, entity_uid, status, "
             "created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "

@@ -176,6 +176,19 @@ def test_status_requires_explicit_install_and_never_repairs_missing_database(roo
     assert snapshot(root) == before
 
 
+def test_install_refuses_orphaned_database_sidecar_without_changing_activation(root):
+    install(root)
+    database = db_path(root)
+    database.rename(database.with_suffix(".saved"))
+    journal = database.with_name(database.name + "-journal")
+    journal.write_bytes(b"retained journal")
+    journal.chmod(0o600)
+    before = snapshot(root)
+    error(invoke("modules", "install", "learning"), "invalid_learning_schema")
+    assert snapshot(root) == before
+    assert not database.exists()
+
+
 @pytest.mark.parametrize("damage,code", [("newer", "unsupported_learning_schema"),
                                         ("ledger", "invalid_learning_schema"),
                                         ("schema", "invalid_learning_schema"),
@@ -278,6 +291,60 @@ def test_failed_install_in_existing_profile_preserves_contacts(root, monkeypatch
     error(invoke("modules", "install", "learning"), "profile_error")
     assert (root / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert [entry for entry in list_modules(root) if entry["name"] == "learning"][0]["status"] == "incomplete"
+
+
+def test_failed_fresh_migration_in_registered_workspace_can_be_retried(root, monkeypatch):
+    register_profile(root)
+
+    def fail(_connection, **_kwargs):
+        raise ProfileError("Injected migration failure.", "learning_migration_failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(storage, "migrate", fail)
+        error(invoke("modules", "install", "learning"), "learning_migration_failed")
+    error(invoke("learning", "status", "--json"), "module_not_installed")
+    assert list(db_path(root).parent.iterdir()) == []
+    assert install(root)["schema_upgrade"] == {"from": 0, "to": 8, "applied": True}
+    assert learning_status(root)["schema_version"] == 8
+
+
+def test_interrupted_fresh_migration_does_not_publish_database(root):
+    register_profile(root)
+    script = """
+import os
+import sys
+from cerebro.core.main_router import app
+from cerebro.modules.learning import storage
+
+def interrupt(connection, **kwargs):
+    connection.execute("BEGIN IMMEDIATE")
+    connection.execute("CREATE TABLE uncommitted (x INTEGER)")
+    os._exit(73)
+
+storage.migrate = interrupt
+app(["modules", "install", "learning", "-d", sys.argv[1]])
+"""
+    project = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, "-c", script, str(root)], cwd=project,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 73, result.stdout + result.stderr
+    assert not db_path(root).exists()
+    error(invoke("learning", "status", "--json"), "module_not_installed")
+    assert install(root)["schema_upgrade"] == {"from": 0, "to": 8, "applied": True}
+    assert learning_status(root)["integrity"] == "ok"
+
+
+def test_externally_locked_database_fails_without_writing_and_recovers(root):
+    install(root)
+    before = snapshot(root)
+    connection = sqlite3.connect(db_path(root))
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        error(invoke("learning", "concepts", "create", "MQTT"), "learning_database_error")
+    finally:
+        connection.close()
+    assert snapshot(root) == before
+    assert invoke("learning", "concepts", "create", "MQTT").exit_code == 0
 
 
 def test_legacy_standalone_service_help_outside_checkout(tmp_path):

@@ -4,6 +4,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,19 @@ def test_bundle_matches_current_source_and_contains_agent_features(bundle):
         assert hashlib.sha256(wheel.read_bytes()).hexdigest() in requirements
 
 
+def test_rebuilding_same_source_preserves_wheel_and_requirements(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    wheels = Path(os.environ.get("CEREBRO_TEST_WHEEL_SOURCE", PROJECT / ".artifacts/wheels")).resolve()
+    first, second = tmp_path / "first", tmp_path / "second"
+    build_bundle(first, wheels)
+    build_bundle(second, wheels)
+    application, = (first / "wheels").glob("cerebro_engine-*.whl")
+    with zipfile.ZipFile(application) as archive:
+        assert {item.date_time for item in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}
+    assert application.read_bytes() == (second / "wheels" / application.name).read_bytes()
+    assert (first / "requirements.txt").read_bytes() == (second / "requirements.txt").read_bytes()
+
+
 def test_bundle_contains_standalone_pull_helper(bundle, tmp_path):
     helper = bundle / "pull_bundle.py"
     assert helper.read_bytes() == (PROJECT / "scripts/pull_bundle.py").read_bytes()
@@ -69,7 +83,9 @@ def test_bundle_contains_standalone_pull_helper(bundle, tmp_path):
     assert "--remote-dir" in result.stdout
 
 
-def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bundle, tmp_path, monkeypatch):
+def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
+    bundle, tmp_path, monkeypatch, installer_path_rejection,
+):
     prefix = tmp_path / "application with spaces"
     commands = tmp_path / "commands with spaces"
     commands.mkdir(mode=0o700)
@@ -89,6 +105,12 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
     monkeypatch.setenv("PIP_CONFIG_FILE", str(pip_config))
     monkeypatch.setenv("PYTHONPATH", str(poison))
     monkeypatch.setenv("CEREBRO_SKILLS_DIR", str(skills.parent))
+    if installer_path_rejection is not None:
+        with pytest.raises(ValueError, match=rf"^{re.escape(installer_path_rejection)}$"):
+            install(bundle, prefix, commands)
+        assert not prefix.exists() and not list(commands.iterdir())
+        assert not marker.exists() and not pip_target.exists()
+        pytest.skip(f"Real installer refused an unmapped system owner: {installer_path_rejection}")
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
@@ -170,6 +192,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(bund
 
 
 @pytest.mark.parametrize("conflict", ["prefix", "launcher", "dangling-launcher"])
+@pytest.mark.usefixtures("model_system_ancestor_ownership")
 def test_existing_resources_are_preserved(bundle, tmp_path, conflict):
     prefix = tmp_path / "application"
     commands = tmp_path / "commands"
@@ -177,7 +200,7 @@ def test_existing_resources_are_preserved(bundle, tmp_path, conflict):
     sentinel = commands / "unrelated"
     sentinel.write_text("preserve")
     if conflict == "prefix":
-        prefix.mkdir()
+        prefix.mkdir(mode=0o700)
         (prefix / "user-data").write_text("preserve")
     elif conflict == "launcher":
         (commands / "cerebro").write_text("existing command")
@@ -206,6 +229,7 @@ def test_symlink_ancestor_is_rejected_before_writes(bundle, tmp_path):
     assert not (real / "application").exists()
 
 
+@pytest.mark.usefixtures("model_system_ancestor_ownership")
 def test_hash_mismatch_rolls_back_new_installation_and_preserves_other_files(bundle, tmp_path):
     damaged = tmp_path / "damaged-bundle"
     shutil.copytree(bundle, damaged)
@@ -224,6 +248,7 @@ def test_hash_mismatch_rolls_back_new_installation_and_preserves_other_files(bun
     assert sentinel.read_text() == "preserve"
 
 
+@pytest.mark.usefixtures("model_system_ancestor_ownership")
 def test_missing_bundle_is_rejected_without_creating_prefix(tmp_path):
     commands = tmp_path / "commands"
     commands.mkdir(mode=0o700)
@@ -233,12 +258,13 @@ def test_missing_bundle_is_rejected_without_creating_prefix(tmp_path):
     assert not prefix.exists()
 
 
+@pytest.mark.usefixtures("model_system_ancestor_ownership")
 def test_writable_command_directory_is_rejected_before_creating_prefix(bundle, tmp_path):
     commands = tmp_path / "commands"
     commands.mkdir(mode=0o777)
     commands.chmod(0o777)
     prefix = tmp_path / "application"
-    with pytest.raises(ValueError, match="not writable by other users"):
+    with pytest.raises(ValueError, match=rf"not writable by other users.*: {re.escape(str(commands))}$"):
         install(bundle, prefix, commands)
     assert not prefix.exists()
 
