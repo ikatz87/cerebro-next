@@ -4,11 +4,12 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Bills B1 — Engine 0.4.6
+## Bills B2 — Engine 0.4.7
 
-Individual obligations, precise amounts, flat categories, filtering and soft
-deletion are implemented in Bills schema 1. Independent Hermes acceptance is
-pending. See [Bills B1](docs/bills/B1.md) and [the VM plan](REAL_TEST.txt).
+Bills 1.1.0 and SQLite schema 2 add recurring templates, calendar-anchored
+schedules, explicit generation, dated pauses and read-only preview. Independent
+Hermes acceptance of B2 is pending. See [Bills B2](docs/bills/B2.md), the
+[individual Bills contract](docs/bills/B1.md) and [the VM plan](REAL_TEST.txt).
 
 ## Universal Module Protocol — 2026-11-19
 

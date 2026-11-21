@@ -1,6 +1,7 @@
 """Pinned workspace-local SQLite access and durable initialization."""
 
 from contextlib import contextmanager
+from hashlib import sha256
 import os
 from pathlib import Path
 import sqlite3
@@ -10,10 +11,11 @@ from cerebro.core.modules import _child, _package_file, _publish_file, _read_fil
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
 
-from .migrations import SCHEMA_VERSION, check_integrity, initialize, validate_schema
+from .migrations import SCHEMA_VERSION, check_integrity, initialize, upgrade, validate_schema
 
 
 FILENAME = "bills.sqlite3"
+_B1_SKILL_SHA256 = "f25d2a9aecf72e05716cb0df5fa1ee9f64e868597f0f749b91ea6956b639fd16"
 
 
 def _check_sidecars(directory_fd, present):
@@ -95,7 +97,7 @@ def _metadata(connection, canonical, registration):
 
 
 @contextmanager
-def transaction(root, *, write=False, install=False):
+def transaction(root, *, write=False, install=False, allow_older=False):
     """Use an explicit transaction under the same lock as the module installer."""
     try:
         with _workspace_directory(root) as (canonical, workspace_fd):
@@ -110,7 +112,16 @@ def transaction(root, *, write=False, install=False):
                                        root=canonical, owner_uid=os.getuid())
                         version = validate_schema(connection)
                         metadata = _metadata(connection, canonical, registration)
-                        yield connection, metadata, version, created
+                        previous = 0 if created else version
+                        if version < SCHEMA_VERSION:
+                            if install:
+                                check_integrity(connection, version)
+                                upgrade(connection, version)
+                                version = validate_schema(connection)
+                            elif not allow_older:
+                                raise ModuleError("Run cerebro modules install bills to upgrade this workspace.",
+                                                  "bills_upgrade_required")
+                        yield connection, metadata, version, previous
     except sqlite3.Error as exc:
         raise ModuleError("Bills database is unavailable, corrupt, locked, or incompatible.",
                           "bills_database_error") from exc
@@ -119,9 +130,9 @@ def transaction(root, *, write=False, install=False):
 def preflight_install(root):
     """Validate retained data before changing the activation receipt."""
     try:
-        with transaction(root) as (db, *_):
-            check_integrity(db)
-            return True
+        with transaction(root, allow_older=True) as (db, _, version, _):
+            check_integrity(db, version)
+            return version == SCHEMA_VERSION
     except ModuleError as exc:
         if exc.code == "module_not_installed":
             return True
@@ -139,12 +150,11 @@ def _status(metadata, version):
 
 
 def install_storage(root):
-    with transaction(root, install=True) as (db, metadata, version, created):
+    with transaction(root, install=True) as (db, metadata, version, previous):
         check_integrity(db)
-        previous = 0 if created else version
-        return {**_status(metadata, version), "status": "installed" if created else "already_installed",
+        return {**_status(metadata, version), "status": "already_installed" if previous else "installed",
                 "root": metadata["workspace_root"],
-                "schema_upgrade": {"from": previous, "to": version, "applied": created}}
+                "schema_upgrade": {"from": previous, "to": version, "applied": previous != version}}
 
 
 def read_status(db, metadata, version):
@@ -156,9 +166,10 @@ def seed_skill(root, _legacy_skills):
     with _workspace_directory(root) as (canonical, workspace_fd):
         _read_registration(workspace_fd, canonical)
         with _child(workspace_fd, "bills") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
-            if _read_file(skill_fd, "skill.md", missing=True) is None:
+            record = _read_file(skill_fd, "skill.md", missing=True)
+            if record is None or sha256(record[0]).hexdigest() == _B1_SKILL_SHA256:
                 catalog = Path(__file__).resolve().parents[1] / "catalog/bills/SKILL.md"
-                _publish_file(skill_fd, "skill.md", _package_file(catalog))
+                _publish_file(skill_fd, "skill.md", _package_file(catalog), replace=record is not None)
 
 
 def read_skill(root):

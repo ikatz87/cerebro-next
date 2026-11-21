@@ -10,12 +10,14 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.module_sdk import ModuleError
 
-from . import service
+from . import recurring, service
 
 
 app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bills and categories.")
 categories = typer.Typer(cls=JsonGroup, help="Manage flat categories for bills.")
 app.add_typer(categories, name="categories")
+templates = typer.Typer(cls=JsonGroup, help="Manage recurring templates and generate bills explicitly.")
+app.add_typer(templates, name="recurring")
 
 
 class ClearField(StrEnum):
@@ -32,6 +34,14 @@ class Lifecycle(StrEnum):
     ACTIVE = "active"
     DELETED = "soft_deleted"
     ALL = "all"
+
+
+class TemplateClearField(StrEnum):
+    AMOUNT = "amount"
+    CURRENCY = "currency"
+    END_DATE = "end-date"
+    CATEGORY = "category"
+    NOTES = "notes"
 
 
 @app.callback()
@@ -106,13 +116,17 @@ def bills_update(
     changes = {"name": name, "amount": amount, "currency": currency, "amount_kind": amount_kind,
                "due_date": due_date, "period_start": period_start, "period_end": period_end,
                "category_id": category, "notes": notes}
+    _result("update", service.update_bill, bill_id, **_update_fields(changes, clear))
+
+
+def _update_fields(changes, clear):
     changes = {field: value for field, value in changes.items() if value is not None}
     for option in dict.fromkeys(clear or ()):
-        field = "category_id" if option == ClearField.CATEGORY else option.value.replace("-", "_")
+        field = "category_id" if option.value == "category" else option.value.replace("-", "_")
         if field in changes:
             module_error(f"Cannot set and clear {option.value} in the same update.", "invalid_arguments")
         changes[field] = None
-    _result("update", service.update_bill, bill_id, **changes)
+    return changes
 
 
 @app.command("list", cls=JsonCommand)
@@ -187,3 +201,104 @@ def categories_delete(category_id: str, yes: Annotated[bool, typer.Option("--yes
 def categories_restore(category_id: str):
     """Restore a category and make it available for assignment."""
     _result("restore_category", service.change_category_lifecycle, category_id, deleted=False)
+
+
+@templates.command("create", cls=JsonCommand)
+def templates_create(
+    name: str,
+    frequency: Annotated[str, typer.Option(help="Monthly, quarterly or yearly (lowercase).")],
+    start_date: Annotated[str, typer.Option(help="First scheduled date (YYYY-MM-DD).")],
+    end_date: Annotated[str | None, typer.Option(help="Inclusive final boundary (YYYY-MM-DD).")] = None,
+    amount: str | None = None,
+    currency: str | None = None,
+    amount_kind: Annotated[str, typer.Option(help="Estimated or unknown (lowercase).")] = "unknown",
+    category: Annotated[str | None, typer.Option(help="Active category UUID.")] = None,
+    notes: str | None = None,
+):
+    """Create a recurring bill template."""
+    _result("create_template", recurring.create_template, name, frequency=frequency, start_date=start_date,
+            end_date=end_date, amount=amount, currency=currency, amount_kind=amount_kind, category_id=category, notes=notes)
+
+
+@templates.command("get", cls=JsonCommand)
+def templates_get(template_id: str, include_deleted: bool = False):
+    """Retrieve a template and its recorded pause intervals."""
+    _result("get_template", recurring.get_template, template_id, include_deleted=include_deleted)
+
+
+@templates.command("list", cls=JsonCommand)
+def templates_list(status: Lifecycle = Lifecycle.ACTIVE):
+    """List templates by name and lifecycle status."""
+    _result("list_templates", recurring.list_templates, status=status)
+
+
+@templates.command("update", cls=JsonCommand)
+def templates_update(
+    template_id: str,
+    name: str | None = None,
+    frequency: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    amount: str | None = None,
+    currency: str | None = None,
+    amount_kind: str | None = None,
+    category: Annotated[str | None, typer.Option(help="Active category UUID.")] = None,
+    notes: str | None = None,
+    clear: Annotated[list[TemplateClearField] | None, typer.Option(help="Clear an optional field; repeat as needed.")] = None,
+):
+    """Update future generation values. Schedule changes require zero instances."""
+    changes = {"name": name, "frequency": frequency, "start_date": start_date, "end_date": end_date,
+               "amount": amount, "currency": currency, "amount_kind": amount_kind, "category_id": category, "notes": notes}
+    _result("update_template", recurring.update_template, template_id, **_update_fields(changes, clear))
+
+
+@templates.command("pause", cls=JsonCommand)
+def templates_pause(template_id: str, effective_date: Annotated[str, typer.Option(help="First paused date (YYYY-MM-DD).")]):
+    """Open a pause interval starting on the effective date."""
+    _result("pause_template", recurring.change_pause, template_id, effective_date)
+
+
+@templates.command("resume", cls=JsonCommand)
+def templates_resume(template_id: str, effective_date: Annotated[str, typer.Option(help="First unpaused date (YYYY-MM-DD).")]):
+    """Close the open pause interval without filling its occurrences."""
+    _result("resume_template", recurring.change_pause, template_id, effective_date, resume=True)
+
+
+@templates.command("delete", cls=JsonCommand)
+def templates_delete(template_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
+    """Move a template to Trash after confirmation and retain its bills."""
+    def get_template(root, record_id):
+        return recurring.get_template(root, record_id, include_deleted=True)
+
+    _result("delete_template", _delete, template_id, yes, get_template, recurring.change_template_lifecycle)
+
+
+@templates.command("restore", cls=JsonCommand)
+def templates_restore(template_id: str):
+    """Restore a template with its original UUID and recurrence history."""
+    _result("restore_template", recurring.change_template_lifecycle, template_id, deleted=False)
+
+
+ThroughDate = Annotated[str, typer.Option(help="Inclusive final date (YYYY-MM-DD).")]
+TemplateFilter = Annotated[str | None, typer.Option("--template", help="Restrict to one template UUID.")]
+
+
+@templates.command("generate", cls=JsonCommand)
+def templates_generate(
+    through: ThroughDate,
+    from_date: Annotated[str | None, typer.Option("--from", help="Inclusive first date; defaults to all template history.")] = None,
+    template: TemplateFilter = None,
+):
+    """Generate missing occurrences, including backfill. Limit 1000 occurrences."""
+    _result("generate_recurring", recurring.schedule, through=through, from_date=from_date,
+            template_id=template, generate=True)
+
+
+@templates.command("upcoming", cls=JsonCommand)
+def templates_upcoming(
+    through: ThroughDate,
+    from_date: Annotated[str | None, typer.Option("--from", help="Inclusive first date; defaults to the local calendar date.")] = None,
+    template: TemplateFilter = None,
+):
+    """Preview existing, missing and skipped occurrences without writes. Limit 1000 occurrences."""
+    _result("upcoming_recurring", recurring.schedule, through=through, from_date=from_date, template_id=template)

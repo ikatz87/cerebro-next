@@ -160,19 +160,21 @@ def test_schema_ledger_and_reinstall_preserve_bills(installed):
     assert database.stat().st_mode & 0o777 == 0o600
     before = database.read_bytes()
     result = install_module(installed, "bills")
-    assert result["schema_upgrade"] == {"from": 1, "to": 1, "applied": False}
+    assert result["schema_upgrade"] == {"from": 2, "to": 2, "applied": False}
     assert result["database_id"] == info["database_id"]
     assert database.read_bytes() == before
     assert service.get_bill(installed, bill["id"]) == bill
     with storage.transaction(installed) as (db, metadata, version, _):
-        assert version == db.execute("PRAGMA user_version").fetchone()[0] == 1
-        row = db.execute("SELECT version, checksum FROM schema_migrations").fetchone()
-        assert tuple(row) == (1, migrations.checksum(migrations.MIGRATIONS[0]))
+        assert version == db.execute("PRAGMA user_version").fetchone()[0] == 2
+        rows = db.execute("SELECT version, checksum FROM schema_migrations ORDER BY version")
+        assert [tuple(row) for row in rows] == [
+            (number, migrations.checksum(step)) for number, step in enumerate(migrations.MIGRATIONS, 1)
+        ]
         assert metadata["database_id"] == info["database_id"]
 
 
 @pytest.mark.parametrize(("query", "code"), [
-    ("PRAGMA user_version=2", "bills_schema_unsupported"),
+    ("PRAGMA user_version=3", "bills_schema_unsupported"),
     ("UPDATE schema_migrations SET checksum='invalid'", "invalid_bills_schema"),
     ("DROP INDEX bills_by_due_date", "invalid_bills_schema"),
 ])
@@ -228,7 +230,7 @@ def test_rejects_unsafe_database_or_sidecar(installed, bad_path):
 def test_migration_failure_rolls_back_ddl_and_first_install(monkeypatch, tmp_path):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     original = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", (original[0] + ("INVALID SQL",),))
+    monkeypatch.setattr(migrations, "MIGRATIONS", (original[0], original[1] + ("INVALID SQL",)))
     root = tmp_path / "fresh"
     root.mkdir(mode=0o700)
     with pytest.raises(ModuleError) as error:
@@ -236,7 +238,7 @@ def test_migration_failure_rolls_back_ddl_and_first_install(monkeypatch, tmp_pat
     assert error.value.code == "bills_database_error"
     assert list(root.iterdir()) == []
     monkeypatch.setattr(migrations, "MIGRATIONS", original)
-    assert install_new_workspace_module(root, "bills")["schema_version"] == 1
+    assert install_new_workspace_module(root, "bills")["schema_version"] == 2
 
 
 def test_retry_after_sigkill_during_initialization(tmp_path, monkeypatch):

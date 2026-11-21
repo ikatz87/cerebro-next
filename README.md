@@ -1,7 +1,8 @@
 # Cerebro
 
-Bills B1 (Engine 0.4.6) tracks individual financial obligations and categories.
-See the [Bills guide](docs/bills/B1.md) for CLI commands and SQLite behavior.
+Bills B2 (Engine 0.4.7) adds recurring templates, explicit generation and read-only
+preview to individual obligations and categories. See the [Bills B2 guide](docs/bills/B2.md)
+and the [individual Bills contract](docs/bills/B1.md).
 
 Universal Module Protocol (introduced in Engine 0.4.5, Graph Protocol 1.0.0): the public
 [`cerebro.module_sdk`](docs/modules/MODULE_AUTHORING.md) provides explicit trusted
@@ -87,7 +88,7 @@ different artifacts or an older receipt without a fingerprint is rejected. Use
 a newer release for an in-place update, or test the bundle with a fresh prefix
 and command directory. Offline builds use a fixed wheel timestamp by default for
 reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
-the wheel fingerprint. The Bills B1 candidate uses Engine 0.4.6. The earlier
+the wheel fingerprint. The Bills B2 candidate uses Engine 0.4.7. The earlier
 Learning 6B candidate used Engine 0.4.5. A newer version is prepared in a separate private venv,
 checked, and activated after verification. Caught activation failures preserve
 or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
@@ -151,7 +152,8 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | Command | Purpose |
 | --- | --- |
 | `modules install bills [-d PATH] [--yes]` | Install Bills and seed its editable skill |
-| `bills [-d PATH] --help` | Discover Bills and category commands |
+| `bills [-d PATH] --help` | Discover Bills, category and recurring commands |
+| `bills [-d PATH] recurring --help` | Manage templates, preview occurrences and generate bills explicitly |
 | `modules install learning [-d PATH] [--yes]` | Install Learning foundation and editable skill |
 | `learning status [--json]` | Validate Learning identity, schema history and database integrity |
 | `learning skill` | Read editable Learning Markdown instructions |

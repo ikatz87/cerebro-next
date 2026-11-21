@@ -98,7 +98,59 @@ for table in ("bills", "categories"):
     BEFORE DELETE ON {table}
     BEGIN SELECT RAISE(ABORT, 'Use soft deletion'); END"""
 
-MIGRATIONS = (tuple(SCHEMA_V1.values()),)
+ADDITIONS_V2 = {
+    "bill_templates": f"""CREATE TABLE bill_templates (
+        id TEXT PRIMARY KEY {_identity_check('id')},
+        name TEXT NOT NULL
+            CHECK (name = {_TRIMMED_NAME} AND length(name) BETWEEN 1 AND 200 AND instr(name, char(0)) = 0),
+        amount ANY CHECK ({_AMOUNT_CHECK}),
+        currency TEXT CHECK ({_CURRENCY_CHECK}),
+        amount_kind TEXT NOT NULL CHECK (amount_kind IN ('estimated', 'unknown')),
+        category_id TEXT REFERENCES categories(id) ON DELETE RESTRICT,
+        notes TEXT CHECK (length(notes) <= 10000 AND instr(notes, char(0)) = 0),
+        frequency TEXT NOT NULL CHECK (frequency IN ('monthly', 'quarterly', 'yearly')),
+        start_date TEXT NOT NULL CHECK ({_date_check('start_date')}),
+        end_date TEXT CHECK ({_date_check('end_date')} AND end_date >= start_date),
+        due_day INTEGER GENERATED ALWAYS AS (CAST(substr(start_date, 9, 2) AS INTEGER)) VIRTUAL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
+        CHECK ({_AMOUNT_STATE_CHECK}),
+        CHECK ({_PRECISION_CHECK})
+    ) STRICT""",
+    "bill_template_occurrences": f"""CREATE TABLE bill_template_occurrences (
+        template_id TEXT NOT NULL REFERENCES bill_templates(id) ON DELETE RESTRICT,
+        occurrence_date TEXT NOT NULL CHECK ({_date_check('occurrence_date')}),
+        bill_id TEXT NOT NULL UNIQUE REFERENCES bills(id) ON DELETE RESTRICT,
+        PRIMARY KEY (template_id, occurrence_date)
+    ) STRICT""",
+    "bill_template_pauses": f"""CREATE TABLE bill_template_pauses (
+        template_id TEXT NOT NULL REFERENCES bill_templates(id) ON DELETE RESTRICT,
+        start_date TEXT NOT NULL CHECK ({_date_check('start_date')}),
+        resume_date TEXT CHECK ({_date_check('resume_date')} AND resume_date > start_date),
+        PRIMARY KEY (template_id, start_date)
+    ) STRICT""",
+    "bill_template_open_pause": """CREATE UNIQUE INDEX bill_template_open_pause
+    ON bill_template_pauses(template_id) WHERE resume_date IS NULL""",
+    "bill_templates_immutable_schedule": """CREATE TRIGGER bill_templates_immutable_schedule
+    BEFORE UPDATE OF frequency, start_date, end_date ON bill_templates
+    WHEN (NEW.frequency IS NOT OLD.frequency OR NEW.start_date IS NOT OLD.start_date OR NEW.end_date IS NOT OLD.end_date)
+        AND EXISTS (SELECT 1 FROM bill_template_occurrences WHERE template_id = OLD.id)
+    BEGIN SELECT RAISE(ABORT, 'Generated template schedule is immutable'); END""",
+    "bill_templates_immutable_identity": """CREATE TRIGGER bill_templates_immutable_identity
+    BEFORE UPDATE OF id, created_at ON bill_templates
+    WHEN NEW.id IS NOT OLD.id OR NEW.created_at IS NOT OLD.created_at
+    BEGIN SELECT RAISE(ABORT, 'Record identity is immutable'); END""",
+    "bill_templates_no_delete": """CREATE TRIGGER bill_templates_no_delete
+    BEFORE DELETE ON bill_templates
+    BEGIN SELECT RAISE(ABORT, 'Use soft deletion'); END""",
+    "bill_template_occurrences_no_update": """CREATE TRIGGER bill_template_occurrences_no_update
+    BEFORE UPDATE ON bill_template_occurrences
+    BEGIN SELECT RAISE(ABORT, 'Occurrence identity is immutable'); END""",
+    "bill_template_occurrences_no_delete": """CREATE TRIGGER bill_template_occurrences_no_delete
+    BEFORE DELETE ON bill_template_occurrences
+    BEGIN SELECT RAISE(ABORT, 'Occurrence identity is immutable'); END""",
+}
+SCHEMAS = (SCHEMA_V1, {**SCHEMA_V1, **ADDITIONS_V2})
+MIGRATIONS = (tuple(SCHEMA_V1.values()), tuple(ADDITIONS_V2.values()))
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -106,17 +158,25 @@ def checksum(statements):
     return hashlib.sha256("\n".join(statements).encode("utf-8")).hexdigest()
 
 
-def check_integrity(connection):
+def check_integrity(connection, version=SCHEMA_VERSION):
     # SQLite can omit CHECK evaluation on a read-only database. Audit the
     # financial and date constraints on the same snapshot used for status.
-    violated = " OR ".join(f"NOT ({rule})" for rule in (
-        _AMOUNT_CHECK, _CURRENCY_CHECK, _KIND_CHECK, _AMOUNT_STATE_CHECK, _PRECISION_CHECK, _PERIOD_CHECK,
-        *_DATE_CHECKS.values(),
-    ))
+    money = (_AMOUNT_CHECK, _CURRENCY_CHECK, _AMOUNT_STATE_CHECK, _PRECISION_CHECK)
+    checks = {"bills": (*money, _KIND_CHECK, _PERIOD_CHECK, *_DATE_CHECKS.values())}
+    if version >= 2:
+        checks["bill_templates"] = (
+            *money, "amount_kind IN ('estimated', 'unknown')", "frequency IN ('monthly', 'quarterly', 'yearly')",
+            _date_check("start_date"), _date_check("end_date"), "end_date >= start_date",
+        )
+        checks["bill_template_occurrences"] = (_date_check("occurrence_date"),)
+        checks["bill_template_pauses"] = (_date_check("start_date"), _date_check("resume_date"), "resume_date > start_date")
     if ([row[0] for row in connection.execute("PRAGMA integrity_check")] != ["ok"]
-            or connection.execute("PRAGMA foreign_key_check").fetchone() is not None
-            or connection.execute(f"SELECT 1 FROM bills WHERE {violated} LIMIT 1").fetchone() is not None):
+            or connection.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise ModuleError("Bills database integrity check failed.", "bills_integrity_error")
+    for table, rules in checks.items():
+        violated = " OR ".join(f"NOT ({rule})" for rule in rules)
+        if connection.execute(f"SELECT 1 FROM {table} WHERE {violated} LIMIT 1").fetchone() is not None:
+            raise ModuleError("Bills database integrity check failed.", "bills_integrity_error")
 
 
 def validate_schema(connection):
@@ -124,22 +184,27 @@ def validate_schema(connection):
     if version > SCHEMA_VERSION:
         raise ModuleError("Bills database requires a newer Engine.", "bills_schema_unsupported")
     actual = dict(connection.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"))
-    if version != SCHEMA_VERSION or actual != SCHEMA_V1:
+    if version < 1 or actual != SCHEMAS[version - 1]:
         raise ModuleError("Bills database schema is invalid.", "invalid_bills_schema")
     applied = [tuple(row) for row in connection.execute(
         "SELECT version, checksum FROM schema_migrations ORDER BY version"
     )]
-    if applied != [(version, checksum(step)) for version, step in enumerate(MIGRATIONS, 1)]:
+    if applied != [(number, checksum(step)) for number, step in enumerate(MIGRATIONS[:version], 1)]:
         raise ModuleError("Bills migration history is invalid.", "invalid_bills_schema")
     return version
 
 
-def initialize(connection, *, database_id, profile_id, root, owner_uid):
-    """The caller holds an explicit transaction on a new, private database."""
-    for version, statements in enumerate(MIGRATIONS, 1):
+def upgrade(connection, previous):
+    """Apply remaining migrations inside the caller's write transaction."""
+    for version, statements in enumerate(MIGRATIONS[previous:], previous + 1):
         for statement in statements:
             connection.execute(statement)
         connection.execute("INSERT INTO schema_migrations VALUES (?, ?, ?)", (version, checksum(statements), utc_now()))
         connection.execute(f"PRAGMA user_version={version}")
+
+
+def initialize(connection, *, database_id, profile_id, root, owner_uid):
+    """The caller holds an explicit transaction on a new, private database."""
+    upgrade(connection, 0)
     connection.execute("INSERT INTO bills_metadata VALUES (1, ?, ?, ?, ?)",
                        (database_id, profile_id, str(root), owner_uid))

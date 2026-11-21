@@ -46,7 +46,7 @@ def test_shared_authorization_and_workspace_selection(cli, tmp_path):
     cli("modules", "install", "bills", "-d", first, input="n\n", status="cancelled")
     assert list(first.iterdir()) == list(other.iterdir()) == []
     result = cli("modules", "install", "bills", "-d", first, input="Y\n")
-    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 1, "applied": True}
+    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 2, "applied": True}
     assert cli("modules", "install", "bills", "-d", first)["installation"] == "already_installed"
     assert cli("modules", "install", "bills", "-d", other, "-y")["installation"] == "installed"
     assert cli("modules", "-d", first, "bills", "status")["data"]["integrity"] == "ok"
@@ -161,3 +161,42 @@ def test_concurrent_first_installs_share_registration_and_database(cli, tmp_path
     assert first["profile_id"] == second["profile_id"]
     assert first["database_id"] == second["database_id"]
     assert cli("bills", "-d", tmp_path, "status")["data"]["integrity"] == "ok"
+
+
+def test_public_recurring_workflow(cli, tmp_path):
+    work, other = tmp_path / "work", tmp_path / "other"
+    work.mkdir(mode=0o700)
+    other.mkdir(mode=0o700)
+    for root in (work, other):
+        cli("modules", "install", "bills", "-d", root, "--yes")
+
+    def recurring(*args, **kwargs):
+        return cli("bills", "-d", work, "recurring", *args, **kwargs).get("data")
+
+    template = recurring("create", "Internet", "--frequency", "monthly", "--start-date", "2027-01-31",
+                         "--amount", "3500", "--currency", "RSD", "--amount-kind", "estimated", "--notes", "note")
+    key = template["id"]
+    assert recurring("get", key) == template
+    assert recurring("list")["items"][0]["amount"] == "3500.00"
+    assert "recurring generate" in cli("bills", "-d", work, "skill")["data"]["markdown"]
+    assert cli("bills", "-d", other, "recurring", "list")["data"]["items"] == []
+    cli("bills", "-d", other, "recurring", "get", key, error="template_not_found")
+    assert recurring("update", key, "--clear", "notes")["notes"] is None
+    recurring("pause", key, "--effective-date", "2027-02-28")
+    recurring("resume", key, "--effective-date", "2027-03-31")
+    horizon = ("--from", "2027-01-31", "--through", "2027-03-31", "--template", key)
+    preview = recurring("upcoming", *horizon)
+    assert (preview["missing"], preview["skipped"]) == (2, 1)
+    result = recurring("generate", *horizon)
+    assert (result["created"], result["existing"], result["skipped"]) == (2, 0, 1)
+    bill_id = result["items"][0]["bill_id"]
+    bill = cli("bills", "-d", work, "get", bill_id)["data"]
+    assert bill["template_id"] == key and bill["occurrence_date"] == "2027-01-31"
+    recurring("update", key, "--frequency", "yearly", error="template_schedule_locked")
+    recurring("delete", key, error="confirmation_required")
+    assert recurring("delete", key, "-y")["deleted_at"] is not None
+    assert recurring("generate", *horizon)["items"] == []
+    assert cli("bills", "-d", work, "get", bill_id)["data"] == bill
+    assert recurring("restore", key)["id"] == key
+    again = recurring("generate", *horizon)
+    assert (again["created"], again["existing"], again["skipped"]) == (0, 2, 1)

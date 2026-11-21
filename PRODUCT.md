@@ -74,12 +74,15 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
-## Bills B1
+## Bills
 
 Bills records individual financial obligations with optional amounts, currencies,
 due dates and periods. Flat categories and recoverable deletion organize records in
 private workspace SQLite. Payment evidence and status belong to a future phase.
-See the [Bills B1 contract](docs/bills/B1.md).
+Recurring templates support monthly, quarterly and yearly schedules, dated
+pauses, explicit idempotent generation and read-only preview. See the
+[recurring Bills contract](docs/bills/B2.md) and the
+[individual Bills contract](docs/bills/B1.md).
 
 ## Profiles and module lifecycle
 
@@ -236,7 +239,7 @@ production systemd support. Legacy service limitations are documented in README.
 ## Incremental household modules (historical plan)
 
 The original target order was Contacts → Projects → Shopping → Bills → Shopping
-Intelligence → Inventory. Bills B1 is now available alongside Contacts and Learning.
+Intelligence → Inventory. Bills is available alongside Contacts and Learning.
 
 Projects v1 stores name, description, initial idea, primary objective, status,
 created/updated timestamps and append-only project events. Start with statuses
