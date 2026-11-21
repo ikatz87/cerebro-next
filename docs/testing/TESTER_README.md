@@ -21,7 +21,9 @@ machine paths in reports are provenance, not paths to inspect on the VM.
    Learning design documents describe future work as well as implemented scope.
    For Bills B3 acceptance, read `docs/bills/B3.md` for payment behavior and
    migration, `docs/bills/B2.md` for recurrence, and `docs/bills/B1.md` for
-   individual bills and currency rules.
+   individual bills and currency rules. For B3 TEST 16, follow
+   `docs/testing/BILLS_B3_TEST16.md` to migrate the fixture built with the
+   archived B2 candidate.
 5. `WORKFLOW.md`: verification/reporting rules and the distinction between
    modeled installation, installed-wheel checks and actual VM acceptance.
 

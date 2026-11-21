@@ -34,9 +34,15 @@ Local shell installation was blocked by ancestor ownership or permissions in
 the sandbox before an Engine or launcher was created. VM shell installation
 remains part of independent acceptance.
 
-Independent VM acceptance is pending. Read TESTER_README.md and docs/bills/B3.md.
-Report actual commands, exit codes and JSON, with expected and observed results.
-Use PASS, FAIL, BLOCKED and untested as separate outcomes.
+User-reported independent Hermes result: 15 of 16 scenarios passed.
+TEST 16, the Bills B2 schema 2 to Bills B3 schema 3 migration, was blocked.
+For the remaining test, use docs/testing/BILLS_B3_TEST16.md. It identifies
+both candidate bundles and provides isolated installation and a public CLI
+fixture with JSON evidence capture. Overall B3 acceptance is pending TEST 16.
+The fixture passed a local run using both original hash-pinned wheels in
+separate virtual environments. The local run used the public CLI for all
+workspace operations. VM shell installation and Hermes verification remain
+pending for this fixture.
 
 Transfer from the development computer
 
@@ -204,22 +210,8 @@ with sqlite3.connect(Path(info["database"]).as_uri() + "?mode=ro", uri=True) as 
 print("PASS: installed Bills B3 scenarios")
 PY
 
-Independent migration and lifecycle extensions
+Additional B3 checks
 
-- Install accepted Engine 0.4.7 from its B2 bundle in a separate temporary
-  prefix. In a disposable B2 workspace create a category, a manual bill, an
-  estimated recurring template, pause and resume it, and generate at least
-  one occurrence. Soft-delete a bill. Record its UUIDs and exact amounts,
-  workspace ID and database ID. Install Contacts and Learning in the same
-  workspace if testing database isolation. Record hashes of their databases
-  and the Graph database.
-- With Engine 0.4.8, run bills payments list before reinstallation. Expect
-  bills_upgrade_required and unchanged Bills database bytes. Then run
-  cerebro modules install bills -d "$LEGACY_WORK" and expect
-  schema_upgrade {"from":2,"to":3,"applied":true}. Compare retained data and
-  UUIDs, including template pauses, occurrence history and deleted rows.
-  Rerun install and expect 3→3 with applied false and unchanged database bytes.
-  Compare the other module database hashes. The old Engine should reject schema 3.
 - Repeat with the unedited B2 skill and a customized skill. The unedited
   skill receives the payment commands, and custom instructions are preserved.
 - Edit a confirmed bill below the paid amount and try changing its currency
