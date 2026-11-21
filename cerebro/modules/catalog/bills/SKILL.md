@@ -1,6 +1,6 @@
 ---
 name: cerebro-bills
-description: Manage workspace-local obligations, categories and recurring templates.
+description: Manage workspace-local obligations, categories, recurring templates and payments.
 ---
 
 # Cerebro Bills
@@ -24,12 +24,12 @@ use `cerebro modules install bills -d PATH --yes` only with explicit authorizati
 Use ISO 4217 currency codes and plain decimal input. JSON amounts are decimal
 strings or null. A bill with an unknown amount can still have a known currency.
 Dates use YYYY-MM-DD. These records describe obligations. Amount kind describes
-the certainty of the amount. Payment evidence and payment status are outside Bills B2.
+the certainty of the bill amount. Payment status is derived from recorded payments.
 
 ## Recurring templates
 
 Use `cerebro bills -d PATH recurring --help` to discover commands. B1
-workspaces need an explicit `cerebro modules install bills -d PATH` upgrade.
+and B2 workspaces need an explicit `cerebro modules install bills -d PATH` upgrade.
 
 - `recurring create "Internet" --frequency monthly --start-date 2027-01-31 --amount 3500.00 --currency RSD --amount-kind estimated`
 - `recurring list`, `recurring get UUID`, `recurring update UUID --amount 4000.00`
@@ -56,3 +56,17 @@ Templates accept estimated or unknown amounts. A user can confirm an individual
 bill manually. Changes to template amounts and other copied fields apply to new
 bills only. The schedule cannot change once a bill exists. No scheduler,
 automatic notification, or background reminder service runs in Bills.
+
+## Payments
+
+- `payments add BILL_UUID --amount 2500.00 --date 2027-01-10 --note "Receipt 123"`
+- `payments list BILL_UUID` lists active payments by date. Use `--status all` to include Trash.
+- `payments summary BILL_UUID` shows active totals and the confirmed balance and status when available.
+- `payments delete PAYMENT_UUID --yes` puts the payment in Trash and excludes it from totals.
+- `payments restore PAYMENT_UUID` restores the original payment if its currency and amount still fit the bill.
+
+Record actual payments in the bill's currency. For estimated or unknown bills
+with a known currency, record actual payments and leave the balance and status
+undetermined until the amount is confirmed. If a repeated add returns
+`duplicate_payment`, use the reported UUID to identify the existing payment.
+Separate payments with the same amount and date need distinct notes.

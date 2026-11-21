@@ -15,7 +15,10 @@ from .migrations import SCHEMA_VERSION, check_integrity, initialize, upgrade, va
 
 
 FILENAME = "bills.sqlite3"
-_B1_SKILL_SHA256 = "f25d2a9aecf72e05716cb0df5fa1ee9f64e868597f0f749b91ea6956b639fd16"
+_PREVIOUS_SKILL_SHA256 = {
+    "f25d2a9aecf72e05716cb0df5fa1ee9f64e868597f0f749b91ea6956b639fd16",  # B1
+    "c68bc80d281dac5899f788ef083b94d19eb5b940752d7169999c4165f2e806e7",  # B2
+}
 
 
 def _check_sidecars(directory_fd, present):
@@ -167,7 +170,7 @@ def seed_skill(root, _legacy_skills):
         _read_registration(workspace_fd, canonical)
         with _child(workspace_fd, "bills") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
             record = _read_file(skill_fd, "skill.md", missing=True)
-            if record is None or sha256(record[0]).hexdigest() == _B1_SKILL_SHA256:
+            if record is None or sha256(record[0]).hexdigest() in _PREVIOUS_SKILL_SHA256:
                 catalog = Path(__file__).resolve().parents[1] / "catalog/bills/SKILL.md"
                 _publish_file(skill_fd, "skill.md", _package_file(catalog), replace=record is not None)
 

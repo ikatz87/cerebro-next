@@ -10,14 +10,16 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.module_sdk import ModuleError
 
-from . import recurring, service
+from . import payments, recurring, service
 
 
-app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bills and categories.")
+app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bills, categories, recurring templates and payments.")
 categories = typer.Typer(cls=JsonGroup, help="Manage flat categories for bills.")
 app.add_typer(categories, name="categories")
 templates = typer.Typer(cls=JsonGroup, help="Manage recurring templates and generate bills explicitly.")
 app.add_typer(templates, name="recurring")
+payment_commands = typer.Typer(cls=JsonGroup, help="Record payments and inspect payment history.")
+app.add_typer(payment_commands, name="payments")
 
 
 class ClearField(StrEnum):
@@ -143,7 +145,7 @@ def bills_list(
             due_to=due_to, amount_kind=amount_kind, status=status)
 
 
-def _delete(root, record_id, yes, get_record, change_lifecycle):
+def _delete(root, record_id, yes, get_record, change_lifecycle, *, record_fields=("id", "name")):
     from cerebro.core.main_router import confirm_operation
 
     if yes:
@@ -153,7 +155,7 @@ def _delete(root, record_id, yes, get_record, change_lifecycle):
         return record
     if confirm_operation("Move this record to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
                          require_input=True, nonblocking=True,
-                         record={field: record[field] for field in ("id", "name")}):
+                         record={field: record[field] for field in record_fields}):
         return change_lifecycle(root, record_id, deleted=True, expected_updated_at=record["updated_at"])
     return None
 
@@ -171,6 +173,42 @@ def bills_delete(bill_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")]
 def bills_restore(bill_id: str):
     """Restore a bill with its original UUID."""
     _result("restore", service.change_bill_lifecycle, bill_id, deleted=False)
+
+
+@payment_commands.command("add", cls=JsonCommand)
+def payments_add(
+    bill_id: str,
+    amount: Annotated[str, typer.Option(help="Positive decimal amount in the bill's currency.")],
+    date: Annotated[str, typer.Option(help="Payment date (YYYY-MM-DD).")],
+    note: str | None = None,
+):
+    """Record a payment against an existing bill."""
+    _result("add_payment", payments.add_payment, bill_id, amount=amount, payment_date=date, note=note)
+
+
+@payment_commands.command("list", cls=JsonCommand)
+def payments_list(bill_id: str, status: Lifecycle = Lifecycle.ACTIVE):
+    """List payments by date, creation timestamp and UUID."""
+    _result("list_payments", payments.list_payments, bill_id, status=status)
+
+
+@payment_commands.command("summary", cls=JsonCommand)
+def payments_summary(bill_id: str):
+    """Summarize active payments and any confirmed balance."""
+    _result("payment_summary", payments.payment_summary, bill_id)
+
+
+@payment_commands.command("delete", cls=JsonCommand)
+def payments_delete(payment_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
+    """Move a payment to recoverable Trash after confirmation."""
+    _result("delete_payment", _delete, payment_id, yes, payments.get_payment, payments.change_payment_lifecycle,
+            record_fields=("id", "bill_id", "amount", "currency", "payment_date"))
+
+
+@payment_commands.command("restore", cls=JsonCommand)
+def payments_restore(payment_id: str):
+    """Restore a payment with its original UUID."""
+    _result("restore_payment", payments.change_payment_lifecycle, payment_id, deleted=False)
 
 
 @categories.command("create", cls=JsonCommand)

@@ -78,9 +78,11 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 Bills records individual financial obligations with optional amounts, currencies,
 due dates and periods. Flat categories and recoverable deletion organize records in
-private workspace SQLite. Payment evidence and status belong to a future phase.
+private workspace SQLite. Payments attach to existing bills, retain recoverable
+history and determine balances and payment status for confirmed bills.
 Recurring templates support monthly, quarterly and yearly schedules, dated
 pauses, explicit idempotent generation and read-only preview. See the
+[payment contract](docs/bills/B3.md), the
 [recurring Bills contract](docs/bills/B2.md) and the
 [individual Bills contract](docs/bills/B1.md).
 

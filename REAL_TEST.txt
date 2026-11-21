@@ -1,64 +1,64 @@
-Cerebro Engine 0.4.7 / Graph Protocol 1.0.0
-Bills B2 — Recurring Bills, Templates & Deterministic Generation
-Bills module version 1.1.0 / SQLite schema 2
-Candidate: dist/cerebro-0.4.7-bills-b2-bundle-20261121-01
-Application: cerebro_engine-0.4.7-py3-none-any.whl
-Application SHA-256: 06ab3a70bb9418d93dbc5ff0554e144b1f63831b963a3879084cae7a35cc67f3
-Runtime manifest SHA-256: 9c24b0f6548cf1a5c7a2db68133228f1a34d53018023c8389f99845223f48904
-Branch: feat/bills-phase-b2
-Application source commit: b56bca959f71d3bbd6192f4f36371e1e8a49dc33
+Cerebro Engine 0.4.8 / Graph Protocol 1.0.0
+Bills B3 payments and history / Bills 1.2.0 / SQLite schema 3
+Candidate: dist/cerebro-0.4.8-bills-b3-bundle-20261121-01
+Branch: feat/bills-phase-b3
+Application: cerebro_engine-0.4.8-py3-none-any.whl
+Application SHA-256: 349fc872de81153adf5542e71d74ba769358f640fbacb9c3d55c272387871d02
+Runtime manifest SHA-256: f9a198884fb371e4e10333fc2498c9700f7423e00235c2c941ea7f9975646e48
 
 Local verification
 
-Full local regression: 1,389 PASS, 0 FAIL, 3 SKIP (1,392 collected).
+Full local regression: 1,415 PASS, 0 FAIL, 3 SKIP (1,418 collected).
 Command: .venv/bin/python -m pytest -q -r s -p no:cacheprovider.
-The three skipped installer cases were blocked by the local UID mapping of /tmp.
-The focused Bills and Graph Protocol v1 suite gave 143 PASS, 0 FAIL, 0 SKIP.
+The three installer cases were skipped because /tmp has an unmapped owner.
+Focused Bills, Graph Protocol v1 and transfer suite: 177 PASS.
+Command: .venv/bin/python -m pytest -q tests/test_bills*.py tests/protocol_v1/ tests/test_copy_to_vm.py.
+Ruff, shell syntax and Git whitespace checks passed.
 
-Independent local QA found no blocking defects. It verified six concurrent
-CLI processes, 6,000 independent calendar comparisons, the generation limit,
-and a populated v1 database interrupted before commit and successfully retried.
-Ruff, shell syntax and Git whitespace checks passed. The SDK, Graph Core and
-Graph Protocol v1.0.0 were unchanged.
+The QA agent found no blocking defect in the supported CLI. It checked nine
+concurrent CLI writers, 20 races involving bill updates or payment restores,
+exact CLF aggregation above the signed SQLite integer limit and rollback after
+SIGKILL before migration commit. The Graph Protocol remains 1.0.0.
 
-Two offline builds from isolated source trees reproduced the runtime payload
-and manifest byte for byte. The wheel matched 73 source paths. Hash-pinned
-offline wheel installation outside the checkout passed pip check, the bundled
-Protocol v1 example, and the installed B2 scenarios below. Populated databases
-made by the 0.4.6 wheel upgraded to schema 2 and reinstalled successfully.
-Bills, exact monetary values, categories, tombstones and workspace/database
-identities survived. Original B1 skills were updated and edited skills were
-preserved. Contacts, Learning and Graph databases remained byte-identical.
-A separate local shell install attempt stopped before creating an Engine or
-launcher because the sandbox maps /home to an owner the installer rejects.
+The offline wheel matched 74 application source paths. Six bundled scripts
+matched source and all runtime manifest hashes verified. A hash-pinned offline
+wheel installation outside the checkout passed pip check, the bundled Protocol
+v1 example and the installed B3 scenarios below. Two populated workspaces from
+the actual B2 wheel upgraded to schema 3. All rows in the six business and
+metadata tables survived. The original B2 skill was refreshed, the edited skill
+was retained, and the Contacts, Learning and Graph databases were byte-identical.
+The old Engine rejected schema 3 and reinstallation on the new Engine left the
+Bills database unchanged.
 
-Independent Hermes black-box acceptance and VM shell installation are pending.
-Read docs/bills/B2.md, docs/bills/B1.md and TESTER_README.md before testing.
-Record actual commands, exit codes, JSON, expected and actual observations.
+Local shell installation was blocked by ancestor ownership or permissions in
+the sandbox before an Engine or launcher was created. VM shell installation
+remains part of independent acceptance.
+
+Independent VM acceptance is pending. Read TESTER_README.md and docs/bills/B3.md.
+Report actual commands, exit codes and JSON, with expected and observed results.
 Use PASS, FAIL, BLOCKED and untested as separate outcomes.
 
 Transfer from the development computer
 
 Run bash copy_to_vm.sh --print and confirm it selects the candidate above.
 Run ./copy_to_vm.sh manually. The script refuses an existing VM destination.
-Archive an earlier transfer separately if the destination is already occupied.
 
 VM setup
 
-Run as an ordinary Linux user with Python 3.12+ and venv/pip. Choose a new
+Run as an ordinary Linux user with Python 3.12+ and venv/pip. Use a new
 private BASE if the example path exists.
 
     set -euo pipefail
     umask 077
     unset HERMES_SKILLS_DIR
     BUNDLE=/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-    BASE=/home/ilija/profiles/ilija/cerebro_tester/bills-b2-20261121-01
+    BASE=/home/ilija/profiles/ilija/cerebro_tester/bills-b3-20261121-01
     CLI="$BASE/bin/cerebro"
     PY="$BASE/engine/bin/python"
     mkdir -m 700 "$BASE"
     (
       cd "$BUNDLE"
-      printf '%s  %s\n' 9c24b0f6548cf1a5c7a2db68133228f1a34d53018023c8389f99845223f48904 SHA256SUMS | sha256sum -c -
+      printf '%s  %s\n' f9a198884fb371e4e10333fc2498c9700f7423e00235c2c941ea7f9975646e48 SHA256SUMS | sha256sum -c -
       sha256sum -c SHA256SUMS
     )
     PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
@@ -67,16 +67,14 @@ private BASE if the example path exists.
     env -u HERMES_SKILLS_DIR PATH= "$CLI" --version
     "$PY" -I -m pip check
     "$PY" -I "$BUNDLE/protocol-example/run_vm_example.py"
-    "$CLI" bills recurring --help
+    "$CLI" bills payments --help
 
-Expect Engine 0.4.7, a successful pip check, already-installed on the second
+Expect Engine 0.4.8, a successful pip check, already-installed on the second
 Engine installation, and PASS from the Protocol v1 example.
 
-Installed Bills B2 smoke scenarios
+Installed Bills B3 smoke scenarios
 
-Run the block below outside the source checkout. It uses private disposable
-workspace directories under BASE and only invokes the installed CLI.
-Hermes should repeat and independently vary commands, inputs and ordering.
+Run outside the source checkout. Repeat and independently vary inputs and order.
 
 "$PY" -I - "$CLI" "$BASE" <<'PY'
 from concurrent.futures import ThreadPoolExecutor
@@ -88,119 +86,147 @@ import sys
 import tempfile
 
 cli, base = sys.argv[1:]
-work = Path(tempfile.mkdtemp(prefix="b2-smoke-", dir=base))
-other = Path(tempfile.mkdtemp(prefix="b2-other-", dir=base))
+work = Path(tempfile.mkdtemp(prefix="b3-smoke-", dir=base))
+other = Path(tempfile.mkdtemp(prefix="b3-other-", dir=base))
 
-def run(*args, code=None):
-    process = subprocess.run([cli, *map(str, args)], input="", text=True,
-                             capture_output=True, timeout=30)
-    assert process.returncode == (1 if code else 0), (process.stdout, process.stderr)
+def run(root, *args, code=None):
+    command = [cli, "bills", "-d", str(root), *map(str, args)]
+    if args[0] == "install":
+        command = [cli, "modules", "install", "bills", "-d", str(root), *args[1:]]
+    process = subprocess.run(command, input="", text=True, capture_output=True, timeout=30)
+    assert process.returncode == (1 if code else 0), (command, process.stdout, process.stderr)
     payload = json.loads(process.stderr.splitlines()[-1] if code else process.stdout)
     if code:
         assert (payload["status"], payload["code"]) == ("error", code), payload
     else:
         assert payload["status"] == "success", payload
-    return payload
+    return payload.get("data", payload)
 
 def bills(*args, code=None):
-    return run("bills", "-d", work, *args, code=code).get("data")
+    return run(work, *args, code=code)
 
-def recurring(*args, code=None):
-    return bills("recurring", *args, code=code)
+def payments(*args, code=None):
+    return bills("payments", *args, code=code)
 
-run("modules", "install", "bills", "-d", work, code="confirmation_required")
+def add(bill, amount, date="2027-01-10", *extra, code=None):
+    return payments("add", bill, "--amount", amount, "--date", date, *extra, code=code)
+
+def summary(bill, total, remaining, status):
+    result = payments("summary", bill)
+    assert (result["total_paid"], result["remaining_amount"], result["payment_status"]) == (
+        total, remaining, status
+    ), result
+    return result
+
+bills("install", code="confirmation_required")
 assert not list(work.iterdir())
 for root in (work, other):
-    result = run("modules", "install", "bills", "-d", root, "--yes")
-    assert result["schema_upgrade"] == {"from": 0, "to": 2, "applied": True}
-assert "recurring generate" in bills("skill")["markdown"]
+    result = run(root, "install", "--yes")
+    assert result["schema_upgrade"] == {"from": 0, "to": 3, "applied": True}
+assert "payments summary" in bills("skill")["markdown"]
 info = bills("status")
-assert info["schema_version"] == 2
-database = Path(info["database"])
-template = recurring("create", "Internet", "--frequency", "monthly", "--start-date", "2027-01-31",
-                     "--end-date", "2027-05-31", "--amount", "3500", "--currency", "RSD",
-                     "--amount-kind", "estimated")
-key = template["id"]
-assert template["due_day"] == 31
-assert recurring("get", key) == template
-assert run("bills", "-d", other, "recurring", "list")["data"]["items"] == []
-manual = bills("create", "Manual", "--due-date", "2027-01-31")
-assert "template_id" not in manual
-recurring("pause", key, "--effective-date", "2027-02-28")
-recurring("resume", key, "--effective-date", "2027-03-31")
-span = ("--from", "2027-01-01", "--through", "2027-05-31")
-before = database.read_bytes()
-preview = recurring("upcoming", *span)
-assert preview == recurring("upcoming", *span)
-assert [item["occurrence_date"] for item in preview["items"]] == [
-    "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"
-]
-assert (preview["missing"], preview["existing"], preview["skipped"]) == (4, 0, 1)
-assert database.read_bytes() == before
-initial = recurring("generate", "--through", "2027-03-31")
-assert (initial["created"], initial["existing"], initial["skipped"]) == (2, 0, 1)
-january = initial["items"][0]["bill_id"]
-recurring("update", key, "--amount", "4000.00")
-recurring("update", key, "--frequency", "yearly", code="template_schedule_locked")
-assert bills("get", january)["amount"] == "3500.00"
-bills("update", january, "--due-date", "2027-02-02", "--amount-kind", "confirmed")
-bills("delete", january, "--yes")
+assert info["schema_version"] == 3 and info["integrity"] == "ok"
+
+bill = bills("create", "Electricity", "--amount", "5000", "--currency", "RSD", "--amount-kind", "confirmed")
+bill_id = bill["id"]
+summary(bill_id, "0.00", "5000.00", "unpaid")
+late = add(bill_id, "2500", "2027-01-20")
+summary(bill_id, "2500.00", "2500.00", "partially_paid")
+assert add(bill_id, "2500.00", "2027-01-20", code="duplicate_payment")["payment_id"] == late["id"]
+add(bill_id, "2500.01", code="payment_exceeds_balance")
+add(bill_id, "0", code="invalid_amount")
+add(bill_id, "0.001", code="invalid_amount_precision")
+early = add(bill_id, "2500", "2027-01-10", "--note", "Receipt 001")
+assert [item["id"] for item in payments("list", bill_id)["items"]] == [early["id"], late["id"]]
+summary(bill_id, "5000.00", "0.00", "paid")
+
+payments("delete", early["id"], code="confirmation_required")
+deleted = payments("delete", early["id"], "--yes")
+assert deleted["deleted_at"] and deleted["created_at"] == early["created_at"]
+assert payments("list", bill_id, "--status", "soft_deleted")["items"] == [deleted]
+summary(bill_id, "2500.00", "2500.00", "partially_paid")
+replacement = add(bill_id, "2500", "2027-01-11")
+payments("restore", early["id"], code="payment_exceeds_balance")
+payments("delete", replacement["id"], "--yes")
+restored = payments("restore", early["id"])
+assert restored == {**early, "updated_at": restored["updated_at"]}
+summary(bill_id, "5000.00", "0.00", "paid")
+assert bills("get", bill_id) == bill
+run(other, "payments", "list", bill_id, code="bill_not_found")
+run(other, "payments", "restore", early["id"], code="payment_not_found")
+
+unknown = bills("create", "Unknown")["id"]
+summary(unknown, None, None, None)
+add(unknown, "1", code="currency_required")
+bills("update", unknown, "--currency", "CLF")
+add(unknown, "922337203685477.5807")
+add(unknown, "0.0001", "2027-01-11")
+summary(unknown, "922337203685477.5808", None, None)
+
+template = bills("recurring", "create", "Internet", "--frequency", "monthly",
+                 "--start-date", "2027-01-31", "--amount", "3500",
+                 "--amount-kind", "estimated", "--currency", "RSD")
+generated = bills("recurring", "generate", "--through", "2027-01-31")
+instance = generated["items"][0]["bill_id"]
+record = add(instance, "3500.01")
+summary(instance, "3500.01", None, None)
+bills("update", instance, "--amount-kind", "confirmed", code="payment_exceeds_balance")
+bills("update", instance, "--amount-kind", "confirmed", "--amount", "3500.01")
+summary(instance, "3500.01", "0.00", "paid")
+again = bills("recurring", "generate", "--through", "2027-01-31")
+item = again["items"][0]
+assert (again["created"], again["existing"], item["bill"]["id"], item["template_id"]) == (
+    0, 1, instance, template["id"]
+)
+assert payments("list", instance)["items"] == [record]
+
+race = bills("create", "Concurrent", "--amount", "1", "--amount-kind", "confirmed", "--currency", "EUR")["id"]
+def record_concurrently(_):
+    process = subprocess.run(
+        [cli, "bills", "-d", str(work), "payments", "add", race, "--amount", "1", "--date", "2027-01-10"],
+        input="", text=True, capture_output=True, timeout=30,
+    )
+    if process.returncode:
+        assert process.returncode == 1
+        assert json.loads(process.stderr.splitlines()[-1])["code"] == "duplicate_payment"
+    return process.returncode
 
 with ThreadPoolExecutor(max_workers=4) as pool:
-    results = list(pool.map(lambda _: recurring("generate", *span), range(4)))
-assert sorted(result["created"] for result in results) == [0, 0, 0, 2]
-again = recurring("generate", *span)
-assert (again["created"], again["existing"], again["skipped"]) == (0, 4, 1)
-assert again["items"][0]["bill"]["deleted_at"] is not None
-assert again["items"][-1]["bill"]["amount"] == "4000.00"
-restored = bills("restore", january)
-assert (restored["id"], restored["template_id"], restored["occurrence_date"], restored["due_date"]) == (
-    january, key, "2027-01-31", "2027-02-02"
-)
-preview = recurring("upcoming", *span)
-assert preview["items"][0]["expected_amount_kind"] == "estimated"
-assert preview["items"][0]["bill"]["amount_kind"] == "confirmed"
-recurring("delete", key, code="confirmation_required")
-recurring("delete", key, "--yes")
-assert recurring("generate", *span)["items"] == []
-assert bills("get", january) == restored
-assert recurring("restore", key)["id"] == key
-assert recurring("generate", *span)["existing"] == 4
+    assert sorted(pool.map(record_concurrently, range(4))) == [0, 1, 1, 1]
+assert len(payments("list", race)["items"]) == 1
+summary(race, "1.00", "0.00", "paid")
+
 assert not (work / ".cerebro/graph.sqlite3").exists()
-with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+with sqlite3.connect(Path(info["database"]).as_uri() + "?mode=ro", uri=True) as db:
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert db.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == [(1,), (2,)]
-print("PASS: installed Bills B2 scenarios")
+    assert db.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == [(1,), (2,), (3,)]
+print("PASS: installed Bills B3 scenarios")
 PY
 
-Independent extensions
+Independent migration and lifecycle extensions
 
-- Install the accepted 0.4.6 bundle in a separate disposable prefix. Use that
-  CLI to create a private workspace with confirmed and unknown bills, precise
-  CLF or BHD amounts, categories and tombstones. Install Contacts and
-  Learning and save hashes of their SQLite databases and the Graph database.
-  Record UUIDs, values and status, including database_id and profile_id. Use
-  Engine 0.4.7 to check that upcoming on the schema 1 workspace returns
-  bills_upgrade_required and preserves the database bytes. Then run
-  "$CLI" modules install bills -d "$LEGACY_WORK" and assert the reported
-  upgrade is 1→2. Compare all retained UUIDs, associations, tombstones and
-  amounts. Reinstall and expect 2→2 with applied false. Check the other module
-  database hashes and test their normal commands after this comparison.
-- Upgrade one workspace with the original B1 skill and one with a customized
-  skill. The original receives the B2 instructions and the edit is preserved.
-- Try quarterly January 31 through October, yearly February 29 across a full
-  leap cycle, a historical partial range, and an inclusive end before the
-  next scheduled date. Move a generated bill's due date into a different
-  occurrence's calendar period and verify that both original occurrence
-  identities remain distinct.
-- Try an open-ended monthly template from 1900 and generate through 2027.
-  Expect recurrence_limit_exceeded and unchanged rows. Retry a narrow
-  inclusive range and then repeat it to check deduplication.
-- Try deleting and restoring a category with outstanding occurrences.
-  Preview and generation should report category_deleted for missing instances.
-  After restoration, explicit generation can fill those dates. Recorded pause
-  intervals remain skipped regardless of category lifecycle.
-- Try a resume with no open interval, repeated effective dates, a same-day
-  resume and generation before a pause starts. Check the recorded interval
-  history and the immutable association of any previously generated bills.
+- Install accepted Engine 0.4.7 from its B2 bundle in a separate temporary
+  prefix. In a disposable B2 workspace create a category, a manual bill, an
+  estimated recurring template, pause and resume it, and generate at least
+  one occurrence. Soft-delete a bill. Record its UUIDs and exact amounts,
+  workspace ID and database ID. Install Contacts and Learning in the same
+  workspace if testing database isolation. Record hashes of their databases
+  and the Graph database.
+- With Engine 0.4.8, run bills payments list before reinstallation. Expect
+  bills_upgrade_required and unchanged Bills database bytes. Then run
+  cerebro modules install bills -d "$LEGACY_WORK" and expect
+  schema_upgrade {"from":2,"to":3,"applied":true}. Compare retained data and
+  UUIDs, including template pauses, occurrence history and deleted rows.
+  Rerun install and expect 3→3 with applied false and unchanged database bytes.
+  Compare the other module database hashes. The old Engine should reject schema 3.
+- Repeat with the unedited B2 skill and a customized skill. The unedited
+  skill receives the payment commands, and custom instructions are preserved.
+- Edit a confirmed bill below the paid amount and try changing its currency
+  while active payments exist. Both must be rejected. After voiding all active
+  payments, change the bill's currency and try restoring an old-currency
+  payment. Its history must retain the original currency and restoration
+  must fail. Include a deleted parent bill and verify that its history is
+  readable while payment mutations require parent restoration.
+- Repeat concurrency with distinct notes but a combined amount greater than
+  the confirmed bill. Check that only the first committed payment remains.

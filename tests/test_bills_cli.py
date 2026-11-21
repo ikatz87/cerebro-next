@@ -46,7 +46,7 @@ def test_shared_authorization_and_workspace_selection(cli, tmp_path):
     cli("modules", "install", "bills", "-d", first, input="n\n", status="cancelled")
     assert list(first.iterdir()) == list(other.iterdir()) == []
     result = cli("modules", "install", "bills", "-d", first, input="Y\n")
-    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 2, "applied": True}
+    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 3, "applied": True}
     assert cli("modules", "install", "bills", "-d", first)["installation"] == "already_installed"
     assert cli("modules", "install", "bills", "-d", other, "-y")["installation"] == "installed"
     assert cli("modules", "-d", first, "bills", "status")["data"]["integrity"] == "ok"
@@ -200,3 +200,40 @@ def test_public_recurring_workflow(cli, tmp_path):
     assert recurring("restore", key)["id"] == key
     again = recurring("generate", *horizon)
     assert (again["created"], again["existing"], again["skipped"]) == (0, 2, 1)
+
+
+def test_public_payment_commands(cli, tmp_path):
+    cli("modules", "install", "bills", "-d", tmp_path, "--yes")
+
+    def bills(*args, **kwargs):
+        return cli("bills", "-d", tmp_path, *args, **kwargs)
+
+    def payments(*args, **kwargs):
+        return bills("payments", *args, **kwargs)
+
+    bill = bills("create", "Electricity", "--amount", "5000", "--currency", "RSD", "--amount-kind", "confirmed")["data"]
+    bill_id = bill["id"]
+    payments("add", bill_id, "--amount", "2500", error="invalid_arguments")
+    recorded = payments("add", bill_id, "--amount", "2500.00", "--date", "2027-01-10", "--note", "First receipt")
+    assert recorded["operation"] == "add_payment"
+    payment = recorded["data"]
+    payment_id = payment["id"]
+    assert payment["note"] == "First receipt" and payment["bill_id"] == bill_id
+    assert payments("list", bill_id)["data"]["items"] == [payment]
+    assert payments("summary", bill_id)["data"] == {
+        "bill_id": bill_id, "currency": "RSD", "amount_kind": "confirmed", "bill_amount": "5000.00",
+        "total_paid": "2500.00", "remaining_amount": "2500.00", "payment_status": "partially_paid",
+    }
+    assert payments("add", bill_id, "--amount", "2500", "--date", "2027-01-10", "--note", "First receipt",
+                    error="duplicate_payment")["payment_id"] == payment_id
+    payments("delete", payment_id, error="confirmation_required")
+    payments("delete", payment_id, input="n\n", status="cancelled")
+    assert payments("list", bill_id)["data"]["items"] == [payment]
+    deleted = payments("delete", payment_id, "-y")["data"]
+    assert deleted["deleted_at"]
+    assert payments("list", bill_id)["data"]["items"] == []
+    assert payments("list", bill_id, "--status", "all")["data"]["items"] == [deleted]
+    assert payments("restore", payment_id)["data"]["id"] == payment_id
+    assert payments("list", bill_id, "--status", "soft_deleted")["data"]["items"] == []
+    assert bills("get", bill_id)["data"] == bill
+    assert "payments summary" in bills("skill")["data"]["markdown"]

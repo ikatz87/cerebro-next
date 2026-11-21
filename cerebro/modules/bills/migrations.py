@@ -149,8 +149,32 @@ ADDITIONS_V2 = {
     BEFORE DELETE ON bill_template_occurrences
     BEGIN SELECT RAISE(ABORT, 'Occurrence identity is immutable'); END""",
 }
-SCHEMAS = (SCHEMA_V1, {**SCHEMA_V1, **ADDITIONS_V2})
-MIGRATIONS = (tuple(SCHEMA_V1.values()), tuple(ADDITIONS_V2.values()))
+_PAYMENT_AMOUNT_CHECK = f"typeof(amount) = 'integer' AND amount BETWEEN 1 AND {MAX_AMOUNT}"
+_PAYMENT_DATE_CHECK = _date_check('payment_date')
+ADDITIONS_V3 = {
+    "payments": f"""CREATE TABLE payments (
+        id TEXT PRIMARY KEY {_identity_check('id')},
+        bill_id TEXT NOT NULL REFERENCES bills(id) ON DELETE RESTRICT,
+        amount ANY NOT NULL CHECK ({_PAYMENT_AMOUNT_CHECK}),
+        currency TEXT NOT NULL CHECK ({_CURRENCY_CHECK}),
+        payment_date TEXT NOT NULL CHECK ({_PAYMENT_DATE_CHECK}),
+        note TEXT CHECK (length(note) <= 10000 AND instr(note, char(0)) = 0),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
+        CHECK ({_PRECISION_CHECK})
+    ) STRICT""",
+    "payments_by_bill_date": "CREATE INDEX payments_by_bill_date ON payments(bill_id, payment_date, created_at, id)",
+    "payments_unique_details": """CREATE UNIQUE INDEX payments_unique_details
+    ON payments(bill_id, currency, amount, payment_date, coalesce(note, ''))""",
+    "payments_immutable_details": """CREATE TRIGGER payments_immutable_details
+    BEFORE UPDATE OF id, bill_id, amount, currency, payment_date, note, created_at ON payments
+    BEGIN SELECT RAISE(ABORT, 'Payment details are immutable'); END""",
+    "payments_no_delete": """CREATE TRIGGER payments_no_delete
+    BEFORE DELETE ON payments
+    BEGIN SELECT RAISE(ABORT, 'Use soft deletion'); END""",
+}
+SCHEMA_V2 = {**SCHEMA_V1, **ADDITIONS_V2}
+SCHEMAS = (SCHEMA_V1, SCHEMA_V2, {**SCHEMA_V2, **ADDITIONS_V3})
+MIGRATIONS = (tuple(SCHEMA_V1.values()), tuple(ADDITIONS_V2.values()), tuple(ADDITIONS_V3.values()))
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -170,6 +194,8 @@ def check_integrity(connection, version=SCHEMA_VERSION):
         )
         checks["bill_template_occurrences"] = (_date_check("occurrence_date"),)
         checks["bill_template_pauses"] = (_date_check("start_date"), _date_check("resume_date"), "resume_date > start_date")
+    if version >= 3:
+        checks["payments"] = (_PAYMENT_AMOUNT_CHECK, _CURRENCY_CHECK, _PRECISION_CHECK, _PAYMENT_DATE_CHECK)
     if ([row[0] for row in connection.execute("PRAGMA integrity_check")] != ["ok"]
             or connection.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise ModuleError("Bills database integrity check failed.", "bills_integrity_error")

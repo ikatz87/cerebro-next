@@ -49,7 +49,7 @@ def _row(db, table, record_id):
     select = _BILL_SELECT if table == "bills" else f"SELECT * FROM {table}"
     row = db.execute(select + " WHERE id=?", (record_id,)).fetchone()
     if row is None:
-        name = {"bills": "Bill", "categories": "Category", "bill_templates": "Template"}[table]
+        name = {"bills": "Bill", "categories": "Category", "bill_templates": "Template", "payments": "Payment"}[table]
         raise ModuleError(f"{name} does not exist in this workspace.", f"{name.lower()}_not_found")
     return dict(row)
 
@@ -123,6 +123,18 @@ def get_bill(root, record_id, *, include_deleted=False):
         return _bill(row)
 
 
+def _active_payment_total(db, bill_id):
+    # Provisional bills have no cap. Sum with Python integers to handle totals
+    # beyond SQLite's signed integer range without rounding or overflow.
+    rows = db.execute("SELECT amount FROM payments WHERE bill_id=? AND deleted_at IS NULL", (bill_id,))
+    return sum(row[0] for row in rows)
+
+
+def _check_payment_capacity(bill, total):
+    if bill["amount_kind"] == "confirmed" and total > bill["amount"]:
+        raise ModuleError("Active payments would exceed the confirmed bill amount.", "payment_exceeds_balance")
+
+
 def update_bill(root, record_id, **changes):
     if not changes:
         raise ModuleError("Provide at least one field to update.", "invalid_arguments")
@@ -132,6 +144,12 @@ def update_bill(root, record_id, **changes):
         _require_active(previous, "bill")
         values = _bill_values(db, previous, changes)
         if any(previous[field] != value for field, value in values.items()):
+            if any(previous[field] != values[field] for field in ("amount", "amount_kind", "currency")):
+                total = _active_payment_total(db, record_id)
+                if total and values["currency"] != previous["currency"]:
+                    raise ModuleError("The currency cannot change while the bill has active payments.",
+                                      "payment_currency_conflict")
+                _check_payment_capacity(values, total)
             db.execute(
                 "UPDATE bills SET name=?, amount=?, currency=?, amount_kind=?, due_date=?, period_start=?, "
                 "period_end=?, category_id=?, notes=?, updated_at=? WHERE id=?",
