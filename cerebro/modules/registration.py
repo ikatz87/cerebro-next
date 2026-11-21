@@ -41,11 +41,18 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
     """Compose bundled modules once and include explicitly enabled test modules."""
     global _BUILTINS_READY
     if not _BUILTINS_READY:
+        from cerebro.modules.bills.sdk import BillsRegistrationHooks
+        from cerebro.modules.bills.storage import install_storage as install_bills, preflight_install as preflight_bills, seed_skill as bills_skill
         from cerebro.modules.graph_adapters import ContactsAdapter
         from cerebro.modules.learning.graph_adapter import LearningAdapter
 
         package = Path(__file__).resolve().parent
         registrations = (
+            ModuleRegistration(
+                ModuleDeclaration("bills", "1.0.0", None, (), ()),
+                package / "bills/service.py", package / "catalog/bills",
+                install_bills, bills_skill, BillsRegistrationHooks(), preflight_install=preflight_bills,
+            ),
             ModuleRegistration(
                 ModuleDeclaration("contacts", "1.0.0", GRAPH_PROTOCOL_VERSION,
                                   ("contact",), REQUIRED_CAPABILITIES),

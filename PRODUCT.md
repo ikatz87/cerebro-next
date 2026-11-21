@@ -74,6 +74,13 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Bills B1
+
+Bills records individual financial obligations with optional amounts, currencies,
+due dates and periods. Flat categories and recoverable deletion organize records in
+private workspace SQLite. Payment evidence and status belong to a future phase.
+See the [Bills B1 contract](docs/bills/B1.md).
+
 ## Profiles and module lifecycle
 
 - The selected workspace is exactly CWD or the explicit `-d` directory. Never
@@ -226,11 +233,10 @@ Ideas `i`, `--install`, and `mini` have no agreed semantics and are not supporte
 Linux is the supported platform; local checks do not establish Windows/macOS or
 production systemd support. Legacy service limitations are documented in README.md.
 
-## Incremental household modules (planned, not implemented)
+## Incremental household modules (historical plan)
 
-The target order is Contacts → Projects → Shopping → Bills → Shopping Intelligence
-→ Inventory. One engine supports independent workspace-local module directories;
-only Contacts is currently executable. No plugin SDK or additional service is needed.
+The original target order was Contacts → Projects → Shopping → Bills → Shopping
+Intelligence → Inventory. Bills B1 is now available alongside Contacts and Learning.
 
 Projects v1 stores name, description, initial idea, primary objective, status,
 created/updated timestamps and append-only project events. Start with statuses

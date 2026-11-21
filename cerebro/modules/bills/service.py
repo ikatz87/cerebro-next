@@ -1,0 +1,226 @@
+"""Bills and category operations over an explicitly installed workspace."""
+
+from contextlib import contextmanager
+from uuid import uuid4
+
+from cerebro.core.modules import list_modules
+from cerebro.core.profiles import resolve_workspace
+from cerebro.module_sdk import ModuleError, workspace
+
+from . import storage, validation as validate
+
+
+BILL_FIELDS = (
+    "name", "amount", "currency", "amount_kind", "due_date", "period_start", "period_end", "category_id", "notes",
+)
+
+
+@contextmanager
+def _installed(root):
+    with workspace(resolve_workspace(root)) as canonical:
+        entry = next(item for item in list_modules(canonical) if item["name"] == "bills")
+        if entry["status"] != "installed":
+            raise ModuleError(entry.get("error", "Bills is unavailable; run cerebro modules install bills."),
+                              entry.get("code", "module_not_installed"))
+        yield canonical
+
+
+@contextmanager
+def _records(root, *, write=False):
+    with _installed(root) as canonical, storage.transaction(canonical, write=write) as (db, _, _, _):
+        yield db
+
+
+def status(root):
+    with _installed(root) as canonical, storage.transaction(canonical) as (db, metadata, version, _):
+        return storage.read_status(db, metadata, version)
+
+
+def skill(root):
+    with _installed(root) as canonical:
+        return storage.read_skill(canonical)
+
+
+def _row(db, table, record_id):
+    row = db.execute(f"SELECT * FROM {table} WHERE id=?", (record_id,)).fetchone()
+    if row is None:
+        name = "Bill" if table == "bills" else "Category"
+        raise ModuleError(f"{name} does not exist in this workspace.", f"{name.lower()}_not_found")
+    return dict(row)
+
+
+def _require_active(row, kind):
+    if row["deleted_at"] is not None:
+        raise ModuleError(f"Restore the {kind} before using it in this operation.", f"{kind}_deleted")
+
+
+def _bill(row):
+    if row["amount"] is not None:
+        row["amount"] = validate.format_amount(row["amount"], row["currency"])
+    return row
+
+
+def _bill_values(db, previous, changes):
+    if changes.keys() - set(BILL_FIELDS):
+        raise ModuleError("Unsupported bill fields.", "invalid_arguments")
+    values = {field: previous[field] for field in BILL_FIELDS}
+    values.update(changes)
+    values["name"] = validate.text_value(values["name"], "name", 200)
+    values["currency"] = validate.currency_code(values["currency"])
+    values["amount_kind"] = validate.amount_kind(values["amount_kind"])
+    if values["amount"] is not None and values["currency"] != previous["currency"] and "amount" not in changes:
+        raise ModuleError("Provide an amount when changing the currency of an existing amount.", "amount_required")
+    if "amount" in changes and values["amount"] is not None:
+        if values["currency"] is None:
+            raise ModuleError("A currency must be provided for an amount.", "currency_required")
+        values["amount"] = validate.parse_amount(values["amount"], values["currency"])
+    validate.check_amount(values["amount"], values["currency"], values["amount_kind"])
+    for field in ("due_date", "period_start", "period_end"):
+        values[field] = validate.iso_date(values[field])
+    start, end = values["period_start"], values["period_end"]
+    if start is not None and end is not None and start > end:
+        raise ModuleError("Billing period start must be on or before its end.", "invalid_billing_period")
+    if values["notes"] is not None:
+        values["notes"] = validate.text_value(values["notes"], "notes", 10000, allow_empty=True)
+    if "category_id" in changes and values["category_id"] is not None:
+        category_id = validate.identifier(values["category_id"])
+        _require_active(_row(db, "categories", category_id), "category")
+        values["category_id"] = category_id
+    return values
+
+
+def create_bill(root, name, **fields):
+    previous = dict.fromkeys(BILL_FIELDS)
+    previous["amount_kind"] = "unknown"
+    with _records(root, write=True) as db:
+        values = _bill_values(db, previous, {"name": name, **fields})
+        record_id, now = str(uuid4()), validate.utc_now()
+        db.execute(
+            "INSERT INTO bills (id, name, amount, currency, amount_kind, due_date, period_start, "
+            "period_end, category_id, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (record_id, *values.values(), now, now),
+        )
+        return _bill(_row(db, "bills", record_id))
+
+
+def get_bill(root, record_id, *, include_deleted=False):
+    with _records(root) as db:
+        row = _row(db, "bills", validate.identifier(record_id))
+        if not include_deleted:
+            _require_active(row, "bill")
+        return _bill(row)
+
+
+def update_bill(root, record_id, **changes):
+    if not changes:
+        raise ModuleError("Provide at least one field to update.", "invalid_arguments")
+    record_id = validate.identifier(record_id)
+    with _records(root, write=True) as db:
+        previous = _row(db, "bills", record_id)
+        _require_active(previous, "bill")
+        values = _bill_values(db, previous, changes)
+        if any(previous[field] != value for field, value in values.items()):
+            db.execute(
+                "UPDATE bills SET name=?, amount=?, currency=?, amount_kind=?, due_date=?, period_start=?, "
+                "period_end=?, category_id=?, notes=?, updated_at=? WHERE id=?",
+                (*values.values(), validate.utc_now(), record_id),
+            )
+        return _bill(_row(db, "bills", record_id))
+
+
+def _lifecycle_filter(status):
+    match status:
+        case "active":
+            return ["deleted_at IS NULL"]
+        case "soft_deleted":
+            return ["deleted_at IS NOT NULL"]
+        case "all":
+            return []
+        case _:
+            raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_filter")
+
+
+def list_bills(root, *, status="active", category_id=None, due_date=None, due_from=None, due_to=None, amount_kind=None):
+    filters = _lifecycle_filter(status)
+    if due_date is not None and (due_from is not None or due_to is not None):
+        raise ModuleError("Choose an exact due date or a date range.", "invalid_filter")
+    due_date, due_from, due_to = map(validate.iso_date, (due_date, due_from, due_to))
+    if due_from is not None and due_to is not None and due_from > due_to:
+        raise ModuleError("Due date range start must be on or before its end.", "invalid_filter")
+    params = []
+    with _records(root) as db:
+        if category_id is not None:
+            category_id = validate.identifier(category_id)
+            _row(db, "categories", category_id)
+        if amount_kind is not None:
+            validate.amount_kind(amount_kind)
+        for clause, value in (("category_id = ?", category_id), ("due_date = ?", due_date),
+                              ("due_date >= ?", due_from), ("due_date <= ?", due_to), ("amount_kind = ?", amount_kind)):
+            if value is not None:
+                filters.append(clause)
+                params.append(value)
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        rows = db.execute("SELECT * FROM bills" + where + " ORDER BY due_date IS NULL, due_date, id", params)
+        return {"items": [_bill(dict(row)) for row in rows]}
+
+
+def get_category(root, record_id):
+    with _records(root) as db:
+        return _row(db, "categories", validate.identifier(record_id))
+
+
+def _category_name(db, name, record_id):
+    name = validate.text_value(name, "name", 120)
+    if db.execute("SELECT 1 FROM categories WHERE name=? AND id<>?", (name, record_id)).fetchone():
+        raise ModuleError("This category name is reserved by an existing or deleted category.", "category_name_conflict")
+    return name
+
+
+def create_category(root, name):
+    with _records(root, write=True) as db:
+        record_id, now = str(uuid4()), validate.utc_now()
+        name = _category_name(db, name, record_id)
+        db.execute("INSERT INTO categories (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                   (record_id, name, now, now))
+        return _row(db, "categories", record_id)
+
+
+def update_category(root, record_id, name):
+    record_id = validate.identifier(record_id)
+    with _records(root, write=True) as db:
+        previous = _row(db, "categories", record_id)
+        _require_active(previous, "category")
+        name = _category_name(db, name, record_id)
+        if previous["name"] != name:
+            db.execute("UPDATE categories SET name=?, updated_at=? WHERE id=?", (name, validate.utc_now(), record_id))
+        return _row(db, "categories", record_id)
+
+
+def list_categories(root, *, status="active"):
+    filters = _lifecycle_filter(status)
+    where = " WHERE " + filters[0] if filters else ""
+    with _records(root) as db:
+        rows = db.execute("SELECT * FROM categories" + where + " ORDER BY name COLLATE NOCASE, id")
+        return {"items": [dict(row) for row in rows]}
+
+
+def _change_lifecycle(root, table, record_id, *, deleted, expected_updated_at=None):
+    record_id = validate.identifier(record_id)
+    with _records(root, write=True) as db:
+        row = _row(db, table, record_id)
+        if (row["deleted_at"] is not None) != deleted:
+            if expected_updated_at is not None and expected_updated_at != row["updated_at"]:
+                raise ModuleError("The record changed after the confirmation prompt. Retry the operation.", "record_changed")
+            now = validate.utc_now()
+            db.execute(f"UPDATE {table} SET updated_at=?, deleted_at=? WHERE id=?",
+                       (now, now if deleted else None, record_id))
+            row = _row(db, table, record_id)
+        return row
+
+
+def change_bill_lifecycle(root, record_id, *, deleted, expected_updated_at=None):
+    return _bill(_change_lifecycle(root, "bills", record_id, deleted=deleted, expected_updated_at=expected_updated_at))
+
+
+def change_category_lifecycle(root, record_id, *, deleted, expected_updated_at=None):
+    return _change_lifecycle(root, "categories", record_id, deleted=deleted, expected_updated_at=expected_updated_at)

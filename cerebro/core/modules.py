@@ -15,6 +15,7 @@ from .profiles import ProfileError, _check_directory, _read_registration, _works
 
 CATALOG = Path(__file__).resolve().parents[1] / "modules" / "catalog"
 MODULE_SOURCES = {
+    "bills": Path(__file__).resolve().parents[1] / "modules" / "bills" / "service.py",
     "contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py",
     "learning": Path(__file__).resolve().parents[1] / "modules" / "learning" / "service.py",
 }
@@ -128,17 +129,30 @@ def _write_file(directory_fd, name, content):
         raise
 
 
-def _replace_file(directory_fd, name, content):
-    """Atomically replace a previously validated managed manifest."""
+def _publish_file(directory_fd, name, content, *, replace=False):
+    """Publish complete bytes while holding the workspace lock."""
     temporary = f".module-{uuid4()}.tmp"
     _write_file(directory_fd, temporary, content)
     try:
+        if not replace:
+            try:
+                os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise FileExistsError(name)
         os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        os.fsync(directory_fd)
     finally:
         try:
             os.unlink(temporary, dir_fd=directory_fd)
         except FileNotFoundError:
             pass
+
+
+def _replace_file(directory_fd, name, content):
+    """Atomically replace a previously validated managed manifest."""
+    _publish_file(directory_fd, name, content, replace=True)
 
 
 def _json(content):
@@ -236,7 +250,7 @@ def _marker(modules_fd, name, root, profile, *, create=False):
     if record is not None and record[0] != expected:
         _error("Module activation marker does not match this profile.", "unsafe_module")
     if create and record is None:
-        _write_file(modules_fd, f"{name}.disabled", expected)
+        _publish_file(modules_fd, f"{name}.disabled", expected)
     return record is not None
 
 
@@ -415,20 +429,22 @@ def install_module(root, name):
                     module_fd = stack.enter_context(_child(modules_fd, name, create=True))
             _marker(modules_fd, name, canonical, profile, create=True)
             if previous is None:
-                _write_file(module_fd, "module.json", _json(receipt))
+                _publish_file(module_fd, "module.json", _json(receipt))
             else:
                 _replace_file(module_fd, "module.json", _json(receipt))
             if existing_code is None:
-                _write_file(module_fd, descriptor["module_path"], code)
+                _publish_file(module_fd, descriptor["module_path"], code)
             if preflight_complete:
                 result = registration.install(canonical)
             registration.seed_skill(canonical, skills_dir)
-            from cerebro.core.graph.registry import synchronize
-            # Keep failed/interrupted installs unavailable until delivery succeeds.
-            synchronize(canonical, registration.adapter)
+            if registration.declaration.entity_types:
+                from cerebro.core.graph.registry import synchronize
+                # Keep failed/interrupted installs unavailable until delivery succeeds.
+                synchronize(canonical, registration.adapter)
             receipt["state"] = "installed"
             _replace_file(module_fd, "module.json", _json(receipt))
             os.unlink(f"{name}.disabled", dir_fd=modules_fd)
+            os.fsync(modules_fd)
             return {**result, "status": "already_installed" if previous else "installed",
                     "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
                     "associated_skill": str(canonical / f".cerebro/{name}/skills/skill.md"),
@@ -478,8 +494,9 @@ def execute_module_plan(root, name, plan):
             if _plan(canonical, profile, modules_fd, name, descriptor, skills_dir) != plan:
                 _error("Module installation changed after the removal plan was displayed.", "module_changed")
             _marker(modules_fd, name, canonical, profile, create=True)
-            from cerebro.core.graph.storage import mark_unavailable
-            mark_unavailable(canonical, name)
+            if _registration(name).declaration.entity_types:
+                from cerebro.core.graph.storage import mark_unavailable
+                mark_unavailable(canonical, name)
             with _child(modules_fd, name) as module_fd:
                 with _skills(skills_dir, name) as skill_fd:
                     # Verify identities through the same descriptors used for deletion.
@@ -631,6 +648,8 @@ def list_modules(root):
 
 
 def available_module_keys(root):
-    """Fail closed when lifecycle receipts or activation markers are incomplete."""
+    """Return active Graph participants with valid lifecycle state."""
+    registrations = _registrations()
     return {entry["name"] for entry in list_modules(root)
-            if entry["status"] == "installed" or (entry.get("legacy_database") and not entry.get("disabled"))}
+            if registrations[entry["name"]].declaration.entity_types
+            and (entry["status"] == "installed" or (entry.get("legacy_database") and not entry.get("disabled")))}

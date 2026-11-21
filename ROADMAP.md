@@ -4,6 +4,12 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Bills B1 — Engine 0.4.6
+
+Individual obligations, precise amounts, flat categories, filtering and soft
+deletion are implemented in Bills schema 1. Independent Hermes acceptance is
+pending. See [Bills B1](docs/bills/B1.md) and [the VM plan](REAL_TEST.txt).
+
 ## Universal Module Protocol — 2026-11-19
 
 Engine 0.4.5 implements Graph Protocol 1.0.0 as a RELEASE CANDIDATE — NOT YET FROZEN.
@@ -82,8 +88,8 @@ actual verification results are in REAL_TEST.txt. VM results are user-run.
 
 ## Previous milestones and gap audit — 2026-11-13
 
-Engine version: 0.2.0. This audit compares executable code with the November
-14–20 target; test/build evidence for this candidate is recorded below.
+Engine version: 0.2.0. The historical table below describes that version
+against the November 14–20 target.
 
 | Requirement | Implementation classification | Target gap classification |
 | --- | --- | --- |

@@ -1,162 +1,219 @@
-Cerebro Engine 0.4.5 / Graph Protocol 1.0.0
-Learning Phase 6B — Stabilization, regression audit and release readiness
-Expected Learning schema: 8
-Candidate: dist/cerebro-0.4.5-learning-phase6b-bundle-20261120-01
-Application: cerebro_engine-0.4.5-py3-none-any.whl
-Application SHA-256: 98a157fadcd2804a752a0c07c069bdd6c1b3852ad0dbac54a07fbe4fa99b9c2a
-Branch: fix/learning-phase6b-stabilization
-Accepted 6A commit: f86c2ef76cd9b504517f677099932bdc311da267
+Cerebro Engine 0.4.6 / Graph Protocol 1.0.0
+Bills B1 — Foundation & Organization
+Bills module version 1.0.0 / SQLite schema 1
+Candidate: dist/cerebro-0.4.6-bills-b1-bundle-20261121-01
+Application: cerebro_engine-0.4.6-py3-none-any.whl
+Application SHA-256: 6c992d462c5357991ae6b5254bcc8a31dcab07baa4ac51d467deda260b007605
+Runtime manifest SHA-256: c1388f7286fef2d74889a599e1240875d9612ab082247813e45f4a4f996357b5
+Branch: feat/bills-phase-b1
 
-Release status
+Acceptance status
 
-NOT READY for official release pending real VM shell lifecycle and independent
-Hermes black-box acceptance. The local candidate is for independent evaluation.
-Engine 0.4.5 is shared with earlier candidates. Install this build in a separate
-prefix and identify it by the SHA-256 above. An in-place final update over a
-different 0.4.5 fingerprint requires a separately approved newer numeric
-Engine version.
+Full local regression: 1,362 PASS, 0 FAIL, 3 SKIP. The suite collected 1,365 cases
+across five groups using pytest -q -r s -p no:cacheprovider. Counts by group:
+- Bills and Engine: 559 PASS, 0 FAIL, 3 SKIP. Includes 68 Bills-specific tests.
+- Contacts: 399 PASS, 0 FAIL, 0 SKIP.
+- Learning: 174 PASS, 0 FAIL, 0 SKIP.
+- Graph and Protocol v1: 225 PASS, 0 FAIL, 0 SKIP.
+- Graph scale: 5 PASS, 0 FAIL, 0 SKIP.
+The three skips cover positive installer cases under the local UID mapping.
+An earlier run had one failure from assuming Contacts was the first catalog
+entry. The test now selects Contacts by name and retains its isolation assertions.
+The wheel, pinned requirements and runtime wheels reproduced byte for byte.
+Hashes and packaged source matched. A hash-pinned direct wheel installation
+outside the checkout passed pip check, the bundled Protocol v1 example and
+the Bills baseline below. A disposable wheel upgrade from 0.4.5 preserved
+the Contacts, Learning and Graph databases byte for byte, including after
+installing Bills and creating a bill. Local QA and Security reviews found no
+remaining blocking defects.
+The local shell install was blocked by the existing system ownership check
+(/tmp maps to UID 65534 in this namespace) before creating an Engine or
+launcher. Ruff, shell syntax and Git whitespace checks passed.
+Independent Hermes black-box testing and the VM shell installation remain
+pending. Read docs/bills/B1.md for the public contract, monetary representation,
+lifecycle and B2/B3 migration considerations.
 
-Local verification
-
-- See docs/learning/RELEASE_READINESS.md for full checks, audit and measurements.
-- Full regression: 1,276 PASS, 0 FAIL, 3 SKIP. The accepted 6A baseline
-  reproduced 1,262 PASS and all 11 known failures. The focused Learning,
-  Contacts, Graph, Protocol v1 and CLI run passed 885 tests.
-- The candidate wheel passed hash-pinned v1–v8 migration audits with real
-  historical wheels, including SIGKILL during v7→v8, genuine v7 rejection of v8
-  and idempotent reinstall. The installed wheel, pip check and Protocol v1
-  example passed outside checkout, along with the public Learning workflow.
-  The repeated build produced identical wheel and pinned requirements bytes.
-- This namespace maps system ownership to UID 65534. The real shell installer
-  refused this ownership before creating an Engine or launcher. Three positive
-  shell/installer subprocess cases are VM gates. Test-only modeled checks verified
-  install/reinstall, fingerprint and version guards, failure rollback, launcher
-  behavior and data preservation.
-
-Transfer — development computer
+Transfer from the development computer
 
 Run bash copy_to_vm.sh --print and check that it selects the named candidate.
-Then run ./copy_to_vm.sh manually. The remote bundle_for_testing destination
-must be new. Preserve previous deliveries. No transfer has been run locally.
+Run ./copy_to_vm.sh manually. The script preserves any existing remote bundle
+directory by refusing transfer when the destination already exists. A VM operator
+can archive the earlier delivery separately before using the same destination.
+No VM connection or transfer is part of local verification.
 
-VM setup — operator
+VM setup
 
-Run in a dedicated Bash session as an ordinary Linux user with Python 3.12+
-and venv/pip support.
-Use a trusted private parent directory. If BASE already exists, choose a new
-BASE so no previous installation can be overwritten.
+Run as an ordinary Linux user with Python 3.12+ and venv/pip. Use a private,
+trusted parent directory. Choose a fresh BASE if the path already exists.
 
     set -euo pipefail
     umask 077
     unset HERMES_SKILLS_DIR
     BUNDLE=/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-    BASE=/home/ilija/profiles/ilija/cerebro_tester/learning-phase6b-20261120-01
+    BASE=/home/ilija/profiles/ilija/cerebro_tester/bills-b1-20261121-01
     CLI="$BASE/bin/cerebro"
     PY="$BASE/engine/bin/python"
-    WORK="$BASE/workspace"
-    OTHER="$BASE/other-workspace"
-    WHEEL_SHA=98a157fadcd2804a752a0c07c069bdd6c1b3852ad0dbac54a07fbe4fa99b9c2a
+    WORK="$BASE/work"
+    OTHER="$BASE/other"
+    mkdir -m 700 "$BASE" "$WORK" "$OTHER"
     (
       cd "$BUNDLE"
+      printf '%s  %s\n' c1388f7286fef2d74889a599e1240875d9612ab082247813e45f4a4f996357b5 SHA256SUMS | sha256sum -c -
       sha256sum -c SHA256SUMS
-      printf '%s  %s\n' "$WHEEL_SHA" wheels/cerebro_engine-0.4.5-py3-none-any.whl | sha256sum -c -
+      printf '%s  %s\n' 6c992d462c5357991ae6b5254bcc8a31dcab07baa4ac51d467deda260b007605 wheels/cerebro_engine-0.4.6-py3-none-any.whl | sha256sum -c -
     )
-    mkdir -m 700 "$BASE"
-    mkdir -m 700 "$WORK" "$OTHER"
     PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
     PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
+    cd "$BASE"
     env -u HERMES_SKILLS_DIR PATH= "$CLI" --version
     "$PY" -I -m pip check
     "$PY" -I "$BUNDLE/protocol-example/run_vm_example.py"
 
-Expect the first installer run to report installed, the second already_installed,
-the absolute launcher to report Cerebro 0.4.5, pip check to pass and the Protocol
-v1 example to report PASS. The repeated install must preserve Engine identity.
+Expect Engine 0.4.6, a successful pip check, an already-installed result on the
+second Engine installation, and PASS from the Protocol v1 example.
 
-Independent Hermes acceptance — run only in these disposable workspaces
+Bills black-box baseline
 
-1. Test the real installation from outside the checkout and confirm that it
-   preserves the user's shell, unrelated commands and files. From each workspace
-   run the CLI through "$CLI". On a fresh WORK, attempt module install with
-   "-d $WORK" and EOF without --yes. Require confirmation_required and confirm
-   no .cerebro was created. Explicitly install at both WORK and OTHER:
+Use the installed executable outside the source checkout. The following script
+asserts the baseline and can be run as pasted after the VM setup. Hermes should
+report its observed results and independently vary input and ordering.
 
-       for ROOT in "$WORK" "$OTHER"; do
-         env -u HERMES_SKILLS_DIR "$CLI" modules install learning -d "$ROOT" --yes
-         "$CLI" learning -d "$ROOT" status --json
-       done
+"$PY" -I - "$CLI" "$WORK" "$OTHER" <<'PY'
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+from uuid import uuid4
 
-   Require 0→8, valid migrations, integrity ok, private .cerebro permissions and
-   distinct profile/database IDs. Reinstall WORK and require 8→8 with applied=false.
+cli, work, other = sys.argv[1:]
 
-2. Execute the public Learning acceptance scenario. Use JSON IDs, not names,
-   in later commands. Keep each response as evidence.
+def run(*args, code=None, stdin="", expected="success"):
+    result = subprocess.run([cli, *args], input=stdin, text=True,
+                            capture_output=True, timeout=30)
+    payload = json.loads(result.stderr.splitlines()[-1] if code else result.stdout)
+    if code:
+        assert (result.returncode, payload["status"], payload["code"]) == (1, "error", code), payload
+    else:
+        assert (result.returncode, payload["status"]) == (0, expected), payload
+    return payload
 
-       learn() { "$CLI" learning -d "$WORK" "$@"; }
-       item_id() { "$PY" -I -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])'; }
-       AT=2026-01-10T12:30:00Z
-       AREA=$(learn areas create Programming | item_id)
-       CONCEPT=$(learn concepts create MQTT | item_id)
-       learn concepts add-area "$CONCEPT" "$AREA"
-       learn progress set "$CONCEPT" learning
-       SESSION=$(learn sessions create 'Study MQTT' --at "$AT" --duration-minutes 30 | item_id)
-       learn sessions add-concept "$SESSION" "$CONCEPT"
-       EVIDENCE=$(learn evidence create 'Publish a message' --type practical_task --at "$AT" \
-         --session "$SESSION" --result 'Received by a subscriber' | item_id)
-       learn evidence add-concept "$EVIDENCE" "$CONCEPT"
-       learn search MQTT --area "$AREA" --status learning
-       learn context "$CONCEPT"
-       learn progress history "$CONCEPT"
-       "$CLI" graph -d "$WORK" check
-       "$CLI" graph -d "$WORK" reconcile
-       "$CLI" graph -d "$WORK" nodes resolve "learning:concept:$CONCEPT"
-       "$CLI" graph -d "$WORK" nodes list --module learning --status all
-       "$CLI" graph -d "$WORK" relations list --node "learning:concept:$CONCEPT"
+def bills(*args, **kwargs):
+    return run("bills", "-d", work, *args, **kwargs).get("data")
 
-   Require one Concept node and zero implicit edges. Context must include
-   Programming, learning, the Session and the Evidence with an active Session.
-   History must contain a single event at sequence 1, from not_started to
-   learning. Repeated search and Context must return the same JSON and leave
-   both database hashes unchanged. Repeated area/session/evidence membership
-   attachment must report no change.
+run("bills", "-d", work, "status", code="workspace_not_registered")
+run("modules", "install", "bills", "-d", work, code="confirmation_required")
+run("modules", "install", "bills", "-d", work,
+    stdin=f"D\n{other}\n", code="confirmation_required")
+assert not list(Path(work).iterdir()) and not list(Path(other).iterdir())
+initial = run("modules", "install", "bills", "-d", work, stdin="yes\n")
+assert initial["schema_upgrade"] == {"from": 0, "to": 1, "applied": True}
+assert run("modules", "install", "bills", "-d", other, "--yes")["installation"] == "installed"
+status = bills("status")
+assert status["schema_version"] == 1 and status["integrity"] == "ok"
+assert "cerebro-bills" in bills("skill")["markdown"]
+assert not (Path(work) / ".cerebro/graph.sqlite3").exists()
 
-3. Delete with "learn concepts delete UUID --yes" using the real Concept UUID.
-   Verify repeated delete, Search exclusion, Context concept_deleted, and the
-   same Graph node UID with soft_deleted status. Restore with "learn concepts
-   restore UUID". Compare the prior Context, membership IDs, Progress history
-   and Graph node UID. Repeating restore should return already_active. Use
-   "graph sync", "graph reconcile" and "graph check" and require an intact Graph.
-   Learning and Graph commit separately. If a Concept write reports
-   graph_sync_pending and committed=true, retain the ID and run "graph sync"
-   before inspecting the same node.
+cat = bills("categories", "create", "Utilities")["id"]
+assert bills("categories", "update", cat, "--name", "Household utilities")["name"] == "Household utilities"
+bill = bills("create", "Electricity", "--amount", "8500.00", "--currency", "RSD",
+             "--amount-kind", "confirmed", "--due-date", "2026-11-25", "--category", cat,
+             "--period-start", "2026-11-01", "--period-end", "2026-11-30", "--notes", "note")
+key = bill["id"]
+updated = bills("update", key, "--amount", "9340.00")
+assert updated["amount"] == "9340.00" and updated["notes"] == "note"
+assert bills("get", key) == updated
+assert bills("list", "--due-date", "2026-11-25")["items"] == [updated]
+assert bills("list", "--due-from", "2026-11-25", "--due-to", "2026-11-25",
+             "--category", cat, "--amount-kind", "confirmed")["items"] == [updated]
+for options, code in [
+    (("--amount", "-1"), "invalid_amount"),
+    (("--amount", "1.001"), "invalid_amount_precision"),
+    (("--currency", "ZZZ"), "invalid_currency"),
+    (("--due-date", "2026-02-29"), "invalid_date"),
+    (("--period-end", "2026-10-31"), "invalid_billing_period"),
+]:
+    bills("update", key, *options, code=code)
+assert bills("get", key) == updated
+bills("list", "--due-from", "2026-11-30", "--due-to", "2026-11-01", code="invalid_filter")
+bills("get", str(uuid4()), code="bill_not_found")
 
-4. Verify that OTHER cannot read or modify the WORK UUID and has an empty
-   Learning Graph. Test an invalid UUID, missing workspace, unsafe .cerebro
-   permissions, a symlink alias and a path containing .. components. Require
-   structured failure with no writes. Temporarily move the disposable WORK
-   directory and require profile_mismatch. Move it back and verify its identities.
-   Keep unrelated and personal workspaces untouched.
+bills("categories", "delete", cat, "--yes")
+assert bills("categories", "list")["items"] == []
+assert bills("categories", "list", "--status", "soft_deleted")["items"][0]["id"] == cat
+bills("categories", "create", "HOUSEHOLD UTILITIES", code="category_name_conflict")
+assert bills("get", key)["category_id"] == cat
+bills("categories", "restore", cat)
+assert bills("update", key, "--clear", "category")["category_id"] is None
+assert bills("update", key, "--category", cat)["category_id"] == cat
 
-5. Verify module uninstall and Engine uninstall separately. First record the
-   hashes of both SQLite files. Use module uninstall --dry-run, then provide
-   exactly DELETE during module uninstall. Confirm the module data and editable
-   Skill survive. Reinstall Learning and compare original Concept and Graph
-   identities and history. Then run "$CLI" uninstall --dry-run from an unrelated
-   disposable directory. Cancel once, then use exactly DELETE to remove this
-   candidate's Engine. Check preservation of both workspaces, unrelated files
-   and the launcher directory. Reinstall the same candidate to the now-unused
-   prefix and confirm previous workspace data is usable.
+bills("delete", key, code="confirmation_required")
+deleted = bills("delete", key, stdin="Y\n")
+assert deleted["deleted_at"] and bills("list")["items"] == []
+assert bills("list", "--status", "soft_deleted")["items"] == [deleted]
+bills("get", key, code="bill_deleted")
+assert bills("get", key, "--include-deleted") == deleted
+restored = bills("restore", key)
+assert restored["id"] == key and restored["created_at"] == bill["created_at"]
+assert restored["deleted_at"] is None
+cleared = bills("update", key, "--amount-kind", "unknown", "--clear", "amount")
+assert cleared["amount"] is None and cleared["currency"] == "RSD"
 
-6. If an archived Phase 5A or 6A bundle is available on this VM, install it in
-   a second private Engine prefix and create a disposable populated workspace
-   with that launcher. Verify the 6B installer rejects its same-version
-   different build fingerprint without changing the older installation. Use
-   the 6B absolute launcher and explicit module reinstall to open that
-   workspace at its original path. Check schema 8, unchanged UUIDs and
-   history, then compare Search and Context. Record BLOCKED for any missing
-   historical input. Use only genuine wheel packages and disposable data.
+assert run("bills", "-d", other, "list")["data"]["items"] == []
+run("bills", "-d", other, "get", key, code="bill_not_found")
+run("bills", "-d", str(Path(other) / "missing"), "list", code="unsafe_path")
+name = "Water'); DROP TABLE categories; --"
+assert bills("create", name)["name"] == name
+assert bills("categories", "list")["items"][0]["id"] == cat
+with sqlite3.connect(Path(status["database"]).as_uri() + "?mode=ro", uri=True) as db:
+    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert db.execute("SELECT version FROM schema_migrations").fetchall() == [(1,)]
 
-Report exact wheel SHA-256, observed command/exit code and expected result for
-each scenario, including PASS, FAIL, BLOCKED and untested cases. Any failure in
-workspace isolation, data preservation, Graph lifecycle, integrity or real
-installation blocks release. The operator reports the independent results.
+repeated = run("modules", "install", "bills", "-d", work)
+assert repeated["installation"] == "already_installed"
+assert repeated["database_id"] == status["database_id"]
+run("modules", "uninstall", "bills", "-d", work, stdin="DELETE\n")
+bills("list", code="module_not_installed")
+run("modules", "install", "bills", "-d", work)
+assert bills("get", key) == cleared
+
+for module in ("contacts", "learning"):
+    run("modules", "install", module, "-d", work)
+run("contacts", "-d", work, "create", "--name", "Mira")
+run("learning", "-d", work, "concepts", "create", "Energy")
+assert run("graph", "-d", work, "check")["data"]["integrity"] == "ok"
+graph = run("graph", "-d", work, "sync")["data"]["graph"]
+assert {module["module_name"] for module in graph["modules"]} == {"contacts", "learning"}
+assert bills("get", key) == cleared
+print("PASS: Bills B1 baseline")
+PY
+
+Additional independent checks
+
+- Use disposable workspaces for parallel installation and interrupt/retry tests.
+  A killed first install must be retryable. For a hot SQLite rollback journal,
+  retry cerebro modules install bills -d PATH and verify that committed rows,
+  profile identity and database identity survive.
+- Test supported precisions for RSD/EUR, JPY, BHD and CLF, including zero,
+  excessive digits, a missing currency and an unknown amount with known currency.
+- Confirm that copied databases are rejected, both workspaces retain their
+  contents, and no payment status or recurrence is exposed.
+- Report the candidate, Engine version, wheel SHA-256, commands, exit codes,
+  expected and actual results. Distinguish PASS, FAIL, BLOCKED and untested.
+
+Implementation file inventory
+
+- Bills module: cerebro/modules/bills/{__init__,cli,currencies,migrations,sdk,
+  service,storage,validation}.py
+- Module catalog and generated skill template:
+  cerebro/modules/catalog/bills/{module.json,SKILL.md}
+- Engine and packaging: cerebro/__init__.py, pyproject.toml,
+  cerebro/core/{main_router,modules}.py, cerebro/modules/registration.py
+- New tests: tests/{test_bills,test_bills_cli}.py
+- Existing tests adjusted for catalog and runtime version:
+  tests/{test_contacts_architecture,test_graph_foundation,test_learning,
+  test_module_inventory,test_modules_cli,test_packaging,test_source_install,
+  test_workspace_cli,test_workspace_isolation}.py
+- Documentation: README.md, PRODUCT.md, ROADMAP.md, REAL_TEST.txt,
+  docs/README.md, docs/bills/B1.md, docs/testing/TESTER_README.md

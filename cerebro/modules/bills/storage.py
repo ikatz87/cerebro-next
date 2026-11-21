@@ -1,0 +1,173 @@
+"""Pinned workspace-local SQLite access and durable initialization."""
+
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import sqlite3
+from uuid import uuid4
+
+from cerebro.core.modules import _child, _package_file, _publish_file, _read_file
+from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
+from cerebro.module_sdk import ModuleError
+
+from .migrations import SCHEMA_VERSION, check_integrity, initialize, validate_schema
+
+
+FILENAME = "bills.sqlite3"
+
+
+def _check_sidecars(directory_fd, present):
+    for suffix in ("-journal", "-wal", "-shm"):
+        try:
+            info = os.stat(FILENAME + suffix, dir_fd=directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        _check_file(info)
+        if not present or suffix != "-journal":
+            raise ModuleError("Unexpected Bills SQLite sidecar; inspect the database before retrying.",
+                              "invalid_bills_schema")
+
+
+@contextmanager
+def _database_name(directory_fd, install):
+    present = _database_present(directory_fd, filename=FILENAME)
+    _check_sidecars(directory_fd, present)
+    if present:
+        yield FILENAME, False
+        return
+    if not install:
+        raise ModuleError("Run cerebro modules install bills to initialize the database.", "module_not_installed")
+
+    staging = f".bills-init-{uuid4()}.sqlite3"
+    fd = os.open(staging, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
+    try:
+        yield staging, True
+        os.fsync(fd)
+        if _database_present(directory_fd, filename=FILENAME):
+            raise ModuleError("Bills database appeared during initialization.", "unsafe_database")
+        os.rename(staging, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        os.fsync(directory_fd)
+    finally:
+        os.close(fd)
+        for name in (staging, staging + "-journal"):
+            try:
+                os.unlink(name, dir_fd=directory_fd)
+            except FileNotFoundError:
+                pass
+
+
+@contextmanager
+def _connect(directory_fd, filename, mode):
+    fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+    try:
+        pinned = os.fstat(fd)
+        _check_file(pinned)
+        header = os.read(fd, 100)
+        # Opening a WAL database for reading can create sidecars before PRAGMAs.
+        if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
+            raise ModuleError("Bills requires SQLite DELETE journal format.", "invalid_bills_schema")
+        connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+        try:
+            opened = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
+            _check_file(opened)
+            if (opened.st_dev, opened.st_ino) != (pinned.st_dev, pinned.st_ino):
+                raise ModuleError("Bills database changed while opening.", "unsafe_database")
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA trusted_schema=OFF")
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA recursive_triggers=ON")
+            if mode == "ro":
+                connection.execute("PRAGMA query_only=ON")
+            else:
+                connection.execute("PRAGMA synchronous=FULL")
+            yield connection
+        finally:
+            connection.close()
+    finally:
+        os.close(fd)
+
+
+def _metadata(connection, canonical, registration):
+    rows = connection.execute("SELECT * FROM bills_metadata").fetchall()
+    if len(rows) != 1 or tuple(rows[0])[2:] != (registration["profile_id"], str(canonical), os.getuid()):
+        raise ModuleError("Bills database belongs to another workspace or owner.", "bills_profile_mismatch")
+    return dict(rows[0])
+
+
+@contextmanager
+def transaction(root, *, write=False, install=False):
+    """Use an explicit transaction under the same lock as the module installer."""
+    try:
+        with _workspace_directory(root) as (canonical, workspace_fd):
+            registration = _read_registration(workspace_fd, canonical)
+            with _child(workspace_fd, "bills", create=install) as directory_fd:
+                with _database_name(directory_fd, install) as (filename, created):
+                    mode = "rw" if write or install else "ro"
+                    with _connect(directory_fd, filename, mode) as connection, connection:
+                        connection.execute("BEGIN IMMEDIATE" if mode == "rw" else "BEGIN")
+                        if created:
+                            initialize(connection, database_id=str(uuid4()), profile_id=registration["profile_id"],
+                                       root=canonical, owner_uid=os.getuid())
+                        version = validate_schema(connection)
+                        metadata = _metadata(connection, canonical, registration)
+                        yield connection, metadata, version, created
+    except sqlite3.Error as exc:
+        raise ModuleError("Bills database is unavailable, corrupt, locked, or incompatible.",
+                          "bills_database_error") from exc
+
+
+def preflight_install(root):
+    """Validate retained data before changing the activation receipt."""
+    try:
+        with transaction(root) as (db, *_):
+            check_integrity(db)
+            return True
+    except ModuleError as exc:
+        if exc.code == "module_not_installed":
+            return True
+        if getattr(exc.__cause__, "sqlite_errorcode", None) == sqlite3.SQLITE_READONLY_ROLLBACK:
+            return False
+        raise
+
+
+def _status(metadata, version):
+    return {"module": "bills", "available": True, "initialized": True,
+            "database_id": metadata["database_id"], "profile_id": metadata["profile_id"],
+            "database": str(Path(metadata["workspace_root"]) / ".cerebro/bills" / FILENAME),
+            "schema_version": version, "supported_schema_version": SCHEMA_VERSION,
+            "migrations_valid": True, "integrity": "ok"}
+
+
+def install_storage(root):
+    with transaction(root, install=True) as (db, metadata, version, created):
+        check_integrity(db)
+        previous = 0 if created else version
+        return {**_status(metadata, version), "status": "installed" if created else "already_installed",
+                "root": metadata["workspace_root"],
+                "schema_upgrade": {"from": previous, "to": version, "applied": created}}
+
+
+def read_status(db, metadata, version):
+    check_integrity(db)
+    return _status(metadata, version)
+
+
+def seed_skill(root, _legacy_skills):
+    with _workspace_directory(root) as (canonical, workspace_fd):
+        _read_registration(workspace_fd, canonical)
+        with _child(workspace_fd, "bills") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
+            if _read_file(skill_fd, "skill.md", missing=True) is None:
+                catalog = Path(__file__).resolve().parents[1] / "catalog/bills/SKILL.md"
+                _publish_file(skill_fd, "skill.md", _package_file(catalog))
+
+
+def read_skill(root):
+    with _workspace_directory(root) as (_, workspace_fd):
+        with _child(workspace_fd, "bills") as module_fd, _child(module_fd, "skills", missing=True) as skill_fd:
+            record = _read_file(skill_fd, "skill.md", missing=True) if skill_fd is not None else None
+            if record is None:
+                raise ModuleError("Bills skill is missing; reinstall Bills to restore it.", "skill_not_found")
+            try:
+                return record[0].decode("utf-8")
+            except UnicodeError as exc:
+                raise ModuleError("Bills skill must be UTF-8 Markdown.", "invalid_skill") from exc

@@ -18,24 +18,24 @@ def test_cli_inventory_transitions_without_creating_data_during_listing(tmp_path
     runner = CliRunner()
     rejected = runner.invoke(app, ['modules', 'list', '--json'])
     assert rejected.exit_code == 0
-    assert json.loads(rejected.stdout)["modules"][0]["status"] == "available"
+    assert all(entry["status"] == "available" for entry in json.loads(rejected.stdout)["modules"])
     assert list(workspace.iterdir()) == []
     register_profile(workspace)
     available = runner.invoke(app, ['modules', 'list', '--json'])
     assert available.exit_code == 0, available.output
     assert available.stderr == ''
-    assert json.loads(available.stdout)['modules'] == [{**module_info(name), 'status': 'available'} for name in ('contacts', 'learning')]
+    assert json.loads(available.stdout)['modules'] == [{**module_info(name), 'status': 'available'} for name in ('bills', 'contacts', 'learning')]
     assert sorted(path.name for path in (workspace / '.cerebro').iterdir()) == ['profile.json']
     installed = runner.invoke(app, ['modules', 'install', 'contacts', '--yes'])
     assert installed.exit_code == 0, installed.output
     listed = runner.invoke(app, ['modules', 'list', '--json'])
     assert listed.exit_code == 0, listed.output
-    assert json.loads(listed.stdout)['modules'][0]['status'] == 'installed'
+    assert next(entry for entry in json.loads(listed.stdout)['modules'] if entry['name'] == 'contacts')['status'] == 'installed'
     manifest = workspace / '.cerebro/modules/contacts/module.json'
     manifest.write_text('{invalid')
     invalid = runner.invoke(app, ['modules', 'list', '--json'])
     assert invalid.exit_code == 0, invalid.output
-    record = json.loads(invalid.stdout)['modules'][0]
+    record = next(entry for entry in json.loads(invalid.stdout)['modules'] if entry['name'] == 'contacts')
     assert record['status'] == 'invalid' and record['code'] == 'invalid_module'
     assert manifest.read_text() == '{invalid'
 

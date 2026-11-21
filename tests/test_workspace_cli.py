@@ -110,7 +110,8 @@ def test_explicit_directory_selects_target_but_requires_consent(workspace, tmp_p
     assert json.loads(installed.stdout)["root"] == str(selected)
     assert list(workspace.iterdir()) == []
     discovery = CliRunner().invoke(app, ["modules", "list", option, str(selected), "--json"])
-    assert json.loads(discovery.stdout)["modules"][0]["status"] == "installed"
+    entry = next(entry for entry in json.loads(discovery.stdout)["modules"] if entry["name"] == "contacts")
+    assert entry["status"] == "installed"
     info = CliRunner().invoke(app, ["modules", "info", "contacts", option, str(selected)])
     assert "Status: installed" in info.stdout
     preview = CliRunner().invoke(app, ["modules", "uninstall", "contacts", option, str(selected), "--dry-run"])

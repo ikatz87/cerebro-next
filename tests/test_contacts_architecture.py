@@ -208,6 +208,6 @@ def test_inventory_rejects_symlinked_module_data_directory(workspace, tmp_path):
     folder.rename(saved)
     folder.symlink_to(saved, target_is_directory=True)
     before = (saved / "contacts.sqlite3").read_bytes()
-    result = list_modules(workspace)[0]
+    result = next(entry for entry in list_modules(workspace) if entry["name"] == "contacts")
     assert result["status"] == "invalid"
     assert (saved / "contacts.sqlite3").read_bytes() == before

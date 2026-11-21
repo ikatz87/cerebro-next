@@ -674,7 +674,10 @@ modules_app.add_typer(contacts_app, name="contacts")
 app.add_typer(modules_app, name="modules")
 
 if __package__:
+    from ..modules.bills.cli import app as bills_app
     from ..modules.learning.cli import app as learning_app
+    app.add_typer(bills_app, name="bills")
+    modules_app.add_typer(bills_app, name="bills")
     app.add_typer(learning_app, name="learning")
     modules_app.add_typer(learning_app, name="learning")
 
@@ -704,7 +707,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "modules", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "modules", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -822,7 +825,9 @@ def main() -> None:
     # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
-        len(sys.argv) < 2 or sys.argv[1] not in {"service", "graph", "install", "contacts", "learning", "modules", "register", "uninstall"}
+        len(sys.argv) < 2 or sys.argv[1] not in {
+            "service", "graph", "install", "contacts", "learning", "bills", "modules", "register", "uninstall"
+        }
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")
         if skills_dir:

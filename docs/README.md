@@ -15,6 +15,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Graph database / migrations | [Foundation (historical)](graph/FOUNDATION.md), then current references above | `core/graph/storage.py`, `migrations.py`; `test_graph_foundation.py` |
 | Contacts | Root README.md Contacts commands | `modules/contacts.py`, `contacts_groups.py`, `contacts_transfer.py`, `contacts_skill.py`, `modules/storage/`; `test_contacts*.py` |
 | Learning | [Phase roadmap](learning/DEVELOPMENT_ROADMAP.md), [architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [Phase 1 progress](learning/PROGRESS.md) | `modules/learning/`; `test_learning*.py` |
+| Bills | [Bills B1](bills/B1.md) | `modules/bills/`, `test_bills*.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |
 | VM acceptance | [Current candidate](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [transfer notes](testing/kopiranje-vm.txt) | `scripts/build_bundle.py`, `copy_to_vm.sh` |
 

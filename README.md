@@ -1,11 +1,14 @@
 # Cerebro
 
-Universal Module Protocol (Engine 0.4.5, Graph Protocol 1.0.0): the public
+Bills B1 (Engine 0.4.6) tracks individual financial obligations and categories.
+See the [Bills guide](docs/bills/B1.md) for CLI commands and SQLite behavior.
+
+Universal Module Protocol (introduced in Engine 0.4.5, Graph Protocol 1.0.0): the public
 [`cerebro.module_sdk`](docs/modules/MODULE_AUTHORING.md) provides explicit trusted
 registration, version negotiation and workspace-aware Graph integration. The
 [authoritative contract](docs/graph/PROTOCOL_V1.md) is a release candidate pending
 independent acceptance; existing Graph CLI commands and database schemas remain
-compatible. No new production module is included.
+compatible.
 
 Graph Integrity & Recovery (0.4.4): `graph check` verifies database, Graph and
 module consistency; `graph reconcile` reports differences without writes.
@@ -26,8 +29,8 @@ Contacts identities and durable synchronization remain supported. Learning has n
 domain entities yet. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
-Local Linux CLI for agent access to profile-local module databases. Contacts is
-available now; no background service is required. See [PRODUCT.md](PRODUCT.md)
+Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning and Bills
+run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -84,9 +87,8 @@ different artifacts or an older receipt without a fingerprint is rejected. Use
 a newer release for an in-place update, or test the bundle with a fresh prefix
 and command directory. Offline builds use a fixed wheel timestamp by default for
 reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
-the wheel fingerprint. The Learning 6B candidate uses Engine 0.4.5 and a distinct
-wheel hash. An eventual in-place release over earlier 0.4.5 builds requires a
-higher numeric Engine version. A newer version is prepared in a separate private venv,
+the wheel fingerprint. The Bills B1 candidate uses Engine 0.4.6. The earlier
+Learning 6B candidate used Engine 0.4.5. A newer version is prepared in a separate private venv,
 checked, and activated after verification. Caught activation failures preserve
 or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
 and removal share an advisory lock. Upgrading an old receipt without an Engine
@@ -148,6 +150,8 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 
 | Command | Purpose |
 | --- | --- |
+| `modules install bills [-d PATH] [--yes]` | Install Bills and seed its editable skill |
+| `bills [-d PATH] --help` | Discover Bills and category commands |
 | `modules install learning [-d PATH] [--yes]` | Install Learning foundation and editable skill |
 | `learning status [--json]` | Validate Learning identity, schema history and database integrity |
 | `learning skill` | Read editable Learning Markdown instructions |

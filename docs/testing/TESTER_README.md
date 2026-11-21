@@ -19,6 +19,8 @@ machine paths in reports are provenance, not paths to inspect on the VM.
    For context, read `docs/graph/TRAVERSAL.md`, then `docs/graph/RELATIONSHIPS.md` and
    `docs/graph/ENTITY_PROTOCOL.md`. `FOUNDATION.md` is historical context.
    Learning design documents describe future work as well as implemented scope.
+   For Bills acceptance, read `docs/bills/B1.md` for the current CLI,
+   SQLite rules and deferred features.
 5. `WORKFLOW.md`: verification/reporting rules and the distinction between
    modeled installation, installed-wheel checks and actual VM acceptance.
 

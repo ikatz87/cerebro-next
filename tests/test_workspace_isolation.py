@@ -40,7 +40,7 @@ def test_nested_commands_cannot_access_parent_workspace(workspaces, monkeypatch)
     assert result.exit_code == 1, result.output
     assert json.loads(result.stderr)["code"] == "workspace_not_registered"
     listed = CliRunner().invoke(app, ["modules", "list", "--json"])
-    assert json.loads(listed.stdout)["modules"][0]["status"] == "available"
+    assert all(entry["status"] == "available" for entry in json.loads(listed.stdout)["modules"])
     assert str(second) not in listed.output
     assert [snapshot(root) for root in workspaces] == before
 
@@ -104,7 +104,8 @@ def test_inventory_rejects_external_receipt_before_target_access(workspaces, mon
 
     monkeypatch.setattr(Path, "lstat", local_only)
     result = modules.list_modules(first)
-    assert result[0]["status"] == "invalid"
+    entry = next(entry for entry in result if entry["name"] == "contacts")
+    assert entry["status"] == "invalid"
     assert str(second) not in json.dumps(result)
 
 

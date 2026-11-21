@@ -28,15 +28,19 @@ def manifest_path(root):
     return root / ".cerebro/modules/contacts/module.json"
 
 
+def contacts_entry(entries):
+    return next(entry for entry in entries if entry["name"] == "contacts")
+
+
 def test_empty_registered_profile_lists_catalog_without_creating_files(workspace):
     before = snapshot(workspace)
-    assert modules.list_modules(workspace) == [{**modules.module_info(name), "status": "available"} for name in ("contacts", "learning")]
+    assert modules.list_modules(workspace) == [{**modules.module_info(name), "status": "available"} for name in ("bills", "contacts", "learning")]
     assert snapshot(workspace) == before
     assert not (workspace / ".cerebro/modules").exists()
 
 
 def test_inventory_without_registration_has_no_writes(tmp_path):
-    assert modules.list_modules(tmp_path) == [{**modules.module_info(name), "status": "available"} for name in ("contacts", "learning")]
+    assert modules.list_modules(tmp_path) == [{**modules.module_info(name), "status": "available"} for name in ("bills", "contacts", "learning")]
     assert not (tmp_path / ".cerebro").exists()
 
 
@@ -72,10 +76,9 @@ def test_installed_module_lists_receipt_and_preserves_all_files(workspace):
     before = snapshot(workspace)
     result = modules.list_modules(workspace)
     assert json.loads(json.dumps(result)) == result
-    assert result[0]["name"] == "contacts"
-    assert result[0]["status"] == "installed"
-    assert result[0]["manifest"] == str(manifest_path(workspace))
-    assert result[0]["data_present"] is True
+    assert contacts_entry(result)["status"] == "installed"
+    assert contacts_entry(result)["manifest"] == str(manifest_path(workspace))
+    assert contacts_entry(result)["data_present"] is True
     assert snapshot(workspace) == before
 
 
@@ -83,6 +86,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
     install_contacts(workspace)
     before = snapshot(workspace)
     assert modules.list_modules(workspace) == [
+        {**modules.module_info("bills"), "status": "available"},
         {**modules.module_info("contacts"), "status": "available", "data_present": True, "legacy_database": True},
         {**modules.module_info("learning"), "status": "available"},
     ]
@@ -94,7 +98,7 @@ def test_missing_database_is_incomplete_without_recreating_data(workspace):
     database = workspace / ".cerebro/contacts/contacts.sqlite3"
     database.rename(database.with_suffix(".sqlite3.saved"))
     before = snapshot(workspace)
-    result = modules.list_modules(workspace)[0]
+    result = contacts_entry(modules.list_modules(workspace))
     assert result["status"] == "incomplete"
     assert result["missing"] == ["database"]
     assert "data_present" not in result
@@ -112,7 +116,7 @@ def test_legacy_database_cannot_replace_missing_local_module_storage(workspace, 
     if not keep_directory:
         data.rename(tmp_path / "saved-contacts")
     before = snapshot(workspace)
-    result = modules.list_modules(workspace)[0]
+    result = contacts_entry(modules.list_modules(workspace))
     assert result["status"] == "incomplete"
     assert result["missing"] == ["database"]
     assert snapshot(workspace) == before
@@ -122,8 +126,8 @@ def test_changed_environment_does_not_hide_valid_installed_module(workspace, tmp
     modules.install_module(workspace, "contacts")
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(tmp_path / "new-skills"))
     result = modules.list_modules(workspace)
-    assert result[0]["status"] == "installed"
-    assert result[0]["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
+    assert contacts_entry(result)["status"] == "installed"
+    assert contacts_entry(result)["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
     assert not (tmp_path / "new-skills").exists()
 
 
@@ -132,7 +136,7 @@ def test_inventory_uses_original_environment_seed_location(workspace, tmp_path, 
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(original))
     modules.install_module(workspace, "contacts")
     monkeypatch.delenv("HERMES_SKILLS_DIR")
-    assert modules.list_modules(workspace)[0]["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
+    assert contacts_entry(modules.list_modules(workspace))["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
 
 
 @pytest.mark.parametrize("target", ["module.py", "module.json", "skill"])
@@ -143,11 +147,11 @@ def test_missing_managed_file_is_incomplete_without_repair(workspace, target):
     if target == "skill":
         # CLI discovery no longer depends on a generated Skill file.
         assert not path.exists()
-        assert modules.list_modules(workspace)[0]["status"] == "installed"
+        assert contacts_entry(modules.list_modules(workspace))["status"] == "installed"
         return
     path.unlink()
     before = snapshot(workspace)
-    result = modules.list_modules(workspace)[0]
+    result = contacts_entry(modules.list_modules(workspace))
     assert result["status"] == "incomplete"
     assert snapshot(workspace) == before
 
@@ -172,7 +176,7 @@ def test_invalid_module_is_reported_per_record_without_writes(workspace, change)
         }[change]
         path.write_text(json.dumps(record))
     before = snapshot(workspace)
-    result = modules.list_modules(workspace)[0]
+    result = contacts_entry(modules.list_modules(workspace))
     if change == "skill":
         assert result["status"] == "installed"
         assert legacy.read_text() == "User-modified legacy guidance"
@@ -188,14 +192,14 @@ def test_installing_receipt_is_incomplete(workspace):
     record = json.loads(path.read_text())
     record["state"] = "installing"
     path.write_text(json.dumps(record))
-    assert modules.list_modules(workspace)[0]["status"] == "incomplete"
+    assert contacts_entry(modules.list_modules(workspace))["status"] == "incomplete"
 
 
 def test_uninstalled_module_becomes_available_with_preserved_data(workspace):
     modules.install_module(workspace, "contacts")
     modules.execute_module_plan(workspace, "contacts", modules.build_module_plan(workspace, "contacts"))
     before = snapshot(workspace)
-    result = modules.list_modules(workspace)[0]
+    result = contacts_entry(modules.list_modules(workspace))
     assert result["status"] == "available"
     assert result["disabled"] is True
     assert result["data_present"] is True
@@ -209,9 +213,8 @@ def test_unknown_local_module_cannot_execute_and_does_not_hide_catalog(workspace
     marker = workspace / "executed"
     (unknown / "module.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
     result = modules.list_modules(workspace)
-    assert result[0] == {**modules.module_info("contacts"), "status": "available"}
-    assert result[1] == {**modules.module_info("learning"), "status": "available"}
-    assert len(result) == 2
+    assert result == [{**modules.module_info(name), "status": "available"}
+                      for name in ("bills", "contacts", "learning")]
     assert not marker.exists()
 
 
@@ -226,7 +229,7 @@ def test_linked_module_files_are_invalid_and_targets_remain_untouched(workspace,
     else:
         os.link(original, path)
     before = original.read_bytes()
-    assert modules.list_modules(workspace)[0]["status"] == "invalid"
+    assert contacts_entry(modules.list_modules(workspace))["status"] == "invalid"
     assert original.read_bytes() == before
 
 
@@ -236,6 +239,6 @@ def test_invalid_catalog_is_reported_without_hiding_other_local_entries(workspac
     (catalog / "contacts/module.json").write_text("not json")
     monkeypatch.setattr(modules, "CATALOG", catalog)
     result = modules.list_modules(workspace)
-    assert result[0]["status"] == "invalid"
-    assert result[0]["code"] == "invalid_module"
+    assert contacts_entry(result)["status"] == "invalid"
+    assert contacts_entry(result)["code"] == "invalid_module"
     assert not (workspace / ".cerebro/modules").exists()
