@@ -395,3 +395,30 @@ def test_statistics_reconcile_with_public_payment_history(cli, tmp_path):
     assert due["bill_count"] == 3
     assert totals(due, "total_due", "bill_count") == [("EUR", "1110.00", 2), ("USD", "15.00", 1)]
     assert snapshot() == before
+
+
+def test_public_comparison_cli(cli, tmp_path):
+    compare = ("statistics", "compare")
+    options = ("--year", "2025", "--with-year", "2026", "--currency", "RSD")
+    cli("bills", "-d", tmp_path, *compare, *options, error="workspace_not_registered")
+    assert list(tmp_path.iterdir()) == []
+    cli("modules", "install", "bills", "-d", tmp_path, "--yes")
+    result = cli("bills", "-d", tmp_path, *compare, *options)
+    assert result["operation"] == "statistics_compare"
+    assert result["data"]["currencies"][0]["changes"]["total_paid"] == {
+        "absolute_change": "0.00", "percent_change": None, "reason": "baseline_zero",
+    }
+    assert cli("modules", "-d", tmp_path, "bills", *compare, *options) == result
+    custom = cli("bills", "-d", tmp_path, *compare, "--from", "2025-05-01", "--to", "2025-05-31",
+                 "--with-from", "2026-05-01", "--with-to", "2026-05-31", "--basis", "due-date")
+    assert custom["data"]["baseline"]["from"] == "2025-05-01"
+    assert custom["data"]["comparison"]["to"] == "2026-05-31"
+    assert custom["data"]["basis"] == "due-date"
+    cli("bills", "-d", tmp_path, *compare, "--year", "2025", error="invalid_filter")
+    cli("bills", "-d", tmp_path, "statistics", "--basis", "payment-date", "compare", *options,
+        error="invalid_arguments")
+    cli("bills", "-d", tmp_path, *compare, *options, "--group-by", "day", error="invalid_arguments")
+    for arguments, expected in ((("statistics",), "compare"), (compare, "--with-year")):
+        result = subprocess.run([sys.executable, "-m", "cerebro", "bills", *arguments, "--help"],
+                                cwd=PROJECT, capture_output=True, text=True, check=True, timeout=30)
+        assert expected in result.stdout

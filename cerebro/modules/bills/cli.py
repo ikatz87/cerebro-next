@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 from typing import Annotated
 
+from click.core import ParameterSource
 import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.module_sdk import ModuleError
 
-from . import payments, providers, recurring, service, statistics
+from . import comparison, payments, providers, recurring, service, statistics
 from .migrations import PAYMENT_CHANNELS_V4, PAYMENT_METHODS_V4
 
 
@@ -23,6 +24,8 @@ payment_commands = typer.Typer(cls=JsonGroup, help="Record payments and inspect 
 app.add_typer(payment_commands, name="payments")
 provider_commands = typer.Typer(cls=JsonGroup, help="Manage workspace-local bill providers.")
 app.add_typer(provider_commands, name="providers")
+statistics_commands = typer.Typer(cls=JsonGroup, help="Read payment or obligation statistics, or compare two intervals.")
+app.add_typer(statistics_commands, name="statistics")
 
 ActiveProvider = Annotated[str | None, typer.Option("--provider", help="Active provider UUID.")]
 ProviderFilter = Annotated[str | None, typer.Option("--provider", help="Provider UUID, including retained providers.")]
@@ -84,8 +87,9 @@ def bills_status():
     _result("status", service.status)
 
 
-@app.command("statistics", cls=JsonCommand)
+@statistics_commands.callback(invoke_without_command=True)
 def bills_statistics(
+    context: typer.Context,
     year: Annotated[str | None, typer.Option(help="One calendar year (YYYY).")] = None,
     month: Annotated[str | None, typer.Option(help="One calendar month (YYYY-MM).")] = None,
     start: Annotated[str | None, typer.Option("--from", help="Inclusive start date; pair with --to.")] = None,
@@ -100,8 +104,33 @@ def bills_statistics(
     average: Annotated[bool, typer.Option(help="Include payment averages; monthly averages require whole months.")] = False,
 ):
     """Read exact, currency-separated payment or obligation statistics for one interval."""
+    if context.invoked_subcommand is not None:
+        if any(context.get_parameter_source(name) == ParameterSource.COMMANDLINE for name in context.params):
+            module_error("Place comparison options after the compare command.", "invalid_arguments")
+        return
     _result("statistics", statistics.query, year=year, month=month, start=start, end=end, basis=basis,
             provider=provider, category=category, currency=currency, group_by=group_by, average=average)
+
+
+@statistics_commands.command("compare", cls=JsonCommand)
+def compare_statistics(
+    year: Annotated[str | None, typer.Option(help="Baseline calendar year (YYYY).")] = None,
+    month: Annotated[str | None, typer.Option(help="Baseline calendar month (YYYY-MM).")] = None,
+    start: Annotated[str | None, typer.Option("--from", help="Inclusive baseline start date.")] = None,
+    end: Annotated[str | None, typer.Option("--to", help="Inclusive baseline end date.")] = None,
+    with_year: Annotated[str | None, typer.Option(help="Comparison calendar year (YYYY).")] = None,
+    with_month: Annotated[str | None, typer.Option(help="Comparison calendar month (YYYY-MM).")] = None,
+    with_start: Annotated[str | None, typer.Option("--with-from", help="Inclusive comparison start date.")] = None,
+    with_end: Annotated[str | None, typer.Option("--with-to", help="Inclusive comparison end date.")] = None,
+    basis: Annotated[statistics.Basis, typer.Option(help="Date basis for both intervals.")] = statistics.Basis.PAYMENT_DATE,
+    provider: Annotated[str | None, typer.Option(help="Provider UUID or exact normalized name, including Trash.")] = None,
+    category: Annotated[str | None, typer.Option(help="Category UUID, including Trash.")] = None,
+    currency: Annotated[str | None, typer.Option(help="Restrict both intervals to one ISO 4217 currency.")] = None,
+):
+    """Compare records from a baseline interval to a second interval."""
+    _result("statistics_compare", comparison.query, year=year, month=month, start=start, end=end,
+            with_year=with_year, with_month=with_month, with_start=with_start, with_end=with_end,
+            basis=basis, provider=provider, category=category, currency=currency)
 
 
 @app.command("skill", cls=JsonCommand)

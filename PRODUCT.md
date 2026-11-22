@@ -84,7 +84,10 @@ Recurring templates support monthly, quarterly and yearly schedules, dated
 pauses, explicit idempotent generation and read-only preview. Providers can be
 assigned to bills or templates. Payment records can include a method, channel
 and transaction reference. Read-only statistics aggregate payment-date or
-due-date records in separate currency totals. See the [statistics contract](docs/bills/B4B.md), the
+due-date records in separate currency totals. Comparative analytics apply identical
+filters to two selected intervals and report recorded values, changes and coverage
+for each currency. See the [comparative analytics contract](docs/bills/B4C.md), the
+[statistics contract](docs/bills/B4B.md), the
 [provider and payment metadata contract](docs/bills/B4A.md), the
 [payment contract](docs/bills/B3.md), the
 [recurring Bills contract](docs/bills/B2.md) and the

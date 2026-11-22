@@ -4,13 +4,19 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Bills B4C — Engine 0.4.11
+
+Bills 1.5.0 adds read-only comparative analytics for two selected periods
+over the B4B statistics engine. SQLite schema 4 and Graph Protocol 1.0.0
+remain unchanged. Independent Hermes testing is pending. See
+[Bills B4C](docs/bills/B4C.md) and [the current VM plan](REAL_TEST.txt).
+
 ## Bills B4B — Engine 0.4.10
 
 Bills 1.4.0 reads existing schema 4 and adds payment-date and due-date
 statistics with currency-specific totals, daily or monthly grouping,
-and payment averages and extrema. B4C comparative analytics is deferred.
-Independent Hermes testing is pending. See [Bills B4B](docs/bills/B4B.md)
-and [the current VM plan](REAL_TEST.txt).
+and payment averages and extrema. The project owner reported 33 independent
+Hermes PASS, 0 FAIL and 0 BLOCKED. See [Bills B4B](docs/bills/B4B.md).
 
 ## Bills B4A — Engine 0.4.9
 

@@ -36,9 +36,10 @@ class Interval:
         return self.start.day == 1 and self.end.day == monthrange(self.end.year, self.end.month)[1]
 
 
-def _interval(year, month, start, end):
+def _interval(year, month, start, end, *, prefix=""):
     if sum((year is not None, month is not None, start is not None or end is not None)) != 1:
-        raise ModuleError("Choose one interval: --year, --month, or both --from and --to.", "invalid_filter")
+        raise ModuleError(f"Choose one interval: --{prefix}year, --{prefix}month, or both --{prefix}from and "
+                          f"--{prefix}to.", "invalid_filter")
     if year is not None:
         first = validate.iso_date(f"{year}-01-01")
         return Interval(date.fromisoformat(first), date(int(year), 12, 31))
@@ -46,7 +47,7 @@ def _interval(year, month, start, end):
         first = date.fromisoformat(validate.iso_date(f"{month}-01"))
         return Interval(first, first.replace(day=monthrange(first.year, first.month)[1]))
     if start is None or end is None:
-        raise ModuleError("Provide both --from and --to for a date range.", "invalid_filter")
+        raise ModuleError(f"Provide both --{prefix}from and --{prefix}to for a date range.", "invalid_filter")
     first, last = map(date.fromisoformat, map(validate.iso_date, (start, end)))
     if first > last:
         raise ModuleError("The interval start must be on or before its end.", "invalid_filter")
@@ -180,6 +181,23 @@ def query(root, *, year=None, month=None, start=None, end=None, basis=Basis.PAYM
     if average and basis != Basis.PAYMENT_DATE:
         raise ModuleError("--average requires the payment-date basis.", "invalid_metric")
     currency = validate.currency_code(currency)
+    with service._records(root) as db:
+        filters = _resolve_filters(db, provider, category, currency)
+        results = _query_period(db, interval, basis, filters, group_by=group_by, average=average)
+    return {"basis": basis, "from": interval.start.isoformat(), "to": interval.end.isoformat(),
+            "filters": filters, "group_by": group_by, **results}
+
+
+def _resolve_filters(db, provider, category, currency):
+    if provider is not None:
+        provider = providers.resolve_provider_id(db, provider)
+    if category is not None:
+        category = validate.identifier(category)
+        service._row(db, "categories", category)
+    return {"provider_id": provider, "category_id": category, "currency": currency}
+
+
+def _query_period(db, interval, basis, filters, *, group_by=None, average=False):
     start, end = interval.start.isoformat(), interval.end.isoformat()
     if basis == Basis.PAYMENT_DATE:
         select = ("SELECT p.payment_date, p.currency, p.amount FROM payments AS p "
@@ -190,20 +208,12 @@ def query(root, *, year=None, month=None, start=None, end=None, basis=Basis.PAYM
         select = "SELECT b.due_date, b.currency, b.amount, b.amount_kind FROM bills AS b"
         conditions = ["b.deleted_at IS NULL", "b.due_date BETWEEN ? AND ?"]
         currency_column = "b.currency"
-    with service._records(root) as db:
-        if provider is not None:
-            provider = providers.resolve_provider_id(db, provider)
-        if category is not None:
-            category = validate.identifier(category)
-            service._row(db, "categories", category)
-        params = [start, end]
-        for column, value in (("b.provider_id", provider), ("b.category_id", category), (currency_column, currency)):
-            if value is not None:
-                conditions.append(f"{column}=?")
-                params.append(value)
-        rows = db.execute(select + " WHERE " + " AND ".join(conditions), params)
-        results = (_payment_statistics(rows, interval, group_by, average) if basis == Basis.PAYMENT_DATE
-                   else _due_statistics(rows, group_by))
-    return {"basis": basis, "from": start, "to": end,
-            "filters": {"provider_id": provider, "category_id": category, "currency": currency},
-            "group_by": group_by, **results}
+    params = [start, end]
+    for column, value in zip(("b.provider_id", "b.category_id", currency_column),
+                             (filters["provider_id"], filters["category_id"], filters["currency"])):
+        if value is not None:
+            conditions.append(f"{column}=?")
+            params.append(value)
+    rows = db.execute(select + " WHERE " + " AND ".join(conditions), params)
+    return (_payment_statistics(rows, interval, group_by, average) if basis == Basis.PAYMENT_DATE
+            else _due_statistics(rows, group_by))
