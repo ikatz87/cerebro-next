@@ -10,11 +10,11 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.module_sdk import ModuleError
 
-from . import payments, providers, recurring, service
+from . import payments, providers, recurring, service, statistics
 from .migrations import PAYMENT_CHANNELS_V4, PAYMENT_METHODS_V4
 
 
-app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bills, categories, providers, recurring templates and payments.")
+app = typer.Typer(cls=JsonGroup, help="Manage bills, providers, recurring templates, payments and statistics.")
 categories = typer.Typer(cls=JsonGroup, help="Manage flat categories for bills.")
 app.add_typer(categories, name="categories")
 templates = typer.Typer(cls=JsonGroup, help="Manage recurring templates and generate bills explicitly.")
@@ -82,6 +82,26 @@ def _result(operation, action, *args, **kwargs):
 def bills_status():
     """Check Bills installation, schema and SQLite integrity."""
     _result("status", service.status)
+
+
+@app.command("statistics", cls=JsonCommand)
+def bills_statistics(
+    year: Annotated[str | None, typer.Option(help="One calendar year (YYYY).")] = None,
+    month: Annotated[str | None, typer.Option(help="One calendar month (YYYY-MM).")] = None,
+    start: Annotated[str | None, typer.Option("--from", help="Inclusive start date; pair with --to.")] = None,
+    end: Annotated[str | None, typer.Option("--to", help="Inclusive end date; pair with --from.")] = None,
+    basis: Annotated[statistics.Basis, typer.Option(help="Select recorded payments or active bills due.")] = (
+        statistics.Basis.PAYMENT_DATE
+    ),
+    provider: Annotated[str | None, typer.Option(help="Provider UUID or exact normalized name, including Trash.")] = None,
+    category: Annotated[str | None, typer.Option(help="Category UUID, including Trash.")] = None,
+    currency: Annotated[str | None, typer.Option(help="Restrict to one ISO 4217 currency.")] = None,
+    group_by: Annotated[statistics.GroupBy | None, typer.Option(help="Group recorded rows by date or month.")] = None,
+    average: Annotated[bool, typer.Option(help="Include payment averages; monthly averages require whole months.")] = False,
+):
+    """Read exact, currency-separated payment or obligation statistics for one interval."""
+    _result("statistics", statistics.query, year=year, month=month, start=start, end=end, basis=basis,
+            provider=provider, category=category, currency=currency, group_by=group_by, average=average)
 
 
 @app.command("skill", cls=JsonCommand)

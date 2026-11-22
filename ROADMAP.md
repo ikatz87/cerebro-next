@@ -4,12 +4,21 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Bills B4B — Engine 0.4.10
+
+Bills 1.4.0 reads existing schema 4 and adds payment-date and due-date
+statistics with currency-specific totals, daily or monthly grouping,
+and payment averages and extrema. B4C comparative analytics is deferred.
+Independent Hermes testing is pending. See [Bills B4B](docs/bills/B4B.md)
+and [the current VM plan](REAL_TEST.txt).
+
 ## Bills B4A — Engine 0.4.9
 
 Bills 1.3.0 and SQLite schema 4 add provider identities, provider associations
 for bills and recurring templates, and immutable optional payment metadata.
-Independent Hermes VM testing and owner acceptance are pending. See [Bills
-B4A](docs/bills/B4A.md) and [the VM plan](REAL_TEST.txt).
+The project owner reported 18 functional Hermes PASS and one blocked
+migration scenario due to the test environment. The original-artifact
+migration passed in the development environment. See [Bills B4A](docs/bills/B4A.md).
 
 ## Bills B3 — Engine 0.4.8
 
@@ -20,7 +29,8 @@ payment history and recoverable deletion. The project owner reported
 
 ## Universal Module Protocol — 2026-11-19
 
-Engine 0.4.5 implements Graph Protocol 1.0.0 as a RELEASE CANDIDATE — NOT YET FROZEN.
+Engine 0.4.5 introduced the candidate for Graph Protocol 1.0.0. Version 1.0.0
+is frozen for subsequent phases.
 Public SDK, trusted registration and negotiation reuse existing Graph primitives;
 the test-only inventory module demonstrates integration without domain branches
 in Graph Core. Schema versions remain Graph 3, Contacts 8, Learning 1.

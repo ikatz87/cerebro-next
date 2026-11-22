@@ -1,215 +1,69 @@
-Cerebro Engine 0.4.9 / Graph Protocol 1.0.0
-Bills B4A providers and payment metadata / Bills 1.3.0 / SQLite schema 4
-Candidate: dist/cerebro-0.4.9-bills-b4a-bundle-20261122-01
-Branch: feat/bills-phase-b4a
-Application source commit: f9ca67a6a2f69dc2b83d5cfa3bbfa3d8b23d6970
-Application: cerebro_engine-0.4.9-py3-none-any.whl
-Application SHA-256: 03c98f557998ba6105ed0bb354fbd33a0c88485c2c5752fe49c77a27ce6ffd0b
-Payload manifest SHA-256: a6047dfb7e50099ebd71d004055e859753a3f453ef18cd1b6663a27d042375ce
+Cerebro Engine 0.4.10 / Graph Protocol 1.0.0 (frozen)
+Bills B4B statistics / Bills 1.4.0 / SQLite schema 4
+Candidate: dist/cerebro-0.4.10-bills-b4b-bundle-20261122-01
+Branch: feat/bills-phase-b4b
+Application: cerebro_engine-0.4.10-py3-none-any.whl
 
-Independent Hermes VM testing and project owner acceptance are pending. The
-project owner reported 16/16 PASS for the earlier Bills B3 candidate.
+READY FOR INDEPENDENT HERMES TESTING after the project owner authorizes
+VM installation and backup. The owner decides final acceptance.
 
-Local verification
+Normal transfer and upgrade
 
-Full regression: 1,426 PASS, 0 FAIL, 3 SKIP (1,429 collected).
-Command: .venv/bin/python -m pytest -q -r s -p no:cacheprovider --tb=short.
-The three skipped installer tests require a trusted system owner for /tmp.
-Focused Bills, Graph Protocol v1 and transfer tests: 188 PASS, 0 FAIL, 0 SKIP.
-Command: .venv/bin/python -m pytest -q tests/test_bills*.py tests/protocol_v1/
-tests/test_copy_to_vm.py -p no:cacheprovider --tb=short (one command).
-Ruff, shell syntax and Git whitespace checks passed.
+On the development computer, use the existing copy_to_vm.sh. The script
+refuses an existing remote transfer destination.
 
-Local QA focused on payment idempotency, history, provider associations
-and migration. It found no blocking issue. Its follow-up on refreshing
-the original B3 workspace skill was resolved and verified with the original
-B3 wheel.
+    bash copy_to_vm.sh --print
+    ./copy_to_vm.sh
 
-Two offline builds produced byte-identical wheels and hash-pinned
-requirements. The application wheel matched 75 committed application files.
-All six bundled scripts matched source. The SHA256SUMS payload manifest was
-verified. Offline wheel installation outside the checkout passed pip check,
-the fresh B4A CLI smoke and the bundled Graph Protocol v1 example.
-
-The populated fixture below passed locally with the actual B3 and B4A wheels.
-Earlier Bills data and migration ledger entries were identical across the
-upgrade. Contacts, Learning and Graph SQLite files and the other workspace's
-Bills database were byte-identical. The old Engine rejected the upgraded
-database, and reinstallation left the migrated database unchanged.
-
-The local shell installer rejected the sandbox's unmapped /tmp owner before
-creating an Engine or launcher. VM shell installation remains pending.
-The previous B3 candidate was archived without overwrite. The read-only
-copy_to_vm.sh --print command selects the B4A candidate above.
-
-Transfer from the development computer
-
-Run bash copy_to_vm.sh --print and verify the candidate name above. Then run
-./copy_to_vm.sh manually. The script refuses an existing VM destination.
-
-VM setup
-
-Run as an ordinary Linux user with Python 3.12+ and venv/pip. Set BUNDLE to
-the transferred candidate. Use a fresh BASE under a trusted private directory.
+On the VM, run as an ordinary Linux user with Python 3.12+ and venv/pip.
+After owner authorization and backup, set these variables to the transferred
+bundle and the existing Engine installation paths. For the usual installation
+use the following paths. For an installation with custom paths, use its
+actual prefix and launcher directory.
 
     set -euo pipefail
-    umask 077
-    unset HERMES_SKILLS_DIR
+    unset HERMES_SKILLS_DIR PYTHONPATH
     BUNDLE=/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-    BASE=/home/ilija/profiles/ilija/cerebro_tester/bills-b4a-20261122-01
-    CLI="$BASE/bin/cerebro"
-    PY="$BASE/engine/bin/python"
-    mkdir -m 700 "$BASE"
-    (
-      cd "$BUNDLE"
-      printf '%s  %s\n' a6047dfb7e50099ebd71d004055e859753a3f453ef18cd1b6663a27d042375ce SHA256SUMS | sha256sum -c -
-      sha256sum -c SHA256SUMS
-    )
-    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
-    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
-    cd "$BASE"
-    env -u HERMES_SKILLS_DIR PATH= "$CLI" --version
-    "$PY" -I -m pip check
-    "$PY" -I "$BUNDLE/protocol-example/run_vm_example.py"
-    "$CLI" bills providers --help
-    "$CLI" bills payments add --help
+    ENGINE_PREFIX="$HOME/.local/share/cerebro"
+    CLI_BIN_DIR="$HOME/.local/bin"
+    CLI="$CLI_BIN_DIR/cerebro"
+    (cd "$BUNDLE" && sha256sum -c SHA256SUMS)
+    PATH="$CLI_BIN_DIR:$PATH" bash "$BUNDLE/install.sh" --prefix "$ENGINE_PREFIX" --bin-dir "$CLI_BIN_DIR" </dev/null
+    "$CLI" --version
+    "$ENGINE_PREFIX/bin/python" -I -m pip check
 
-Expect Engine 0.4.9, pip check success, already_installed on the second
-Engine installation and PASS from the frozen Graph Protocol v1 example.
+Expect Cerebro 0.4.10 and pip check success. Engine upgrade uses the same
+existing installation prefix. A B4A Bills workspace is already at schema 4
+and is directly readable by B4B. Bills reinstallation is optional and
+reports schema 4 to 4 with no schema upgrade. Keep the existing workspace
+and module records. There is no uninstall step.
 
-Independent B4A scenarios
+Independent verification
 
-Use disposable workspaces. Read docs/bills/B4A.md and independently vary
-the inputs and ordering. Capture the exact command, JSON, exit code and
-observed result for each scenario.
+Hermes verifies the upgraded Engine as an end user against its current
+workspace and baseline, once the owner authorizes that activity. Use the
+existing workspace path and its own data. No developer fixture is needed.
+Start with the documented read-only commands below and choose ranges and
+filters using the workspace baseline. Replace the example dates with
+recorded dates as needed.
 
-1. Confirm that installing in an unregistered workspace requires explicit
-   authorization even after selecting a directory. After --yes, verify
-   Bills 1.3.0, fresh schema 4, integrity ok and empty providers.
-2. Create, get and list providers. Check Unicode canonical equivalents,
-   surrounding spaces, case folding, deterministic order, reserved names,
-   invalid UUIDs, cross-workspace UUID rejection and same-name isolation.
-3. Partially update a provider, clear optional text, and confirm omitted
-   fields and UUID stay intact. Cancel a delete. Then delete and restore.
-4. Assign and clear a provider on a bill and template. Filter both lists
-   with --provider, including a retained provider in Trash. Confirm that
-   new assignments to a deleted provider are rejected.
-5. Generate a bill, change the template's provider, generate the next bill
-   and verify both associations. Delete the current provider and verify
-   existing bills and payments survive. Missing occurrences skip with
-   provider_deleted, then generate once after restoring or clearing the link.
-6. Record a partial payment with all metadata and another with optional
-   fields omitted. Check exact amounts, dates, currencies and totals.
-   Reject invalid method/channel, overpayment and an add with a changed
-   note, channel or reference for the same financial key. Verify the B3
-   distinct-note rule still works when both omit all new fields.
-7. Delete and restore the payment and verify UUID, immutable metadata and
-   totals. A re-add in Trash identifies the retained record. Independently
-   test restore when a subsequent payment has filled the balance.
-8. Run the populated schema 3 upgrade below. Verify the original data and
-   SQLite integrity, repeat the install, and keep a second workspace on
-   schema 3. The read and upgrade operations must target the selected workspace.
+    WORKSPACE=/absolute/path/to/existing/workspace
+    "$CLI" bills -d "$WORKSPACE" --help
+    "$CLI" bills -d "$WORKSPACE" statistics --help
+    "$CLI" modules list -d "$WORKSPACE" --json
+    "$CLI" bills -d "$WORKSPACE" status
+    "$CLI" bills -d "$WORKSPACE" statistics --year 2026 --group-by month --average
+    "$CLI" bills -d "$WORKSPACE" statistics --month 2026-05 --group-by day
+    "$CLI" bills -d "$WORKSPACE" statistics --from 2026-05-15 --to 2026-06-05 --average
+    "$CLI" bills -d "$WORKSPACE" statistics --year 2026 --basis due-date --group-by month
 
-Populated B3 upgrade fixture
+Check the statistics against the payment history and bill lists. Vary dates,
+provider UUID, currency and category as supported by the workspace. Check
+whether any bill or payment is in Trash and use the documented lifecycle rules.
+Verify that a month with no records does not create a populated group, and that
+partial months return a null monthly average. Due-date with --average must
+return invalid_metric. Compare repeated reads for deterministic JSON. Check the
+existing modules and Graph through their public CLIs as applicable.
 
-Use the original B3 bundle identified in docs/testing/BILLS_B3_TEST16.md.
-Set B3_BUNDLE to that bundle on the VM. If it is unavailable, report the
-migration scenario BLOCKED and request the archived B3 candidate. Never
-seed from an existing personal database.
-
-    (cd "$B3_BUNDLE" && sha256sum -c SHA256SUMS)
-    PATH="$BASE/b3-bin:$PATH" bash "$B3_BUNDLE/install.sh" --prefix "$BASE/b3-engine" --bin-dir "$BASE/b3-bin" </dev/null
-    "$BASE/b3-bin/cerebro" --version
-    "$PY" -I - "$BASE/b3-bin/cerebro" "$CLI" "$BASE" <<'PY'
-import hashlib
-import json
-from pathlib import Path
-import sqlite3
-import subprocess
-import sys
-import tempfile
-
-old, new, base = sys.argv[1:]
-root, other = [Path(tempfile.mkdtemp(prefix="b4a-migration-", dir=base)) for _ in range(2)]
-
-def call(cli, *args, error=None):
-    result = subprocess.run([cli, *map(str, args)], text=True, capture_output=True, timeout=30)
-    if error:
-        assert result.returncode == 1, result
-        payload = json.loads(result.stderr.splitlines()[-1])
-        assert payload["code"] == error, payload
-    else:
-        assert result.returncode == 0, result
-        payload = json.loads(result.stdout)
-        assert payload["status"] == "success", payload
-    return payload.get("data", payload)
-
-def bills(cli, *args, **kwargs):
-    return call(cli, "bills", "-d", root, *args, **kwargs)
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-assert subprocess.check_output([old, "--version"], text=True).strip() == "Cerebro 0.4.8"
-assert subprocess.check_output([new, "--version"], text=True).strip() == "Cerebro 0.4.9"
-for workspace in (root, other):
-    assert call(old, "modules", "install", "bills", "-d", workspace, "--yes")["schema_version"] == 3
-call(old, "modules", "install", "contacts", "-d", root)
-call(old, "modules", "install", "learning", "-d", root)
-category = bills(old, "categories", "create", "Utilities")["id"]
-template = bills(old, "recurring", "create", "Electricity", "--frequency", "monthly",
-                 "--start-date", "2027-01-31", "--currency", "CLF", "--category", category)["id"]
-bills(old, "recurring", "pause", template, "--effective-date", "2027-02-01")
-bills(old, "recurring", "resume", template, "--effective-date", "2027-03-01")
-bill = bills(old, "recurring", "generate", "--through", "2027-01-31")["items"][0]["bill_id"]
-active = bills(old, "payments", "add", bill, "--amount", "922337203685477.5807", "--date", "2027-01-31")
-deleted = bills(old, "payments", "add", bill, "--amount", "0.0001", "--date", "2027-02-01", "--note", "Reversed")
-bills(old, "payments", "delete", deleted["id"], "--yes")
-bills(old, "delete", bill, "--yes")
-bills(old, "recurring", "delete", template, "--yes")
-bills(old, "categories", "delete", category, "--yes")
-database = Path(bills(old, "status")["database"])
-other_database = Path(call(old, "bills", "-d", other, "status")["database"])
-other_before = digest(other_database)
-unrelated = {path: digest(path) for path in (root / ".cerebro").rglob("*.sqlite3") if path != database}
-assert unrelated
-tables = ("bills_metadata", "categories", "bills", "bill_templates", "bill_template_occurrences",
-          "bill_template_pauses", "payments", "schema_migrations")
-
-with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
-    assert db.execute("PRAGMA user_version").fetchone() == (3,)
-    columns = {table: [row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")] for table in tables}
-    before = {table: db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables}
-
-bills(new, "status", error="bills_upgrade_required")
-assert call(new, "modules", "install", "bills", "-d", root)["schema_upgrade"] == {
-    "from": 3, "to": 4, "applied": True,
-}
-with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
-    assert db.execute("PRAGMA user_version").fetchone() == (4,)
-    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-    for table, names in columns.items():
-        where = " WHERE version<=3" if table == "schema_migrations" else ""
-        assert db.execute(f"SELECT {', '.join(names)} FROM {table}{where} ORDER BY rowid").fetchall() == before[table]
-
-assert bills(new, "get", bill, "--include-deleted")["provider_id"] is None
-assert bills(new, "recurring", "get", template, "--include-deleted")["provider_id"] is None
-records = bills(new, "payments", "list", bill, "--status", "all")["items"]
-assert [record["id"] for record in records] == [active["id"], deleted["id"]]
-assert all(record[key] is None for record in records for key in ("method", "channel", "reference"))
-assert bills(new, "providers", "list") == {"items": []}
-assert "## Providers" in bills(new, "skill")["markdown"]
-assert digest(other_database) == other_before
-assert {path: digest(path) for path in unrelated} == unrelated
-after = digest(database)
-assert call(new, "modules", "install", "bills", "-d", root)["schema_upgrade"] == {
-    "from": 4, "to": 4, "applied": False,
-}
-assert digest(database) == after
-bills(old, "status", error="bills_schema_unsupported")
-print(f"PASS: populated Bills v3 to v4 upgrade; fixture retained at {root}")
-PY
-
-Report scenario counts as PASS, FAIL and SKIP/BLOCKED with evidence.
-Hermes reports independent results. The project owner decides acceptance.
+Report exact candidate, commands, exit codes and PASS, FAIL and SKIP/BLOCKED
+counts. See docs/bills/B4B.md for the JSON contract and calculation semantics.

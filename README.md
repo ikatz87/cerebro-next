@@ -1,15 +1,13 @@
 # Cerebro
 
-Bills B4A (Engine 0.4.9) adds provider identities and payment metadata.
-See [Bills B4A](docs/bills/B4A.md), [payment history](docs/bills/B3.md), [recurring Bills](docs/bills/B2.md) and
+Bills B4B (Engine 0.4.10) adds read-only payment and obligation statistics.
+See [Bills B4B](docs/bills/B4B.md), [Bills B4A](docs/bills/B4A.md), [payment history](docs/bills/B3.md), [recurring Bills](docs/bills/B2.md) and
 [individual Bills](docs/bills/B1.md).
 
 Universal Module Protocol (introduced in Engine 0.4.5, Graph Protocol 1.0.0): the public
 [`cerebro.module_sdk`](docs/modules/MODULE_AUTHORING.md) provides explicit trusted
 registration, version negotiation and workspace-aware Graph integration. The
-[authoritative contract](docs/graph/PROTOCOL_V1.md) is a release candidate pending
-independent acceptance; existing Graph CLI commands and database schemas remain
-compatible.
+[authoritative contract](docs/graph/PROTOCOL_V1.md) defines the frozen version 1.0.0.
 
 Graph Integrity & Recovery (0.4.4): `graph check` verifies database, Graph and
 module consistency; `graph reconcile` reports differences without writes.
@@ -88,7 +86,7 @@ different artifacts or an older receipt without a fingerprint is rejected. Use
 a newer release for an in-place update, or test the bundle with a fresh prefix
 and command directory. Offline builds use a fixed wheel timestamp by default for
 reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
-the wheel fingerprint. The Bills B4A candidate uses Engine 0.4.9. A newer version is prepared in a separate private venv,
+the wheel fingerprint. The Bills B4B candidate uses Engine 0.4.10. A newer version is prepared in a separate private venv,
 checked, and activated after verification. Caught activation failures preserve
 or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
 and removal share an advisory lock. Upgrading an old receipt without an Engine
@@ -155,6 +153,7 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `bills [-d PATH] providers --help` | Manage provider identities and recoverable deletion |
 | `bills [-d PATH] recurring --help` | Manage templates, preview occurrences and generate bills explicitly |
 | `bills [-d PATH] payments --help` | Record payments, view history and summarize the confirmed balance |
+| `bills [-d PATH] statistics --help` | Query currency-separated payments or active obligations for a date interval |
 | `modules install learning [-d PATH] [--yes]` | Install Learning foundation and editable skill |
 | `learning status [--json]` | Validate Learning identity, schema history and database integrity |
 | `learning skill` | Read editable Learning Markdown instructions |

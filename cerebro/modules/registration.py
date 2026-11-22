@@ -49,7 +49,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
-                ModuleDeclaration("bills", "1.3.0", None, (), ()),
+                ModuleDeclaration("bills", "1.4.0", None, (), ()),
                 package / "bills/service.py", package / "catalog/bills",
                 install_bills, bills_skill, BillsRegistrationHooks(), preflight_install=preflight_bills,
             ),

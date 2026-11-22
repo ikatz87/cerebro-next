@@ -83,7 +83,9 @@ history and determine balances and payment status for confirmed bills.
 Recurring templates support monthly, quarterly and yearly schedules, dated
 pauses, explicit idempotent generation and read-only preview. Providers can be
 assigned to bills or templates. Payment records can include a method, channel
-and transaction reference. See the [provider and payment metadata contract](docs/bills/B4A.md), the
+and transaction reference. Read-only statistics aggregate payment-date or
+due-date records in separate currency totals. See the [statistics contract](docs/bills/B4B.md), the
+[provider and payment metadata contract](docs/bills/B4A.md), the
 [payment contract](docs/bills/B3.md), the
 [recurring Bills contract](docs/bills/B2.md) and the
 [individual Bills contract](docs/bills/B1.md).

@@ -294,3 +294,34 @@ def test_b4a_provider_and_payment_commands(cli, tmp_path):
         result = subprocess.run([sys.executable, "-m", "cerebro", "bills", "-d", str(first), *command],
                                 cwd=PROJECT, capture_output=True, text=True, timeout=30)
         assert result.returncode == 0 and "Usage:" in result.stdout
+
+
+def test_public_statistics_cli(cli, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir(mode=0o700)
+    second.mkdir(mode=0o700)
+    for workspace in (first, second):
+        cli("modules", "install", "bills", "-d", workspace, "--yes")
+
+    def call(*args, workspace=first, **kwargs):
+        return cli("bills", "-d", workspace, *args, **kwargs)
+
+    provider = call("providers", "create", "EPS")["data"]["id"]
+    bill = call("create", "Electricity", "--provider", provider, "--amount-kind", "confirmed",
+                "--amount", "100.00", "--currency", "RSD", "--due-date", "2026-06-30")["data"]["id"]
+    call("payments", "add", bill, "--amount", "30", "--date", "2026-05-31")
+    result = call("statistics", "--month", "2026-05", "--provider", "eps", "--group-by", "day", "--average")
+    assert result["operation"] == "statistics" and result["data"]["payment_count"] == 1
+    assert result["data"]["currency_totals"][0]["total_paid"] == "30.00"
+    assert call("statistics", "--from", "2026-05-31", "--to", "2026-05-31")["data"]["payment_count"] == 1
+    alias = cli("modules", "-d", first, "bills", "statistics", "--basis", "due-date", "--year", "2026")
+    assert alias["data"]["currency_totals"][0]["total_due"] == "100.00"
+    assert call("statistics", "--year", "2026", workspace=second)["data"]["payment_count"] == 0
+    call("statistics", "--year", "2026", "--provider", provider, workspace=second, error="provider_not_found")
+    call("statistics", "--year", "2026", "--basis", "due-date", "--average", error="invalid_metric")
+    call("statistics", "--year", "2026", "--basis", "created-at", error="invalid_arguments")
+    call("statistics", "--year", "2026", "--group-by", "year", error="invalid_arguments")
+    call("statistics", "--year", "2026", "--month", "2026-05", error="invalid_filter")
+    result = subprocess.run([sys.executable, "-m", "cerebro", "bills", "-d", str(first), "statistics", "--help"],
+                            cwd=PROJECT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and all(flag in result.stdout for flag in ("--year", "--group-by", "--average"))

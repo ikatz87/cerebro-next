@@ -16,9 +16,13 @@ def _provider(row):
     return row
 
 
+def _name_key(name):
+    return normalize("NFC", normalize("NFC", name).casefold())
+
+
 def _values(db, provider_id, name, description, notes):
     name = validate.text_value(name, "name", 200)
-    name_key = normalize("NFC", normalize("NFC", name).casefold())
+    name_key = _name_key(name)
     if db.execute("SELECT 1 FROM providers WHERE name_key=? AND id<>?", (name_key, provider_id)).fetchone():
         raise ModuleError("This name is reserved by an existing or deleted provider.", "provider_name_conflict")
     if description is not None:
@@ -42,6 +46,19 @@ def create_provider(root, name, *, description=None, notes=None):
 def get_provider(root, provider_id):
     with service._records(root) as db:
         return _provider(service._row(db, "providers", validate.identifier(provider_id)))
+
+
+def resolve_provider_id(db, reference):
+    """Resolve a full UUID or a unique normalized name, including Trash."""
+    reference = validate.text_value(reference, "provider", 200)
+    try:
+        provider_id = validate.identifier(reference)
+    except ModuleError:
+        row = db.execute("SELECT id FROM providers WHERE name_key=?", (_name_key(reference),)).fetchone()
+        if row is None:
+            raise ModuleError("Provider does not exist in this workspace.", "provider_not_found") from None
+        return row["id"]
+    return service._row(db, "providers", provider_id)["id"]
 
 
 def list_providers(root, *, status="active"):
