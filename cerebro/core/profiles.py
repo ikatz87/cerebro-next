@@ -144,6 +144,16 @@ def require_registration(root: Path) -> dict:
         return _read_registration(directory_fd, canonical)
 
 
+def _installation_root() -> Path | None:
+    engine = Path(sys.prefix).resolve()
+    if not (engine / "cerebro-install.json").is_file():
+        return None
+    if (engine.parent.name == "releases"
+            and (engine.parent.parent / ".cerebro-engine/installation.json").is_file()):
+        return engine.parent.parent
+    return engine
+
+
 def resolve_workspace(root: Path | None = None) -> Path:
     """Resolve and validate the exact selected directory, without ancestor discovery."""
     try:
@@ -156,8 +166,8 @@ def resolve_workspace(root: Path | None = None) -> Path:
         if selected.absolute() != current:
             raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
         _check_directory(current.stat(), private=False)
-        engine = Path(sys.prefix).resolve()
-        if current.is_relative_to(engine) and (engine / "cerebro-install.json").exists():
+        engine = _installation_root()
+        if engine is not None and current.is_relative_to(engine):
             raise ProfileError("Select a workspace outside the Cerebro Engine installation.", "unsafe_path")
         return current
     except (OSError, ValueError, RuntimeError) as exc:
@@ -166,8 +176,8 @@ def resolve_workspace(root: Path | None = None) -> Path:
 
 def register_profile(root: Path) -> dict:
     """Register this exact workspace once, preserving existing module data."""
-    engine = Path(sys.prefix)
-    if root.absolute().is_relative_to(engine) and (engine / "cerebro-install.json").exists():
+    engine = _installation_root()
+    if engine is not None and root.absolute().is_relative_to(engine):
         raise ProfileError("Register workspaces outside the Cerebro Engine installation.", "unsafe_path")
     with _workspace_directory(root, register=True) as (canonical, directory_fd):
         try:

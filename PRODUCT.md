@@ -152,8 +152,10 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
   Registration, current editable Markdown and database persist; reinstall restores use. Application removal independently
   validates its installed manifest/running venv regardless of the current directory,
   removing only the application and its launcher without discovering profiles.
-  Engine updates compare numeric release versions, prepare and verify a candidate,
-  and restore the previous Engine if activation fails. Workspace configuration,
+  Engine updates compare numeric release versions, prepare and verify a candidate
+  at its final release path, select it atomically through stable public launchers,
+  and retain compatible application releases for explicit rollback. They restore the
+  previous selection on a recoverable activation failure. Workspace configuration,
   installed modules, and databases remain outside the Engine. No user-CLI/module
   purge is implemented. See README.md for commands and removal restrictions.
 

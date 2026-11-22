@@ -1,7 +1,7 @@
 # Offline workspace recovery
 
 Use the standalone `cerebro-workspace` command supplied with Engine. In a
-bundle installation, use `<engine-prefix>/bin/cerebro-workspace` when the
+bundle installation, use `<command-directory>/cerebro-workspace` when the
 console command is outside your PATH.
 
 The tool preserves the workspace registration, module activation and local

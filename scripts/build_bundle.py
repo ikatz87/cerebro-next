@@ -78,6 +78,7 @@ def build_bundle(output: Path, wheel_source: Path | None = None) -> None:
             requirements + f"cerebro-engine=={version} --hash=sha256:{digest}\n", encoding="utf-8",
         )
         shutil.copyfile(SOURCE / "scripts/install_cli.py", staging / "install_cli.py")
+        shutil.copyfile(SOURCE / "cerebro/install_layout.py", staging / "install_layout.py")
         shutil.copyfile(SOURCE / "scripts/install_bundle.sh", staging / "install.sh")
         if (SOURCE / "uninstall.sh").is_file():
             shutil.copyfile(SOURCE / "uninstall.sh", staging / "uninstall.sh")

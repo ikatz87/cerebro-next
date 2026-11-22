@@ -37,4 +37,5 @@ def test_installer_explicitly_protects_metadata(tmp_path, monkeypatch):
     finally:
         os.umask(old_umask)
     for name in ("pyvenv.cfg", "cerebro-install.json"):
-        assert (prefix / name).stat().st_mode & 0o777 == 0o600
+        assert (prefix / "current" / name).stat().st_mode & 0o777 == 0o600
+    assert (prefix / "cerebro-install.json").stat().st_mode & 0o777 == 0o600

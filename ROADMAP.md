@@ -4,6 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## B5.3 installation and upgrade reliability — Engine 0.4.13
+
+Install and verify releases off the active path, activate with an atomic selection,
+and preserve legacy installs for application rollback. See the
+[installation and recovery guide](docs/testing/INSTALLATION.md) and
+[local release report](REAL_TEST.txt) for evidence and remaining acceptance.
+
 ## B5.2 data integrity and recovery — Engine 0.4.12
 
 Bills 1.6.0 and SQLite schema 5 add persistent payment request keys and

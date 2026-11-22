@@ -12,7 +12,7 @@ from cerebro.core import main_router as cli
 
 @pytest.fixture
 def removal(monkeypatch):
-    plan = Mock(prefix=Path('/disposable/app'), launcher=Path('/disposable/bin/cerebro'), path_updates=())
+    plan = Mock(prefix=Path('/disposable/app'), launcher=Path('/disposable/bin/cerebro'), path_updates=(), auxiliary=None)
     build = Mock(return_value=plan)
     execute = Mock()
     monkeypatch.setattr(cli, 'build_cli_plan', build)

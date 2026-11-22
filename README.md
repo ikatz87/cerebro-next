@@ -1,5 +1,8 @@
 # Cerebro
 
+B5.3 (Engine 0.4.13) adds staged, atomic application upgrades and application
+rollback. See [installation and recovery](docs/testing/INSTALLATION.md).
+
 B5.2 (Engine 0.4.12) adds keyed payment retries, read-only financial integrity checks and offline workspace recovery. See [Bills B5.2](docs/bills/B5.2.md) and the [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
 See [Bills B4C](docs/bills/B4C.md), [Bills B4B](docs/bills/B4B.md), [Bills B4A](docs/bills/B4A.md), [payment history](docs/bills/B3.md), [recurring Bills](docs/bills/B2.md) and
 [individual Bills](docs/bills/B1.md).
@@ -55,14 +58,14 @@ cerebro --version
 
 The checkout installer automatically prepares a temporary bundle using existing
 local build/runtime wheels. Prepared bundles need no build tools. No package index
-is contacted. Defaults: Engine `~/.local/share/cerebro`, launcher
-`~/.local/bin/cerebro`. `--prefix` and `--bin-dir` select explicit destinations.
+is contacted. Defaults: Engine `~/.local/share/cerebro`, launchers
+`~/.local/bin/cerebro` and `~/.local/bin/cerebro-workspace`. `--prefix` and `--bin-dir` select explicit destinations.
 Before installing, a disposable venv checks Python/venv/ensurepip and pip. Missing
 venv support reports `sudo apt install python3-venv` (and the version-specific
 package) for Debian/Ubuntu; the installer never runs sudo or changes system packages.
-A failed attempt removes its candidate runtime and launcher, allowing a retry.
-Existing unverified prefixes or launchers, including orphaned pairs, are preserved
-and reported rather than adopted or removed.
+An interrupted attempt can leave an inactive staging directory. Retry the same
+bundle and see the [recovery procedure](docs/testing/INSTALLATION.md) for cleanup.
+Unrecognized prefixes and launchers are preserved.
 
 If the command directory is missing from PATH, the installer **asks** before adding
 a managed block to the user's login configuration and Bash/Zsh startup file.
@@ -73,27 +76,29 @@ process cannot change the parent shell's environment. A directory already on PAT
 needs no shell changes. Unsafe or linked shell files are rejected before installation;
 automatic shell setup supports sh, Bash, and Zsh.
 
-The existing private `cerebro-install.json` records the application version, absolute
-prefix and launcher paths, runtime inventory, `path_modified`, `path_config_files`,
-and the exact owned `path_updates` blocks. Upgrades retain this PATH ownership.
-PATH writes and receipt publication roll back on caught installation failures.
+Upgrade by running the newer bundle with the same destinations. The installer
+builds and verifies an inactive release before atomically selecting it. Existing
+flat installations keep their venv at its original path. Reinstall of the same
+version and artifact reports `already_installed`. A different artifact at the
+same version, or a downgrade through the install command, is rejected.
 
-The installer compares numeric `major.minor.patch` versions and records a SHA-256
-fingerprint of the application wheel and pinned `requirements.txt` in the
-installation receipt. Repeating the same version with the same fingerprint
-reports `already_installed` without replacing the Engine. An equal version with
-different artifacts or an older receipt without a fingerprint is rejected. Use
-a newer release for an in-place update, or test the bundle with a fresh prefix
-and command directory. Offline builds use a fixed wheel timestamp by default for
-reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
-the wheel fingerprint. The B5.2 candidate uses Engine 0.4.12. A newer version is prepared in a separate private venv,
-checked, and activated after verification. Caught activation failures preserve
-or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
-and removal share an advisory lock. Upgrading an old receipt without an Engine
-file inventory preserves the complete previous Engine as a reported backup,
-without scanning or deleting its unknown contents. New-format verified backups
-are removed after successful activation. Configuration, module installations, and
-data live outside the Engine in individual workspaces and survive upgrades/removal.
+```bash
+bash /path/to/newer-bundle/install.sh
+bash /path/to/newer-bundle/install.sh --status
+bash /path/to/newer-bundle/install.sh --rollback previous
+```
+
+Reuse your `--prefix` and `--bin-dir` for custom destinations. Rollback selects a
+retained application release. Workspace databases keep their existing schemas
+and contents. Use the [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md)
+when restoring workspace data.
+
+Stable public launchers read the active release selection. The private
+`cerebro-install.json` records the release, paths, inventory, previous release
+and owned PATH edits. The installer's `--reconcile` command refreshes an
+outdated receipt. For uninstall, run `cerebro uninstall --dry-run` to preview the
+application and launcher paths. Removal requires an exact `DELETE` response
+and preserves workspaces.
 
 Installation uses hash-checked offline wheels and rejects unrelated existing
 files and symlink destinations. Existing ancestors must belong to your UID or

@@ -53,6 +53,7 @@ def test_bundle_matches_current_source_and_contains_agent_features(bundle):
         assert (bundle / "protocol-example" / name).read_bytes() == (
             PROJECT / "tests/protocol_v1" / name
         ).read_bytes()
+    assert (bundle / "install_layout.py").read_bytes() == (PROJECT / "cerebro/install_layout.py").read_bytes()
     requirements = (bundle / "requirements.txt").read_text()
     for wheel in (bundle / "wheels").glob("*.whl"):
         assert hashlib.sha256(wheel.read_bytes()).hexdigest() in requirements
@@ -114,7 +115,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
-    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.12"), (["service", "--help"], "status")):
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.13"), (["service", "--help"], "status")):
         result = subprocess.run(
             [str(commands / "cerebro"), *arguments], cwd=elsewhere,
             capture_output=True, text=True, check=False, timeout=30,
@@ -123,14 +124,14 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
         assert expected in result.stdout
     assert not marker.exists(), "Launcher executed a legacy Skill from the environment"
     location = subprocess.run(
-        [str(prefix / "bin/python"), "-I", "-c", "import cerebro; print(cerebro.__file__)"],
+        [str(prefix / os.readlink(prefix / "current") / "bin/python"), "-I", "-c", "import cerebro; print(cerebro.__file__)"],
         cwd=elsewhere, capture_output=True, text=True, check=True, timeout=30,
     )
     assert str(prefix) in location.stdout
     assert str(PROJECT / "cerebro") not in location.stdout
     manifest = json.loads((prefix / "cerebro-install.json").read_text())
     assert (prefix / "cerebro-install.json").stat().st_mode & 0o777 == 0o600
-    assert (prefix / "pyvenv.cfg").stat().st_mode & 0o777 == 0o600
+    assert (prefix / "current/pyvenv.cfg").stat().st_mode & 0o777 == 0o600
     assert manifest["launcher"] == str(commands / "cerebro")
     # The new installation cannot accidentally invoke the legacy /opt cleanup flow.
     removal = subprocess.run(

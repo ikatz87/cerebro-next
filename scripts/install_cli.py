@@ -1,8 +1,10 @@
 """Install a Cerebro CLI bundle without root, a package index, or systemd."""
 
 import argparse
+from contextlib import contextmanager, nullcontext
 import fcntl
 import hashlib
+import runpy
 import json
 import re
 import os
@@ -13,11 +15,21 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 from uuid import uuid4
 try:
     import venv
 except ModuleNotFoundError:
     venv = None
+
+
+# An isolated Python does not add the installer directory to sys.path.
+_layout_path = Path(__file__).resolve().with_name("install_layout.py")
+if not _layout_path.is_file():
+    _layout_path = Path(__file__).resolve().parents[1] / "cerebro/install_layout.py"
+if not _layout_path.is_file():
+    sys.exit("CLI installation failed: missing install_layout.py. Use a complete Cerebro bundle.")
+layout = SimpleNamespace(**runpy.run_path(str(_layout_path)))
 
 
 def _validate_directory(path: Path, info: os.stat_result) -> None:
@@ -107,44 +119,7 @@ def _inventory(prefix: Path) -> dict[str, str]:
     return result
 
 
-def _relocate_scripts(staging: Path, prefix: Path) -> None:
-    # Entry points contain absolute shebangs. Python itself finds the venv from
-    # pyvenv.cfg; rewrite generated text scripts before publishing the candidate.
-    for path in (staging / "bin").iterdir():
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeError:
-            continue
-        path.write_text(text.replace(str(staging), str(prefix)), encoding="utf-8")
-
-
-def install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> str:
-    """Serialize Engine updates without any shared profile state."""
-    if os.getuid() != os.geteuid() or os.geteuid() == 0:
-        raise ValueError("Run the CLI installer as an ordinary user, without sudo.")
-    for path in (prefix, bin_dir):
-        validate_path(path)
-    if prefix == Path("/") or prefix == bin_dir or prefix in bin_dir.parents or bin_dir in prefix.parents:
-        raise ValueError("The command directory must be outside the installation prefix.")
-    if not (bundle / "requirements.txt").is_file() or not (bundle / "wheels").is_dir():
-        raise ValueError("The bundle must contain requirements.txt and wheels/cerebro_engine-*.whl.")
-    create_private_directory(prefix.parent)
-    lock = prefix.parent / f".{prefix.name}-install.lock"
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1):
-            raise ValueError("Unsafe Engine installation lock; no installation changed.")
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        return _install(bundle, prefix, bin_dir, path_updates=path_updates)
-    finally:
-        os.close(fd)
-
-
-def _install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> str:
+def _validate_destination(prefix: Path, bin_dir: Path) -> None:
     if sys.platform != "linux" or sys.version_info < (3, 12):
         raise ValueError("Cerebro requires Linux and Python 3.12 or later.")
     if os.getuid() != os.geteuid() or os.geteuid() == 0:
@@ -153,124 +128,501 @@ def _install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> s
         validate_path(path)
     if prefix == Path("/") or prefix == bin_dir or prefix in bin_dir.parents or bin_dir in prefix.parents:
         raise ValueError("The command directory must be outside the installation prefix.")
-    launcher = bin_dir / "cerebro"
+
+
+@contextmanager
+def _installation_lock(prefix: Path):
+    create_private_directory(prefix.parent)
+    lock = prefix.parent / f".{prefix.name}-install.lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError("Unsafe Engine installation lock; no installation changed.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Another installation or removal is in progress. Retry when it finishes.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def _command_lock(bin_dir: Path):
+    """Serialize initial publication even when two prefixes share a command directory."""
+    fd = os.open(bin_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(f"Another installer is publishing launchers in {bin_dir}. Retry shortly.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def _exists(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _owned_directory(path: Path) -> None:
+    info = path.lstat()
+    _validate_directory(path, info)
+    if info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError(f"Installation directory must be owned by you: {path}")
+
+
+def _legacy_installation(prefix: Path, launcher: Path) -> dict:
+    try:
+        _owned_directory(prefix)
+        text = layout.trusted_text(launcher)
+        layout.trusted_text(prefix / "pyvenv.cfg")
+        record = layout.record(prefix / layout.RECEIPT)
+        legacy_launcher = _launcher_content(prefix)
+        if (text not in (legacy_launcher, legacy_launcher.replace(" -I -B -m", " -I -m"))
+                or record.get("application") != "cerebro-engine" or type(record.get("layout")) is not int
+                or record["layout"] != 1
+                or record.get("prefix") != str(prefix) or record.get("launcher") != str(launcher)):
+            raise ValueError("The flat installation receipt does not match its launcher.")
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Unverified targets must not already exist; existing files were preserved. {exc}") from exc
+    if "entries" in record:
+        preview = json.loads(_run(prefix, "uninstall", "--dry-run").stdout)
+        if preview.get("targets") != {"application": str(prefix), "launcher": str(launcher)}:
+            raise ValueError("The existing installation could not be verified.")
+    record["version"] = _run(prefix, "--version").stdout.strip().removeprefix("Cerebro ")
+    _version(record["version"])
+    return record
+
+
+def _launchers(prefix: Path, bin_dir: Path, legacy: dict | None) -> tuple[Path, ...]:
+    """Check both public names before installing; return launchers to publish."""
+    changes = []
+    for name in ("cerebro-workspace", "cerebro"):
+        path = bin_dir / name
+        if _exists(path):
+            try:
+                text = layout.trusted_text(path)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"Unverified targets must not already exist: {path}; existing files were preserved.") from exc
+            if text == layout.launcher_content(prefix, name):
+                if not os.access(path, os.X_OK):
+                    raise ValueError(f"The public launcher is not executable: {path}")
+                continue
+            if legacy and name == "cerebro":
+                old = _launcher_content(prefix)
+                if text in (old, old.replace(" -I -B -m", " -I -m")):
+                    changes.append(path)
+                    continue
+            raise ValueError(f"Unverified targets must not already exist: {path}; existing files were preserved.")
+        changes.append(path)
+    return tuple(changes)
+
+
+def _prepare_layout(prefix: Path, launcher: Path, legacy: dict | None) -> dict:
+    config = {"layout": 2, "prefix": str(prefix), "launcher": str(launcher), "legacy": legacy}
+    destination = prefix / layout.MANAGEMENT if legacy else prefix
+    with tempfile.TemporaryDirectory(prefix=f".{prefix.name}-layout-", dir=prefix.parent) as temporary:
+        root = Path(temporary) / "root"
+        root.mkdir(mode=0o700)
+        management = root if legacy else root / layout.MANAGEMENT
+        management.mkdir(mode=0o700, exist_ok=True)
+        layout.publish_record(management / "installation.json", config)
+        root.rename(destination)
+    return config
+
+
+def _active_target(prefix: Path) -> str | None:
+    try:
+        target = os.readlink(prefix / "current")
+    except FileNotFoundError:
+        return None
+    layout.release_path(prefix, target)
+    return target
+
+
+def _managed_installation(prefix: Path, launcher: Path) -> tuple[dict, str | None, dict | None]:
+    _owned_directory(prefix)
+    _owned_directory(prefix / layout.MANAGEMENT)
+    if _exists(prefix / "releases"):
+        _owned_directory(prefix / "releases")
+    config = layout.configuration(prefix, launcher)
+    target = _active_target(prefix)
+    if target is None:
+        target = "." if config["legacy"] else None
+    if target and target != ".":
+        _owned_directory(layout.release_path(prefix, target))
+    return config, target, layout.release_record(prefix, target, config) if target else None
+
+
+def _pip(runtime: Path, *arguments: str) -> None:
+    subprocess.run(
+        [str(runtime / "bin/python"), "-I", "-B", "-m", "pip", "--isolated",
+         "--disable-pip-version-check", *arguments],
+        check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
+    )
+
+
+def _check_command(command: Path, *arguments: str, cwd: Path) -> str:
+    return subprocess.run(
+        [str(command), *arguments], check=True, cwd=cwd, text=True, capture_output=True,
+    ).stdout.strip()
+
+
+def _expect_version(reported: str, version: str) -> None:
+    if reported != f"Cerebro {version}":
+        raise ValueError(f"Engine version mismatch: expected {version}, received {reported!r}.")
+
+
+def _verify_runtime(runtime: Path, version: str) -> None:
+    # Exercise the actual installed entry points. Ignore injected Python paths
+    # and legacy skills even for the console scripts during the staging probe.
+    environment = {**os.environ, "PYTHONSAFEPATH": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    for name in ("PYTHONPATH", "PYTHONHOME", "CEREBRO_SKILLS_DIR"):
+        environment.pop(name, None)
+    python = runtime / "bin/python"
+    subprocess.run(
+        [str(python), "-I", "-B", "-c",
+         "import sys; from importlib.metadata import distribution; "
+         "assert sys.prefix == sys.argv[1]; "
+         "dist = distribution('cerebro-engine'); assert dist.version == sys.argv[2]; "
+         "assert {'cerebro', 'cerebro-workspace'} <= "
+         "{entry.name for entry in dist.entry_points if entry.group == 'console_scripts'}",
+         str(runtime), version],
+        check=True, cwd=runtime.parent, env=environment, capture_output=True, text=True,
+    )
+    for name, arguments in (("cerebro", ("--version",)), ("cerebro-workspace", ("--help",))):
+        result = subprocess.run(
+            [str(runtime / "bin" / name), *arguments], check=True, cwd=runtime.parent,
+            env=environment, capture_output=True, text=True,
+        )
+        if name == "cerebro":
+            _expect_version(result.stdout.strip(), version)
+    _run(runtime, "--help")
+    _pip(runtime, "check")
+
+
+def _verify_release(runtime: Path, receipt: dict, *, extra=()) -> None:
+    if "entries" in receipt:
+        fd = os.open(runtime, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            layout.verify_entries(fd, receipt["entries"], extra=extra)
+        finally:
+            os.close(fd)
+    _verify_runtime(runtime, receipt["version"])
+
+
+def _verify_public(prefix: Path, launcher: Path, version: str) -> None:
+    _expect_version(_check_command(launcher, "--version", cwd=prefix.parent), version)
+    _check_command(launcher, "--help", cwd=prefix.parent)
+    _check_command(launcher.with_name("cerebro-workspace"), "--help", cwd=prefix.parent)
+
+
+def _manifest(prefix: Path, launcher: Path, target: str, active: dict, previous: str | None,
+              path_records: list) -> dict:
+    return {
+        **active, "layout": 2, "prefix": str(prefix), "launcher": str(launcher),
+        "workspace_launcher": str(launcher.with_name("cerebro-workspace")),
+        "release": active.get("release", "legacy"),
+        "active_release": target, "previous_release": previous,
+        "runtime_prefix": str(layout.release_path(prefix, target)),
+        "path_modified": bool(path_records), "path_updates": path_records,
+        "path_config_files": [item["file"] for item in path_records],
+    }
+
+
+def _reconciled_manifest(prefix: Path, launcher: Path, target: str, active: dict) -> dict:
+    cached = layout.record(prefix / layout.RECEIPT) if _exists(prefix / layout.RECEIPT) else {}
+    intent_file = prefix / layout.MANAGEMENT / "activation.json"
+    intent = layout.record(intent_file) if _exists(intent_file) else {}
+    previous = (
+        intent.get("previous") if intent.get("active") == target
+        else cached.get("previous_release") if cached.get("active_release") == target else None
+    )
+    return _manifest(prefix, launcher, target, active, previous,
+                     cached.get("path_updates", active.get("path_updates", [])))
+
+
+def _save_manifest(prefix: Path, record: dict, updates=()) -> None:
+    manifest = prefix / layout.RECEIPT
+    if not updates and _exists(manifest) and layout.record(manifest) == record:
+        return
+    applied = []
+    publishing = False
+    try:
+        _append_path_updates(updates, applied)
+        if applied:
+            records = record["path_updates"] + [{"file": str(path), "block": block}
+                                                for path, block, *_ in applied]
+            record.update(path_modified=True, path_updates=records,
+                          path_config_files=[item["file"] for item in records])
+        publishing = True
+        layout.publish_record(manifest, record, scratch=prefix / layout.MANAGEMENT)
+    except BaseException:
+        if not publishing or not _receipt_matches(manifest, record):
+            _rollback_path_updates(applied)
+        raise
+
+
+def _receipt_matches(path: Path, record: dict) -> bool:
+    try:
+        return layout.record(path) == record
+    except (OSError, ValueError):
+        return False
+
+
+def _activate(prefix: Path, launcher: Path, target: str, active: dict, previous: str | None,
+              updates=(), changes=()) -> None:
+    lock = _command_lock(launcher.parent) if changes else nullcontext()
+    with lock:
+        _activate_locked(prefix, launcher, target, active, previous, updates, changes)
+
+
+def _activate_locked(prefix: Path, launcher: Path, target: str, active: dict, previous: str | None,
+                     updates, changes) -> None:
+    scratch = prefix / layout.MANAGEMENT
+    pointer = prefix / "current"
+    before = _active_target(prefix)
+    cached = layout.record(prefix / layout.RECEIPT) if _exists(prefix / layout.RECEIPT) else {}
+    path_records = cached.get("path_updates", [])
+    manifest = _manifest(prefix, launcher, target, active, previous, path_records)
+    created = []
+    restore = scratch / ".cerebro-restore"
+    restore.unlink(missing_ok=True)
+    verified_public = False
+    try:
+        if previous == "." and before is None:
+            layout.select(pointer, ".", scratch)
+            before = "."
+        if previous == "." and not _exists(scratch / "manager"):
+            layout.select(scratch / "manager", target, scratch)
+        if before:
+            restore.symlink_to(before)
+        layout.publish_record(scratch / "activation.json", {"active": target, "previous": previous})
+        if before is None or not changes:
+            layout.select(pointer, target, scratch)
+        for path in changes:
+            absent = not _exists(path)
+            if not absent and (path != launcher or layout.trusted_text(path) not in (
+                    _launcher_content(prefix), _launcher_content(prefix).replace(" -I -B -m", " -I -m"))):
+                raise ValueError(f"A public launcher appeared or changed during installation: {path}")
+            layout.publish(path, layout.launcher_content(prefix, path.name), mode=0o755)
+            if absent:
+                created.append(path)
+        if _active_target(prefix) != target:
+            layout.select(pointer, target, scratch)
+        _verify_public(prefix, launcher, active["version"])
+        if _active_target(prefix) != target:
+            raise ValueError("The active release selection changed unexpectedly.")
+        verified_public = True
+        _save_manifest(prefix, manifest, updates)
+        if layout.record(prefix / layout.RECEIPT) != manifest:
+            raise ValueError("The installation receipt could not be verified.")
+    except BaseException:
+        # Once the verified runtime and its receipt are both published, a
+        # signal can arrive before Python returns from the atomic replacement.
+        if verified_public and _receipt_matches(prefix / layout.RECEIPT, manifest):
+            raise
+        if _active_target(prefix) != before:
+            if before is None:
+                pointer.unlink(missing_ok=True)
+            else:
+                os.replace(restore, pointer)
+        if before is None:
+            for path in created:
+                path.unlink(missing_ok=True)
+        raise
+    finally:
+        restore.unlink(missing_ok=True)
+
+
+def _stage(prefix: Path, wheel: Path, requirements: Path, version: str, digest: str) -> tuple[str, dict]:
+    releases = prefix / "releases"
+    create_private_directory(releases)
+    identity = f"{version}-{digest}"
+    for candidate in sorted(releases.glob(f"{identity}*")):
+        if (not layout.RELEASE_ID.fullmatch(candidate.name)
+                or candidate.name != identity and not candidate.name.startswith(f"{identity}-")):
+            continue
+        _owned_directory(candidate)
+        if _exists(candidate / layout.RECEIPT):
+            target = f"releases/{candidate.name}"
+            record = layout.release_record(prefix, target, {})
+            _verify_release(candidate, record)
+            return target, record
+    target = f"releases/{identity}"
+    runtime = prefix / target
+    if _exists(runtime):
+        # An interrupted installer's child may still be writing there.
+        target = f"{target}-{uuid4().hex}"
+        runtime = prefix / target
+    runtime.mkdir(mode=0o700)
+    try:
+        if venv is None:
+            raise ValueError("Python venv support is required.")
+        venv.EnvBuilder(with_pip=True).create(runtime)
+        (runtime / "pyvenv.cfg").chmod(0o600)
+        _pip(runtime, "install", "--no-cache-dir", "--no-index", "--only-binary=:all:",
+             "--require-hashes", "--find-links", str(wheel.parent), "-r", str(requirements))
+        if _release_digest(wheel, requirements) != digest:
+            raise ValueError("The runtime artifacts changed during installation.")
+        _verify_runtime(runtime, version)
+        record = {
+            "application": "cerebro-engine", "layout": 2, "version": version,
+            "release": runtime.name, "prefix": str(runtime), "runtime_artifact_sha256": digest,
+            "entries": _inventory(runtime),
+        }
+        layout.publish_record(runtime / layout.RECEIPT, record, scratch=prefix / layout.MANAGEMENT)
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        if runtime.is_dir() and not _exists(runtime / layout.RECEIPT):
+            shutil.rmtree(runtime)
+        raise
+    return target, record
+
+
+def install(bundle: Path, prefix: Path, bin_dir: Path, *, path_updates=()) -> str:
+    """Stage an offline Engine, then atomically select it."""
+    _validate_destination(prefix, bin_dir)
     requirements = bundle / "requirements.txt"
     wheels = bundle / "wheels"
     applications = tuple(wheels.glob("cerebro_engine-*.whl"))
-    if not requirements.is_file() or not wheels.is_dir() or len(applications) != 1:
+    if not requirements.is_file() or len(applications) != 1:
         raise ValueError("The bundle must contain requirements.txt and wheels/cerebro_engine-*.whl.")
-    incoming = applications[0].name.split("-")[1]
+    wheel = applications[0]
+    incoming = wheel.name.split("-")[1]
     incoming_version = _version(incoming)
-    release_digest = _release_digest(applications[0], requirements)
-    previous = None
-    path_records = []
-    legacy = False
-    if prefix.exists() or launcher.exists() or launcher.is_symlink():
-        # Never execute an unrelated interpreter or command. Check the private
-        # installer receipt and exact launcher before asking the runtime to verify.
-        prefix_info = prefix.lstat() if prefix.exists() else None
-        if prefix_info is None or prefix_info.st_uid != os.getuid() or prefix_info.st_mode & 0o022:
-            raise ValueError("Unverified targets must not already exist; existing files were preserved.")
-        manifest = prefix / "cerebro-install.json"
-        for path in (manifest, launcher, prefix / "pyvenv.cfg"):
-            info = path.lstat() if path.exists() or path.is_symlink() else None
-            if (info is None or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                    or info.st_mode & 0o022 or info.st_nlink != 1):
-                raise ValueError("Unverified targets must not already exist; existing files were preserved.")
-        if manifest.stat().st_size > 4 * 1024 * 1024:
-            raise ValueError("The installation manifest is too large.")
-        record = json.loads(manifest.read_text(encoding="utf-8"))
-        if (not isinstance(record, dict) or record.get("application") != "cerebro-engine"
-                or record.get("prefix") != str(prefix) or record.get("launcher") != str(launcher)
-                or type(record.get("layout")) is not int or record["layout"] != 1 or launcher.read_text() not in (_launcher_content(prefix), _launcher_content(prefix).replace(" -I -B -m", " -I -m"))):
-            raise ValueError("Unverified targets must not already exist; existing files were preserved.")
-        path_records = record.get("path_updates", [])
-        legacy = "entries" not in record
-        if not legacy:
-            preview = json.loads(_run(prefix, "uninstall", "--dry-run").stdout)
-            if preview.get("targets") != {"application": str(prefix), "launcher": str(launcher)}:
-                raise ValueError("The existing installation could not be verified.")
-        previous = _run(prefix, "--version").stdout.strip().removeprefix("Cerebro ")
-        if incoming_version < _version(previous):
-            raise ValueError(f"Downgrade rejected: installed {previous}, incoming {incoming}.")
-        if incoming_version == _version(previous):
-            installed_digest = record.get("runtime_artifact_sha256")
-            if installed_digest != release_digest:
-                reason = ("the application wheel or pinned requirements differ" if installed_digest
-                          else "the installed receipt lacks a runtime artifact fingerprint")
-                raise ValueError(f"Cannot verify an identical Engine at version {incoming}: {reason}. "
-                                 "Use a newer release or install into a separate prefix and command directory.")
-            _configure_receipt(prefix, path_updates)
-            return "already_installed"
-    for directory in (prefix.parent, bin_dir):
-        create_private_directory(directory)
-    for parent in (prefix.parent, bin_dir):
-        info = parent.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o022:
-            raise ValueError(f"Destination parent must be owned by you and not writable by other users: {parent}")
-    staging = Path(tempfile.mkdtemp(prefix=".cerebro-candidate-", dir=prefix.parent))
-    backup = prefix.with_name(f".cerebro-previous-{uuid4()}")
-    activated = False
-    created_launcher = None
-    try:
-        venv.EnvBuilder(with_pip=True).create(staging)
-        (staging / "pyvenv.cfg").chmod(0o600)
-        subprocess.run(
-            [str(staging / "bin/python"), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
-             "install", "--no-cache-dir", "--no-index", "--only-binary=:all:", "--require-hashes",
-             "--find-links", str(wheels), "-r", str(requirements)],
-            check=True, env={**os.environ, "PIP_CONFIG_FILE": os.devnull},
+    digest = _release_digest(wheel, requirements)
+    launcher = bin_dir / "cerebro"
+    with _installation_lock(prefix):
+        config = None
+        target = None
+        active = None
+        if _exists(prefix / layout.MANAGEMENT):
+            config, target, active = _managed_installation(prefix, launcher)
+        elif _exists(prefix) or _exists(launcher):
+            active = _legacy_installation(prefix, launcher)
+            target = "."
+            for name in ("current", "releases"):
+                if _exists(prefix / name):
+                    raise ValueError(f"Unverified targets: {prefix / name}; existing files were preserved.")
+        legacy = config["legacy"] if config else active
+        changes = _launchers(prefix, bin_dir, legacy)
+        cached = layout.record(prefix / layout.RECEIPT) if _exists(prefix / layout.RECEIPT) else {}
+        if changes and cached.get("layout") == 2:
+            raise ValueError("Unverified targets: a managed public launcher is missing or has changed.")
+        if active:
+            previous = active["version"]
+            if incoming_version < _version(previous):
+                raise ValueError(f"Downgrade rejected: installed {previous}, incoming {incoming}. Use --rollback.")
+            if incoming_version == _version(previous):
+                installed_digest = active.get("runtime_artifact_sha256")
+                if installed_digest != digest:
+                    reason = ("the application wheel or pinned requirements differ" if installed_digest
+                              else "the installed receipt lacks a runtime artifact fingerprint")
+                    raise ValueError(f"Cannot verify an identical Engine at version {incoming}: {reason}. "
+                                     "Use a newer release or install into a separate prefix and command directory.")
+                if config and target != "." and changes:
+                    # Fresh install interrupted between selection and launcher publication.
+                    _activate(prefix, launcher, target, active, None, path_updates, changes)
+                elif config and not changes:
+                    _verify_public(prefix, launcher, previous)
+                    _save_manifest(prefix, _reconciled_manifest(prefix, launcher, target, active), path_updates)
+                else:
+                    _configure_receipt(prefix, path_updates)
+                return "already_installed"
+        create_private_directory(bin_dir)
+        for parent in (prefix.parent, bin_dir):
+            _owned_directory(parent)
+            if not os.access(parent, os.W_OK | os.X_OK):
+                raise PermissionError(f"The installation destination is not writable: {parent}")
+        if prefix.exists() and not os.access(prefix, os.W_OK | os.X_OK):
+            raise PermissionError(f"The installation destination is not writable: {prefix}")
+        if shutil.disk_usage(prefix if prefix.exists() else prefix.parent).free < 24 * 1024 * 1024:
+            raise OSError("Insufficient storage for the Engine virtual environment (24 MiB minimum).")
+        created_layout = config is None
+        fresh = created_layout and legacy is None
+        if created_layout:
+            _prepare_layout(prefix, launcher, legacy)
+        elif target and not changes:
+            _save_manifest(prefix, _reconciled_manifest(prefix, launcher, target, active))
+        staged = None
+        try:
+            selected, release = _stage(prefix, wheel, requirements, incoming, digest)
+            staged = layout.release_path(prefix, selected)
+            _activate(prefix, launcher, selected, release, target, path_updates, changes)
+        except KeyboardInterrupt:
+            raise
+        except Exception:
+            if created_layout and _active_target(prefix) is None and (fresh or staged is None):
+                if staged is not None:
+                    shutil.rmtree(staged)
+                if (prefix / "releases").is_dir():
+                    (prefix / "releases").rmdir()
+                shutil.rmtree(prefix / layout.MANAGEMENT)
+                if fresh:
+                    prefix.rmdir()
+            raise
+        return "upgraded" if active else "installed"
+
+
+def rollback(prefix: Path, bin_dir: Path, release: str) -> str:
+    _validate_destination(prefix, bin_dir)
+    launcher = bin_dir / "cerebro"
+    with _installation_lock(prefix):
+        config, target, active = _managed_installation(prefix, launcher)
+        if target is None or _launchers(prefix, bin_dir, config["legacy"]):
+            raise ValueError("The public launchers are incomplete. Retry the installation first.")
+        manifest = _reconciled_manifest(prefix, launcher, target, active)
+        selected = manifest["previous_release"] if release == "previous" else (
+            "." if release == "legacy" else f"releases/{release}"
         )
-        if _release_digest(applications[0], requirements) != release_digest:
-            raise ValueError("The runtime artifacts changed during installation.")
-        reported = _run(staging, "--version").stdout.strip()
-        if reported != f"Cerebro {incoming}":
-            raise ValueError(f"Candidate version mismatch: expected {incoming}, received {reported!r}.")
-        _run(staging, "--help")
-        _relocate_scripts(staging, prefix)
-        manifest = {"application": "cerebro-engine", "layout": 1, "version": incoming,
-                    "runtime_artifact_sha256": release_digest,
-                    "prefix": str(prefix), "launcher": str(launcher), "entries": _inventory(staging),
-                    "path_modified": bool(path_records), "path_updates": path_records,
-                    "path_config_files": [item["file"] for item in path_records]}
-        (staging / "cerebro-install.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        (staging / "cerebro-install.json").chmod(0o600)
-        if previous is not None:
-            # The active Engine remains in place until the candidate passes checks.
-            if not legacy:
-                _run(prefix, "uninstall", "--dry-run")
-            prefix.rename(backup)
-        elif prefix.exists() or launcher.exists() or launcher.is_symlink():
-            raise ValueError("Installation targets appeared during preparation; nothing was replaced.")
-        staging.rename(prefix)
-        activated = True
-        _run(prefix, "--help")
-        if previous is None:
-            with launcher.open("x", encoding="utf-8") as stream:
-                created_launcher = os.fstat(stream.fileno())
-                stream.write(_launcher_content(prefix))
-                os.fchmod(stream.fileno(), 0o755)
-        _run(prefix, "uninstall", "--dry-run")
-        _configure_receipt(prefix, path_updates)
-    except BaseException:
-        if created_launcher and launcher.exists() and launcher.lstat().st_ino == created_launcher.st_ino:
-            launcher.unlink()
-        if activated:
-            shutil.rmtree(prefix)
-        if backup.exists():
-            backup.rename(prefix)
-        raise
-    finally:
-        if staging.exists():
-            shutil.rmtree(staging)
-    if backup.exists():
-        if legacy:
-            # Old receipts cannot establish ownership of their entire contents.
-            # Preserve them without traversing or deleting unknown user data.
-            print(f"Legacy Engine backup preserved (not inventoried): {backup}")
+        if selected is None:
+            raise ValueError("No previous installed release is recorded.")
+        runtime = layout.release_path(prefix, selected)
+        _owned_directory(runtime)
+        candidate = layout.release_record(prefix, selected, config)
+        extra = {"current", "releases", layout.MANAGEMENT} if selected == "." else ()
+        _verify_release(runtime, candidate, extra=extra)
+        _save_manifest(prefix, manifest)
+        if selected == target:
+            _verify_public(prefix, launcher, candidate["version"])
         else:
-            shutil.rmtree(backup)
-    return "upgraded" if previous else "installed"
+            _activate(prefix, launcher, selected, candidate, target)
+        return f'{candidate["version"]} ({candidate.get("release", "legacy")})'
+
+
+def installation_status(prefix: Path, bin_dir: Path) -> dict:
+    """Report the selected release without executing workspace commands."""
+    for path in (prefix, bin_dir):
+        validate_path(path)
+    launcher = bin_dir / "cerebro"
+    if _exists(prefix / layout.MANAGEMENT):
+        config, target, active = _managed_installation(prefix, launcher)
+        changes = _launchers(prefix, bin_dir, config["legacy"])
+        manifest = _reconciled_manifest(prefix, launcher, target, active) if active else {}
+        releases = prefix / "releases"
+        installed = ["legacy"] if config["legacy"] else []
+        incomplete = []
+        if releases.is_dir():
+            for entry in sorted(releases.iterdir()):
+                if layout.RELEASE_ID.fullmatch(entry.name) and not entry.is_symlink() and entry.is_dir():
+                    collection = installed if (entry / layout.RECEIPT).is_file() else incomplete
+                    collection.append(entry.name)
+        previous = manifest.get("previous_release")
+        return {"version": active["version"] if active else None, "release": manifest.get("release"),
+                "previous": "legacy" if previous == "." else Path(previous).name if previous else None,
+                "launchers_ready": not changes or (target == "." and launcher.is_file()),
+                "installed": installed, "incomplete": incomplete}
+    if _exists(prefix) or _exists(launcher):
+        active = _legacy_installation(prefix, launcher)
+        return {"version": active["version"], "release": "legacy", "previous": None,
+                "launchers_ready": True, "installed": ["legacy"], "incomplete": []}
+    return {"version": None, "release": None, "previous": None,
+            "launchers_ready": False, "installed": [], "incomplete": []}
 
 
 def _prepare_source(source: Path, temporary: Path) -> Path:
@@ -457,12 +809,33 @@ def main() -> None:
     parser.add_argument("--bundle", type=Path, default=Path(__file__).resolve().parent, help="Prepared bundle directory or source checkout.")
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro", help="User Engine installation directory.")
     parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin", help="Command directory.")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--rollback", metavar="RELEASE", help="Select previous, legacy, or an installed release ID.")
+    operation.add_argument("--status", action="store_true", help="Show the active release and recovery options.")
+    operation.add_argument("--reconcile", action="store_true", help="Refresh the installation receipt from the active release.")
     args = parser.parse_args()
     try:
         if sys.platform != "linux" or sys.version_info < (3, 12):
             raise ValueError("Cerebro requires Linux and Python 3.12 or later.")
         if os.getuid() != os.geteuid() or os.geteuid() == 0:
             raise ValueError("Run the CLI installer as an ordinary user, without sudo.")
+        if args.status:
+            print(json.dumps(installation_status(args.prefix, args.bin_dir), indent=2))
+            return
+        if args.reconcile:
+            _validate_destination(args.prefix, args.bin_dir)
+            launcher = args.bin_dir / "cerebro"
+            with _installation_lock(args.prefix):
+                config, target, active = _managed_installation(args.prefix, launcher)
+                if not active or _launchers(args.prefix, args.bin_dir, config["legacy"]):
+                    raise ValueError("The public launchers are incomplete. Retry the installation first.")
+                _verify_public(args.prefix, launcher, active["version"])
+                _save_manifest(args.prefix, _reconciled_manifest(args.prefix, launcher, target, active))
+            print(f'Cerebro active Engine: {active["version"]}')
+            return
+        if args.rollback:
+            print(f"Cerebro active release: {rollback(args.prefix, args.bin_dir, args.rollback)}")
+            return
         updates = _path_updates(args.bin_dir)
         accepted_updates = updates if _confirm_path(updates) else []
         check_dependencies()
@@ -471,8 +844,19 @@ def main() -> None:
             if (bundle / "pyproject.toml").is_file():
                 bundle = _prepare_source(bundle, Path(temporary))
             result = install(bundle, args.prefix, args.bin_dir, path_updates=accepted_updates)
-    except (OSError, ValueError, RecursionError, subprocess.CalledProcessError) as exc:
-        parser.exit(1, f"CLI installation failed: {exc}\n")
+    except (OSError, ValueError, RecursionError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
+        detail = getattr(exc, "stderr", None) or str(exc) or "Interrupted."
+        try:
+            status = installation_status(args.prefix, args.bin_dir)
+            active = status["version"]
+            recovery = (
+                f"Active Engine: {active}. The public launchers are ready; retry the operation if needed."
+                if status["launchers_ready"] else
+                f"Selected Engine: {active or 'none'}. Retry installation to complete setup."
+            )
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            recovery = "Active Engine could not be verified. Check the installation paths and the error above."
+        parser.exit(1, f"CLI installation failed: {detail}\n{recovery}\n")
     print(f"Cerebro {result}: {args.bin_dir / 'cerebro'}")
     print(f"Run: {shlex.quote(str(args.bin_dir / 'cerebro'))} --help")
     if accepted_updates:

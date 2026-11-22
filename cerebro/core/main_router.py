@@ -18,7 +18,7 @@ if __package__:
     from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
     from .cli_uninstall import (
         CliUninstallError, build_plan as build_cli_plan,
-        execute_plan as execute_cli_plan, remove_path_configuration,
+        execute_plan as execute_cli_plan,
     )
     from .modules import (
         install_module as install_workspace_module, build_module_plan, execute_module_plan, list_modules,
@@ -205,6 +205,12 @@ def uninstall_cli(
     try:
         plan = build_cli_plan()
         targets = {"application": str(plan.prefix), "launcher": str(plan.launcher)}
+        if plan.auxiliary is not None:
+            targets["workspace_launcher"] = str(plan.auxiliary)
+            if plan.preserve_legacy:
+                targets["application"] = str(plan.prefix / "releases")
+                targets["installation_state"] = str(plan.prefix / ".cerebro-engine")
+                targets["active_pointer"] = str(plan.prefix / "current")
         if dry_run:
             typer.echo(json.dumps({"status": "preview", "module": None, "targets": targets}))
             return
@@ -215,8 +221,9 @@ def uninstall_cli(
             "Remove installer-added PATH configuration? [y/N]", {"y", "Y", "yes", "YES"},
             files=[path for path, _ in plan.path_updates],
         ):
-            remove_path_configuration(plan)
-        execute_cli_plan(plan)
+            execute_cli_plan(plan, remove_path=True)
+        else:
+            execute_cli_plan(plan)
     except (CliUninstallError, ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "uninstall_failed"))
     typer.echo(json.dumps({"status": "success", "operation": "uninstall", "module": None,

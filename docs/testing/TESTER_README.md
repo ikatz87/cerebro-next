@@ -12,6 +12,9 @@ machine paths in reports are provenance, not paths to inspect on the VM.
 2. `README.md`: installation, CLI commands, options and supported workflows.
 3. `PRODUCT.md` and `ROADMAP.md`: requirements, implemented scope and deferred work.
 4. Relevant files under `docs/`: current architecture and module protocols.
+   For B5.3 installation and supported rollback, see
+   `docs/testing/INSTALLATION.md`. Installer fault injection and migration
+   verification are developer responsibilities.
    For module integration, start with `docs/graph/PROTOCOL_V1.md` and
    `docs/modules/MODULE_AUTHORING.md` for frozen Graph Protocol 1.0.0.
    For Graph maintenance, start with `docs/graph/INTEGRITY.md` and
@@ -31,7 +34,9 @@ machine paths in reports are provenance, not paths to inspect on the VM.
 After installing the wheel, run the test with the Python in the engine prefix:
 
 ```sh
-/path/to/engine-prefix/bin/python -I /path/to/bundle/protocol-example/run_vm_example.py
+PREFIX=/path/to/engine-prefix
+ACTIVE=$(readlink -- "$PREFIX/current")
+"$PREFIX/$ACTIVE/bin/python" -I /path/to/bundle/protocol-example/run_vm_example.py
 ```
 
 The script uses private temporary data and registers `example_inventory` inside
@@ -44,11 +49,10 @@ checkout or pytest. Normal `cerebro modules list` excludes this fixture.
 - Follow the current `REAL_TEST.txt`, verify `cerebro --version` and the application
   wheel SHA-256 before testing. Install using the bundled `install.sh` according to
   its help and the current plan, not a developer checkout or an older VM bundle.
-- Use private disposable workspaces in B5.2 acceptance, including migration,
-  corruption, and interrupted restore tests. Use a separate disposable workspace
-  prepared by the prior accepted version for migration evidence. Preserve
-  personal data and existing installations. The transfer refuses an existing
-  VM destination. The installer enforces its normal ownership checks.
+- Use a private disposable workspace for application acceptance. Use the
+  public `cerebro` and `cerebro-workspace` commands to exercise the installed
+  features. The owner controls transfer and installation. The transfer refuses
+  an existing VM destination.
 - Check actual CLI help/JSON before deciding that a command contract is broken.
   Graph `nodes get` accepts a Graph node UID; `nodes resolve` accepts a module-local
   reference. Contacts and Graph relationship soft-delete use y/yes confirmation;

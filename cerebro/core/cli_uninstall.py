@@ -7,11 +7,14 @@ import json
 import os
 from pathlib import Path
 import shlex
+import re
 import shutil
 import stat
 import sys
 from typing import Iterator
 from uuid import uuid4
+
+from .. import install_layout as layout
 
 
 class CliUninstallError(Exception):
@@ -27,9 +30,16 @@ class CliUninstallPlan:
     manifest_identity: tuple[int, int]
     path_updates: tuple[tuple[str, str], ...] = ()
 
+    auxiliary: Path | None = None
+    auxiliary_identity: tuple[int, int] | None = None
+    managed_identity: tuple = ()
+    preserve_legacy: bool = False
+
     def actions(self) -> tuple[str, ...]:
         return (
-            f"Recursively remove CLI application: {self.prefix}",
+            (f"Remove managed releases and installation state from: {self.prefix}" if self.preserve_legacy
+             else f"Recursively remove CLI application: {self.prefix}"),
+            *((f"Remove workspace recovery launcher: {self.auxiliary}",) if self.auxiliary else ()),
             f"Remove CLI launcher: {self.launcher}",
             "Preserve workspace .cerebro directories, contacts, and unrelated shell configuration",
         )
@@ -102,54 +112,6 @@ def _valid_launcher(content: str, prefix: Path) -> bool:
     return content in (expected, expected.replace(" -I -B -m", " -I -m"))
 
 
-def _verify_entries(prefix: Path, prefix_fd: int, entries: dict) -> None:
-    """Traverse only receipt-listed directories; never enter unknown data trees."""
-    if not isinstance(entries, dict) or not entries:
-        raise CliUninstallError("Invalid Engine file inventory.")
-    children: dict[str, set[str]] = {"": {"cerebro-install.json"}}
-    for name, kind in entries.items():
-        if not isinstance(name, str):
-            raise CliUninstallError("Unsafe Engine inventory entry.")
-        path = Path(name)
-        if (path.is_absolute() or ".." in path.parts
-                or str(path) != name or not isinstance(kind, str) or kind not in {"file", "directory", "link"}
-                or ".cerebro" in path.parts):
-            raise CliUninstallError("Unsafe Engine inventory entry.")
-        parent = str(path.parent) if path.parent != Path(".") else ""
-        if parent and entries.get(parent) != "directory":
-            raise CliUninstallError("Incomplete Engine directory inventory.")
-        children.setdefault(parent, set()).add(path.name)
-        if kind == "directory":
-            children.setdefault(name, set())
-    device = os.fstat(prefix_fd).st_dev
-
-    def check(directory_fd: int, relative: str) -> None:
-        if set(os.listdir(directory_fd)) != children[relative]:
-            raise CliUninstallError("Unrecognized or missing Engine files; unknown directories were not entered.")
-        for name in children[relative]:
-            if not relative and name == "cerebro-install.json":
-                continue
-            key = f"{relative}/{name}" if relative else name
-            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-            expected = entries[key]
-            actual = "link" if stat.S_ISLNK(info.st_mode) else "directory" if stat.S_ISDIR(info.st_mode) else "file"
-            if (actual != expected or info.st_uid != os.getuid() or info.st_dev != device
-                    or actual != "link" and info.st_mode & 0o022
-                    or actual == "file" and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1)):
-                raise CliUninstallError(f"Unsafe Engine inventory target: {key}")
-        # Check all siblings first, then enter only verified, expected directories.
-        for name in children[relative]:
-            key = f"{relative}/{name}" if relative else name
-            if entries.get(key) == "directory":
-                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
-                try:
-                    check(child, key)
-                finally:
-                    os.close(child)
-
-    check(prefix_fd, "")
-
-
 def _runtime_prefix() -> Path:
     prefix = _absolute(sys.prefix)
     if sys.prefix == sys.base_prefix:
@@ -163,12 +125,92 @@ def _runtime_prefix() -> Path:
     return prefix
 
 
+def _path_records(receipt: dict) -> tuple[tuple[str, str], ...]:
+    updates = receipt.get("path_updates", [])
+    if (not isinstance(updates, list) or any(
+            not isinstance(item, dict) or set(item) != {"file", "block"}
+            or not all(isinstance(value, str) for value in item.values()) for item in updates)):
+        raise CliUninstallError("Invalid PATH configuration receipt.")
+    return tuple((item["file"], item["block"]) for item in updates)
+
+
+def _managed_plan(root: Path, runtime: Path) -> CliUninstallPlan:
+    with _directory(root) as root_fd, _directory(root / layout.MANAGEMENT) as management_fd:
+        root_info = os.fstat(root_fd)
+        if root_info.st_uid != os.getuid() or os.fstat(management_fd).st_dev != root_info.st_dev:
+            raise CliUninstallError("The managed installation must be owned by you.")
+        config_text, config_id = _read_file(management_fd, "installation.json", maximum=4 * 1024 * 1024)
+        config = json.loads(config_text)
+        if not isinstance(config, dict) or not isinstance(config.get("launcher"), str):
+            raise CliUninstallError("Invalid installation configuration.")
+        launcher = _absolute(config["launcher"])
+        if (config.get("prefix") != str(root) or config.get("layout") != 2 or launcher.name != "cerebro"
+                or launcher == root or root in launcher.parents or launcher.parent in root.parents):
+            raise CliUninstallError("Invalid managed installation paths.")
+        auxiliary = launcher.with_name("cerebro-workspace")
+        with _directory(launcher.parent) as parent_fd:
+            launcher_text, launcher_id = _read_file(parent_fd, launcher.name)
+            auxiliary_text, auxiliary_id = _read_file(parent_fd, auxiliary.name)
+            if (launcher_text != layout.launcher_content(root, launcher.name)
+                    or auxiliary_text != layout.launcher_content(root, auxiliary.name)):
+                raise CliUninstallError("A public launcher is modified or belongs to another installation.")
+        target = os.readlink("current", dir_fd=root_fd)
+        selected = layout.release_path(root, target)
+        if selected == root:
+            manager = os.readlink("manager", dir_fd=management_fd)
+            selected = layout.release_path(root, manager)
+        if selected != runtime:
+            raise CliUninstallError("The active installation changed. Retry from the public launcher.")
+        legacy = config.get("legacy")
+        managed_names = {layout.MANAGEMENT, layout.RECEIPT, "current", "releases"}
+        preserve_legacy = legacy is not None and "entries" not in legacy
+        if legacy is not None and not preserve_legacy:
+            layout.verify_entries(root_fd, legacy["entries"], extra=managed_names)
+        elif not preserve_legacy and set(os.listdir(root_fd)) - managed_names:
+            raise CliUninstallError("Unrecognized or missing Engine files; unknown directories were not entered.")
+        # Verify every directory that will be recursively removed. Incomplete
+        # attempts have no inventory and must be inspected and moved by the owner.
+        manage_files = {"installation.json", "activation.json", "manager", ".cerebro-select", ".cerebro-restore"}
+        for name in os.listdir(management_fd):
+            info = os.stat(name, dir_fd=management_fd, follow_symlinks=False)
+            link = name in {"manager", ".cerebro-select", ".cerebro-restore"}
+            if ((name not in manage_files and not re.fullmatch(r"\.cerebro-write-[a-z0-9_]{8}", name))
+                    or not (stat.S_ISLNK(info.st_mode) if link else stat.S_ISREG(info.st_mode))
+                    or info.st_uid != os.getuid() or info.st_nlink != 1):
+                raise CliUninstallError("Unknown installation state file; nothing was removed.")
+        inventories = []
+        with _directory(root / "releases") as releases_fd:
+            if os.fstat(releases_fd).st_dev != root_info.st_dev:
+                raise CliUninstallError("Installation releases cross a filesystem boundary.")
+            for name in sorted(os.listdir(releases_fd)):
+                release = layout.release_path(root, f"releases/{name}")
+                with _directory(release) as release_fd:
+                    if os.fstat(release_fd).st_dev != root_info.st_dev:
+                        raise CliUninstallError("An installation release crosses a filesystem boundary.")
+                    try:
+                        receipt = layout.release_record(root, f"releases/{name}", config)
+                    except FileNotFoundError as exc:
+                        raise CliUninstallError(
+                            f"An incomplete installation remains at {release}. Inspect and move it before removal."
+                        ) from exc
+                    layout.verify_entries(release_fd, receipt["entries"])
+                    inventories.append((name, _identity(os.fstat(release_fd))))
+        receipt_text, receipt_id = _read_file(root_fd, layout.RECEIPT, maximum=4 * 1024 * 1024)
+        return CliUninstallPlan(
+            root, launcher, _identity(root_info), launcher_id, receipt_id,
+            _path_records(json.loads(receipt_text)), auxiliary, auxiliary_id,
+            (config_id, target, tuple(inventories)), preserve_legacy,
+        )
+
+
 def _build_plan() -> CliUninstallPlan:
     if sys.platform != "linux" or not shutil.rmtree.avoids_symlink_attacks:
         raise CliUninstallError("Safe user CLI removal requires Linux fd-based directory removal.")
     if os.getuid() != os.geteuid() or os.geteuid() == 0:
         raise CliUninstallError("Run the CLI uninstaller as an ordinary user, without sudo.")
     prefix = _runtime_prefix()
+    if prefix.parent.name == "releases" and layout.RELEASE_ID.fullmatch(prefix.name):
+        return _managed_plan(prefix.parent.parent, prefix)
     with _directory(prefix) as prefix_fd:
         prefix_info = os.fstat(prefix_fd)
         if prefix_info.st_uid != os.getuid() or prefix_info.st_mode & 0o022:
@@ -186,18 +228,13 @@ def _build_plan() -> CliUninstallPlan:
         entries = manifest.get("entries")
         if entries is None:
             raise CliUninstallError("Engine file inventory is missing; no directories were scanned or removed.")
-        _verify_entries(prefix, prefix_fd, entries)
+        layout.verify_entries(prefix_fd, entries)
         with _directory(launcher.parent) as launcher_parent:
             content, launcher_id = _read_file(launcher_parent, launcher.name)
             if not _valid_launcher(content, prefix):
                 raise CliUninstallError("The launcher is modified or belongs to another installation.")
-        updates = manifest.get("path_updates", [])
-        if (not isinstance(updates, list) or any(
-                not isinstance(item, dict) or set(item) != {"file", "block"}
-                or not all(isinstance(value, str) for value in item.values()) for item in updates)):
-            raise CliUninstallError("Invalid PATH configuration receipt.")
         return CliUninstallPlan(prefix, launcher, _identity(prefix_info), launcher_id, manifest_id,
-                                tuple((item["file"], item["block"]) for item in updates))
+                                _path_records(manifest))
 
 
 def build_plan() -> CliUninstallPlan:
@@ -208,7 +245,7 @@ def build_plan() -> CliUninstallPlan:
         raise CliUninstallError(f"Cannot safely identify the CLI installation: {exc}") from exc
 
 
-def execute_plan(plan: CliUninstallPlan) -> None:
+def execute_plan(plan: CliUninstallPlan, *, remove_path: bool = False) -> None:
     """Serialize removal with installer activation and rollback."""
     try:
         with _directory(plan.prefix.parent) as parent_fd:
@@ -219,7 +256,9 @@ def execute_plan(plan: CliUninstallPlan) -> None:
                 if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                         or info.st_mode & 0o077 or info.st_nlink != 1):
                     raise CliUninstallError("Unsafe Engine installation lock; no installation removed.")
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if remove_path:
+                    remove_path_configuration(plan)
                 _execute_plan(plan)
             finally:
                 os.close(fd)
@@ -235,13 +274,31 @@ def _execute_plan(plan: CliUninstallPlan) -> None:
         with _directory(plan.prefix.parent) as prefix_parent, _directory(plan.launcher.parent) as launcher_parent:
             prefix_info = os.stat(plan.prefix.name, dir_fd=prefix_parent, follow_symlinks=False)
             content, launcher_id = _read_file(launcher_parent, plan.launcher.name)
+            valid = (content == layout.launcher_content(plan.prefix, plan.launcher.name)
+                     if plan.auxiliary else _valid_launcher(content, plan.prefix))
             if (_identity(prefix_info) != plan.prefix_identity or not stat.S_ISDIR(prefix_info.st_mode)
-                    or launcher_id != plan.launcher_identity or not _valid_launcher(content, plan.prefix)):
+                    or launcher_id != plan.launcher_identity or not valid):
                 raise CliUninstallError("An installation target changed before removal.")
-            shutil.rmtree(plan.prefix.name, dir_fd=prefix_parent)
+            if plan.preserve_legacy:
+                with _directory(plan.prefix) as root_fd:
+                    config = layout.configuration(plan.prefix, plan.launcher)
+                    layout.publish_record(plan.prefix / layout.RECEIPT, config["legacy"],
+                                          scratch=plan.prefix / layout.MANAGEMENT)
+                    os.unlink("current", dir_fd=root_fd)
+                    shutil.rmtree("releases", dir_fd=root_fd)
+                    shutil.rmtree(layout.MANAGEMENT, dir_fd=root_fd)
+            else:
+                shutil.rmtree(plan.prefix.name, dir_fd=prefix_parent)
+            if plan.auxiliary:
+                text, identity = _read_file(launcher_parent, plan.auxiliary.name)
+                if identity != plan.auxiliary_identity or text != layout.launcher_content(plan.prefix, plan.auxiliary.name):
+                    raise CliUninstallError("Application removed, but the workspace launcher changed; it was preserved.")
+                os.unlink(plan.auxiliary.name, dir_fd=launcher_parent)
             # Keep the launcher until the complete application tree has been removed.
             content, launcher_id = _read_file(launcher_parent, plan.launcher.name)
-            if launcher_id != plan.launcher_identity or not _valid_launcher(content, plan.prefix):
+            expected = (layout.launcher_content(plan.prefix, plan.launcher.name) if plan.auxiliary else None)
+            unchanged = content == expected if plan.auxiliary else _valid_launcher(content, plan.prefix)
+            if launcher_id != plan.launcher_identity or not unchanged:
                 raise CliUninstallError("Application removed, but the launcher changed; it was preserved.")
             os.unlink(plan.launcher.name, dir_fd=launcher_parent)
     except OSError as exc:
