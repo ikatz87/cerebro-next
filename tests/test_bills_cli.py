@@ -46,7 +46,7 @@ def test_shared_authorization_and_workspace_selection(cli, tmp_path):
     cli("modules", "install", "bills", "-d", first, input="n\n", status="cancelled")
     assert list(first.iterdir()) == list(other.iterdir()) == []
     result = cli("modules", "install", "bills", "-d", first, input="Y\n")
-    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 4, "applied": True}
+    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 5, "applied": True}
     assert cli("modules", "install", "bills", "-d", first)["installation"] == "already_installed"
     assert cli("modules", "install", "bills", "-d", other, "-y")["installation"] == "installed"
     assert cli("modules", "-d", first, "bills", "status")["data"]["integrity"] == "ok"
@@ -245,7 +245,7 @@ def test_b4a_provider_and_payment_commands(cli, tmp_path):
     other.mkdir(mode=0o700)
     for root in (first, other):
         installed = cli("modules", "install", "bills", "-d", root, "--yes")
-        assert installed["schema_version"] == 4
+        assert installed["schema_version"] == 5
 
     def bills(*args, root=first, **kwargs):
         return cli("bills", "-d", root, *args, **kwargs).get("data")

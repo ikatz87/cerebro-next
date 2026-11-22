@@ -15,6 +15,13 @@ def remove_bills_v4_schema():
     from cerebro.modules.bills import migrations
 
     def remove(db):
+        db.execute("DROP TRIGGER payments_immutable_request")
+        db.execute("DROP INDEX payments_unique_idempotency_key")
+        db.execute("DROP INDEX payments_unique_details")
+        db.execute("ALTER TABLE payments DROP COLUMN idempotency_request")
+        db.execute("ALTER TABLE payments DROP COLUMN idempotency_key")
+        db.execute(migrations.SCHEMA_V4["payments_unique_details"])
+        db.execute("DELETE FROM schema_migrations WHERE version=5")
         for name, sql in reversed(migrations.INDEXES_AND_TRIGGERS_V4.items()):
             db.execute(f"DROP {sql.split()[1]} {name}")
         for table, columns in migrations.COLUMNS_V4.items():

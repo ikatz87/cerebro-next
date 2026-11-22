@@ -1,6 +1,6 @@
 # Cerebro
 
-Bills B4C (Engine 0.4.11) adds read-only comparisons between two payment or obligation periods.
+B5.2 (Engine 0.4.12) adds keyed payment retries, read-only financial integrity checks and offline workspace recovery. See [Bills B5.2](docs/bills/B5.2.md) and the [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
 See [Bills B4C](docs/bills/B4C.md), [Bills B4B](docs/bills/B4B.md), [Bills B4A](docs/bills/B4A.md), [payment history](docs/bills/B3.md), [recurring Bills](docs/bills/B2.md) and
 [individual Bills](docs/bills/B1.md).
 
@@ -86,7 +86,7 @@ different artifacts or an older receipt without a fingerprint is rejected. Use
 a newer release for an in-place update, or test the bundle with a fresh prefix
 and command directory. Offline builds use a fixed wheel timestamp by default for
 reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
-the wheel fingerprint. The Bills B4C candidate uses Engine 0.4.11. A newer version is prepared in a separate private venv,
+the wheel fingerprint. The B5.2 candidate uses Engine 0.4.12. A newer version is prepared in a separate private venv,
 checked, and activated after verification. Caught activation failures preserve
 or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
 and removal share an advisory lock. Upgrading an old receipt without an Engine
@@ -152,6 +152,8 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `bills [-d PATH] --help` | Discover bill, category, provider, recurring and payment commands |
 | `bills [-d PATH] providers --help` | Manage provider identities and recoverable deletion |
 | `bills [-d PATH] recurring --help` | Manage templates, preview occurrences and generate bills explicitly |
+| `bills [-d PATH] status` | Verify SQLite and Bills financial integrity read-only |
+| `bills [-d PATH] payments add BILL_UUID --amount AMOUNT --date DATE [--idempotency-key KEY]` | Record a payment with optional replay protection |
 | `bills [-d PATH] payments --help` | Record payments, view history and summarize the confirmed balance |
 | `bills [-d PATH] statistics --help` | Query currency-separated payments or active obligations for a date interval |
 | `bills [-d PATH] statistics compare --help` | Compare totals, counts and applicable payment metrics across two intervals |

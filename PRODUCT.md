@@ -93,6 +93,12 @@ for each currency. See the [comparative analytics contract](docs/bills/B4C.md), 
 [recurring Bills contract](docs/bills/B2.md) and the
 [individual Bills contract](docs/bills/B1.md).
 
+Payment creation accepts a workspace-scoped request key for safe retries.
+Bills status verifies financial and SQLite integrity read-only. The offline
+recovery tool snapshots all installed modules and restores their identities at
+the original canonical workspace path. See the [B5.2 contract](docs/bills/B5.2.md)
+and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
+
 ## Profiles and module lifecycle
 
 - The selected workspace is exactly CWD or the explicit `-d` directory. Never

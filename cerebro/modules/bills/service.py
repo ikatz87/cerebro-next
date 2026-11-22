@@ -37,8 +37,13 @@ def _records(root, *, write=False):
 
 
 def status(root):
-    with _installed(root) as canonical, storage.transaction(canonical) as (db, metadata, version, _):
-        return storage.read_status(db, metadata, version)
+    try:
+        with _installed(root) as canonical, storage.transaction(canonical, audit=True) as (db, metadata, version, _):
+            return storage.read_status(db, metadata, version)
+    except (ModuleError, OSError) as exc:
+        exc.details = {"integrity": "incomplete", "verification_complete": False, "issues": [],
+                       **(getattr(exc, "details", None) or {})}
+        raise
 
 
 def skill(root):

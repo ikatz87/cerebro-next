@@ -4,6 +4,15 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## B5.2 data integrity and recovery — Engine 0.4.12
+
+Bills 1.6.0 and SQLite schema 5 add persistent payment request keys and
+read-only financial integrity checks. The offline workspace recovery tool
+backs up and restores all local modules at the original canonical path.
+Graph Protocol 1.0.0 remains frozen. Independent acceptance is pending.
+See [Bills B5.2](docs/bills/B5.2.md), [workspace recovery](docs/testing/WORKSPACE_RECOVERY.md)
+and [the current VM plan](REAL_TEST.txt).
+
 ## Bills B4C — Engine 0.4.11
 
 Bills 1.5.0 adds read-only comparative analytics for two selected periods

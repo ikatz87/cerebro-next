@@ -231,12 +231,36 @@ SCHEMA_V4 = {
     "providers": PROVIDER_SCHEMA_V4,
     **INDEXES_AND_TRIGGERS_V4,
 }
-SCHEMAS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4)
+IDEMPOTENCY_KEY_LIMIT = 128
+IDEMPOTENCY_KEY_PATTERN = r"[A-Za-z0-9._:-]"
+_KEY_COLUMN = ("idempotency_key TEXT CHECK (length(idempotency_key) BETWEEN 1 AND "
+               f"{IDEMPOTENCY_KEY_LIMIT} AND instr(idempotency_key, char(0)) = 0 "
+               "AND idempotency_key NOT GLOB '*[^A-Za-z0-9._:-]*')")
+_REQUEST_COLUMN = ("idempotency_request TEXT CHECK "
+                   "((idempotency_key IS NULL AND idempotency_request IS NULL) OR "
+                   "(idempotency_key IS NOT NULL AND length(coalesce(idempotency_request, '')) > 0))")
+OBJECTS_V5 = {
+    "payments_unique_details": SCHEMA_V4["payments_unique_details"] + " WHERE idempotency_key IS NULL",
+    "payments_unique_idempotency_key": ("CREATE UNIQUE INDEX payments_unique_idempotency_key "
+                                        "ON payments(idempotency_key) WHERE idempotency_key IS NOT NULL"),
+    "payments_immutable_request": """CREATE TRIGGER payments_immutable_request
+    BEFORE UPDATE OF idempotency_key, idempotency_request ON payments
+    BEGIN SELECT RAISE(ABORT, 'Payment request identity is immutable'); END""",
+}
+SCHEMA_V5 = {
+    **SCHEMA_V4,
+    "payments": SCHEMA_V4["payments"].replace(
+        f"{COLUMNS_V4['payments'][-1]},", f"{COLUMNS_V4['payments'][-1]}, {_KEY_COLUMN}, {_REQUEST_COLUMN},", 1),
+    **OBJECTS_V5,
+}
+SCHEMAS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5)
 MIGRATIONS = (
     tuple(SCHEMA_V1.values()), tuple(ADDITIONS_V2.values()), tuple(ADDITIONS_V3.values()),
     (PROVIDER_SCHEMA_V4,
      *(f"ALTER TABLE {table} ADD COLUMN {column}" for table, columns in COLUMNS_V4.items() for column in columns),
      *INDEXES_AND_TRIGGERS_V4.values()),
+    (f"ALTER TABLE payments ADD COLUMN {_KEY_COLUMN}", f"ALTER TABLE payments ADD COLUMN {_REQUEST_COLUMN}",
+     "DROP INDEX payments_unique_details", *OBJECTS_V5.values()),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -245,7 +269,7 @@ def checksum(statements):
     return hashlib.sha256("\n".join(statements).encode("utf-8")).hexdigest()
 
 
-def check_integrity(connection, version=SCHEMA_VERSION):
+def row_checks(version):
     # SQLite can omit CHECK evaluation on a read-only database. Audit the
     # financial and date constraints on the same snapshot used for status.
     money = (_AMOUNT_CHECK, _CURRENCY_CHECK, _AMOUNT_STATE_CHECK, _PRECISION_CHECK)
@@ -261,10 +285,14 @@ def check_integrity(connection, version=SCHEMA_VERSION):
         checks["payments"] = (_PAYMENT_AMOUNT_CHECK, _CURRENCY_CHECK, _PRECISION_CHECK, _PAYMENT_DATE_CHECK)
     if version >= 4:
         checks["payments"] += tuple(_PAYMENT_METADATA_CHECKS.values())
+    return checks
+
+
+def check_integrity(connection, version=SCHEMA_VERSION):
     if ([row[0] for row in connection.execute("PRAGMA integrity_check")] != ["ok"]
             or connection.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise ModuleError("Bills database integrity check failed.", "bills_integrity_error")
-    for table, rules in checks.items():
+    for table, rules in row_checks(version).items():
         violated = " OR ".join(f"NOT ({rule})" for rule in rules)
         if connection.execute(f"SELECT 1 FROM {table} WHERE {violated} LIMIT 1").fetchone() is not None:
             raise ModuleError("Bills database integrity check failed.", "bills_integrity_error")

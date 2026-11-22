@@ -70,7 +70,7 @@ template's provider is in Trash. Restore, replace or clear that provider to resu
 
 ## Payments
 
-- `payments add BILL_UUID --amount 2500.00 --date 2027-01-10 --method bank_transfer --channel mobile_banking --reference TX-123 --note "Receipt 123"`
+- `payments add BILL_UUID --amount 2500.00 --date 2027-01-10 --method bank_transfer --channel mobile_banking --reference TX-123 --idempotency-key receipt:TX-123`
 - `payments list BILL_UUID` lists active payments by date. Use `--status all` to include Trash.
 - `payments summary BILL_UUID` shows active totals and the confirmed balance and status when available.
 - `payments delete PAYMENT_UUID --yes` puts the payment in Trash and excludes it from totals.
@@ -78,9 +78,14 @@ template's provider is in Trash. Restore, replace or clear that provider to resu
 
 Record actual payments in the bill's currency. For estimated or unknown bills
 with a known currency, record actual payments and leave the balance and status
-undetermined until the amount is confirmed. If a repeated add returns
-`duplicate_payment`, use the reported UUID to identify the existing payment.
+undetermined until the amount is confirmed. Save an idempotency key and the
+exact payment arguments before recording evidence. Retry unexpected outcomes
+with both. A retry of an active payment returns its UUID and `replayed: true`.
+A deleted payment returns `payment_inactive` with its original UUID. A changed
+request using the same key returns `idempotency_conflict`. Use new keys only
+for distinct payments. Keys are case-sensitive, workspace-local and permanent.
+Unkeyed calls retain legacy duplicate protection, including records in Trash.
 Method, channel and reference are optional and immutable after creation.
-With any of these fields on either record, equal payments on the same date
-for the same bill and currency are duplicates, including records in Trash.
-Without those fields, distinct notes retain the older duplicate behavior.
+
+`cerebro bills -d PATH status` verifies SQLite and financial integrity without
+writes. Inspect `issues` and `verification_complete` when it reports an error.

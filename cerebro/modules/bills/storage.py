@@ -11,7 +11,8 @@ from cerebro.core.modules import _child, _package_file, _publish_file, _read_fil
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
 
-from .migrations import SCHEMA_VERSION, check_integrity, initialize, upgrade, validate_schema
+from .integrity import inspect_finances
+from .migrations import SCHEMAS, SCHEMA_VERSION, check_integrity, initialize, upgrade, validate_schema
 
 
 FILENAME = "bills.sqlite3"
@@ -19,6 +20,7 @@ _PREVIOUS_SKILL_SHA256 = {
     "f25d2a9aecf72e05716cb0df5fa1ee9f64e868597f0f749b91ea6956b639fd16",  # B1
     "c68bc80d281dac5899f788ef083b94d19eb5b940752d7169999c4165f2e806e7",  # B2
     "d435af2bb2fd0afb445d4a6f05aa593f4b3618d3f514b977f874bf7f7cb9b88f",  # B3
+    "8ec29c3535e4d5828c7e1d3b7afbd1b5f43010ef8e177e27fa797496fbf101da",  # B4
 }
 
 
@@ -101,7 +103,7 @@ def _metadata(connection, canonical, registration):
 
 
 @contextmanager
-def transaction(root, *, write=False, install=False, allow_older=False):
+def transaction(root, *, write=False, install=False, allow_older=False, audit=False):
     """Use an explicit transaction under the same lock as the module installer."""
     try:
         with _workspace_directory(root) as (canonical, workspace_fd):
@@ -114,7 +116,12 @@ def transaction(root, *, write=False, install=False, allow_older=False):
                         if created:
                             initialize(connection, database_id=str(uuid4()), profile_id=registration["profile_id"],
                                        root=canonical, owner_uid=os.getuid())
-                        version = validate_schema(connection)
+                        try:
+                            version = validate_schema(connection)
+                        except ModuleError as exc:
+                            if audit and exc.code == "invalid_bills_schema":
+                                _audit_invalid_schema(connection, canonical, registration, exc)
+                            raise
                         metadata = _metadata(connection, canonical, registration)
                         previous = 0 if created else version
                         if version < SCHEMA_VERSION:
@@ -162,8 +169,20 @@ def install_storage(root):
 
 
 def read_status(db, metadata, version):
-    check_integrity(db)
-    return _status(metadata, version)
+    issues = inspect_finances(db)
+    if issues:
+        raise ModuleError("Bills database integrity check failed.", "bills_integrity_error",
+                          details={"integrity": "error", "verification_complete": True, "issues": issues})
+    return {**_status(metadata, version), "verification_complete": True, "issues": []}
+
+
+def _audit_invalid_schema(db, canonical, registration, error):
+    """Collect issues if known tables survived changes to indexes or the migration ledger."""
+    expected = {name: sql for name, sql in SCHEMAS[-1].items() if sql.startswith("CREATE TABLE")}
+    actual = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'"))
+    if actual == expected:
+        _metadata(db, canonical, registration)
+        error.details = {"issues": inspect_finances(db)}
 
 
 def seed_skill(root, _legacy_skills):

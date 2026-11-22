@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cerebro-engine"
-version = "0.4.11"
+version = "0.4.12"
 description = "Local Linux CLI engine for agent access to module databases"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -13,6 +13,7 @@ classifiers = ["Operating System :: POSIX :: Linux"]
 
 [project.scripts]
 cerebro = "cerebro.core.main_router:main"
+cerebro-workspace = "cerebro.workspace_recovery:main"
 
 [tool.setuptools.packages.find]
 include = ["cerebro", "cerebro.*"]

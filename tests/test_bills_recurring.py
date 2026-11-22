@@ -268,12 +268,12 @@ def test_populated_v1_upgrade_and_idempotent_reinstall(root, retained_v1):
     assert error.value.code == "bills_upgrade_required"
     assert database.read_bytes() == before
     installed = install_module(root, "bills")
-    assert installed["schema_upgrade"] == {"from": 1, "to": 4, "applied": True}
+    assert installed["schema_upgrade"] == {"from": 1, "to": 5, "applied": True}
     assert service.status(root) == info
     assert service.get_bill(root, bill["id"], include_deleted=True) == bill
     assert service.get_category(root, category["id"]) == category
     before = database.read_bytes()
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 4, "to": 4, "applied": False}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 5, "to": 5, "applied": False}
     assert database.read_bytes() == before
 
 
@@ -308,5 +308,5 @@ install_module(Path(sys.argv[1]), "bills")
 """
         result = subprocess.run([sys.executable, "-c", program, str(root)], timeout=30)
         assert result.returncode == -signal.SIGKILL
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 1, "to": 4, "applied": True}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 1, "to": 5, "applied": True}
     assert service.get_bill(root, bill["id"], include_deleted=True) == bill

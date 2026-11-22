@@ -212,9 +212,9 @@ def test_populated_v3_upgrade_rolls_back_and_preserves_history(root, monkeypatch
             install_module(root, "bills")
         assert error.value.code == "bills_database_error"
     assert database.read_bytes() == before
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 3, "to": 4, "applied": True}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 3, "to": 5, "applied": True}
     with storage.transaction(root) as (db, _, version, _):
-        assert version == 4
+        assert version == 5
         for table, previous in legacy.items():
             where = " WHERE version<=3" if table == "schema_migrations" else ""
             current = db.execute(f"SELECT * FROM {table}{where} ORDER BY rowid")
@@ -225,5 +225,5 @@ def test_populated_v3_upgrade_rolls_back_and_preserves_history(root, monkeypatch
     assert payments.list_payments(root, bill_id, status="all")["items"] == [active, deleted]
     assert providers.list_providers(root) == {"items": []}
     after = database.read_bytes()
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 4, "to": 4, "applied": False}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 5, "to": 5, "applied": False}
     assert database.read_bytes() == after

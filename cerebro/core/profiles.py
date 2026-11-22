@@ -108,10 +108,11 @@ def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tupl
             os.close(descriptor)
 
 
-def _read_registration(directory_fd: int, root: Path) -> dict:
+def _read_registration(directory_fd: int, root: Path, *, noatime: bool = False) -> dict:
     """Read registration through its pinned directory without following links."""
     try:
-        descriptor = os.open("profile.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_NOATIME if noatime else 0)
+        descriptor = os.open("profile.json", flags, dir_fd=directory_fd)
     except FileNotFoundError as exc:
         raise ProfileError(REGISTRATION_REQUIRED, "workspace_not_registered") from exc
     with os.fdopen(descriptor, encoding="utf-8") as stream:

@@ -73,7 +73,10 @@ def _result(operation, action, *args, **kwargs):
     try:
         data = action(resolve_workspace(), *args, **kwargs)
     except (ModuleError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
+        details = getattr(exc, "details", None)
+        if operation == "status" and details is None:
+            details = {"integrity": "incomplete", "verification_complete": False, "issues": []}
+        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=details)
     if data is None:
         payload = {"status": "cancelled", "operation": operation}
     else:
@@ -83,7 +86,7 @@ def _result(operation, action, *args, **kwargs):
 
 @app.command("status", cls=JsonCommand)
 def bills_status():
-    """Check Bills installation, schema and SQLite integrity."""
+    """Verify Bills schema, SQLite structure and financial invariants without writes."""
     _result("status", service.status)
 
 
@@ -252,10 +255,11 @@ def payments_add(
     method: Annotated[str | None, typer.Option(help="Payment method: " + ", ".join(PAYMENT_METHODS_V4) + ".")] = None,
     channel: Annotated[str | None, typer.Option(help="Payment channel: " + ", ".join(PAYMENT_CHANNELS_V4) + ".")] = None,
     reference: Annotated[str | None, typer.Option(help="Optional transaction reference.")] = None,
+    idempotency_key: Annotated[str | None, typer.Option(help="Stable request key for safe retries.")] = None,
 ):
     """Record a payment against an existing bill."""
     _result("add_payment", payments.add_payment, bill_id, amount=amount, payment_date=date, note=note,
-            method=method, channel=channel, reference=reference)
+            method=method, channel=channel, reference=reference, idempotency_key=idempotency_key)
 
 
 @payment_commands.command("list", cls=JsonCommand)

@@ -19,7 +19,8 @@ machine paths in reports are provenance, not paths to inspect on the VM.
    For context, read `docs/graph/TRAVERSAL.md`, then `docs/graph/RELATIONSHIPS.md` and
    `docs/graph/ENTITY_PROTOCOL.md`. `FOUNDATION.md` is historical context.
    Learning design documents describe future work as well as implemented scope.
-   For Bills B4C acceptance, read `docs/bills/B4C.md` for comparisons,
+   For B5.2, read `docs/bills/B5.2.md` and `docs/testing/WORKSPACE_RECOVERY.md`.
+   For earlier Bills behavior, read `docs/bills/B4C.md` for comparisons,
    `docs/bills/B4B.md` for underlying statistics, and consult `docs/bills/B4A.md` for providers and payment metadata. Use
    `docs/bills/B3.md`, `docs/bills/B2.md` and `docs/bills/B1.md` for prior behavior.
 5. `WORKFLOW.md`: verification/reporting rules and the distinction between
@@ -43,9 +44,9 @@ checkout or pytest. Normal `cerebro modules list` excludes this fixture.
 - Follow the current `REAL_TEST.txt`, verify `cerebro --version` and the application
   wheel SHA-256 before testing. Install using the bundled `install.sh` according to
   its help and the current plan, not a developer checkout or an older VM bundle.
-- Use private disposable workspaces for development tests. For B4C independent
-  acceptance, use the tester's existing workspace after the project owner
-  authorizes installation and backup, as described in `REAL_TEST.txt`. Preserve
+- Use private disposable workspaces in B5.2 acceptance, including migration,
+  corruption, and interrupted restore tests. Use a separate disposable workspace
+  prepared by the prior accepted version for migration evidence. Preserve
   personal data and existing installations. The transfer refuses an existing
   VM destination. The installer enforces its normal ownership checks.
 - Check actual CLI help/JSON before deciding that a command contract is broken.

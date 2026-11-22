@@ -293,12 +293,12 @@ def test_populated_v2_upgrade_is_atomic_and_preserves_records(root, monkeypatch,
         assert error.value.code == "bills_database_error"
     assert database.read_bytes() == before
 
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 2, "to": 4, "applied": True}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 2, "to": 5, "applied": True}
     with sqlite3.connect(database) as db:
         assert {table: db.execute(f"SELECT {', '.join(columns[table])} FROM {table} ORDER BY rowid").fetchall()
                 for table in legacy_tables} == expected
         assert db.execute("SELECT * FROM payments").fetchall() == []
-        assert migrations.validate_schema(db) == 4
+        assert migrations.validate_schema(db) == 5
     updated = database.read_bytes()
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 4, "to": 4, "applied": False}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 5, "to": 5, "applied": False}
     assert database.read_bytes() == updated
