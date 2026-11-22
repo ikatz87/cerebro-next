@@ -59,7 +59,9 @@ its original path. The installation manifest records the result after the
 public smoke checks. A failed final check restores the previous selection when
 possible. A verified flat installation keeps its original venv, including
 its interpreter and console script paths. The public launchers transition
-while the legacy release is still selected.
+while the legacy release is still selected. The recovery launcher uses the
+selected interpreter, including on flat installations whose original script
+shebangs were generated for an installation path containing spaces.
 
 ## Recovery after a process interruption
 

@@ -83,14 +83,14 @@ def releases(tmp_path_factory):
 
 
 @pytest.fixture
-def lifecycle(tmp_path, monkeypatch, mapped_system_ancestors, model_system_ancestor_ownership):
+def lifecycle(tmp_path, monkeypatch, mapped_system_ancestors, model_system_ancestor_ownership, request):
     """Model known Linux system ancestors without changing production validation."""
     identities = {(device, inode) for _, device, inode in mapped_system_ancestors}
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
-    prefix = tmp_path / "engine"
+    prefix = tmp_path / getattr(request, "param", "engine")
     commands = tmp_path / "commands"
 
     def invoke(*arguments, cwd=None, answer=None, check=True, runtime=None):
@@ -508,6 +508,7 @@ B52_NAME = "cerebro-0.4.12-b5.2-bundle-20261122-01"
 B52_SHA256 = "758887f4282f253039f7e644feaf9ea5343772e8fc827aea07a1cdc3d63596c5"
 
 
+@pytest.mark.parametrize("lifecycle", ["engine", "engine with spaces"], indirect=True)
 def test_original_b52_bundle_transition_rollback_and_removal(releases, lifecycle, mapped_system_ancestors, tmp_path):
     current, _ = releases
     dist = PROJECT / "dist"
@@ -544,15 +545,17 @@ def test_original_b52_bundle_transition_rollback_and_removal(releases, lifecycle
     snapshots = [_snapshots(root) for root in roots]
     old_python = (prefix / "bin/cerebro-workspace").read_bytes()
     old_inodes = (prefix.stat().st_ino, (prefix / "pyvenv.cfg").stat().st_ino)
-    assert subprocess.run([str(prefix / "bin/cerebro-workspace"), "--help"], cwd=home,
-                          capture_output=True, timeout=10).returncode == 0
+    assert subprocess.run(
+        [str(prefix / "bin/python"), "-I", "-B", str(prefix / "bin/cerebro-workspace"), "--help"],
+        cwd=home, capture_output=True, timeout=10,
+    ).returncode == 0
     with (tmp_path / "legacy-interruption.log").open("w") as log:
         child = _pause_install(current, prefix, commands, tmp_path / "legacy-checkpoint",
                                "legacy_prepare", mapped_system_ancestors, log)
         child.kill()
         assert child.wait(timeout=10) == -signal.SIGKILL
     assert invoke("--version").stdout.strip() == "Cerebro 0.4.12"
-    assert not list(prefix.glob(".engine-layout-*"))
+    assert not list(prefix.glob(f".{prefix.name}-layout-*"))
     result = shell_install(current)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "upgraded" in result.stdout

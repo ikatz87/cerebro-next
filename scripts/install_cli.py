@@ -276,7 +276,7 @@ def _expect_version(reported: str, version: str) -> None:
         raise ValueError(f"Engine version mismatch: expected {version}, received {reported!r}.")
 
 
-def _verify_runtime(runtime: Path, version: str) -> None:
+def _verify_runtime(runtime: Path, version: str, *, legacy: bool = False) -> None:
     # Exercise the actual installed entry points. Ignore injected Python paths
     # and legacy skills even for the console scripts during the staging probe.
     environment = {**os.environ, "PYTHONSAFEPATH": "1", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -294,8 +294,12 @@ def _verify_runtime(runtime: Path, version: str) -> None:
         check=True, cwd=runtime.parent, env=environment, capture_output=True, text=True,
     )
     for name, arguments in (("cerebro", ("--version",)), ("cerebro-workspace", ("--help",))):
+        script = str(runtime / "bin" / name)
+        # Flat installers could produce an invalid shebang at a path with
+        # spaces. The stable auxiliary launcher already uses the interpreter.
+        command = [str(python), "-I", "-B", script] if legacy else [script]
         result = subprocess.run(
-            [str(runtime / "bin" / name), *arguments], check=True, cwd=runtime.parent,
+            [*command, *arguments], check=True, cwd=runtime.parent,
             env=environment, capture_output=True, text=True,
         )
         if name == "cerebro":
@@ -304,14 +308,15 @@ def _verify_runtime(runtime: Path, version: str) -> None:
     _pip(runtime, "check")
 
 
-def _verify_release(runtime: Path, receipt: dict, *, extra=()) -> None:
+def _verify_release(runtime: Path, receipt: dict, *, legacy: bool = False) -> None:
     if "entries" in receipt:
         fd = os.open(runtime, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
+            extra = {"current", "releases", layout.MANAGEMENT} if legacy else ()
             layout.verify_entries(fd, receipt["entries"], extra=extra)
         finally:
             os.close(fd)
-    _verify_runtime(runtime, receipt["version"])
+    _verify_runtime(runtime, receipt["version"], legacy=legacy)
 
 
 def _verify_public(prefix: Path, launcher: Path, version: str) -> None:
@@ -585,8 +590,7 @@ def rollback(prefix: Path, bin_dir: Path, release: str) -> str:
         runtime = layout.release_path(prefix, selected)
         _owned_directory(runtime)
         candidate = layout.release_record(prefix, selected, config)
-        extra = {"current", "releases", layout.MANAGEMENT} if selected == "." else ()
-        _verify_release(runtime, candidate, extra=extra)
+        _verify_release(runtime, candidate, legacy=(selected == "."))
         _save_manifest(prefix, manifest)
         if selected == target:
             _verify_public(prefix, launcher, candidate["version"])
