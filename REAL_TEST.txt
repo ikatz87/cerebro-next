@@ -2,10 +2,46 @@ Cerebro Engine 0.4.10 / Graph Protocol 1.0.0 (frozen)
 Bills B4B statistics / Bills 1.4.0 / SQLite schema 4
 Candidate: dist/cerebro-0.4.10-bills-b4b-bundle-20261122-01
 Branch: feat/bills-phase-b4b
+Application source commit: 13729f84a4f7376a6dcc1cd2a851b18aadbf6e80
 Application: cerebro_engine-0.4.10-py3-none-any.whl
+Application SHA-256: 048746e04d9ca1362df2b05ccecbbe0f196c870f428fbca7366094035ea0e7b4
+Payload manifest SHA-256: 7c798de7c63d1cbe7920f9823398a313ef4c1e72c7dc460c9f36d9834d65d893
 
 READY FOR INDEPENDENT HERMES TESTING after the project owner authorizes
 VM installation and backup. The owner decides final acceptance.
+
+Local development verification
+
+Full regression: 1,451 PASS, 0 FAIL, 3 SKIP (1,454 collected).
+Command: .venv/bin/python -m pytest -q -r s -p no:cacheprovider --tb=short.
+The three skipped installer tests require a trusted system owner for /tmp.
+Focused Bills, Graph Protocol v1 and transfer tests: 213 PASS, 0 FAIL, 0 SKIP.
+Command: .venv/bin/python -m pytest -q -s tests/test_bills*.py tests/protocol_v1/
+tests/test_copy_to_vm.py -p no:cacheprovider --tb=short (one command).
+Ruff, shell syntax and Git whitespace checks passed. Local developer QA found
+no blocking defects and confirmed use of the existing provider, payment and
+due-date indexes for targeted queries. On one synthetic run, two statistics
+queries over 720 bills, 5,760 payments, six providers, four currencies and
+five years took 0.012 seconds together, excluding setup.
+
+Two offline builds produced byte-identical wheels and pinned requirements.
+The application wheel matched 76 committed application files and the six
+bundled scripts matched source. All files in the payload manifest verified.
+Fresh installation of the B4B wheel passed pip check, Bills schema 4,
+the shared installation gate, statistics, and the Graph Protocol v1 example.
+
+An isolated Engine 0.4.9 wheel installation populated a developer-owned
+Bills 1.3.0/schema 4 workspace. An in-place offline wheel upgrade to 0.4.10
+preserved Bills CLI snapshots and the Bills, Contacts, Learning and Graph
+database bytes. New statistics matched the existing records and repeated
+queries preserved all workspace file bytes. A Bills reinstall reported
+schema 4 to 4 without a migration. These checks used developer workspaces.
+
+The real shell installer stopped at the sandbox's unmapped /tmp owner and
+created neither the Engine nor its launcher. Fresh and upgrade installation
+checks above used the pinned wheels. Actual VM shell installation is pending.
+The previous B4A candidate was archived without overwrite. The read-only
+copy_to_vm.sh --print command selects the B4B candidate above.
 
 Normal transfer and upgrade
 
@@ -27,7 +63,11 @@ actual prefix and launcher directory.
     ENGINE_PREFIX="$HOME/.local/share/cerebro"
     CLI_BIN_DIR="$HOME/.local/bin"
     CLI="$CLI_BIN_DIR/cerebro"
-    (cd "$BUNDLE" && sha256sum -c SHA256SUMS)
+    (
+      cd "$BUNDLE"
+      printf '%s  %s\n' 7c798de7c63d1cbe7920f9823398a313ef4c1e72c7dc460c9f36d9834d65d893 SHA256SUMS | sha256sum -c --strict -
+      sha256sum -c --strict SHA256SUMS
+    )
     PATH="$CLI_BIN_DIR:$PATH" bash "$BUNDLE/install.sh" --prefix "$ENGINE_PREFIX" --bin-dir "$CLI_BIN_DIR" </dev/null
     "$CLI" --version
     "$ENGINE_PREFIX/bin/python" -I -m pip check
