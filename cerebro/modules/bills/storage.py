@@ -18,6 +18,7 @@ FILENAME = "bills.sqlite3"
 _PREVIOUS_SKILL_SHA256 = {
     "f25d2a9aecf72e05716cb0df5fa1ee9f64e868597f0f749b91ea6956b639fd16",  # B1
     "c68bc80d281dac5899f788ef083b94d19eb5b940752d7169999c4165f2e806e7",  # B2
+    "d435af2bb2fd0afb445d4a6f05aa593f4b3618d3f514b977f874bf7f7cb9b88f",  # B3
 }
 
 

@@ -4,11 +4,18 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Bills B4A — Engine 0.4.9
+
+Bills 1.3.0 and SQLite schema 4 add provider identities, provider associations
+for bills and recurring templates, and immutable optional payment metadata.
+Independent Hermes VM testing and owner acceptance are pending. See [Bills
+B4A](docs/bills/B4A.md) and [the VM plan](REAL_TEST.txt).
+
 ## Bills B3 — Engine 0.4.8
 
 Bills 1.2.0 and SQLite schema 3 add payment records, partial and full settlement,
-payment history and recoverable deletion. Independent B3 acceptance is pending.
-B1 and B2 are accepted. See [Bills B3](docs/bills/B3.md), [Bills B2](docs/bills/B2.md),
+payment history and recoverable deletion. The project owner reported
+16 of 16 independent Hermes scenarios passed. B1 and B2 are accepted. See [Bills B3](docs/bills/B3.md), [Bills B2](docs/bills/B2.md),
 [Bills B1](docs/bills/B1.md) and [the VM plan](REAL_TEST.txt).
 
 ## Universal Module Protocol — 2026-11-19

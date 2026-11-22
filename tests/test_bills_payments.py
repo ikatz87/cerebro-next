@@ -250,15 +250,16 @@ def test_sqlite_payment_identity_reference_and_no_hard_delete(root):
         for statement, params in (
             ("UPDATE payments SET amount=1 WHERE id=?", (payment["id"],)),
             ("DELETE FROM payments WHERE id=?", (payment["id"],)),
-            ("INSERT INTO payments SELECT ?, ?, amount, currency, payment_date, note, created_at, updated_at, "
-             "deleted_at FROM payments WHERE id=?", (str(uuid4()), str(uuid4()), payment["id"])),
+            ("INSERT INTO payments (id, bill_id, amount, currency, payment_date, note, created_at, updated_at, deleted_at) "
+             "SELECT ?, ?, amount, currency, payment_date, note, created_at, updated_at, deleted_at FROM payments "
+             "WHERE id=?", (str(uuid4()), str(uuid4()), payment["id"])),
         ):
             with pytest.raises(sqlite3.IntegrityError):
                 db.execute(statement, params)
     assert payments.list_payments(root, bill_id)["items"] == [payment]
 
 
-def test_populated_v2_upgrade_is_atomic_and_preserves_records(root, monkeypatch):
+def test_populated_v2_upgrade_is_atomic_and_preserves_records(root, monkeypatch, remove_bills_v4_schema):
     template = recurring.create_template(root, "Rent", frequency="monthly", start_date="2027-01-31")
     recurring.change_pause(root, template["id"], "2027-03-01")
     recurring.change_pause(root, template["id"], "2027-04-01", resume=True)
@@ -271,7 +272,9 @@ def test_populated_v2_upgrade_is_atomic_and_preserves_records(root, monkeypatch)
     legacy_tables = ("bills_metadata", "categories", "bills", "bill_templates",
                      "bill_template_occurrences", "bill_template_pauses")
     with sqlite3.connect(database) as db:
-        expected = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in legacy_tables}
+        remove_bills_v4_schema(db)
+        columns = {table: [row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")] for table in legacy_tables}
+        expected = {table: db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in legacy_tables}
         schema_types = dict(db.execute("SELECT name, type FROM sqlite_schema"))
         for name in reversed(migrations.ADDITIONS_V3):
             db.execute(f"DROP {schema_types[name]} {name}")
@@ -290,11 +293,12 @@ def test_populated_v2_upgrade_is_atomic_and_preserves_records(root, monkeypatch)
         assert error.value.code == "bills_database_error"
     assert database.read_bytes() == before
 
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 2, "to": 3, "applied": True}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 2, "to": 4, "applied": True}
     with sqlite3.connect(database) as db:
-        assert {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in legacy_tables} == expected
+        assert {table: db.execute(f"SELECT {', '.join(columns[table])} FROM {table} ORDER BY rowid").fetchall()
+                for table in legacy_tables} == expected
         assert db.execute("SELECT * FROM payments").fetchall() == []
-        assert migrations.validate_schema(db) == 3
+        assert migrations.validate_schema(db) == 4
     updated = database.read_bytes()
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 3, "to": 3, "applied": False}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 4, "to": 4, "applied": False}
     assert database.read_bytes() == updated

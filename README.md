@@ -1,7 +1,7 @@
 # Cerebro
 
-Bills B3 (Engine 0.4.8) adds partial payments, payment history and confirmed balances.
-See [Bills B3](docs/bills/B3.md), [recurring Bills](docs/bills/B2.md) and
+Bills B4A (Engine 0.4.9) adds provider identities and payment metadata.
+See [Bills B4A](docs/bills/B4A.md), [payment history](docs/bills/B3.md), [recurring Bills](docs/bills/B2.md) and
 [individual Bills](docs/bills/B1.md).
 
 Universal Module Protocol (introduced in Engine 0.4.5, Graph Protocol 1.0.0): the public
@@ -88,8 +88,7 @@ different artifacts or an older receipt without a fingerprint is rejected. Use
 a newer release for an in-place update, or test the bundle with a fresh prefix
 and command directory. Offline builds use a fixed wheel timestamp by default for
 reproducible hashes. An explicit `SOURCE_DATE_EPOCH` overrides it and can change
-the wheel fingerprint. The Bills B3 candidate uses Engine 0.4.8. The earlier
-Learning 6B candidate used Engine 0.4.5. A newer version is prepared in a separate private venv,
+the wheel fingerprint. The Bills B4A candidate uses Engine 0.4.9. A newer version is prepared in a separate private venv,
 checked, and activated after verification. Caught activation failures preserve
 or restore the previous Engine. Downgrades are rejected before replacement. Engine activation
 and removal share an advisory lock. Upgrading an old receipt without an Engine
@@ -152,7 +151,8 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | Command | Purpose |
 | --- | --- |
 | `modules install bills [-d PATH] [--yes]` | Install Bills and seed its editable skill |
-| `bills [-d PATH] --help` | Discover bill, category, recurring and payment commands |
+| `bills [-d PATH] --help` | Discover bill, category, provider, recurring and payment commands |
+| `bills [-d PATH] providers --help` | Manage provider identities and recoverable deletion |
 | `bills [-d PATH] recurring --help` | Manage templates, preview occurrences and generate bills explicitly |
 | `bills [-d PATH] payments --help` | Record payments, view history and summarize the confirmed balance |
 | `modules install learning [-d PATH] [--yes]` | Install Learning foundation and editable skill |

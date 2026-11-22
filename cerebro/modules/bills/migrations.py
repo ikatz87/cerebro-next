@@ -173,8 +173,71 @@ ADDITIONS_V3 = {
     BEGIN SELECT RAISE(ABORT, 'Use soft deletion'); END""",
 }
 SCHEMA_V2 = {**SCHEMA_V1, **ADDITIONS_V2}
-SCHEMAS = (SCHEMA_V1, SCHEMA_V2, {**SCHEMA_V2, **ADDITIONS_V3})
-MIGRATIONS = (tuple(SCHEMA_V1.values()), tuple(ADDITIONS_V2.values()), tuple(ADDITIONS_V3.values()))
+SCHEMA_V3 = {**SCHEMA_V2, **ADDITIONS_V3}
+
+# Freeze the values in this migration independently of future CLI choices.
+PAYMENT_METHODS_V4 = ("cash", "bank_transfer", "card", "other")
+PAYMENT_CHANNELS_V4 = ("mobile_banking", "web_banking", "bank_branch", "atm", "point_of_sale", "other")
+PAYMENT_REFERENCE_LIMIT = 500
+_PAYMENT_METADATA_CHECKS = {
+    "method": f"method IN {PAYMENT_METHODS_V4}",
+    "channel": f"channel IN {PAYMENT_CHANNELS_V4}",
+    "reference": f"length(reference) BETWEEN 1 AND {PAYMENT_REFERENCE_LIMIT} AND instr(reference, char(0)) = 0",
+}
+PROVIDER_SCHEMA_V4 = f"""CREATE TABLE providers (
+        id TEXT PRIMARY KEY {_identity_check('id')},
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200 AND instr(name, char(0)) = 0),
+        name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) > 0 AND instr(name_key, char(0)) = 0),
+        description TEXT CHECK (length(description) <= 10000 AND instr(description, char(0)) = 0),
+        notes TEXT CHECK (length(notes) <= 10000 AND instr(notes, char(0)) = 0),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
+    ) STRICT"""
+_PROVIDER_COLUMN = "provider_id TEXT REFERENCES providers(id) ON DELETE RESTRICT"
+COLUMNS_V4 = {
+    "bills": (_PROVIDER_COLUMN,),
+    "bill_templates": (_PROVIDER_COLUMN,),
+    "payments": tuple(f"{field} TEXT CHECK ({rule})" for field, rule in _PAYMENT_METADATA_CHECKS.items()),
+}
+INDEXES_AND_TRIGGERS_V4 = {
+    "bills_by_provider": "CREATE INDEX bills_by_provider ON bills(provider_id, due_date, id)",
+    "bill_templates_by_provider": "CREATE INDEX bill_templates_by_provider ON bill_templates(provider_id)",
+    "providers_immutable_identity": """CREATE TRIGGER providers_immutable_identity
+    BEFORE UPDATE OF id, created_at ON providers
+    WHEN NEW.id IS NOT OLD.id OR NEW.created_at IS NOT OLD.created_at
+    BEGIN SELECT RAISE(ABORT, 'Record identity is immutable'); END""",
+    "providers_no_delete": """CREATE TRIGGER providers_no_delete
+    BEFORE DELETE ON providers
+    BEGIN SELECT RAISE(ABORT, 'Use soft deletion'); END""",
+    "payments_immutable_metadata": """CREATE TRIGGER payments_immutable_metadata
+    BEFORE UPDATE OF method, channel, reference ON payments
+    BEGIN SELECT RAISE(ABORT, 'Payment metadata is immutable'); END""",
+}
+for table in ("bills", "bill_templates"):
+    for event, operation, changed in (
+        ("insert", "INSERT", ""),
+        ("update", "UPDATE OF provider_id", "NEW.provider_id IS NOT OLD.provider_id AND "),
+    ):
+        name = f"{table}_active_provider_on_{event}"
+        INDEXES_AND_TRIGGERS_V4[name] = f"""CREATE TRIGGER {name}
+    BEFORE {operation} ON {table}
+    WHEN {changed}EXISTS (SELECT 1 FROM providers WHERE id = NEW.provider_id AND deleted_at IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'Provider must be active for assignment'); END"""
+
+# SQLite appends each column before the existing table-level CHECK clauses.
+SCHEMA_V4 = {
+    **SCHEMA_V3,
+    **{table: SCHEMA_V3[table].replace("deleted_at TEXT,", f"deleted_at TEXT, {', '.join(columns)},", 1)
+       for table, columns in COLUMNS_V4.items()},
+    "providers": PROVIDER_SCHEMA_V4,
+    **INDEXES_AND_TRIGGERS_V4,
+}
+SCHEMAS = (SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4)
+MIGRATIONS = (
+    tuple(SCHEMA_V1.values()), tuple(ADDITIONS_V2.values()), tuple(ADDITIONS_V3.values()),
+    (PROVIDER_SCHEMA_V4,
+     *(f"ALTER TABLE {table} ADD COLUMN {column}" for table, columns in COLUMNS_V4.items() for column in columns),
+     *INDEXES_AND_TRIGGERS_V4.values()),
+)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -196,6 +259,8 @@ def check_integrity(connection, version=SCHEMA_VERSION):
         checks["bill_template_pauses"] = (_date_check("start_date"), _date_check("resume_date"), "resume_date > start_date")
     if version >= 3:
         checks["payments"] = (_PAYMENT_AMOUNT_CHECK, _CURRENCY_CHECK, _PRECISION_CHECK, _PAYMENT_DATE_CHECK)
+    if version >= 4:
+        checks["payments"] += tuple(_PAYMENT_METADATA_CHECKS.values())
     if ([row[0] for row in connection.execute("PRAGMA integrity_check")] != ["ok"]
             or connection.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise ModuleError("Bills database integrity check failed.", "bills_integrity_error")

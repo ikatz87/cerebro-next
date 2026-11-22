@@ -46,7 +46,7 @@ def test_shared_authorization_and_workspace_selection(cli, tmp_path):
     cli("modules", "install", "bills", "-d", first, input="n\n", status="cancelled")
     assert list(first.iterdir()) == list(other.iterdir()) == []
     result = cli("modules", "install", "bills", "-d", first, input="Y\n")
-    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 3, "applied": True}
+    assert result["installation"] == "installed" and result["schema_upgrade"] == {"from": 0, "to": 4, "applied": True}
     assert cli("modules", "install", "bills", "-d", first)["installation"] == "already_installed"
     assert cli("modules", "install", "bills", "-d", other, "-y")["installation"] == "installed"
     assert cli("modules", "-d", first, "bills", "status")["data"]["integrity"] == "ok"
@@ -237,3 +237,60 @@ def test_public_payment_commands(cli, tmp_path):
     assert payments("list", bill_id, "--status", "soft_deleted")["data"]["items"] == []
     assert bills("get", bill_id)["data"] == bill
     assert "payments summary" in bills("skill")["data"]["markdown"]
+
+
+def test_b4a_provider_and_payment_commands(cli, tmp_path):
+    first, other = tmp_path / "first", tmp_path / "other"
+    first.mkdir(mode=0o700)
+    other.mkdir(mode=0o700)
+    for root in (first, other):
+        installed = cli("modules", "install", "bills", "-d", root, "--yes")
+        assert installed["schema_version"] == 4
+
+    def bills(*args, root=first, **kwargs):
+        return cli("bills", "-d", root, *args, **kwargs).get("data")
+
+    provider = bills("providers", "create", "EPS", "--description", "Utility", "--notes", "Meter 123")
+    provider_id = provider["id"]
+    assert bills("providers", "get", provider_id.upper()) == provider
+    assert bills("providers", "list") == {"items": [provider]}
+    assert bills("providers", "list", root=other) == {"items": []}
+    assert bills("providers", "create", "EPS", root=other)["id"] != provider_id
+    bills("providers", "get", "broken", error="invalid_uuid")
+    bills("providers", "create", "  eps ", error="provider_name_conflict")
+    bills("create", "Unknown provider", "--provider", provider_id, root=other, error="provider_not_found")
+    bills("list", "--provider", provider_id, root=other, error="provider_not_found")
+    edited = bills("providers", "update", provider_id, "--name", "EPS Srbija", "--clear", "description")
+    assert (edited["description"], edited["notes"]) == (None, "Meter 123")
+    bill = bills("create", "Electricity", "--provider", provider_id, "--currency", "RSD", "--amount", "12",
+                 "--amount-kind", "confirmed")
+    assert bills("list", "--provider", provider_id) == {"items": [bill]}
+    bills("update", bill["id"], "--provider", provider_id, "--clear", "provider", error="invalid_arguments")
+    template = bills("recurring", "create", "Monthly", "--frequency", "monthly", "--start-date", "2027-01-31",
+                     "--provider", provider_id)
+    assert bills("recurring", "list", "--provider", provider_id)["items"][0]["id"] == template["id"]
+    assert bills("recurring", "update", template["id"], "--clear", "provider")["provider_id"] is None
+    bills("recurring", "update", template["id"], "--provider", provider_id)
+    payment = bills("payments", "add", bill["id"], "--amount", "5", "--date", "2027-01-31",
+                    "--method", "bank_transfer", "--channel", "mobile_banking", "--reference", "TX-5",
+                    "--note", "Receipt")
+    assert bills("payments", "list", bill["id"]) == {"items": [payment]}
+    assert (payment["method"], payment["channel"], payment["reference"], payment["note"]) == (
+        "bank_transfer", "mobile_banking", "TX-5", "Receipt",
+    )
+    bills("payments", "add", bill["id"], "--amount", "5.00", "--date", "2027-01-31",
+          "--channel", "web_banking", "--note", "Retry", error="duplicate_payment")
+    bills("payments", "add", bill["id"], "--amount", "5", "--date", "2027-02-01",
+          "--method", "mobile_banking", error="invalid_method")
+    bills("providers", "delete", provider_id, error="confirmation_required")
+    deleted = bills("providers", "delete", provider_id, "--yes")
+    assert bills("providers", "get", provider_id) == deleted
+    assert bills("providers", "list", "--status", "soft_deleted") == {"items": [deleted]}
+    assert bills("list", "--provider", provider_id) == {"items": [bill]}
+    assert bills("payments", "list", bill["id"]) == {"items": [payment]}
+    assert bills("update", bill["id"], "--clear", "provider")["provider_id"] is None
+    assert bills("providers", "restore", provider_id)["id"] == provider_id
+    for command in (("providers", "--help"), ("providers", "update", "--help"), ("payments", "add", "--help")):
+        result = subprocess.run([sys.executable, "-m", "cerebro", "bills", "-d", str(first), *command],
+                                cwd=PROJECT, capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0 and "Usage:" in result.stdout

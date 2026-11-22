@@ -10,6 +10,25 @@ from scripts.install_cli import validate_path
 
 
 @pytest.fixture
+def remove_bills_v4_schema():
+    """Return a populated disposable Bills database to its exact v3 schema."""
+    from cerebro.modules.bills import migrations
+
+    def remove(db):
+        for name, sql in reversed(migrations.INDEXES_AND_TRIGGERS_V4.items()):
+            db.execute(f"DROP {sql.split()[1]} {name}")
+        for table, columns in migrations.COLUMNS_V4.items():
+            for definition in reversed(columns):
+                db.execute(f"ALTER TABLE {table} DROP COLUMN {definition.split()[0]}")
+        db.execute("DROP TABLE providers")
+        db.execute("DELETE FROM schema_migrations WHERE version=4")
+        db.execute("PRAGMA user_version=3")
+        assert migrations.validate_schema(db) == 3
+
+    return remove
+
+
+@pytest.fixture
 def mapped_system_ancestors(tmp_path):
     """Recognize unmapped owners only at the known system ancestors of scratch paths."""
     uid_map = Path("/proc/self/uid_map").read_text(encoding="ascii").splitlines()

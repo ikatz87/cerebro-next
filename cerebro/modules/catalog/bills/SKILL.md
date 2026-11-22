@@ -1,6 +1,6 @@
 ---
 name: cerebro-bills
-description: Manage workspace-local obligations, categories, recurring templates and payments.
+description: Manage workspace-local obligations, categories, providers, recurring templates and payments.
 ---
 
 # Cerebro Bills
@@ -28,8 +28,8 @@ the certainty of the bill amount. Payment status is derived from recorded paymen
 
 ## Recurring templates
 
-Use `cerebro bills -d PATH recurring --help` to discover commands. B1
-and B2 workspaces need an explicit `cerebro modules install bills -d PATH` upgrade.
+Use `cerebro bills -d PATH recurring --help` to discover commands. Older Bills
+workspaces need an explicit `cerebro modules install bills -d PATH` upgrade.
 
 - `recurring create "Internet" --frequency monthly --start-date 2027-01-31 --amount 3500.00 --currency RSD --amount-kind estimated`
 - `recurring list`, `recurring get UUID`, `recurring update UUID --amount 4000.00`
@@ -57,9 +57,20 @@ bill manually. Changes to template amounts and other copied fields apply to new
 bills only. The schedule cannot change once a bill exists. No scheduler,
 automatic notification, or background reminder service runs in Bills.
 
+## Providers
+
+- `providers create "EPS"`, `providers list`, `providers get UUID` and `providers update UUID --name "EPS Srbija"`
+- Assign an active provider with `--provider UUID` when creating or updating bills or templates.
+  Use `--clear provider` on update and `--provider UUID` on list to filter results.
+- `providers delete UUID --yes` retains links. `providers restore UUID` reactivates the provider.
+
+Generated bills copy the template's provider. Editing a template leaves
+existing bills unchanged. Generation skips missing occurrences while the
+template's provider is in Trash. Restore, replace or clear that provider to resume.
+
 ## Payments
 
-- `payments add BILL_UUID --amount 2500.00 --date 2027-01-10 --note "Receipt 123"`
+- `payments add BILL_UUID --amount 2500.00 --date 2027-01-10 --method bank_transfer --channel mobile_banking --reference TX-123 --note "Receipt 123"`
 - `payments list BILL_UUID` lists active payments by date. Use `--status all` to include Trash.
 - `payments summary BILL_UUID` shows active totals and the confirmed balance and status when available.
 - `payments delete PAYMENT_UUID --yes` puts the payment in Trash and excludes it from totals.
@@ -69,4 +80,7 @@ Record actual payments in the bill's currency. For estimated or unknown bills
 with a known currency, record actual payments and leave the balance and status
 undetermined until the amount is confirmed. If a repeated add returns
 `duplicate_payment`, use the reported UUID to identify the existing payment.
-Separate payments with the same amount and date need distinct notes.
+Method, channel and reference are optional and immutable after creation.
+With any of these fields on either record, equal payments on the same date
+for the same bill and currency are duplicates, including records in Trash.
+Without those fields, distinct notes retain the older duplicate behavior.

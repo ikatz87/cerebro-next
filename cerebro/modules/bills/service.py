@@ -12,6 +12,7 @@ from . import storage, validation as validate
 
 BILL_FIELDS = (
     "name", "amount", "currency", "amount_kind", "due_date", "period_start", "period_end", "category_id", "notes",
+    "provider_id",
 )
 _BILL_SELECT = (
     "SELECT bills.*, template_id, occurrence_date FROM bills "
@@ -49,7 +50,10 @@ def _row(db, table, record_id):
     select = _BILL_SELECT if table == "bills" else f"SELECT * FROM {table}"
     row = db.execute(select + " WHERE id=?", (record_id,)).fetchone()
     if row is None:
-        name = {"bills": "Bill", "categories": "Category", "bill_templates": "Template", "payments": "Payment"}[table]
+        name = {
+            "bills": "Bill", "categories": "Category", "bill_templates": "Template", "payments": "Payment",
+            "providers": "Provider",
+        }[table]
         raise ModuleError(f"{name} does not exist in this workspace.", f"{name.lower()}_not_found")
     return dict(row)
 
@@ -89,10 +93,11 @@ def _bill_values(db, previous, changes):
         raise ModuleError("Billing period start must be on or before its end.", "invalid_billing_period")
     if values["notes"] is not None:
         values["notes"] = validate.text_value(values["notes"], "notes", 10000, allow_empty=True)
-    if "category_id" in changes and values["category_id"] is not None:
-        category_id = validate.identifier(values["category_id"])
-        _require_active(_row(db, "categories", category_id), "category")
-        values["category_id"] = category_id
+    for field, table, kind in (("category_id", "categories", "category"), ("provider_id", "providers", "provider")):
+        if field in changes and values[field] is not None:
+            record_id = validate.identifier(values[field])
+            _require_active(_row(db, table, record_id), kind)
+            values[field] = record_id
     return values
 
 
@@ -100,7 +105,7 @@ def _insert_bill(db, values, now):
     record_id = str(uuid4())
     db.execute(
         "INSERT INTO bills (id, name, amount, currency, amount_kind, due_date, period_start, "
-        "period_end, category_id, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "period_end, category_id, notes, provider_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (record_id, *(values[field] for field in BILL_FIELDS), now, now),
     )
     return record_id
@@ -152,7 +157,7 @@ def update_bill(root, record_id, **changes):
                 _check_payment_capacity(values, total)
             db.execute(
                 "UPDATE bills SET name=?, amount=?, currency=?, amount_kind=?, due_date=?, period_start=?, "
-                "period_end=?, category_id=?, notes=?, updated_at=? WHERE id=?",
+                "period_end=?, category_id=?, notes=?, provider_id=?, updated_at=? WHERE id=?",
                 (*values.values(), validate.utc_now(), record_id),
             )
         return _bill(_row(db, "bills", record_id))
@@ -170,7 +175,8 @@ def _lifecycle_filter(status):
             raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_filter")
 
 
-def list_bills(root, *, status="active", category_id=None, due_date=None, due_from=None, due_to=None, amount_kind=None):
+def list_bills(root, *, status="active", category_id=None, provider_id=None, due_date=None, due_from=None, due_to=None,
+               amount_kind=None):
     filters = _lifecycle_filter(status)
     if due_date is not None and (due_from is not None or due_to is not None):
         raise ModuleError("Choose an exact due date or a date range.", "invalid_filter")
@@ -182,9 +188,12 @@ def list_bills(root, *, status="active", category_id=None, due_date=None, due_fr
         if category_id is not None:
             category_id = validate.identifier(category_id)
             _row(db, "categories", category_id)
+        if provider_id is not None:
+            provider_id = validate.identifier(provider_id)
+            _row(db, "providers", provider_id)
         if amount_kind is not None:
             validate.amount_kind(amount_kind)
-        for clause, value in (("category_id = ?", category_id), ("due_date = ?", due_date),
+        for clause, value in (("category_id = ?", category_id), ("provider_id = ?", provider_id), ("due_date = ?", due_date),
                               ("due_date >= ?", due_from), ("due_date <= ?", due_to), ("amount_kind = ?", amount_kind)):
             if value is not None:
                 filters.append(clause)

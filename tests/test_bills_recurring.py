@@ -238,7 +238,7 @@ def test_parallel_generation_and_database_unique_occurrence(root):
 
 
 @pytest.fixture
-def retained_v1(root):
+def retained_v1(root, remove_bills_v4_schema):
     info = service.status(root)
     category = service.create_category(root, "Utilities")
     bill = service.create_bill(root, "B1 retained", amount="922337203685477.5807", currency="CLF",
@@ -246,9 +246,8 @@ def retained_v1(root):
     bill = service.change_bill_lifecycle(root, bill["id"], deleted=True)
     category = service.change_category_lifecycle(root, category["id"], deleted=True)
     database = Path(info["database"])
-    # The B2 and B3 objects are additive. Remove them to model the original schema
-    # independently of the production upgrade path.
     with sqlite3.connect(database) as db:
+        remove_bills_v4_schema(db)
         schema_types = dict(db.execute("SELECT name, type FROM sqlite_schema"))
         for name in reversed((*migrations.ADDITIONS_V2, *migrations.ADDITIONS_V3)):
             db.execute(f"DROP {schema_types[name]} {name}")
@@ -269,12 +268,12 @@ def test_populated_v1_upgrade_and_idempotent_reinstall(root, retained_v1):
     assert error.value.code == "bills_upgrade_required"
     assert database.read_bytes() == before
     installed = install_module(root, "bills")
-    assert installed["schema_upgrade"] == {"from": 1, "to": 3, "applied": True}
+    assert installed["schema_upgrade"] == {"from": 1, "to": 4, "applied": True}
     assert service.status(root) == info
     assert service.get_bill(root, bill["id"], include_deleted=True) == bill
     assert service.get_category(root, category["id"]) == category
     before = database.read_bytes()
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 3, "to": 3, "applied": False}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 4, "to": 4, "applied": False}
     assert database.read_bytes() == before
 
 
@@ -309,5 +308,5 @@ install_module(Path(sys.argv[1]), "bills")
 """
         result = subprocess.run([sys.executable, "-c", program, str(root)], timeout=30)
         assert result.returncode == -signal.SIGKILL
-    assert install_module(root, "bills")["schema_upgrade"] == {"from": 1, "to": 3, "applied": True}
+    assert install_module(root, "bills")["schema_upgrade"] == {"from": 1, "to": 4, "applied": True}
     assert service.get_bill(root, bill["id"], include_deleted=True) == bill

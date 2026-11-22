@@ -12,7 +12,7 @@ from .recurrence import MONTH_STEPS, occurrences
 
 _TABLE = "bill_templates"
 _SCHEDULE_FIELDS = ("frequency", "start_date", "end_date")
-_COPY_FIELDS = ("name", "amount", "currency", "amount_kind", "category_id", "notes")
+_COPY_FIELDS = ("name", "amount", "currency", "amount_kind", "category_id", "notes", "provider_id")
 _TEMPLATE_FIELDS = (*_COPY_FIELDS, *_SCHEDULE_FIELDS)
 _TEMPLATE_LIMIT = 1000
 _OCCURRENCE_LIMIT = 1000
@@ -67,8 +67,8 @@ def create_template(root, name, *, frequency, start_date, **fields):
         values = _template_values(db, previous, dict(fields, name=name, frequency=frequency, start_date=start_date))
         template_id, now = str(uuid4()), validate.utc_now()
         db.execute(
-            "INSERT INTO bill_templates (id, name, amount, currency, amount_kind, category_id, notes, "
-            "frequency, start_date, end_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO bill_templates (id, name, amount, currency, amount_kind, category_id, notes, provider_id, "
+            "frequency, start_date, end_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (template_id, *values.values(), now, now),
         )
         return _get(db, template_id)
@@ -82,11 +82,17 @@ def get_template(root, template_id, *, include_deleted=False):
         return row
 
 
-def list_templates(root, *, status="active"):
+def list_templates(root, *, status="active", provider_id=None):
     filters = service._lifecycle_filter(status)
-    where = " WHERE " + filters[0] if filters else ""
     with service._records(root) as db:
-        rows = db.execute("SELECT * FROM bill_templates" + where + " ORDER BY name COLLATE NOCASE, id")
+        params = ()
+        if provider_id is not None:
+            provider_id = validate.identifier(provider_id)
+            service._row(db, "providers", provider_id)
+            filters.append("provider_id=?")
+            params = (provider_id,)
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        rows = db.execute("SELECT * FROM bill_templates" + where + " ORDER BY name COLLATE NOCASE, id", params)
         return {"items": [_format_money(dict(row)) for row in rows]}
 
 
@@ -105,7 +111,7 @@ def update_template(root, template_id, **changes):
             raise ModuleError("The schedule is locked after the first bill is generated.", "template_schedule_locked")
         if changed:
             db.execute(
-                "UPDATE bill_templates SET name=?, amount=?, currency=?, amount_kind=?, category_id=?, notes=?, "
+                "UPDATE bill_templates SET name=?, amount=?, currency=?, amount_kind=?, category_id=?, notes=?, provider_id=?, "
                 "frequency=?, start_date=?, end_date=?, updated_at=? WHERE id=?",
                 (*values.values(), validate.utc_now(), template_id),
             )
@@ -153,8 +159,10 @@ def _planned(db, lower, upper, template_id):
         filters = " AND bill_templates.id=?"
         params.append(template_id)
     templates = db.execute(
-        "SELECT bill_templates.*, categories.deleted_at AS category_deleted_at FROM bill_templates "
+        "SELECT bill_templates.*, categories.deleted_at AS category_deleted_at, "
+        "providers.deleted_at AS provider_deleted_at FROM bill_templates "
         "LEFT JOIN categories ON categories.id=bill_templates.category_id "
+        "LEFT JOIN providers ON providers.id=bill_templates.provider_id "
         "WHERE bill_templates.deleted_at IS NULL AND start_date<=? AND (end_date IS NULL OR end_date>=?) "
         + filters + " ORDER BY bill_templates.id LIMIT ?", (*params, _TEMPLATE_LIMIT + 1),
     ).fetchall()
@@ -176,7 +184,7 @@ def _planned(db, lower, upper, template_id):
 
 def _occurrence_result(db, due, template_id, template):
     bill = db.execute(
-        "SELECT id, due_date, amount, currency, amount_kind, deleted_at FROM bill_template_occurrences "
+        "SELECT id, due_date, amount, currency, amount_kind, deleted_at, provider_id FROM bill_template_occurrences "
         "JOIN bills ON bills.id=bill_id WHERE template_id=? AND occurrence_date=?", (template_id, due),
     ).fetchone()
     item = {
@@ -197,6 +205,8 @@ def _occurrence_result(db, due, template_id, template):
         item.update(status="skipped", reason="paused")
     elif template["category_deleted_at"] is not None:
         item.update(status="skipped", reason="category_deleted")
+    elif template["provider_deleted_at"] is not None:
+        item.update(status="skipped", reason="provider_deleted")
     return item
 
 

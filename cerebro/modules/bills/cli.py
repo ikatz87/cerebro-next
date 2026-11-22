@@ -10,16 +10,22 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.module_sdk import ModuleError
 
-from . import payments, recurring, service
+from . import payments, providers, recurring, service
+from .migrations import PAYMENT_CHANNELS_V4, PAYMENT_METHODS_V4
 
 
-app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bills, categories, recurring templates and payments.")
+app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bills, categories, providers, recurring templates and payments.")
 categories = typer.Typer(cls=JsonGroup, help="Manage flat categories for bills.")
 app.add_typer(categories, name="categories")
 templates = typer.Typer(cls=JsonGroup, help="Manage recurring templates and generate bills explicitly.")
 app.add_typer(templates, name="recurring")
 payment_commands = typer.Typer(cls=JsonGroup, help="Record payments and inspect payment history.")
 app.add_typer(payment_commands, name="payments")
+provider_commands = typer.Typer(cls=JsonGroup, help="Manage workspace-local bill providers.")
+app.add_typer(provider_commands, name="providers")
+
+ActiveProvider = Annotated[str | None, typer.Option("--provider", help="Active provider UUID.")]
+ProviderFilter = Annotated[str | None, typer.Option("--provider", help="Provider UUID, including retained providers.")]
 
 
 class ClearField(StrEnum):
@@ -30,6 +36,7 @@ class ClearField(StrEnum):
     PERIOD_END = "period-end"
     CATEGORY = "category"
     NOTES = "notes"
+    PROVIDER = "provider"
 
 
 class Lifecycle(StrEnum):
@@ -43,6 +50,12 @@ class TemplateClearField(StrEnum):
     CURRENCY = "currency"
     END_DATE = "end-date"
     CATEGORY = "category"
+    NOTES = "notes"
+    PROVIDER = "provider"
+
+
+class ProviderClearField(StrEnum):
+    DESCRIPTION = "description"
     NOTES = "notes"
 
 
@@ -88,10 +101,12 @@ def bills_create(
     period_end: str | None = None,
     category: Annotated[str | None, typer.Option("--category", help="Active category UUID.")] = None,
     notes: str | None = None,
+    provider: ActiveProvider = None,
 ):
     """Record one obligation and return its UUID."""
     _result("create", service.create_bill, name, amount=amount, currency=currency, amount_kind=amount_kind,
-            due_date=due_date, period_start=period_start, period_end=period_end, category_id=category, notes=notes)
+            due_date=due_date, period_start=period_start, period_end=period_end, category_id=category, notes=notes,
+            provider_id=provider)
 
 
 @app.command("get", cls=JsonCommand)
@@ -112,19 +127,22 @@ def bills_update(
     period_end: str | None = None,
     category: Annotated[str | None, typer.Option("--category", help="Active category UUID.")] = None,
     notes: str | None = None,
+    provider: ActiveProvider = None,
     clear: Annotated[list[ClearField] | None, typer.Option("--clear", help="Clear a named optional field; repeat as needed.")] = None,
 ):
     """Change only the supplied fields."""
     changes = {"name": name, "amount": amount, "currency": currency, "amount_kind": amount_kind,
                "due_date": due_date, "period_start": period_start, "period_end": period_end,
-               "category_id": category, "notes": notes}
+               "category_id": category, "notes": notes, "provider_id": provider}
     _result("update", service.update_bill, bill_id, **_update_fields(changes, clear))
 
 
 def _update_fields(changes, clear):
     changes = {field: value for field, value in changes.items() if value is not None}
     for option in dict.fromkeys(clear or ()):
-        field = "category_id" if option.value == "category" else option.value.replace("-", "_")
+        field = option.value.replace("-", "_")
+        if field in ("category", "provider"):
+            field += "_id"
         if field in changes:
             module_error(f"Cannot set and clear {option.value} in the same update.", "invalid_arguments")
         changes[field] = None
@@ -134,6 +152,7 @@ def _update_fields(changes, clear):
 @app.command("list", cls=JsonCommand)
 def bills_list(
     category: Annotated[str | None, typer.Option("--category", help="Category UUID, including retained categories.")] = None,
+    provider: ProviderFilter = None,
     due_date: Annotated[str | None, typer.Option(help="Exact due date (YYYY-MM-DD).")] = None,
     due_from: Annotated[str | None, typer.Option(help="Inclusive earliest due date.")] = None,
     due_to: Annotated[str | None, typer.Option(help="Inclusive latest due date.")] = None,
@@ -141,7 +160,7 @@ def bills_list(
     status: Lifecycle = Lifecycle.ACTIVE,
 ):
     """List bills by due date, with undated bills last."""
-    _result("list", service.list_bills, category_id=category, due_date=due_date, due_from=due_from,
+    _result("list", service.list_bills, category_id=category, provider_id=provider, due_date=due_date, due_from=due_from,
             due_to=due_to, amount_kind=amount_kind, status=status)
 
 
@@ -181,9 +200,13 @@ def payments_add(
     amount: Annotated[str, typer.Option(help="Positive decimal amount in the bill's currency.")],
     date: Annotated[str, typer.Option(help="Payment date (YYYY-MM-DD).")],
     note: str | None = None,
+    method: Annotated[str | None, typer.Option(help="Payment method: " + ", ".join(PAYMENT_METHODS_V4) + ".")] = None,
+    channel: Annotated[str | None, typer.Option(help="Payment channel: " + ", ".join(PAYMENT_CHANNELS_V4) + ".")] = None,
+    reference: Annotated[str | None, typer.Option(help="Optional transaction reference.")] = None,
 ):
     """Record a payment against an existing bill."""
-    _result("add_payment", payments.add_payment, bill_id, amount=amount, payment_date=date, note=note)
+    _result("add_payment", payments.add_payment, bill_id, amount=amount, payment_date=date, note=note,
+            method=method, channel=channel, reference=reference)
 
 
 @payment_commands.command("list", cls=JsonCommand)
@@ -241,6 +264,46 @@ def categories_restore(category_id: str):
     _result("restore_category", service.change_category_lifecycle, category_id, deleted=False)
 
 
+@provider_commands.command("create", cls=JsonCommand)
+def providers_create(name: str, description: str | None = None, notes: str | None = None):
+    """Create a provider with a workspace-unique name."""
+    _result("create_provider", providers.create_provider, name, description=description, notes=notes)
+
+
+@provider_commands.command("get", cls=JsonCommand)
+def providers_get(provider_id: str):
+    """Retrieve a provider, including one in Trash."""
+    _result("get_provider", providers.get_provider, provider_id)
+
+
+@provider_commands.command("list", cls=JsonCommand)
+def providers_list(status: Lifecycle = Lifecycle.ACTIVE):
+    """List providers by normalized name and UUID."""
+    _result("list_providers", providers.list_providers, status=status)
+
+
+@provider_commands.command("update", cls=JsonCommand)
+def providers_update(
+    provider_id: str, name: str | None = None, description: str | None = None, notes: str | None = None,
+    clear: Annotated[list[ProviderClearField] | None, typer.Option(help="Clear an optional field; repeat as needed.")] = None,
+):
+    """Change only the supplied provider fields."""
+    changes = _update_fields({"name": name, "description": description, "notes": notes}, clear)
+    _result("update_provider", providers.update_provider, provider_id, **changes)
+
+
+@provider_commands.command("delete", cls=JsonCommand)
+def providers_delete(provider_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
+    """Move a provider to Trash after confirmation and retain its associations."""
+    _result("delete_provider", _delete, provider_id, yes, providers.get_provider, providers.change_provider_lifecycle)
+
+
+@provider_commands.command("restore", cls=JsonCommand)
+def providers_restore(provider_id: str):
+    """Restore a provider with its original UUID."""
+    _result("restore_provider", providers.change_provider_lifecycle, provider_id, deleted=False)
+
+
 @templates.command("create", cls=JsonCommand)
 def templates_create(
     name: str,
@@ -252,10 +315,12 @@ def templates_create(
     amount_kind: Annotated[str, typer.Option(help="Estimated or unknown (lowercase).")] = "unknown",
     category: Annotated[str | None, typer.Option(help="Active category UUID.")] = None,
     notes: str | None = None,
+    provider: ActiveProvider = None,
 ):
     """Create a recurring bill template."""
     _result("create_template", recurring.create_template, name, frequency=frequency, start_date=start_date,
-            end_date=end_date, amount=amount, currency=currency, amount_kind=amount_kind, category_id=category, notes=notes)
+            end_date=end_date, amount=amount, currency=currency, amount_kind=amount_kind, category_id=category, notes=notes,
+            provider_id=provider)
 
 
 @templates.command("get", cls=JsonCommand)
@@ -265,9 +330,9 @@ def templates_get(template_id: str, include_deleted: bool = False):
 
 
 @templates.command("list", cls=JsonCommand)
-def templates_list(status: Lifecycle = Lifecycle.ACTIVE):
+def templates_list(status: Lifecycle = Lifecycle.ACTIVE, provider: ProviderFilter = None):
     """List templates by name and lifecycle status."""
-    _result("list_templates", recurring.list_templates, status=status)
+    _result("list_templates", recurring.list_templates, status=status, provider_id=provider)
 
 
 @templates.command("update", cls=JsonCommand)
@@ -282,11 +347,13 @@ def templates_update(
     amount_kind: str | None = None,
     category: Annotated[str | None, typer.Option(help="Active category UUID.")] = None,
     notes: str | None = None,
+    provider: ActiveProvider = None,
     clear: Annotated[list[TemplateClearField] | None, typer.Option(help="Clear an optional field; repeat as needed.")] = None,
 ):
     """Update future generation values. Schedule changes require zero instances."""
     changes = {"name": name, "frequency": frequency, "start_date": start_date, "end_date": end_date,
-               "amount": amount, "currency": currency, "amount_kind": amount_kind, "category_id": category, "notes": notes}
+               "amount": amount, "currency": currency, "amount_kind": amount_kind, "category_id": category, "notes": notes,
+               "provider_id": provider}
     _result("update_template", recurring.update_template, template_id, **_update_fields(changes, clear))
 
 

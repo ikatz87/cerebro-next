@@ -5,6 +5,7 @@ from uuid import uuid4
 from cerebro.module_sdk import ModuleError
 
 from . import service, validation as validate
+from .migrations import PAYMENT_CHANNELS_V4, PAYMENT_METHODS_V4, PAYMENT_REFERENCE_LIMIT
 
 
 def _payment(row):
@@ -13,13 +14,19 @@ def _payment(row):
     return row
 
 
-def add_payment(root, bill_id, *, amount, payment_date, note=None):
+def add_payment(root, bill_id, *, amount, payment_date, note=None, method=None, channel=None, reference=None):
     bill_id = validate.identifier(bill_id)
     payment_date = validate.iso_date(payment_date)
     if payment_date is None:
         raise ModuleError("A payment date is required.", "invalid_date")
     if note is not None:
         note = validate.text_value(note, "note", 10000, allow_empty=True) or None
+    for field, value, choices in (("method", method, PAYMENT_METHODS_V4), ("channel", channel, PAYMENT_CHANNELS_V4)):
+        if value is not None and value not in choices:
+            raise ModuleError(f"Payment {field} must be one of: {', '.join(choices)}.", f"invalid_{field}")
+    if reference is not None:
+        reference = validate.text_value(reference, "reference", PAYMENT_REFERENCE_LIMIT)
+    has_metadata = any(value is not None for value in (method, channel, reference))
     with service._records(root, write=True) as db:
         bill = service._row(db, "bills", bill_id)
         service._require_active(bill, "bill")
@@ -29,9 +36,13 @@ def add_payment(root, bill_id, *, amount, payment_date, note=None):
         amount = validate.parse_amount(amount, currency)
         if amount == 0:
             raise ModuleError("Payment amount must be positive.", "invalid_amount")
+        # Keep the B3 note key for legacy payments. When either side carries
+        # structured metadata, different wording cannot distinguish a retry.
         duplicate = db.execute(
-            "SELECT id, deleted_at FROM payments WHERE bill_id=? AND currency=? AND amount=? "
-            "AND payment_date=? AND coalesce(note, '')=?", (bill_id, currency, amount, payment_date, note or ""),
+            "SELECT id, deleted_at FROM payments WHERE bill_id=? AND currency=? AND amount=? AND payment_date=? "
+            "AND (coalesce(note, '')=? OR ? OR method IS NOT NULL OR channel IS NOT NULL OR reference IS NOT NULL) "
+            "ORDER BY (coalesce(note, '')=?) DESC, created_at, id LIMIT 1",
+            (bill_id, currency, amount, payment_date, note or "", has_metadata, note or ""),
         ).fetchone()
         if duplicate is not None:
             raise ModuleError("A payment with these details already exists.", "duplicate_payment",
@@ -40,8 +51,9 @@ def add_payment(root, bill_id, *, amount, payment_date, note=None):
             service._check_payment_capacity(bill, service._active_payment_total(db, bill_id) + amount)
         payment_id, now = str(uuid4()), validate.utc_now()
         db.execute(
-            "INSERT INTO payments (id, bill_id, amount, currency, payment_date, note, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (payment_id, bill_id, amount, currency, payment_date, note, now, now),
+            "INSERT INTO payments (id, bill_id, amount, currency, payment_date, note, created_at, updated_at, "
+            "method, channel, reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (payment_id, bill_id, amount, currency, payment_date, note, now, now, method, channel, reference),
         )
         return _payment(service._row(db, "payments", payment_id))
 
