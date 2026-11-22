@@ -325,3 +325,73 @@ def test_public_statistics_cli(cli, tmp_path):
     result = subprocess.run([sys.executable, "-m", "cerebro", "bills", "-d", str(first), "statistics", "--help"],
                             cwd=PROJECT, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0 and all(flag in result.stdout for flag in ("--year", "--group-by", "--average"))
+
+
+def test_statistics_reconcile_with_public_payment_history(cli, tmp_path):
+    cli("modules", "install", "bills", "-d", tmp_path, "--yes")
+
+    def bills(*args):
+        return cli("bills", "-d", tmp_path, *args)["data"]
+
+    def totals(result, amount="total_paid", count="payment_count"):
+        return [(row["currency"], row[amount], row[count]) for row in result["currency_totals"]]
+
+    def snapshot():
+        return {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    year = ("statistics", "--year", "2026")
+    empty = bills(*year)
+    assert (empty["payment_count"], empty["currency_totals"], empty["groups"]) == (0, [], [])
+
+    eps = bills("providers", "create", "EPS")["id"]
+    utilities = bills("categories", "create", "Utilities")["id"]
+    fixture = (
+        ("Rent", "1000", "EUR", "2026-01-01", (), (("500", "2026-01-01"), ("500", "2026-01-05"))),
+        ("Electricity", "110", "EUR", "2026-01-15", ("--provider", eps, "--category", utilities),
+         (("55", "2026-01-15"), ("55", "2026-02-15"))),
+        ("Internet", "15", "USD", "2026-01-20", ("--category", utilities), (("15", "2026-01-20"),)),
+        ("Deleted bill", "50", "EUR", "2026-01-05", (), (("50", "2026-01-06"),)),
+    )
+    for name, amount, currency, due, filters, payments in fixture:
+        bill = bills("create", name, "--amount-kind", "confirmed", "--amount", amount, "--currency", currency,
+                     "--due-date", due, *filters)["id"]
+        for paid, day in payments:
+            bills("payments", "add", bill, "--amount", paid, "--date", day)
+            if name == "Electricity" and day == "2026-01-15":
+                assert bills("payments", "summary", bill)["payment_status"] == "partially_paid"
+                assert totals(bills(*year)) == [("EUR", "1055.00", 3)]
+        assert bills("payments", "summary", bill)["payment_status"] == "paid"
+        if name == "Deleted bill":
+            assert bills("delete", bill, "--yes")["deleted_at"] is not None
+            (active_payment,) = bills("payments", "list", bill)["items"]
+            assert (active_payment["amount"], active_payment["deleted_at"]) == ("50.00", None)
+
+    before = snapshot()
+    annual = bills(*year)
+    expected = [("EUR", "1160.00", 5), ("USD", "15.00", 1)]
+    assert annual["basis"] == "payment-date"
+    assert annual["payment_count"] == 6
+    assert totals(annual) == expected
+    assert bills(*year, "--basis", "payment-date") == annual
+    assert totals(bills(*year, "--currency", "eur")) == expected[:1]
+    assert totals(bills(*year, "--currency", "usd")) == expected[1:]
+
+    grouped = bills("statistics", "--from", "2026-01-01", "--to", "2026-02-15", "--group-by", "month")
+    assert totals(grouped) == expected
+    assert grouped["groups"] == [
+        {"period": "2026-01", "currency": "EUR", "payment_count": 4, "total_paid": "1105.00"},
+        {"period": "2026-01", "currency": "USD", "payment_count": 1, "total_paid": "15.00"},
+        {"period": "2026-02", "currency": "EUR", "payment_count": 1, "total_paid": "55.00"},
+    ]
+    provider = bills(*year, "--provider", eps)
+    assert provider["filters"]["provider_id"] == eps
+    assert totals(provider) == [("EUR", "110.00", 2)]
+    assert bills(*year, "--provider", "  ePs  ") == provider
+    category = bills(*year, "--category", utilities)
+    assert category["filters"]["category_id"] == utilities
+    assert totals(category) == [("EUR", "110.00", 2), ("USD", "15.00", 1)]
+
+    due = bills(*year, "--basis", "due-date")
+    assert due["bill_count"] == 3
+    assert totals(due, "total_due", "bill_count") == [("EUR", "1110.00", 2), ("USD", "15.00", 1)]
+    assert snapshot() == before
