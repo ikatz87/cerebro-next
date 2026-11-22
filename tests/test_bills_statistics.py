@@ -371,7 +371,7 @@ def test_comparison_uses_recorded_due_amounts_and_payment_lifecycle(root):
     bill(root, "Zero", amount="0", currency="EUR", due_date="2025-12-31")
     bill(root, "Due", amount="4", currency="EUR", due_date="2026-01-01")
     recurring.create_template(root, "Future", frequency="monthly", start_date="2026-03-05",
-                              amount="50", currency="RSD", amount_kind="confirmed")
+                              amount="50", currency="RSD", amount_kind="estimated")
     pay(root, settled, "12", "2026-01-01")
     pay(root, partial, "5", "2026-12-31")
     pay(root, deleted, "7", "2025-11-01")
