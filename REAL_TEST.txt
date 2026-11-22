@@ -1,105 +1,122 @@
-Cerebro Engine 0.4.11 / Graph Protocol 1.0.0 (frozen)
-Bills B4C comparative analytics / Bills 1.5.0 / SQLite schema 4
-Candidate: dist/cerebro-0.4.11-bills-b4c-bundle-20261122-01
-Branch: feat/bills-phase-b4c
-Application source commit: c989a0a544f830836086e906bec194fef0596fb3
-Application: cerebro_engine-0.4.11-py3-none-any.whl
-Application SHA-256: d8245268cf891d37676f1271d41f0e5c9b5fa604d27284cb9490c82a7bc20c96
-Payload manifest SHA-256: 1c9fedaf0317462eb46c5f9f5dbf13068b9af42c69242d2e61cf81aa949d2d43
+Cerebro Engine 0.4.12 / Graph Protocol 1.0.0 (frozen)
+B5.2 Data Integrity & Recovery / Bills 1.6.0 / SQLite schema 5
+Candidate: dist/cerebro-0.4.12-b5.2-bundle-20261122-01
+Branch: feat/bills-b5.2
+Application source commit: 484ba621962d46376c10efcc85cde3524181bf6e
+Application: cerebro_engine-0.4.12-py3-none-any.whl
+Application SHA-256: 758887f4282f253039f7e644feaf9ea5343772e8fc827aea07a1cdc3d63596c5
+Payload manifest SHA-256: 0ac909127637cfb9ba504415a4196cc6f4059999fac32b2e507b775e1e84977c
 
-READY FOR INDEPENDENT HERMES TESTING after the project owner authorizes
-VM installation and prepares a backup. The owner decides final acceptance.
+Independent Hermes testing and release acceptance require project-owner authorization.
 
 Local development verification
 
-Full regression: 1,473 PASS, 0 FAIL, 3 SKIP (1,476 collected).
-The three installer skips were caused by the unmapped /tmp owner.
-Command: .venv/bin/python -m pytest -q -r s -p no:cacheprovider --tb=short.
-Focused Bills B1-B4C, Graph Protocol v1 and transfer tests: 235 PASS, 0 FAIL, 0 SKIP.
-Command: .venv/bin/python -m pytest -q -s tests/test_bills*.py tests/protocol_v1/
-tests/test_copy_to_vm.py -p no:cacheprovider --tb=short (one command).
-Ruff, shell syntax and Git whitespace checks passed. Two comparative queries
-over 720 bills, 5,760 payments, six providers, four currencies and five years
-took 0.014 seconds together in one local run, excluding data setup.
+Final full regression: 1,516 passed, 0 failed, 3 skipped (1,519 collected).
+The three skips were real shell installation tests blocked by the sandbox's
+unmapped system owner. Pytest ran the full file set in six groups with
+`-q -r s -p no:cacheprovider --tb=short`. The 43 dedicated B5.2 tests passed.
+Ruff, shell syntax, documentation
+links and Git whitespace checks passed. All 17 payload hashes passed and
+80 packaged application files and six bundled scripts matched committed source.
 
-Both offline builds produced identical bundles before test report refresh.
-The application wheel matched all 77 committed application files and six
-bundled scripts matched source. All 17 payload files passed SHA-256 checks.
+Migration coverage used the original 0.4.11 B4C wheel (SHA-256
+d8245268cf891d37676f1271d41f0e5c9b5fa604d27284cb9490c82a7bc20c96).
+The installed v4 ledger was recognized with migration 4 checksum
+5d1957a03e9d1fa9af882a218093cb0244a6407be9262719b34f616b87415ff3.
+Injected v5 DDL failure preserved SQLite bytes. Successful upgrade preserved
+active and deleted payment UUIDs, amounts, currencies, history and the Graph
+database and relationships. Historical payment keys remained NULL. Reinstall
+reported applied=false.
 
-Fresh offline Engine and Bills installation passed in a developer-owned
-environment with modeled system-ancestor ownership. The installed launcher
-reported 0.4.11, pip check succeeded, and the Bills authorization gate, schema
-4, empty comparison and bundled v1 Graph Protocol example passed.
+The actual shell installer refused this sandbox's unmapped /tmp ownership.
+With only the relevant system-ancestor ownership modeled in disposable
+installer verification, fresh installation and in-place 0.4.11 to 0.4.12
+upgrade passed. The installed executables then passed the shared authorization
+gate, v4 to v5 Bills upgrade, keyed payment replay, read-only integrity,
+offline backup and restore, pip check, and the bundled Graph Protocol
+example. Normal VM installation still needs independent verification.
 
-An in-place offline upgrade from the original 0.4.10 / Bills 1.4.0 artifact
-to 0.4.11 / Bills 1.5.0 passed under the same ownership model using one
-Engine prefix. Existing B4B CLI output matched byte-for-byte. All files in
-the developer workspace, including the Bills, Contacts, Learning and Graph
-databases, had identical bytes before and after the Engine upgrade and
-repeated payment-date and due-date comparisons. Bills reinstallation
-reported schema 4 to 4 without applying a migration.
+QA and Security reviewed payments, integrity, and recovery. Regression tests
+cover their findings, including well-formed mismatched request identity,
+incompatible staged receipt paths, and recovery path and archive validation.
+All development checks used disposable workspaces.
 
-The unmodeled shell installer failed closed at the sandbox's unmapped /tmp
-owner and created neither Engine nor launcher. Real shell installation
-and upgrade on the VM are pending. The focused transfer tests used local
-SSH/SCP stubs. The previous B4B candidate was archived without overwrite.
-The read-only copy_to_vm.sh --print command selects the B4C candidate above.
+VM acceptance setup
 
-Normal transfer and upgrade
+Transfer is run by the project owner or their authorized operator. Start at the
+bundled TESTER_README.md and use only disposable locations for these scenarios.
+Do not use the persistent tester workspace, baseline report or TEST_HISTORY.md.
+Keep the accepted 0.4.11 installation and artifact available independently.
 
-On the development computer, use the existing transfer script. The
-script refuses an existing remote transfer destination.
+Set BUNDLE to the absolute path of the transferred bundle. In an ordinary
+user shell on the VM, verify the wheels and install into a new private area:
 
-    bash copy_to_vm.sh --print
-    ./copy_to_vm.sh
-
-After owner authorization and a completed workspace backup, run on the VM as
-an ordinary Linux user with Python 3.12+ and venv/pip. Use the same Engine
-prefix and launcher directory as the existing installation. Adjust the two
-installation variables below if it uses custom paths.
-
-    set -euo pipefail
-    unset HERMES_SKILLS_DIR PYTHONPATH
-    BUNDLE=/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing
-    ENGINE_PREFIX="$HOME/.local/share/cerebro"
-    CLI_BIN_DIR="$HOME/.local/bin"
-    CLI="$CLI_BIN_DIR/cerebro"
-    "$CLI" --version
     (
-      cd "$BUNDLE"
-      printf '%s  %s\n' 1c9fedaf0317462eb46c5f9f5dbf13068b9af42c69242d2e61cf81aa949d2d43 SHA256SUMS | sha256sum -c --strict -
-      sha256sum -c --strict SHA256SUMS
+        cd "$BUNDLE" &&
+        printf '%s  %s\n' 0ac909127637cfb9ba504415a4196cc6f4059999fac32b2e507b775e1e84977c SHA256SUMS | sha256sum -c --strict - &&
+        sha256sum -c --strict SHA256SUMS
     )
-    PATH="$CLI_BIN_DIR:$PATH" bash "$BUNDLE/install.sh" --prefix "$ENGINE_PREFIX" --bin-dir "$CLI_BIN_DIR" </dev/null
+    BASE=$(mktemp -d)
+    mkdir -m 700 "$BASE/workspace"
+    PATH="$BASE/bin:$PATH" bash "$BUNDLE/install.sh" --prefix "$BASE/engine" --bin-dir "$BASE/bin" </dev/null
+    CLI="$BASE/bin/cerebro"
+    RECOVERY="$BASE/engine/bin/cerebro-workspace"
+    WS="$BASE/workspace"
     "$CLI" --version
-    "$ENGINE_PREFIX/bin/python" -I -m pip check
+    "$CLI" modules install bills -d "$WS" --yes
+    "$CLI" modules install contacts -d "$WS"
+    "$CLI" modules install learning -d "$WS"
+    "$CLI" bills -d "$WS" status
+    "$RECOVERY" --help
 
-Expect Cerebro 0.4.10 before and 0.4.11 after the upgrade, with pip check
-success. The existing Bills workspace remains at schema 4 and is usable
-immediately. Keep the Engine installation and workspace in place and use
-the upgraded CLI directly. No module reinstall or uninstall is required.
+Payment and migration acceptance
 
-Independent verification
+- In the B5.2 workspace, record two payments with equivalent details and
+  distinct saved keys against a confirmed bill that can cover both. Retry
+  an equivalent request, including a decimal spelling change. Verify the
+  original UUID, replayed=true and unchanged totals. Retry with a different
+  bill or amount using the same key and verify idempotency_conflict.
+- Repeat an unkeyed request and verify legacy duplicate_payment. Try an
+  empty key and verify invalid_idempotency_key. Run simultaneous invocations
+  with the same key, then with distinct keys and insufficient capacity.
+- Delete one keyed payment and retry the original add. Verify payment_inactive
+  and the original UUID. Restore with and without enough remaining balance.
+  Verify UUID/key preservation and stable totals for failed commands.
+- In a separate disposable canonical workspace, use Engine 0.4.11 from the
+  accepted B4C artifact to install Bills v4. Create active and soft-deleted
+  payments, categories, providers, Contacts and Learning data. Create a Graph
+  relationship between supported nodes. Capture the original payment history,
+  profile, and Graph IDs. In that same disposable workspace, run the explicit
+  Bills installation command with 0.4.12 and confirm migration 4 -> 5.
+  Compare original UUIDs, lifecycle, monetary fields and Graph relationships.
+  Reinstall and verify migration applied=false. Consult docs/bills/B5.2.md.
 
-Use the existing tester workspace and its recorded baseline only after the
-owner authorizes installation and backup. Choose periods and filters from
-recorded data. No developer fixture is needed.
+Read-only integrity and recovery acceptance
 
-    WORKSPACE=/absolute/path/to/existing/workspace
-    "$CLI" modules list -d "$WORKSPACE" --json
-    "$CLI" bills -d "$WORKSPACE" status
-    "$CLI" bills -d "$WORKSPACE" statistics --help
-    "$CLI" bills -d "$WORKSPACE" statistics compare --help
-    "$CLI" bills -d "$WORKSPACE" statistics compare --year 2025 --with-year 2026
-    "$CLI" bills -d "$WORKSPACE" statistics compare --month 2025-05 --with-month 2026-05
-    "$CLI" bills -d "$WORKSPACE" statistics compare --basis due-date --year 2025 --with-year 2026
-    "$CLI" bills -d "$WORKSPACE" statistics compare --from 2025-01-01 --to 2025-06-30 --with-from 2026-01-01 --with-to 2026-06-30
+- Run Bills status on a healthy workspace and verify integrity=ok with
+  verification_complete=true. Confirm status on a pre-upgrade v4 or missing
+  database is incomplete and does not migrate or recreate it. Corruption
+  injection is covered by local automated tests in disposable workspaces.
+- Put a test file outside .cerebro but inside the workspace and include
+  active and deleted records plus Graph relationships. Finish all workspace
+  processes, then back up and check the archive checksum:
 
-Reconcile both sides with the existing single-period B4B statistics,
-payment histories and bill lists. Check positive and negative changes,
-zero baselines, one-sided currencies, shared filters, partial months
-and periods of different durations. Compare repeated reads for deterministic
-JSON. Where existing data permits, check the documented provider and
-soft-delete rules. The JSON contract and precision rules are in
-docs/bills/B4C.md. Record command lines, exit statuses and PASS, FAIL,
-SKIP or BLOCKED outcomes separately.
+      "$RECOVERY" backup --workspace "$WS" --output "$BASE/backup" --offline
+      (cd "$BASE/backup" && sha256sum -c --strict SHA256SUMS)
+
+- Modify or add test data, then verify restore refuses replacement without
+  --replace and leaves the initial data at that path. For authorized
+  disposable replacement, use:
+
+      "$RECOVERY" restore --workspace "$WS" --backup "$BASE/backup" --offline --replace
+      "$CLI" bills -d "$WS" status
+
+- Compare all module/Graph records, profile identity and the workspace-local
+  test file with the snapshot. Verify the original directory still exists at
+  the recovery path printed by the tool. Test restore into the vacated original
+  canonical path after preserving the disposable original. Use a separate
+  damaged copy of the archive to confirm validation fails before replacement.
+  For deliberate interruption and rollback, follow
+  docs/testing/WORKSPACE_RECOVERY.md in a disposable test location.
+
+Record actual command results and acceptance status independently.
