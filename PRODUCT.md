@@ -74,6 +74,15 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Links L1
+
+Links stores HTTP and HTTPS bookmarks in a workspace-local SQLite database.
+A bookmark has a stable UUID, required title, optional description and category,
+and a set of tags. Users can combine text and metadata filters and restore
+records from recoverable Trash. The CLI validates URL syntax locally, preserves
+the complete spelling for duplicate comparison, and reserves URLs in Trash.
+Links L1 operates offline and has no Graph entities. See [Links usage](README.md#links-bookmarks).
+
 ## Bills
 
 Bills records individual financial obligations with optional amounts, currencies,

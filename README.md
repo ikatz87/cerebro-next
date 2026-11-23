@@ -1,5 +1,8 @@
 # Cerebro
 
+Links L1 adds offline bookmarks with categories, tags and recoverable Trash.
+See [Links usage](#links-bookmarks) and [the candidate report](REAL_TEST.txt).
+
 B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
 command discovery, and verifies compatibility with historical Bills data.
 See [the candidate report](REAL_TEST.txt) for verification and acceptance status.
@@ -35,8 +38,8 @@ Contacts identities and durable synchronization remain supported. Learning has n
 domain entities yet. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
-Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning and Bills
-run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
+Bills, Assets and Links run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -166,6 +169,13 @@ the selected workspace. A supported legacy override points inside that workspace
 
 | Command | Purpose |
 | --- | --- |
+| `modules install links [-d PATH] [--yes]` | Install Links and seed its editable skill |
+| `links [-d PATH] --help` | Discover bookmark commands and filters |
+| `links create --url URL --title TITLE [--category CATEGORY] [--tag TAG]` | Save a bookmark and return its UUID |
+| `links list` / `links find [--title TEXT] [--tag TAG]` / `links get UUID` | List, search or read saved bookmarks |
+| `links update UUID [--url URL] [--clear FIELD]` | Edit bookmark metadata atomically |
+| `links delete UUID [--yes]` / `links restore UUID` | Move to Trash or restore the original record |
+| `links skill` | Read editable Links instructions for AI agents |
 | `modules install assets [-d PATH] [--yes]` | Install or upgrade Assets and register its items in Graph |
 | `assets [-d PATH] --help` | Discover asset type and individual asset commands |
 | `assets types create "Server"` / `types list` / `types get UUID` | Define and inspect workspace-local types |
@@ -558,6 +568,45 @@ based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
 purge. Older receipt formats without a file inventory cannot be removed by this
 uninstaller; the prior working installer/uninstaller remains independent.
+
+## Links bookmarks
+
+Run these commands from the workspace, or use `cerebro links -d PATH COMMAND`.
+Installation in a new workspace requires explicit authorization.
+
+```bash
+cerebro modules install links --yes
+cerebro links create --url 'https://docs.espressif.com/?lang=en#start' --title 'ESP32 Documentation' --description 'Official ESP32 documentation' --category Electronics --tag esp32 --tag documentation
+cerebro links list
+cerebro links find --title ESP32
+cerebro links find --category electronics --tag ESP32 --tag documentation
+cerebro links get LINK_UUID
+cerebro links update LINK_UUID --title 'Espressif Documentation' --tag reference --tag esp32
+cerebro links update LINK_UUID --clear description --clear category --clear tags
+cerebro links delete LINK_UUID --yes
+cerebro links list --status soft_deleted
+cerebro links get LINK_UUID --include-deleted
+cerebro links restore LINK_UUID
+```
+
+Replace LINK_UUID with `data.id` from create. Link records use the Cerebro
+JSON success envelope. List and find return `data.items` newest first, with
+UUID as a tie-breaker. Search matches URL, title and description by
+case-insensitive substring. Categories are free-form and match the whole name
+ignoring case. Tags are trimmed, Unicode-normalized and case-folded, and
+duplicates collapse. All filters, including repeated tags, use AND. Update
+replaces the tag set when `--tag` is supplied. Omitted fields retain their values.
+
+HTTP and HTTPS URLs are stored and compared exactly, including case, query and
+fragment. A duplicate returns `duplicate_url` for an active record or
+`duplicate_deleted_url` for a record in Trash. The JSON error on stderr
+includes `existing_link_id`; exit code is 1. Use that UUID to retrieve, edit or
+explicitly restore the original bookmark. Ordinary list and find omit Trash.
+Restore preserves the UUID, creation time and metadata.
+
+Links stores data at `.cerebro/links/links.sqlite3` in the selected workspace.
+All operations are offline. Run `cerebro links skill` for the workspace's editable
+agent instructions.
 
 ## Assets custom properties
 

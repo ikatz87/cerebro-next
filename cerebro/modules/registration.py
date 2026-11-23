@@ -52,6 +52,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.assets.storage import install_assets, preflight_install as preflight_assets
         from cerebro.modules.graph_adapters import ContactsAdapter
         from cerebro.modules.learning.graph_adapter import LearningAdapter
+        from cerebro.modules.links.storage import LinksRegistrationHooks, install_links, preflight_install as preflight_links, seed_skill as links_skill
 
         package = Path(__file__).resolve().parent
         registrations = (
@@ -78,6 +79,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "learning/service.py", package / "catalog/learning",
                 _install_learning, _learning_skill, LearningAdapter(),
                 preflight_install=_preflight_learning_install,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("links", "1.0.0", None, (), ()),
+                package / "links/service.py", package / "catalog/links",
+                install_links, links_skill, LinksRegistrationHooks(), preflight_install=preflight_links,
             ),
         )
         for registration in registrations:

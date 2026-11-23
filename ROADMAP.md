@@ -4,12 +4,18 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Links L1 foundation
+
+Links 1.0.0 uses workspace-local SQLite schema v1 for bookmarks, metadata search
+and recoverable Trash. Candidate builds use Engine 0.4.14. Observations and
+Graph integration remain future phases. Local verification and open operator and
+independent acceptance checks are recorded in [REAL_TEST.txt](REAL_TEST.txt).
+
 ## Assets A4 stabilization
 
 Assets 1.2.1 makes first installation retryable after a process interruption
 before SQLite initializes. Assets schema v3 and Graph Protocol 1.0.0 are
-unchanged. The owner reported ACCEPT for A1, A2, and A3. The A4 candidate and
-its outstanding acceptance checks are tracked in REAL_TEST.txt.
+unchanged. The owner reported independent USER AI acceptance for A1 through A4.
 
 ## Assets A3 Graph integration
 
