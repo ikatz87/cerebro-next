@@ -1,106 +1,116 @@
-Cerebro Links L1 release candidate
+Cerebro Links L2 release candidate
 =================================
 
-Bundle: cerebro-0.4.14-links-l1-bundle-20261123-01
-Source commit: 4f3e194ba0833aa4b02123058459aafd0e66fbee (feature/links-l1)
+Bundle: cerebro-0.4.14-links-l2-bundle-20261123-01
+Source commit: 7cf4f4ebd587cb2e93849a0f9ce54b4000df1f6b (feature/links-l2)
 Engine: 0.4.14
-Links: 1.0.0
-Links SQLite schema: 1
+Links: 1.1.0
+Links SQLite schema: 2
 Assets: 1.2.1
 Graph Protocol: 1.0.0 (frozen)
 Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: 31da767f53d7e1684e1015bf1c8a2c915743db6774bb779201d172e761670fd8
+Wheel SHA-256: 6dd198e4b5a32a9526f366b11ad468fd6221356c705e7628878e56f6396941d7
 
-Scope and local evidence
-------------------------
+Scope
+-----
 
-Links stores bookmarks offline in .cerebro/links/links.sqlite3 in the exact
-selected workspace. Schema v1 uses links_metadata for workspace binding,
-links for UUIDs, URLs, display metadata and UTC lifecycle timestamps, and
-link_tags for normalized tags keyed by Link UUID and tag. A partial unique
-index enforces one active record per exact URL. Create and URL update also
-reserve URLs in Trash. Restore checks for an active conflict.
+Links stores timestamped findings beside bookmarks in each workspace's
+.cerebro/links/links.sqlite3. Schema v2 adds link_observations and its parent
+index. The parent foreign key references links.id. The migration is additive
+and preserves bookmark records, tags, Trash and workspace binding.
 
-The public commands are create, list, get, find, update, delete, restore and
-skill. Category and tag filters match whole values ignoring case, repeated tag
-filters require all listed tags, and URL/title/description filters match
-case-insensitive substrings. Updates and tag replacement commit together.
-Trash preserves data, creation time and UUID. Links L1 has no Graph entities
-and performs no network operations.
+Use cerebro links observations create, list, get, update, delete, restore and
+find. Each observation has its own UUIDv4, immutable parent and creation
+time, and up to 16 KiB of nonblank UTF-8 text. At creation, observed_at defaults
+to created_at. Explicit ISO 8601 times with seconds and a zone are normalized to
+UTC with six fractional digits. Find matches a literal Unicode case-insensitive
+content substring and can also require a parent Link UUID. List and find sort by
+observed_at descending and UUID ascending for ties. They omit observations in
+Trash or with a parent in Trash. Restoring a Link reveals its active observations
+and preserves individually deleted observations in Trash.
 
-- PASS: full regression produced 1,654 passed, 0 failed and 3 skipped
-  (624.84 seconds). Passing cases include Engine, Contacts (399), Learning
-  (174), Bills (205), Assets (52), Graph Core (182), Graph Protocol v1 (48),
-  module lifecycle, packaging and local SSH/SCP stubs. One packaging test and
-  two installer tests skipped the real installer because of the unmapped /tmp
-  owner. Frozen Graph code, SDK and protocol documentation match the baseline.
+Stored findings are user data. Cerebro runs offline. Search is unpaginated and
+uses substring matching without a full-text index.
 
-- PASS: 23 Links behavior cases and the package content check in a focused run.
-- PASS: Ruff, Git whitespace checks, and shell syntax checks.
-- PASS: independent local QA found no blocking or confirmed functional defects.
-  Probes covered competing creates, transaction rollback and unsafe database
-  paths, cross-workspace copies, and incompatible schemas.
-- PASS: offline bundle build, wheel and installer content comparison with the
-  source commit, and 10 pinned wheel hashes. Offline hash-checked wheel
-  installation into a disposable venv outside the checkout passed 50 CLI calls,
-  including README and packaged skill examples.
-- PASS: copy_to_vm.sh --print selects this candidate. Transfer was not run.
-- BLOCKED LOCALLY: the real shell installer rejected /tmp because the sandbox
-  reports its owner as unmapped. The rejection happened before installation
-  writes. Wheel installation is separate evidence. Actual shell installation,
-  VM behavior and independent Hermes USER AI acceptance remain pending.
+Local evidence
+--------------
 
-Local limits include literal URL comparison, unpaginated results, and simple
-field filters. The existing workspace backup includes Links files but its
-module-specific verification does not validate the Links schema.
+- PASS: full regression completed in 643.36 seconds with 1,671 passed,
+  0 failed and 3 skipped. Passing tests cover Contacts, Learning, Bills,
+  Assets, Graph Protocol v1, packaging and module lifecycle.
+- PASS: 40 Links cases and 8 transfer-selection and mocked-transfer cases in
+  the focused run. Coverage includes invalid combined updates, transaction
+  rollback, foreign keys, workspace isolation, and L1 JSON compatibility.
+- PASS: independent QA found no blocking findings. QA migrated an actual L1
+  wheel workspace under two concurrent install attempts and probed concurrent
+  observation creation and parent deletion.
+- PASS: Ruff, Git whitespace checks, shell syntax and frozen Graph tree diff.
+- PASS: offline bundle build, source comparison of wheel contents and five
+  installer/helper files, and ten pinned wheel hashes.
+- PASS: 43 installed CLI calls from offline hash-checked wheels outside
+  the checkout. The actual L1-to-L2 upgrade preserved bookmark rows, tags,
+  Trash, the profile and the workspace binding. The stock L1 skill upgraded
+  and the edited L1 skill was preserved.
+- PASS: copy_to_vm.sh --print selects this candidate. SSH/SCP was not run.
+- SKIPPED: successful real shell installation locally. The shell installer
+  rejected the sandbox's unmapped /home owner before writing to the destination.
+  The full suite also skips installer checks for the unmapped /tmp owner.
+- NOT VERIFIED: VM installation and independent Hermes USER AI acceptance.
 
 Operator procedure
 ------------------
 
-Review this candidate before authorizing transfer or independent acceptance.
-Run ./copy_to_vm.sh on the development computer after owner authorization.
-It selects the sole current candidate and refuses to overwrite an existing
-VM destination. Use fresh disposable install paths because Engine 0.4.14 may
-already be installed with a different wheel. On the VM:
+After owner authorization, run ./copy_to_vm.sh on the development computer.
+It selects the sole current bundle and refuses to overwrite a VM destination.
+On the VM, use fresh disposable install paths because Engine 0.4.14 may
+already be installed with a different application wheel.
 
     cd /path/to/transferred/bundle
     sha256sum wheels/cerebro_engine-0.4.14-py3-none-any.whl
-    sh install.sh --prefix /path/to/fresh-links-engine --bin-dir /path/to/fresh-links-bin
-    /path/to/fresh-links-bin/cerebro --version
+    sh install.sh --prefix /path/to/fresh-l2-engine --bin-dir /path/to/fresh-l2-bin
+    /path/to/fresh-l2-bin/cerebro --version
 
-Compare the hash above. Use the absolute candidate launcher in two newly
-created disposable workspaces. Keep any shared Engine installation or
-persistent Hermes workspace out of the acceptance run.
+Compare the hash above. Use the absolute candidate launcher in all checks.
+Keep shared installations and persistent Hermes workspaces out of this run.
+
+To verify migration, start with the prior L1 candidate in a separate disposable
+installation and create a disposable workspace LEGACY. Run the L1 launcher with
+modules install links -d LEGACY --yes and confirm schema_version=1. Save two
+bookmarks with tags, category and description. Delete one with --yes and capture
+both get responses, using --include-deleted for the bookmark in Trash. Run
+modules install links -d LEGACY using the L2 launcher. Verify schema_version=2
+and compare both get responses to their L1 output. Repeat install and verify
+already_installed. Check that links -d LEGACY skill includes observations when
+the original workspace skill was unedited.
 
 USER AI acceptance
 ------------------
 
-Use README.md under Links bookmarks and the candidate's cerebro links --help
-and cerebro links skill. Substitute real UUIDs from data.id and use the candidate
-launcher in every example. Report the command, result, and PASS, FAIL, or BLOCKED
-for each check.
+Use README.md under Links observations and the candidate's
+cerebro links observations --help and cerebro links skill. Substitute UUIDs
+from data.id. Report commands, results, and PASS, FAIL or BLOCKED per check.
 
-1. Run cerebro modules list -d FIRST --json and verify Links 1.0.0 initially
-   appears as available. Install with -d FIRST and stdin at EOF to verify
-   confirmation_required and no .cerebro writes. Authorize installation with
-   --yes and verify schema_version=1. Repeat to verify already_installed.
-2. Run the README create, list, get and search examples. Verify exact URL
-   query and fragment, metadata, Unicode case-insensitive search, exact
-   category and tag matching, and AND for multiple tags. Save a distinct
-   query or fragment and verify the records remain distinct.
-3. Save the same URL again and verify duplicate_url, existing_link_id, and
-   preserved metadata. Try an invalid URL or conflicting URL with a new
-   title and verify that the entire update is rejected.
-4. Change URL, title, description, category and tags. Verify UUID and
-   creation time remain stable and updated_at advances. Clear optional
-   values using --clear and verify null description/category and [] tags.
-5. Assign a tag, delete with --yes, and verify the record is visible via
-   list --status soft_deleted and get --include-deleted. Attempt a duplicate
-   save, verify duplicate_deleted_url and original UUID, then restore and
-   verify the original record and tags. Repeat restore to check safe retries.
-6. Install Links in SECOND and verify an empty list and no access to FIRST's
-   UUID. Save the same URL independently. Uninstall Links in FIRST using
-   the normal confirmation, verify the database persists, reinstall, and
-   verify original UUIDs and data are available again.
+1. In a fresh disposable workspace, try modules install links with stdin at
+   EOF. Verify confirmation_required and no .cerebro writes. Install with
+   --yes and verify schema_version=2 and Links 1.1.0 in the module inventory.
+2. Save the ESP32, Raspberry Pi and Docker documentation examples. Add two
+   findings about Raspberry Pi, including a multiline value and an explicit
+   --observed-at value. Verify distinct UUIDv4 values, the default creation
+   time, UTC normalization, and stable newest-first ordering from list.
+3. Try global and parent-scoped find with different search casing. Verify
+   literal matching and AND for parent filtering. Check that a regular Link
+   get still contains only bookmark fields.
+4. Update a finding's content and time with a valid numeric offset. Verify
+   its UUID, parent and creation time persist and updated_at advances. Retry
+   with new content and an invalid timestamp. Verify invalid_observed_at and
+   compare the unchanged record with get.
+5. Delete one finding using --yes and verify it is hidden from list and find.
+   Delete the parent Link. Verify both findings are hidden and create fails
+   with link_deleted. Restore the parent. Verify the active finding reappears
+   and the individually deleted finding still requires --include-deleted for
+   get. Restore the finding and verify the original observation UUID.
+6. Install Links in a second disposable workspace. Verify find is empty and
+   the first workspace's observation UUID returns observation_not_found.
 
-Owner approval remains required for merge, push, publication, or deployment.
+Owner approval remains required for transfer, VM installation, testing, merge,
+push, publication or deployment.
