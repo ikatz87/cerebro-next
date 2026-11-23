@@ -4,6 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Assets A1 foundation — Engine 0.4.14
+
+Assets 1.0.0 adds workspace-local SQLite v1 storage for individual physical
+items and user-defined types, stable UUIDs, combined filters and recoverable
+deletion. Custom properties remain A2; Graph integration remains A3. See
+`cerebro assets --help` and the Assets entry in the root README.
+
 ## B5 final stabilization — Engine 0.4.14
 
 B5.4, B5.5 and B5.6 share one candidate. Workspace lock waits are bounded,

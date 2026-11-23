@@ -1,5 +1,6 @@
 """Reviewed, explicit module composition; never load Python from a workspace."""
 
+from contextlib import contextmanager
 from pathlib import Path
 
 from cerebro.module_sdk import (
@@ -37,17 +38,55 @@ def _learning_skill(root, skills):
     return seed_skill(root, skills)
 
 
+def _assets_skill(root, skills):
+    from cerebro.modules.assets.storage import seed_skill
+    return seed_skill(root, skills)
+
+
+class _AssetsAdapter:
+    """Assets has no Graph integration in A1."""
+
+    module_key = "assets"
+    schema_version = 1
+    entity_types = ()
+
+    @contextmanager
+    def session(self, root):
+        yield _EmptyAssetsSession()
+
+    @contextmanager
+    def read_session(self, root):
+        yield _EmptyAssetsSession()
+
+
+class _EmptyAssetsSession:
+    def entities(self):
+        return ()
+
+    def pending(self):
+        return {}
+
+    def acknowledge(self, revisions):
+        return None
+
+
 def get_module_registrations() -> dict[str, ModuleRegistration]:
     """Compose bundled modules once and include explicitly enabled test modules."""
     global _BUILTINS_READY
     if not _BUILTINS_READY:
         from cerebro.modules.bills.sdk import BillsRegistrationHooks
         from cerebro.modules.bills.storage import install_storage as install_bills, preflight_install as preflight_bills, seed_skill as bills_skill
+        from cerebro.modules.assets.storage import install_assets
         from cerebro.modules.graph_adapters import ContactsAdapter
         from cerebro.modules.learning.graph_adapter import LearningAdapter
 
         package = Path(__file__).resolve().parent
         registrations = (
+            ModuleRegistration(
+                ModuleDeclaration("assets", "1.0.0", None, (), ()),
+                package / "assets/service.py", package / "catalog/assets",
+                install_assets, _assets_skill, _AssetsAdapter(),
+            ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),
                 package / "bills/service.py", package / "catalog/bills",

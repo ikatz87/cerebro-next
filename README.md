@@ -163,6 +163,16 @@ the selected workspace. A supported legacy override points inside that workspace
 
 | Command | Purpose |
 | --- | --- |
+| `modules install assets [-d PATH] [--yes]` | Install workspace-local Assets storage and seed its editable skill |
+| `assets [-d PATH] --help` | Discover asset type and individual asset commands |
+| `assets types create "Server"` / `types list` / `types get UUID` | Define and inspect workspace-local types |
+| `assets create "Raspberry Pi 5" --type Server [--location Office]` | Record one physical item |
+| `assets list [--type TYPE] [--status active\|soft_deleted\|all]` | List active items or inspect Trash |
+| `assets find --name Raspberry [--manufacturer BRAND] [--model MODEL] [--location PLACE]` | Search items with combined filters |
+| `assets get UUID [--include-deleted]` | Read one asset by stable UUID |
+| `assets update UUID [--location PLACE] [--clear FIELD]` | Change supplied fields or clear optional values |
+| `assets delete UUID [--yes]` / `assets restore UUID` | Move to recoverable Trash and restore the same identity |
+| `assets skill` | Read editable Assets instructions for AI agents |
 | `modules install bills [-d PATH] [--yes]` | Install Bills and seed its editable skill |
 | `bills [-d PATH] --help` | Discover bill, category, provider, recurring and payment commands |
 | `bills [-d PATH] providers --help` | Manage provider identities and recoverable deletion |

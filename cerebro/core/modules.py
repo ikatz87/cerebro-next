@@ -14,6 +14,7 @@ from .profiles import ProfileError, _check_directory, _read_registration, _works
 
 CATALOG = Path(__file__).resolve().parents[1] / "modules" / "catalog"
 MODULE_SOURCES = {
+    "assets": Path(__file__).resolve().parents[1] / "modules" / "assets" / "service.py",
     "bills": Path(__file__).resolve().parents[1] / "modules" / "bills" / "service.py",
     "contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py",
     "learning": Path(__file__).resolve().parents[1] / "modules" / "learning" / "service.py",
