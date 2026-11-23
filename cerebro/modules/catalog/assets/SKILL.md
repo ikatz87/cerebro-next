@@ -10,7 +10,7 @@ Install or upgrade with `cerebro modules install assets -d PATH --yes` after
 explicit authorization. Upgrading from Assets A1 preserves existing data.
 Use `cerebro assets --help` and subcommand help for option syntax.
 
-- Define types with `types create NAME`. Inspect them with `types list` or `types get TYPE_UUID`.
+- Define types with `cerebro assets types create NAME`. Inspect them with `types list` or `types get TYPE_UUID`.
 - Define fields per type with `types fields add TYPE NAME --type DATA_TYPE [--description TEXT]`.
   `TYPE` is a UUID or an exact, case-insensitive name. Use `types fields list TYPE`
   and `types fields get TYPE NAME` to inspect definitions before writing values.
