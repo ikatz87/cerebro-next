@@ -41,8 +41,9 @@ def cli(tmp_path):
             assert result.stdout == ""
             payload = json.loads(result.stderr.splitlines()[-1])
             expected = {error} if isinstance(error, str) else error
-            assert payload["status"] == "error" and payload["code"] in expected, payload
-            assert payload["message"]
+            diagnostic = payload["error"] if isinstance(payload["error"], dict) else payload
+            assert payload["status"] == "error" and diagnostic["code"] in expected, payload
+            assert diagnostic["message"]
         else:
             payload = json.loads(result.stdout)
             assert payload["status"] == status, payload
@@ -68,8 +69,8 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     available = cli("modules", "list", "-d", first, "--json")["modules"]
     entry = next(module for module in available if module["name"] == "assets")
     assert entry["status"] == "available"
-    assert entry["integration"]["graph_protocol"] is None
-    assert entry["integration"]["entity_types"] == []
+    assert entry["integration"]["graph_protocol"] == "1.0.0"
+    assert entry["integration"]["entity_types"] == ["asset"]
     assert "assets" in cli("modules", "info", "assets", "-d", first, plain=True)
     cli("assets", "-d", first, "list", error="workspace_not_registered")
     cli("modules", "install", "assets", "-d", first, error="confirmation_required")
@@ -83,7 +84,7 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert cli("assets", "-d", first, "types", "list")["data"] == {"items": []}
@@ -93,7 +94,7 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     assert database.read_bytes() == before
     inventory = cli("modules", "list", "-d", first, "--json")["modules"]
     assert next(module for module in inventory if module["name"] == "assets")["status"] == "installed"
-    assert not (first / ".cerebro/graph.sqlite3").exists()
+    assert cli("graph", "-d", first, "nodes", "list", "--module", "assets")["data"] == []
 
 
 def test_concurrent_first_install_preserves_a_single_database(cli, tmp_path):
@@ -386,21 +387,22 @@ def test_cli_help_is_available_without_workspace(cli, tmp_path, command, terms):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_assets_and_existing_modules_coexist_without_graph_changes(cli, tmp_path):
+def test_assets_graph_preserves_other_module_nodes_and_records(cli, tmp_path):
     for module in ("contacts", "learning", "bills"):
         cli("modules", "install", module, "-d", tmp_path, "--yes")
     contact = cli("contacts", "create", "--name", "Mira")["contact"]
     concept = cli("learning", "concepts", "create", "Energy")["data"]
     bill = cli("bills", "create", "Electricity")["data"]
-    graph = tmp_path / ".cerebro/graph.sqlite3"
-    graph_before = graph.read_bytes()
+    existing_nodes = cli("graph", "nodes", "list")["data"]
 
     cli("modules", "install", "assets", "-d", tmp_path)
     cli("assets", "types", "create", "Server")
     asset = cli("assets", "create", "Pi", "--type", "Server")["data"]
     cli("assets", "delete", asset["id"], "-y")
     cli("assets", "restore", asset["id"])
-    assert graph.read_bytes() == graph_before
+    nodes = cli("graph", "nodes", "list")["data"]
+    assert [node for node in nodes if node["module_key"] != "assets"] == existing_nodes
+    assert [node["entity_uid"] for node in nodes if node["module_key"] == "assets"] == [asset["id"]]
     assert cli("contacts", "get", contact["id"])["contact"]["id"] == contact["id"]
     assert cli("learning", "concepts", "show", concept["id"])["data"]["id"] == concept["id"]
     assert cli("bills", "get", bill["id"])["data"] == bill
@@ -426,7 +428,7 @@ def a1_database(tmp_path, assets):
     with closing(sqlite3.connect(path)) as db, db:
         metadata = db.execute("SELECT * FROM assets_metadata").fetchone()
         db.executescript(
-            "DROP TABLE asset_field_values; DROP TABLE asset_fields; DROP TABLE assets;"
+            "DROP TABLE graph_outbox; DROP TABLE asset_field_values; DROP TABLE asset_fields; DROP TABLE assets;"
             "DROP TABLE asset_types; DROP TABLE assets_metadata;"
             + (PROJECT / "tests/fixtures/assets_a1.sql").read_text()
         )
@@ -457,7 +459,7 @@ def test_upgrade_preserves_a1_history_and_is_repeatable(cli, assets, a1_database
     assert path.read_bytes() == before
     upgraded = cli("modules", "install", "assets")  # Existing registration authorizes the upgrade.
     assert upgraded["database_id"] == history[0][0][0]
-    assert upgraded["schema_version"] == 2
+    assert upgraded["schema_version"] == 3
     assert _historical_rows(path) == history
     assert assets("types", "get", kind)["description"] == "Historical type"
     assert assets("get", active)["properties"] == {}
@@ -467,7 +469,7 @@ def test_upgrade_preserves_a1_history_and_is_repeatable(cli, assets, a1_database
     cli("modules", "install", "assets")
     assert path.read_bytes() == current
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -598,3 +600,254 @@ def test_custom_properties_are_workspace_local_and_have_type_constraints(cli, as
     cli("assets", "-d", second, "types", "create", "Server")
     cli("assets", "-d", second, "get", item["id"], error="asset_not_found")
     cli("assets", "-d", second, "find", "--property", "hostname=private", error="asset_field_not_found")
+
+
+@pytest.fixture
+def a2_database(a1_database):
+    path, kind, active, deleted = a1_database
+    field_id = str(uuid4())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript((PROJECT / "tests/fixtures/assets_a2.sql").read_text())
+        db.execute("INSERT INTO asset_fields VALUES(?,?,?,?,?,?)",
+                   (field_id, kind, "ram_gb", "integer", "Memory", "2026-11-02T00:00:00Z"))
+        db.executemany("INSERT INTO asset_field_values VALUES(?,?,?,?)",
+                       [(active, field_id, kind, "8"), (deleted, field_id, kind, "0")])
+    return path, kind, active, deleted
+
+
+def test_a2_upgrade_preserves_properties_and_backfills_graph(cli, assets, a2_database, tmp_path):
+    path, kind, active, deleted = a2_database
+    history = _historical_rows(path)
+    before = path.read_bytes()
+    graph = tmp_path / ".cerebro/graph.sqlite3"
+    graph_before = graph.read_bytes()
+    assets("list", error="assets_upgrade_required")
+    assert path.read_bytes() == before and graph.read_bytes() == graph_before
+    cli("modules", "install", "assets")
+    assert _historical_rows(path) == history
+    assert assets("types", "fields", "get", kind, "ram_gb")["description"] == "Memory"
+    assert assets("get", active)["properties"] == {"ram_gb": 8}
+    assert assets("get", deleted, "--include-deleted")["properties"] == {"ram_gb": 0}
+    query = ("graph", "nodes", "list", "--module", "assets", "--status", "all")
+    nodes = cli(*query)["data"]
+    assert {node["entity_uid"]: node["status"] for node in nodes} == {active: "active", deleted: "soft_deleted"}
+    cli("modules", "install", "assets")
+    cli("graph", "sync")
+    assert cli(*query)["data"] == nodes
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert _pending(path) == {}
+
+
+def test_a2_upgrade_rolls_back_on_outbox_ddl_failure(a2_database, tmp_path, monkeypatch):
+    from cerebro.core.modules import install_module
+    from cerebro.module_sdk import ModuleError
+    from cerebro.modules.assets import storage
+
+    path, *_ = a2_database
+    manifest = tmp_path / ".cerebro/modules/assets/module.json"
+    before, receipt = path.read_bytes(), manifest.read_bytes()
+    monkeypatch.setitem(storage.SCHEMA_V3_ADDITIONS, "fail", "CREATE TABLE assets (already_exists TEXT)")
+    with pytest.raises(ModuleError, match="existing data was not reset"):
+        install_module(tmp_path, "assets")
+    assert path.read_bytes() == before and manifest.read_bytes() == receipt
+    assert not (manifest.parent.parent / "assets.disabled").exists()
+
+
+def _pending(path):
+    with closing(sqlite3.connect(path)) as db:
+        return dict(db.execute("SELECT entity_uid, revision FROM graph_outbox"))
+
+
+def test_graph_identity_relationships_and_lifecycle(cli, assets, server_fields, tmp_path):
+    cli("modules", "install", "learning")
+    concept = cli("learning", "concepts", "create", "Docker")["data"]
+    left = assets("create", "Pi", "--type", server_fields, "--property", "hostname=private")
+    right = assets("create", "Router", "--type", server_fields)
+    left_ref, right_ref = (f"assets:asset:{item['id']}" for item in (left, right))
+    learning_ref = f"learning:concept:{concept['id']}"
+    resolver = ("graph", "nodes", "resolve")
+    node = cli(*resolver, left_ref)["data"]
+    assert node == {
+        "node_uid": node["node_uid"], "module_key": "assets", "entity_type": "asset",
+        "entity_uid": left["id"], "local_id": left["id"], "status": "active",
+        "created_at": left["created_at"], "updated_at": left["updated_at"], "deleted_at": None,
+    }
+    cli(*resolver, "assets:asset:malformed", error="invalid_entity_reference")
+    cli(*resolver, f"assets:property:{left['id']}", error="graph_entity_type_unsupported")
+    relate = ("graph", "relate", "create", "--from", left_ref, "--to")
+    cli(*relate, right_ref, "--type", "CONNECTED_TO", error="relationship_type_not_found")
+    edge = cli(*relate, right_ref, "--type", "DEPENDS_ON")["data"]
+    assert cli(*relate, right_ref, "--type", "DEPENDS_ON")["data"] == edge
+    other = cli(*relate, learning_ref, "--type", "RELATED_TO")["data"]
+    relations = ("graph", "relations", "list", "--node")
+    expected = {edge["relationship_uid"], other["relationship_uid"]}
+    assert {link["relationship_uid"] for link in cli(*relations, left_ref)["data"]} == expected
+
+    aid = left["id"]
+    updated = assets("update", aid, "--name", "Pi 5", "--property", "hostname=new-private")
+    assert updated["name"] == "Pi 5" and updated["properties"]["hostname"] == "new-private"
+    resolved = cli(*resolver, left_ref)["data"]
+    assert resolved == {**node, "updated_at": updated["updated_at"]}
+    assert _pending(tmp_path / DATABASE) == {}
+    assert cli("graph", "relations", "get", edge["relationship_uid"])["data"]["usable"] is True
+    deleted = assets("delete", aid, "--yes")
+    assert cli(*resolver, left_ref)["data"] == {
+        **resolved, "updated_at": deleted["updated_at"], "deleted_at": deleted["deleted_at"], "status": "soft_deleted",
+    }
+    assert [item["entity_uid"] for item in cli("graph", "nodes", "list", "--module", "assets")["data"]] == [right["id"]]
+    cli(*relate, right_ref, "--type", "USES", error="graph_node_inactive")
+    assert cli(*relations, left_ref)["data"] == []
+    history = cli(*relations, left_ref, "--include-inactive")["data"]
+    assert {link["relationship_uid"] for link in history} == expected
+    assert all(not link["usable"] and link["status"] == "active" for link in history)
+    restored = assets("restore", aid)
+    assert restored["properties"] == updated["properties"]
+    assert cli(*resolver, left_ref)["data"]["node_uid"] == node["node_uid"]
+    assert {link["relationship_uid"] for link in cli(*relations, left_ref)["data"]} == expected
+
+    cli("modules", "uninstall", "assets", input="DELETE\n")
+    cli(*resolver, left_ref, error="graph_module_unavailable")
+    retained = cli("graph", "nodes", "get", node["node_uid"])["data"]
+    assert retained["status"] == "unavailable"
+    assert cli(*relations, node["node_uid"])["data"] == []
+    assert {link["relationship_uid"] for link in cli(*relations, node["node_uid"], "--include-inactive")["data"]} == expected
+    cli("modules", "install", "assets")
+    assert cli(*resolver, left_ref)["data"]["node_uid"] == node["node_uid"]
+    assert {link["relationship_uid"] for link in cli(*relations, left_ref)["data"]} == expected
+    second = tmp_path / "another"
+    second.mkdir(mode=0o700)
+    cli("modules", "install", "assets", "--yes", cwd=second)
+    cli(*resolver, left_ref, cwd=second, error="graph_entity_not_found")
+    cli("graph", "nodes", "get", node["node_uid"], cwd=second, error="graph_node_not_found")
+
+
+def test_graph_failure_after_commit_reports_asset_id_and_retries(cli, assets, server_fields, tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from cerebro.core.main_router import app
+    from cerebro.module_sdk import Graph, ModuleError
+
+    def failed_sync(*args):
+        raise ModuleError("Injected Graph failure.", "graph_error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Graph, "sync", failed_sync)
+        result = CliRunner().invoke(app, ["assets", "-d", str(tmp_path), "create", "Pi", "--type", server_fields,
+                                          "--property", "ram_gb=8"])
+    assert result.exit_code == 1 and not result.stdout
+    error = json.loads(result.stderr)
+    assert error["code"] == "graph_sync_pending" and error["committed"] is True
+    assert "cerebro graph sync" in error["message"]
+    aid = error["id"]
+    assert assets("get", aid)["properties"] == {"ram_gb": 8}
+    path = tmp_path / DATABASE
+    assert set(_pending(path)) == {aid}
+    ref = f"assets:asset:{aid}"
+    cli("graph", "nodes", "resolve", ref, error="graph_sync_required")
+    before = path.read_bytes()
+    reconcile = cli("graph", "reconcile")["data"]
+    assert reconcile["inspected"]["pending_events"] == 1
+    assert path.read_bytes() == before
+    cli("graph", "repair", "--apply")
+    assert not _pending(path)
+    assert list((tmp_path / ".cerebro").rglob("assets-before-repair-*.sqlite3"))
+    node = cli("graph", "nodes", "resolve", ref)["data"]
+    cli("graph", "sync")
+    assert cli("graph", "nodes", "list", "--module", "assets")["data"] == [
+        {key: value for key, value in node.items() if key != "local_id"}
+    ]
+
+
+def test_graph_retry_after_interruption_before_acknowledgement(cli, assets, server_fields, tmp_path):
+    script = """
+import os
+from cerebro.modules.assets.graph_adapter import AssetsSession
+from cerebro.core.main_router import main
+
+AssetsSession.acknowledge = lambda *args: os._exit(42)
+main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "assets", "create", "Pi", "--type", server_fields],
+        cwd=tmp_path, env=source_environment(), text=True, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 42, result.stdout + result.stderr
+    asset, = assets("list")["items"]
+    aid = asset["id"]
+    path = tmp_path / DATABASE
+    assert set(_pending(path)) == {aid}
+    ref = f"assets:asset:{aid}"
+    node = cli("graph", "nodes", "resolve", ref)["data"]
+    cli("graph", "sync")
+    assert not _pending(path)
+    assert cli("graph", "nodes", "resolve", ref)["data"] == node
+
+
+def test_deleted_asset_is_not_a_usable_endpoint_while_graph_delivery_is_pending(
+    cli, assets, server_fields, tmp_path, monkeypatch,
+):
+    from typer.testing import CliRunner
+    from cerebro.core.main_router import app
+    from cerebro.module_sdk import Graph, ModuleError
+
+    left, right = [assets("create", name, "--type", server_fields) for name in ("Pi", "Router")]
+    aid = left["id"]
+    ref = f"assets:asset:{aid}"
+    node = cli("graph", "nodes", "resolve", ref)["data"]
+    link = cli("graph", "relate", "create", "--from", ref, "--to", f"assets:asset:{right['id']}",
+               "--type", "DEPENDS_ON")["data"]
+
+    def failed_sync(*args):
+        raise ModuleError("Injected Graph failure.", "graph_error")
+
+    runner = CliRunner()
+    command = ["assets", "-d", str(tmp_path), "delete", aid]
+    with monkeypatch.context() as patch:
+        patch.setattr(Graph, "sync", failed_sync)
+        first = runner.invoke(app, [*command, "--yes"])
+        retry = runner.invoke(app, command)
+    assert first.exit_code == retry.exit_code == 1
+    assert json.loads(first.stderr) == json.loads(retry.stderr)
+    assert json.loads(retry.stderr)["code"] == "graph_sync_pending"
+    deleted = assets("get", aid, "--include-deleted")
+    assert deleted["deleted_at"] and set(_pending(tmp_path / DATABASE)) == {aid}
+    assert cli("graph", "nodes", "get", node["node_uid"])["data"]["status"] == "active"
+    cli("graph", "nodes", "resolve", ref, error="graph_sync_required")
+    assert cli("graph", "relations", "list", "--node", node["node_uid"])["data"] == []
+    history = cli("graph", "relations", "get", link["relationship_uid"], "--include-inactive")["data"]
+    assert history["usable"] is False
+    assert assets("delete", aid, "--yes") == deleted
+    assert cli("graph", "nodes", "resolve", ref)["data"]["status"] == "soft_deleted"
+    assert assets("restore", aid)["deleted_at"] is None
+    assert cli("graph", "relations", "get", link["relationship_uid"])["data"] == link
+
+
+def test_upgrade_retries_graph_delivery_without_changing_committed_nodes(cli, a2_database, tmp_path, monkeypatch):
+    from cerebro.core.modules import install_module
+    from cerebro.module_sdk import ModuleError
+    from cerebro.modules.assets.graph_adapter import AssetsSession
+
+    path, _, active, deleted = a2_database
+    history = _historical_rows(path)
+
+    def fail_acknowledgement(*args):
+        raise ModuleError("Injected acknowledgement failure.", "assets_database_error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AssetsSession, "acknowledge", fail_acknowledgement)
+        with pytest.raises(ModuleError, match="Injected acknowledgement failure"):
+            install_module(tmp_path, "assets")
+
+    assert _historical_rows(path) == history
+    assert set(_pending(path)) == {active, deleted}
+    cli("assets", "list", error="module_not_installed")
+    nodes_command = ("graph", "nodes", "list", "--module", "assets", "--status", "all")
+    unavailable = cli(*nodes_command)["data"]
+    assert len(unavailable) == 2 and {node["status"] for node in unavailable} == {"unavailable"}
+
+    cli("modules", "install", "assets")
+    assert not _pending(path)
+    nodes = cli(*nodes_command)["data"]
+    assert {node["node_uid"] for node in nodes} == {node["node_uid"] for node in unavailable}
+    assert {node["entity_uid"]: node["status"] for node in nodes} == {active: "active", deleted: "soft_deleted"}

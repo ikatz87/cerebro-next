@@ -1,9 +1,7 @@
 """Reviewed, explicit module composition; never load Python from a workspace."""
 
-from contextlib import contextmanager
 from pathlib import Path
 
-from cerebro.modules.assets.storage import SCHEMA_VERSION as ASSETS_SCHEMA_VERSION
 from cerebro.module_sdk import (
     GRAPH_PROTOCOL_VERSION, REQUIRED_CAPABILITIES, ModuleDeclaration, ModuleRegistration,
     register_module, registered_modules,
@@ -44,40 +42,13 @@ def _assets_skill(root, skills):
     return seed_skill(root, skills)
 
 
-class _AssetsAdapter:
-    """Assets has no Graph integration."""
-
-    module_key = "assets"
-    schema_version = ASSETS_SCHEMA_VERSION
-
-    entity_types = ()
-
-    @contextmanager
-    def session(self, root):
-        yield _EmptyAssetsSession()
-
-    @contextmanager
-    def read_session(self, root):
-        yield _EmptyAssetsSession()
-
-
-class _EmptyAssetsSession:
-    def entities(self):
-        return ()
-
-    def pending(self):
-        return {}
-
-    def acknowledge(self, revisions):
-        return None
-
-
 def get_module_registrations() -> dict[str, ModuleRegistration]:
     """Compose bundled modules once and include explicitly enabled test modules."""
     global _BUILTINS_READY
     if not _BUILTINS_READY:
         from cerebro.modules.bills.sdk import BillsRegistrationHooks
         from cerebro.modules.bills.storage import install_storage as install_bills, preflight_install as preflight_bills, seed_skill as bills_skill
+        from cerebro.modules.assets.graph_adapter import AssetsAdapter
         from cerebro.modules.assets.storage import install_assets, preflight_install as preflight_assets
         from cerebro.modules.graph_adapters import ContactsAdapter
         from cerebro.modules.learning.graph_adapter import LearningAdapter
@@ -85,9 +56,10 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
-                ModuleDeclaration("assets", "1.1.0", None, (), ()),
+                ModuleDeclaration("assets", "1.2.0", GRAPH_PROTOCOL_VERSION,
+                                  ("asset",), REQUIRED_CAPABILITIES),
                 package / "assets/service.py", package / "catalog/assets",
-                install_assets, _assets_skill, _AssetsAdapter(), preflight_install=preflight_assets,
+                install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,
             ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),

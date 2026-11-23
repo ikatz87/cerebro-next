@@ -4,13 +4,21 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Assets A3 Graph integration
+
+Assets 1.2.0 registers stable item identities through Graph Protocol 1.0.0.
+Assets SQLite v3 adds a durable delivery outbox. Existing asset and property
+tables remain intact. See [Assets in Graph](README.md#assets-in-graph) for
+references, relationships, lifecycle, and recovery. Independent acceptance
+is tracked in REAL_TEST.txt.
+
 ## Assets A2 custom properties
 
 Assets 1.1.0 adds typed, workspace-local custom properties to individual items.
 SQLite v2 adds type-scoped field definitions and values. Explicit module
 reinstallation upgrades a v1 workspace while retaining historical records and
 identities. See [Assets custom properties](README.md#assets-custom-properties)
-for CLI and validation behavior. Graph integration remains deferred to A3.
+for CLI and validation behavior. Graph integration was added in A3.
 Independent user acceptance is tracked in REAL_TEST.txt.
 
 ## Assets A1 foundation — Engine 0.4.14

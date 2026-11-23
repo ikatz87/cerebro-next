@@ -1,10 +1,11 @@
 """Asset operations backed by the workspace-local Assets database."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import unicodedata
 from uuid import UUID, uuid4
 
-from cerebro.module_sdk import ModuleError
+from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from . import properties, storage
 
@@ -120,6 +121,23 @@ def get_field(root, asset_type, name):
         return properties.require_field(properties.definitions(db, _type(db, asset_type)["id"]), name)
 
 
+@contextmanager
+def _write_asset(root, asset_id):
+    with workspace(root) as canonical:
+        with storage.database(canonical, write=True) as db:
+            yield db
+            identifier = _uuid(asset_id)
+            pending = db.execute("SELECT 1 FROM graph_outbox WHERE entity_uid=?", (identifier,)).fetchone()
+        if pending:
+            try:
+                Graph(canonical).sync("assets")
+            except Exception as exc:
+                raise ModuleError(
+                    "Assets write committed; Graph synchronization is pending. Run cerebro graph sync.",
+                    "graph_sync_pending", details={"id": identifier, "committed": True},
+                ) from exc
+
+
 def create_asset(root, name, asset_type, *, property_options=(), **fields):
     if any(value is not None and (not isinstance(value, str) or any(0xD800 <= ord(char) <= 0xDFFF for char in value))
            for value in fields.values()):
@@ -128,7 +146,7 @@ def create_asset(root, name, asset_type, *, property_options=(), **fields):
     record.update(id=str(uuid4()), name=_name(name, "Asset name"), created_at=_timestamp())
     record["updated_at"] = record["created_at"]
     record["deleted_at"] = None
-    with storage.database(root, write=True) as db:
+    with _write_asset(root, record["id"]) as db:
         kind = _type(db, asset_type)
         record["type_id"] = kind["id"]
         settings, _ = properties.prepare_changes(db, kind["id"], property_options, ())
@@ -183,7 +201,7 @@ def update_asset(root, asset_id, *, property_options=(), clear_properties=(), **
     allowed = {"name", "asset_type", "manufacturer", "model", "serial_number", "location", "description"}
     if not (changes or property_options or clear_properties) or not changes.keys() <= allowed:
         raise ModuleError("Provide one or more supported fields to update.", "invalid_arguments")
-    with storage.database(root, write=True) as db:
+    with _write_asset(root, asset_id) as db:
         current = _asset(db, asset_id)
         update = {}
         for key, value in changes.items():
@@ -213,7 +231,7 @@ def update_asset(root, asset_id, *, property_options=(), clear_properties=(), **
 
 
 def delete_asset(root, asset_id, expected_updated_at=None):
-    with storage.database(root, write=True) as db:
+    with _write_asset(root, asset_id) as db:
         current = _asset(db, asset_id, include_deleted=True)
         if current["deleted_at"] is not None:
             return current
@@ -225,7 +243,7 @@ def delete_asset(root, asset_id, expected_updated_at=None):
 
 
 def restore_asset(root, asset_id):
-    with storage.database(root, write=True) as db:
+    with _write_asset(root, asset_id) as db:
         current = _asset(db, asset_id, include_deleted=True)
         if current["deleted_at"] is None:
             return current

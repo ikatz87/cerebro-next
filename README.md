@@ -163,7 +163,7 @@ the selected workspace. A supported legacy override points inside that workspace
 
 | Command | Purpose |
 | --- | --- |
-| `modules install assets [-d PATH] [--yes]` | Install workspace-local Assets storage and seed its editable skill |
+| `modules install assets [-d PATH] [--yes]` | Install or upgrade Assets and register its items in Graph |
 | `assets [-d PATH] --help` | Discover asset type and individual asset commands |
 | `assets types create "Server"` / `types list` / `types get UUID` | Define and inspect workspace-local types |
 | `assets types fields add TYPE NAME --type DATA_TYPE` / `fields list TYPE` / `fields get TYPE NAME` | Define and inspect [Assets custom properties](#assets-custom-properties) |
@@ -558,11 +558,11 @@ uninstaller; the prior working installer/uninstaller remains independent.
 
 ## Assets custom properties
 
-Assets 1.1.0 adds workspace-local custom fields to each Asset Type. To upgrade
-an A1 workspace, run `cerebro modules install assets -d PATH`. Reinstallation
-migrates SQLite v1 to v2 in a transaction and keeps existing UUIDs, metadata,
-timestamps, Trash, and edits to the workspace skill. Back up the workspace
-before upgrading if you need to return to a version that only reads schema v1.
+Workspace-local custom fields belong to an Asset Type. To upgrade an A1 or A2
+workspace, run `cerebro modules install assets -d PATH`. Reinstallation
+migrates Assets SQLite to v3 in a transaction and preserves asset and type
+UUIDs, metadata, timestamps, Trash, and edits to the workspace skill. Back up
+the workspace before upgrading if you need to return to an older schema.
 
 Run the examples within the registered workspace. Each type must exist before
 you define fields for it.
@@ -611,8 +611,39 @@ definitions produce errors. Trash is excluded unless requested with `--status`.
 
 Properties survive Trash and restore. Clear all saved custom values in a
 separate update before moving an asset to another type. Definitions cannot be
-renamed, converted, or deleted. A2 has no Graph integration, range filters,
-formulas, or scripts. Use a dedicated secret store for credentials.
+renamed, converted, or deleted. Use a dedicated secret store for credentials.
+
+## Assets in Graph
+
+Assets 1.2.0 registers each item as `assets:asset:ASSET_UUID`. Resolve that
+reference to find the stable Graph node UID and the current lifecycle. Graph
+returns the Protocol v1 identity and timestamps. Use `assets get ASSET_UUID`
+for current names, type, and custom properties.
+
+```bash
+cerebro graph nodes list --module assets --entity-type asset
+cerebro graph nodes resolve assets:asset:PI_UUID
+cerebro graph relate create --from assets:asset:PI_UUID --to assets:asset:ROUTER_UUID --type DEPENDS_ON
+cerebro graph relate create --from assets:asset:PI_UUID --to learning:concept:DOCKER_UUID --type RELATED_TO
+cerebro graph relations list --node assets:asset:PI_UUID
+```
+
+Use existing asset and concept UUIDs. Run `cerebro graph types list` for
+relationship types registered in the selected workspace. Updates preserve the
+node UID. Trash hides links from normal results. After restore, the same links
+are usable if they and both endpoints are active. Uninstall makes Assets nodes
+unavailable and preserves their links. Use `graph relations list --node NODE_UID
+--include-inactive` for history. Reinstallation reactivates eligible nodes.
+
+Assets commits its domain write and a pending Graph revision together, then
+delivers the revision to Graph. If a command reports `graph_sync_pending`, its
+error includes the committed Asset ID. Run `cerebro graph sync` in that workspace
+before using Graph again. A resolve can report stale registration, and direct
+node listings may show the last delivered snapshot until sync completes.
+`cerebro graph reconcile` reports differences without writing. Reinstall
+Assets first if upgrading a workspace from A1 or A2. Installation registers
+both active and deleted items. Repeat the same installation if Graph delivery
+was interrupted during upgrade.
 
 ## Development commands
 

@@ -12,7 +12,7 @@ from cerebro.core.profiles import (
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "assets.sqlite3"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA_V1 = {
     "assets_metadata": "CREATE TABLE assets_metadata (schema_version INTEGER NOT NULL, database_id TEXT NOT NULL, profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
     "asset_types": "CREATE TABLE asset_types (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, description TEXT, created_at TEXT NOT NULL)",
@@ -30,22 +30,34 @@ SCHEMA_V2_ADDITIONS = {
     "asset_field_values": "CREATE TABLE asset_field_values (asset_id TEXT NOT NULL, field_id TEXT NOT NULL, type_id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(asset_id,field_id), FOREIGN KEY(asset_id,type_id) REFERENCES assets(id,type_id), FOREIGN KEY(field_id,type_id) REFERENCES asset_fields(id,type_id))",
     "asset_field_values_lookup_idx": "CREATE INDEX asset_field_values_lookup_idx ON asset_field_values(field_id,value)",
 }
-SCHEMA = {**SCHEMA_V1, **SCHEMA_V2_ADDITIONS}
+SCHEMA_V2 = {**SCHEMA_V1, **SCHEMA_V2_ADDITIONS}
+_OUTBOX_REVISION = (
+    "INSERT INTO graph_outbox VALUES (NEW.id, lower(hex(randomblob(16)))) "
+    "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision;"
+)
+SCHEMA_V3_ADDITIONS = {
+    "graph_outbox": "CREATE TABLE graph_outbox (entity_uid TEXT PRIMARY KEY NOT NULL REFERENCES assets(id), "
+                    "revision TEXT NOT NULL)",
+    "assets_graph_insert": f"CREATE TRIGGER assets_graph_insert AFTER INSERT ON assets BEGIN {_OUTBOX_REVISION} END",
+    "assets_graph_update": f"CREATE TRIGGER assets_graph_update AFTER UPDATE ON assets BEGIN {_OUTBOX_REVISION} END",
+}
+SCHEMA = {**SCHEMA_V2, **SCHEMA_V3_ADDITIONS}
+_SCHEMAS = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA}
 
 
 def _schema_error(message="Assets database schema is incompatible.", code="invalid_assets_schema"):
     raise ModuleError(message, code)
 
 
-def _validate(db, canonical, registration, *, allow_v1=False):
+def _validate(db, canonical, registration, *, allow_upgrade=False):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
         _schema_error("Assets database was created by a newer version.", "assets_schema_unsupported")
-    if version not in (1, SCHEMA_VERSION):
+    if version not in _SCHEMAS:
         _schema_error()
     actual = {row["name"]: row["sql"] for row in db.execute(
         "SELECT name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")}
-    if actual != (SCHEMA_V1 if version == 1 else SCHEMA):
+    if actual != _SCHEMAS[version]:
         _schema_error()
     if db.execute("PRAGMA quick_check").fetchone()[0] != "ok" or db.execute("PRAGMA foreign_key_check").fetchone():
         _schema_error("Assets database failed an integrity check.", "assets_database_error")
@@ -64,8 +76,8 @@ def _validate(db, canonical, registration, *, allow_v1=False):
             ) != (registration["profile_id"], str(canonical), os.getuid()):
         raise ModuleError("Assets database belongs to another workspace or owner.", "assets_profile_mismatch")
 
-    if version == 1 and not allow_v1:
-        raise ModuleError("Assets schema v1 requires an upgrade. Run 'cerebro modules install assets' in this workspace.",
+    if version < SCHEMA_VERSION and not allow_upgrade:
+        raise ModuleError(f"Assets schema v{version} requires an upgrade. Run 'cerebro modules install assets'.",
                           "assets_upgrade_required")
     return version
 
@@ -80,22 +92,29 @@ def _initialize(db, canonical, registration, empty):
                 "INSERT INTO assets_metadata VALUES (?,?,?,?,?)",
                 (SCHEMA_VERSION, str(uuid4()), registration["profile_id"], str(canonical), os.getuid()),
             )
-        elif _validate(db, canonical, registration, allow_v1=True) == 1:
-            for statement in SCHEMA_V2_ADDITIONS.values():
-                db.execute(statement)
-            db.execute("UPDATE assets_metadata SET schema_version=?", (SCHEMA_VERSION,))
         else:
-            return
+            version = _validate(db, canonical, registration, allow_upgrade=True)
+            if version == SCHEMA_VERSION:
+                return
+            if version == 1:
+                for statement in SCHEMA_V2_ADDITIONS.values():
+                    db.execute(statement)
+            for statement in SCHEMA_V3_ADDITIONS.values():
+                db.execute(statement)
+            db.execute("INSERT INTO graph_outbox SELECT id, lower(hex(randomblob(16))) FROM assets")
+            db.execute("UPDATE assets_metadata SET schema_version=?", (SCHEMA_VERSION,))
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         _validate(db, canonical, registration)
 
 
 @contextmanager
-def database(root, write=False, install=False):
+def database(root, write=False, install=False, *, graph_delivery=False):
+    # Graph delivery can run under the disabled marker during installation.
+    # It opens only existing, current-schema storage and never initializes it.
     try:
         with _workspace_directory(root) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
-            if not install:
+            if not (install or graph_delivery):
                 from cerebro.core.modules import ensure_module_enabled
                 ensure_module_enabled(canonical, "assets")
             with _child(workspace_fd, "assets", create=install) as directory_fd:
@@ -187,11 +206,14 @@ def seed_skill(root, _legacy_skills):
     with _workspace_directory(root) as (canonical, workspace_fd):
         with _child(workspace_fd, "assets") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
             prior = _read_file(skill_fd, "skill.md", missing=True)
-            if prior is None or sha256(prior[0]).hexdigest() == _INITIAL_SKILL_HASH:
+            if prior is None or sha256(prior[0]).hexdigest() in _RELEASED_SKILL_HASHES:
                 _publish_file(skill_fd, "skill.md", content, replace=prior is not None)
 
 
-_INITIAL_SKILL_HASH = "b262b0c2c90197a449a6e70475206c13520445e66f48832dc8bfa85f28bdcdca"
+_RELEASED_SKILL_HASHES = {
+    "b262b0c2c90197a449a6e70475206c13520445e66f48832dc8bfa85f28bdcdca",
+    "6dec61d04d7feeabeb8a2f6b7edb2923ec42cbc62c24a5954bbf8c885d628682",
+}
 
 
 def read_skill(root):

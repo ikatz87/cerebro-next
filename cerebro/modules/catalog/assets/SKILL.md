@@ -7,7 +7,7 @@ description: Manage workspace-local equipment, Asset Types, and typed custom pro
 
 Run commands inside the target workspace or use `cerebro assets -d PATH`.
 Install or upgrade with `cerebro modules install assets -d PATH --yes` after
-explicit authorization. Upgrading from Assets A1 preserves existing data.
+explicit authorization. Upgrading from A1 or A2 preserves records and registers existing assets in Graph.
 Use `cerebro assets --help` and subcommand help for option syntax.
 
 - Define types with `cerebro assets types create NAME`. Inspect them with `types list` or `types get TYPE_UUID`.
@@ -52,5 +52,31 @@ cerebro assets update ASSET_UUID --clear-property flashed_on
 ```
 
 To change a type, clear all its saved custom values in a separate update first.
-Definitions cannot be renamed, converted, or deleted. Assets A2 models individual
-items and stores no Graph entities. Keep credentials in a dedicated secret store.
+Definitions cannot be renamed, converted, or deleted. Keep credentials in a
+dedicated secret store.
+
+## Graph
+
+Use `assets:asset:ASSET_UUID` as a Graph reference. The UUID comes from Assets
+`create`, `get`, or `list`. Use `graph nodes resolve` to retrieve the Graph node
+UID and lifecycle metadata. Use `assets get` for current device details and
+properties.
+
+```bash
+cerebro graph nodes list --module assets --entity-type asset
+cerebro graph nodes resolve assets:asset:PI_UUID
+cerebro graph relate create --from assets:asset:PI_UUID --to assets:asset:ROUTER_UUID --type DEPENDS_ON
+cerebro graph relate create --from assets:asset:PI_UUID --to learning:concept:DOCKER_UUID --type RELATED_TO
+cerebro graph relations list --node assets:asset:PI_UUID
+```
+
+Use `graph types list` to discover supported types. Graph relationships and
+node UIDs survive Assets updates, Trash, restore, and module reinstall. Trash
+or uninstall hides affected links from normal results. Use
+`--include-inactive` for history, with the Graph node UID when the owning
+module is unavailable. Restore makes retained links usable when both
+endpoints and the relationship are active.
+
+If an Assets write reports `graph_sync_pending`, the Asset write committed.
+Use its returned ID and run `cerebro graph sync` in the same workspace before
+retrying Graph operations. Do not repeat the create command.

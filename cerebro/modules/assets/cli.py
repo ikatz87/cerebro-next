@@ -15,7 +15,7 @@ from . import service
 
 app = typer.Typer(
     cls=JsonGroup,
-    help="Manage physical items, Asset Types, and custom properties. Use skill for examples.",
+    help="Manage physical items, types, and properties. Use assets:asset:UUID with Graph. See skill for examples.",
 )
 types = typer.Typer(cls=JsonGroup, help="Create and inspect user-defined asset types.")
 app.add_typer(types, name="types")
@@ -136,7 +136,7 @@ def asset_get(
     asset_id: AssetID,
     include_deleted: Annotated[bool, typer.Option("--include-deleted", help="Also accept a UUID from Trash.")] = False,
 ):
-    """Read an asset by UUID, including its assigned custom properties."""
+    """Read an asset by UUID. Resolve its Graph node with graph nodes resolve assets:asset:UUID."""
     _result("get", service.get_asset, asset_id, include_deleted=include_deleted)
 
 
@@ -202,7 +202,7 @@ def _delete(root, asset_id, yes):
         return service.delete_asset(root, asset_id)
     record = service.get_asset(root, asset_id, include_deleted=True)
     if record["deleted_at"] is not None:
-        return record
+        return service.delete_asset(root, asset_id, expected_updated_at=record["updated_at"])
     if confirm_operation(
         "Move this asset to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
         require_input=True, nonblocking=True, record={"id": record["id"], "name": record["name"]},
