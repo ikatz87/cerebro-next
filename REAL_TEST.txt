@@ -1,123 +1,111 @@
-Cerebro Assets A3 release candidate
+Cerebro Assets A4 final stabilization candidate
 
-Bundle: cerebro-0.4.14-assets-a3-bundle-20261123-01
-Source commit: 5d51b470f6edd7fc87dc86e6c3109a21bd892327 (feature/assets-a3)
-Wheel build commit: e6412776b64d0d76bd41a16d91b7ef8a318896fa (identical packaged source)
+Bundle: cerebro-0.4.14-assets-a4-bundle-20261123-01
+Source commit: 344cffdfa2e39e248cb9334760c3b04dc7714ea3 (feature/assets-a4)
 Engine: 0.4.14
-Assets: 1.2.0
+Assets: 1.2.1
 Assets SQLite schema: 3
 Graph Protocol: 1.0.0 (unchanged)
 Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: b61d6ac7a8285dcc8cd9b7ea698cdc2544af4c6a45e788306e7003b184b8d04c
+Wheel SHA-256: bf895e19c6ae08987c595a364bfd20d9117b94274e0315001055e2b1f52854d8
 
-Local verification
-------------------
+Verification
+------------
 
-- Full regression: 1,608 passed, 1 failed, and 3 skipped before the final
-  test correction. The failing Bills check selected the first catalog
-  entry (Assets) by position. It now selects Bills by name, and all 10
-  Bills CLI tests passed on rerun. The three skips require system
-  ancestor ownership the sandbox does not provide.
-- Focused Graph, Protocol v1, module, Assets, and transfer regression: 388 passed.
-- Final Assets and frozen Graph Protocol v1 suite: 97 passed, including
-  the installation retry test added after the full run was collected.
-- Ruff, shell syntax, and Git whitespace checks passed. Graph Core, the
-  public SDK, and the frozen protocol document match the A2 baseline.
-- Offline packaged A2 and A3 wheel installs in a disposable environment
-  verified SQLite v2 to v3 migration. It preserved records, timestamps,
-  UUIDs, and all custom property definitions and values. The migration
-  registered active and trashed Assets. Repeated install and sync preserved
-  Graph node UIDs. Asset-to-Asset and Asset-to-Learning relationships
-  survived deletion and restore.
-- QA review found a retry that could appear successful while a committed
-  delete was still pending delivery. The retry now reattempts delivery and
-  reports continued failure. Tests cover unreconciled endpoint usability,
-  a missing Graph delivery, interruption after Graph commit but before source
-  acknowledgement, repair, and installation retry.
-- The unmodeled shell installer rejected the sandbox ownership mapping at
-  /home. Its command exited 1 before creating the requested installation
-  paths. VM shell installation and independent acceptance are pending.
+- Final complete regression on the committed A4 source: PASS 1,613, FAIL 0,
+  SKIPPED 3 (636.33 seconds). One packaging test and two simple shell/CLI
+  installer tests skipped because the sandbox maps /tmp to an owner the
+  installer rejects.
+- PASS: packaged A1 schema v1 and A2 schema v2 upgraded directly to v3.
+  SQLite integrity and foreign keys passed. Asset and type UUIDs, records,
+  timestamps, Trash, workspace identity, and A2 field definitions and values
+  matched their original values. A packaged A3 workspace retained node UIDs and
+  Asset-to-Asset and Asset-to-Learning relationship UIDs. Repeated installation
+  and synchronization preserved the records and produced no duplicates.
+- PASS: tests covered migration rollback, durable delivery and acknowledgement,
+  pending error reporting and recovery with graph sync, typed JSON and atomic
+  updates, exact AND filtering, clearing, lifecycle, and workspace selection.
+  The packaged CLI reproduced false, zero, and empty text as distinct values.
+- PASS: CLI help, JSON module version discovery, embedded skill, and README
+  examples were verified with the packaged CLI. Ruff, shell syntax and Git
+  whitespace checks passed. Graph Core, the public SDK and the frozen protocol
+  document match A3.
+- PASS: two offline bundle builds matched byte for byte. Packaged sources and
+  scripts matched the commit, pinned wheel hashes were verified, and the
+  candidate's final tester context matches the repository.
+- NOT VERIFIED: real shell installation. The local sandbox mapped /home to
+  an owner rejected by the installer. The installer exited before creating the
+  requested paths. Released and candidate wheels were installed offline in
+  separate disposable environments for compatibility testing.
+- NOT VERIFIED: A4 installation and independent USER AI acceptance on the VM.
+  The owner reported ACCEPT for A1, A2, and A3.
 
-Graph contract and recovery
----------------------------
+Confirmed defects fixed
+-----------------------
 
-The Asset UUID is both the local ID and module entity UID. Graph preserves
-a separate node UID. The public reference is assets:asset:ASSET_UUID.
-The frozen resolver returns the identity, status, and timestamps. Retrieve
-current item details with assets get. Asset properties stay in Assets SQLite.
+A3 could leave an empty live database if interrupted after file creation
+but before SQLite created a journal. A4 initializes a private staging file,
+commits and closes SQLite, then publishes the database under the workspace lock.
+Tests covered interruption before SQLite opens, during schema creation, and
+after database publication but before module activation. A retry retains a
+published database's identity. In a separate reproduction, A3 reported a
+successful reinstall and created a replacement database with an orphaned
+journal present. A4 rejects orphaned sidecars before changing the installation
+receipt or disabled marker. The existing damaged
+database tests still reject an empty live database from a previously installed
+workspace. An abrupt stop can leave a private .initializing-* scratch file.
+A4 ignores these files on retry.
 
-Schema v3 adds a revision outbox and two triggers in Assets SQLite. Assets
-commits the source change and its pending revision together. Graph commits
-before Assets acknowledges a matching revision. An error with the code
-graph_sync_pending and committed=true includes the affected Asset ID. Recover
-with cerebro graph sync in the same workspace. Avoid creating the item again.
-If installation was interrupted, repeat modules install assets first.
-
-Graph node list/get show the last delivered snapshot until sync succeeds.
-A stale lifecycle can cause reference resolution to return graph_sync_required.
-Relationship operations verify the authoritative lifecycle, so an already
-deleted Asset is unusable even before its Graph revision is delivered. Graph
-repair's Assets backup is verified before acknowledging pending revisions.
+A scoped read-only QA review verified the staged design and identified the
+orphaned sidecar receipt case. Automated tests verified the fix.
 
 Operator procedure
 ------------------
 
-After owner approval, run ./copy_to_vm.sh on the development computer and
-verify the wheel SHA-256 on the VM. Use fresh disposable Engine and command
-directories. The installer requires an identical artifact for an in-place
-reinstall of the same Engine version.
+After the owner authorizes transfer and installation, run ./copy_to_vm.sh on
+the development computer. Verify the wheel hash on the VM. A4 retains Engine
+0.4.14, so use a fresh disposable prefix and command directory. The installer
+requires an identical artifact for an in-place reinstall of the same version.
 
     cd /path/to/transferred/bundle
     sha256sum wheels/cerebro_engine-0.4.14-py3-none-any.whl
-    sh install.sh --prefix /path/to/a3-engine --bin-dir /path/to/a3-bin
-    /path/to/a3-bin/cerebro --version
+    sh install.sh --prefix /path/to/a4-engine --bin-dir /path/to/a4-bin
+    /path/to/a4-bin/cerebro --version
 
-For migration acceptance, use the released A2 launcher to create a disposable
-workspace with an Asset Type, a custom field, and two Assets. Give both
-Assets values and move one to Trash. Record their JSON. Then run:
+Use the candidate launcher explicitly in a disposable workspace. Check the
+Assets entry from cerebro modules list -d PATH --json for
+integration.module_version=1.2.1 and status=installed after installation.
 
-    /path/to/a3-bin/cerebro modules install assets -d /path/to/disposable-a2-workspace
-    /path/to/a3-bin/cerebro graph -d /path/to/disposable-a2-workspace nodes list --module assets --status all
+Final USER AI acceptance
+------------------------
 
-Compare the A2 and A3 Asset JSON, including the trashed record with
-assets get --include-deleted. Verify both nodes, then repeat installation
-and sync and check that their node UIDs stay the same.
+Use the Server, Router, and ESP32 examples in README.md under Assets custom
+properties and Assets in Graph. Use returned UUIDs in place of placeholders.
+The examples assume that cerebro resolves to the A4 launcher.
 
-Independent USER AI acceptance
-------------------------------
+1. Install Assets with --yes in a new workspace, then repeat installation.
+2. Create asset types, fields, and items. Save ram_gb=0, active=false, and
+   hostname= on an item that defines those fields. Verify JSON types and an
+   exact combined search. Reject an invalid multi-field update without changing
+   any values. Clear a value and verify its key is absent.
+3. Create both example Graph relationships. Save the Asset, node and link
+   UIDs. Delete and restore the Asset. Normal relationship queries hide it in
+   Trash and return the same links after restore. Run graph sync twice and
+   graph check. Compare identities and counts.
+4. Inspect a different disposable workspace using -d and confirm the original
+   item and Graph nodes are absent. Workspace selection and registration do
+   not authenticate callers or isolate agents under the same Unix UID.
+5. If checking an upgrade on the VM, use a disposable workspace populated by
+   a released A1 or A2 launcher. Run modules install assets with the A4 launcher
+   and compare original Asset data and Graph registration. Keep a separate copy
+   of the original workspace if rollback to an older schema is needed.
 
-Use the supplied A3 launcher from the designated disposable workspace.
-Substitute the actual UUIDs for PI_UUID, ROUTER_UUID, and DOCKER_UUID.
+An Assets error with code graph_sync_pending and committed=true means that
+the domain write succeeded. Use its Asset ID and run graph sync in the same
+workspace. Repeat modules install assets first if installation was interrupted.
+Raw node listings can show the last delivered state until sync. Relationship
+queries check the current source lifecycle.
 
-    cerebro assets --help
-    cerebro modules install assets --yes
-    cerebro modules install learning
-    cerebro assets types create Server
-    cerebro assets types fields add Server ram_gb --type integer
-    cerebro assets create "Raspberry Pi 5" --type Server --property ram_gb=8
-    cerebro assets types create Router
-    cerebro assets create "Home router" --type Router
-    cerebro learning concepts create Docker
-    cerebro graph nodes resolve assets:asset:PI_UUID
-    cerebro graph types list
-    cerebro graph relate create --from assets:asset:PI_UUID --to assets:asset:ROUTER_UUID --type DEPENDS_ON
-    cerebro graph relate create --from assets:asset:PI_UUID --to learning:concept:DOCKER_UUID --type RELATED_TO
-    cerebro graph relations list --node assets:asset:PI_UUID
-    cerebro assets update PI_UUID --name "Workshop Pi" --property ram_gb=16
-    cerebro assets get PI_UUID
-    cerebro graph nodes resolve assets:asset:PI_UUID
-    cerebro assets delete PI_UUID --yes
-    cerebro graph relations list --node assets:asset:PI_UUID
-    cerebro graph relations list --node assets:asset:PI_UUID --include-inactive
-    cerebro assets restore PI_UUID
-    cerebro graph relations list --node assets:asset:PI_UUID
-    cerebro graph sync
-    cerebro graph check
-
-Check that the Asset and node UIDs never change, Graph has no custom property
-values, and both links are hidden from default results in Trash and restored
-with the same relationship UIDs. Repeat the checks with an isolated second
-workspace to confirm the original references cannot be resolved there.
-
-Report versions, command results, and PASS, FAIL, or BLOCKED with evidence.
-The owner controls VM installation and approval to integrate the branch.
+Report actual versions, commands, exit codes, and PASS, FAIL, SKIPPED, or NOT
+VERIFIED with evidence. Owner approval is required for independent acceptance,
+integration, or deployment.
