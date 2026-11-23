@@ -140,7 +140,7 @@ def test_registered_install_uninstall_and_reinstall_preserve_data(workspace):
     assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_profile
     assert runner.invoke(app, ["modules", "contacts", "list"]).exit_code == 1
-    assert "contacts" not in CliRunner().invoke(app, ["modules", "--help"]).stdout.split("Commands")[1]
+    assert "contacts" in CliRunner().invoke(app, ["modules", "--help"]).stdout.split("Commands")[1]
     assert runner.invoke(app, ["modules", "install", "contacts"]).exit_code == 0
     assert contacts.list_contacts(workspace) == [contact]
 
@@ -156,7 +156,15 @@ def test_discovery_and_help_without_registration(workspace):
     assert info.exit_code == 0 and "SQLite" in info.stdout
     root_help = runner.invoke(app, ["--help"]).stdout
     assert "CLI engine for AI agents" in root_help
-    for command in ("register", "install", "contacts"):
+    commands = root_help.split("Commands")[1]
+    for module in ("contacts", "learning", "bills", "graph"):
+        assert module in commands
+        assert runner.invoke(app, [module, "--help"]).exit_code == 0
+    assert runner.invoke(app, ["contacts", "create", "--help"]).exit_code == 0
+    assert runner.invoke(app, ["contacts", "groups", "create", "--help"]).exit_code == 0
+    assert list(workspace.iterdir()) == []
+    assert runner.invoke(app, ["contacts"]).exit_code != 0
+    for command in ("register", "install"):
         assert runner.invoke(app, [command]).exit_code != 0
         assert f"│ {command} " not in root_help
     module_help = runner.invoke(app, ["modules", "--help"]).stdout

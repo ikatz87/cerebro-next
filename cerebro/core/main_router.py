@@ -56,25 +56,7 @@ sm = ServiceManager()
 contacts_app = typer.Typer(help="Manage personal knowledge in the current workspace Contacts database.")
 
 
-def contacts_available() -> bool:
-    try:
-        return any(entry["name"] == "contacts" and (
-            entry["status"] == "installed" or entry.get("legacy_database", False)
-        ) for entry in list_modules(resolve_workspace()))
-    except (ProfileError, OSError):
-        return False
-
-
-class WorkspaceModulesGroup(TyperGroup):
-    """Keep module help and routing local to the selected workspace."""
-
-    def list_commands(self, ctx):
-        commands = super().list_commands(ctx)
-        return [name for name in commands if name != "contacts" or contacts_available()]
-
-
-
-class EngineGroup(WorkspaceModulesGroup):
+class EngineGroup(TyperGroup):
     """Expose the same module implementation at the public top level."""
 
     def get_command(self, ctx, cmd_name):
@@ -86,13 +68,12 @@ class EngineGroup(WorkspaceModulesGroup):
 
 app = typer.Typer(
     help="Cerebro — CLI engine for AI agents. Local-first personal and household assistant. "
-         "Manage modules with cerebro modules list/install/uninstall. "
-         "Read module instructions with cerebro contacts skill; use cerebro contacts --help for syntax.",
+         "Help lists supported commands. Run cerebro modules list for installation status in the selected workspace.",
     add_completion=False, cls=EngineGroup,
 )
 
 
-modules_app = typer.Typer(help="Discover and manage modules in the selected workspace.", cls=WorkspaceModulesGroup)
+modules_app = typer.Typer(help="Browse supported module commands and manage installations. Run list for workspace status.")
 
 
 @modules_app.callback()
@@ -108,14 +89,25 @@ def contacts_options(
                                                   help="Exact workspace directory; defaults to CWD.")] = None,
 ) -> None:
     """Use Contacts in the selected workspace; read skill for agent workflows."""
-    if not contacts_available():
+
+
+class ContactsCommand(JsonCommand):
+    """Check workspace availability only when running an executable command."""
+
+    def invoke(self, ctx):
         try:
-            require_registration(resolve_workspace())
+            entries = list_modules(resolve_workspace())
+            contacts = next(entry for entry in entries if entry["name"] == "contacts")
+            if contacts["status"] != "installed" and not contacts.get("legacy_database"):
+                require_registration(resolve_workspace())
+                raise ProfileError(
+                    "Contacts is available but not installed in the current workspace. "
+                    "Install: cerebro modules install contacts. List modules: cerebro modules list.",
+                    "module_not_installed",
+                )
         except (ProfileError, OSError) as exc:
             module_error(str(exc), getattr(exc, "code", "operation_failed"))
-        module_error("Contacts is available but not installed in the current workspace. "
-                     "Install: cerebro modules install contacts. List modules: cerebro modules list.",
-                     "module_not_installed")
+        return super().invoke(ctx)
 
 
 contacts_groups_app = typer.Typer(cls=JsonGroup, help="Manage registered contact groups and memberships.")
@@ -130,42 +122,42 @@ def _groups_result(operation, *args, **kwargs):
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
-@contacts_groups_app.command("list", cls=JsonCommand)
+@contacts_groups_app.command("list", cls=ContactsCommand)
 def contacts_groups_list():
     from cerebro.modules.contacts_groups import list_groups
 
     _groups_result(lambda root: {"groups": list_groups(root)})
 
 
-@contacts_groups_app.command("create", cls=JsonCommand)
+@contacts_groups_app.command("create", cls=ContactsCommand)
 def contacts_groups_create(name: Annotated[str, typer.Argument(help="Group display name (1–100 characters).")]):
     from cerebro.modules.contacts_groups import create_group
 
     _groups_result(lambda root: {"group": create_group(root, name)})
 
 
-@contacts_groups_app.command("add", cls=JsonCommand)
+@contacts_groups_app.command("add", cls=ContactsCommand)
 def contacts_groups_add(name: str, contact_id: Annotated[int, typer.Argument(min=1)]):
     from cerebro.modules.contacts_groups import change_membership
 
     _groups_result(change_membership, name, contact_id)
 
 
-@contacts_groups_app.command("remove", cls=JsonCommand)
+@contacts_groups_app.command("remove", cls=ContactsCommand)
 def contacts_groups_remove(name: str, contact_id: Annotated[int, typer.Argument(min=1)]):
     from cerebro.modules.contacts_groups import change_membership
 
     _groups_result(change_membership, name, contact_id, remove=True)
 
 
-@contacts_groups_app.command("members", cls=JsonCommand)
+@contacts_groups_app.command("members", cls=ContactsCommand)
 def contacts_groups_members(name: str):
     from cerebro.modules.contacts_groups import group_members
 
     _groups_result(group_members, name)
 
 
-@contacts_groups_app.command("delete", cls=JsonCommand)
+@contacts_groups_app.command("delete", cls=ContactsCommand)
 def contacts_groups_delete(name: str):
     from cerebro.modules.contacts_groups import group_deletion_preview, delete_group
 
@@ -236,7 +228,7 @@ def uninstall_module(
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview removal without changes.")] = False,
 ) -> None:
-    """Uninstall a module and skill; preserve its database and registration."""
+    """Remove module files and any managed legacy skill. Preserve local data and editable CLI skills."""
     try:
         root = resolve_workspace(directory)
         plan = build_module_plan(root, module)
@@ -275,7 +267,7 @@ def install_module(
     """Install a module; register a new workspace after confirmation (default No)."""
     try:
         if module is None:
-            raise ProfileError("Choose a module. Run cerebro modules install contacts.", "module_required")
+            raise ProfileError("Choose a module from cerebro modules list, then run cerebro modules install MODULE.", "module_required")
         module_info(module)
         root = resolve_workspace(directory)
         while True:
@@ -308,7 +300,7 @@ def install_module(
     typer.echo(json.dumps({**result, "installation": result["status"], "status": "success"}, ensure_ascii=False))
 
 
-@contacts_app.command("create", cls=JsonCommand, help="Create a contact in the current workspace.")
+@contacts_app.command("create", cls=ContactsCommand, help="Create a contact with --name and optional fields; use the returned numeric ID to manage it.")
 def contacts_create(
     name: Annotated[str, typer.Option("--name", "-n", help="Contact's given name.")],
     surname: Annotated[str | None, typer.Option("--surname", "-s", help="Contact's surname.")] = None,
@@ -374,7 +366,7 @@ def contact_list_record(contact: dict, detail: ContactListDetail) -> dict:
             if key in fields and value is not None and value != [] and value != {}}
 
 
-@contacts_app.command("list", cls=JsonCommand, help="List contacts as JSON; omit null fields and empty collections.")
+@contacts_app.command("list", cls=ContactsCommand, help="List contacts as JSON; omit null fields and empty collections.")
 def contacts_list(
     detail: Annotated[ContactListDetail, typer.Argument(help=(
         "short: ID, name, surname, relations (default). standard: also names, phones, emails, "
@@ -404,7 +396,7 @@ def modules_list(
     if json_output:
         typer.echo(json.dumps({"status": "success", "modules": modules}, ensure_ascii=False))
         return
-    typer.echo("AVAILABLE MODULES\n")
+    typer.echo("AVAILABLE MODULES — selected workspace status\n")
     for entry in modules:
         typer.echo(f"{entry['name']:<12} {entry.get('description', entry.get('error', ''))}  [{entry['status']}]")
 
@@ -423,7 +415,7 @@ def modules_info(
     typer.echo(f"{module} — {information['description']}\n\n{information['details']}\n\nStatus: {entry['status']}")
 
 
-@contacts_app.command("get", cls=JsonCommand, help="Get a contact with resolved relation names.")
+@contacts_app.command("get", cls=ContactsCommand, help="Get a contact with resolved relation names.")
 def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID.")]) -> None:
     """Vraća kontakt i izvedena imena njegovih povezanih kontakata."""
     try:
@@ -433,7 +425,7 @@ def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact 
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
 
 
-@contacts_app.command("remove-relation", cls=JsonCommand, help="Remove all relation types between two contact IDs.")
+@contacts_app.command("remove-relation", cls=ContactsCommand, help="Remove all relation types between two contact IDs.")
 def contacts_remove_relation(
     id_a: Annotated[int, typer.Argument(min=1, help="First contact ID.")],
     id_b: Annotated[int, typer.Argument(min=1, help="Second contact ID; either order is accepted.")],
@@ -446,15 +438,15 @@ def contacts_remove_relation(
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
-@contacts_app.command("find", cls=JsonCommand, help=(
+@contacts_app.command("find", cls=ContactsCommand, help=(
     "Without filters, search names, email, tags, and directly related active contacts' names with fuzzy matching. "
     "With filters, use case-insensitive literal substrings and combine all filters with AND. "
     "A positional query with filters adds a name/surname filter. "
     "Groups, categories, and favorite status use exact matching; phones match digits. "
     "Relation ID and relation type must match the same connection in either direction. "
-    "Examples: cerebro modules contacts find --first-name Ilija --country Serbia; "
-    "cerebro modules contacts find Ilija --group Work --favorite; "
-    "cerebro modules contacts find --phone '+381 (64) 123-456' --no-favorite; "
+    "Examples: cerebro contacts find --first-name Ilija --country Serbia; "
+    "cerebro contacts find Ilija --group Work --favorite; "
+    "cerebro contacts find --phone '+381 (64) 123-456' --no-favorite; "
     "cerebro contacts find --relation 5 --relation-type friend."
 ))
 def contacts_find(
@@ -488,7 +480,7 @@ def contacts_find(
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
 
 
-@contacts_app.command("update", cls=JsonCommand, help="Update only the supplied contact fields.")
+@contacts_app.command("update", cls=ContactsCommand, help="Update only the supplied contact fields.")
 def contacts_update(
     contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID.")],
     name: Annotated[str | None, typer.Option("--name", "-n", help="Contact's given name.")] = None,
@@ -542,7 +534,7 @@ def contacts_update(
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
 
 
-@contacts_app.command("stats", cls=JsonCommand, help="Summarize contacts, groups, tags, and the last update.")
+@contacts_app.command("stats", cls=ContactsCommand, help="Summarize contacts, groups, tags, and the last update.")
 def contacts_statistics() -> None:
     """Vraća ukupan broj kontakata i raspodelu grupa i tagova."""
     try:
@@ -552,7 +544,7 @@ def contacts_statistics() -> None:
     typer.echo(json.dumps({"status": "success", "stats": stats}, ensure_ascii=False))
 
 
-@contacts_app.command("recent", cls=JsonCommand, help="List the most recently created or modified contacts.")
+@contacts_app.command("recent", cls=ContactsCommand, help="List the most recently created or modified contacts.")
 def contacts_recent(
     limit: Annotated[int, typer.Option("--limit", "-l", min=1, max=1000)] = 10,
 ) -> None:
@@ -593,7 +585,7 @@ def contacts_confirmation(message, **details):
                              nonblocking=True, **details)
 
 
-@contacts_app.command("delete", cls=JsonCommand, help="Move one exact contact ID to recoverable Trash after explicit confirmation.")
+@contacts_app.command("delete", cls=ContactsCommand, help="Move one exact contact ID to recoverable Trash after explicit confirmation.")
 def contacts_delete(contact_id: Annotated[int, typer.Argument(min=1, help="Exact contact ID; names are not accepted.")]):
     try:
         root = resolve_workspace()
@@ -608,7 +600,7 @@ def contacts_delete(contact_id: Annotated[int, typer.Argument(min=1, help="Exact
     typer.echo(json.dumps({"status": "success", "operation": "delete", "contact": contact}, ensure_ascii=False))
 
 
-@contacts_app.command("restore", cls=JsonCommand, help="Restore a deleted contact with its original ID and relationships.")
+@contacts_app.command("restore", cls=ContactsCommand, help="Restore a deleted contact with its original ID and relationships.")
 def contacts_restore(contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID from trash list.")]):
     try:
         contact = change_trash_state(resolve_workspace(), contact_id)
@@ -617,7 +609,7 @@ def contacts_restore(contact_id: Annotated[int, typer.Argument(min=1, help="Cont
     typer.echo(json.dumps({"status": "success", "operation": "restore", "contact": contact}, ensure_ascii=False))
 
 
-@trash_app.command("list", cls=JsonCommand)
+@trash_app.command("list", cls=ContactsCommand)
 def contacts_trash_list():
     """List deleted contacts in the current workspace only."""
     try:
@@ -627,7 +619,7 @@ def contacts_trash_list():
     typer.echo(json.dumps({"status": "success", "contacts": contacts}, ensure_ascii=False))
 
 
-@contacts_app.command("audit", cls=JsonCommand)
+@contacts_app.command("audit", cls=ContactsCommand)
 def contacts_audit_list():
     """Read successful DELETE/RESTORE events; history cannot be edited through Contacts."""
     try:
@@ -637,7 +629,7 @@ def contacts_audit_list():
     typer.echo(json.dumps({"status": "success", "events": events}, ensure_ascii=False))
 
 
-@contacts_app.command("skill", cls=JsonCommand)
+@contacts_app.command("skill", cls=ContactsCommand)
 def contacts_skill():
     """Print the current workspace's editable Markdown instructions without changing storage."""
     from cerebro.modules.contacts_skill import read_skill
@@ -649,7 +641,7 @@ def contacts_skill():
     typer.echo(content, nl=False)
 
 
-@contacts_app.command("import", cls=JsonCommand)
+@contacts_app.command("import", cls=ContactsCommand)
 def contacts_import(file_path: Annotated[Path, typer.Argument(help="UTF-8 CSV or JSON contact data.")]):
     """Import contacts atomically; exact duplicates fail without merging or partial changes."""
     from cerebro.modules.contacts_transfer import import_contacts
@@ -661,7 +653,7 @@ def contacts_import(file_path: Annotated[Path, typer.Argument(help="UTF-8 CSV or
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
-@contacts_app.command("export", cls=JsonCommand)
+@contacts_app.command("export", cls=ContactsCommand)
 def contacts_export(file_path: Annotated[Path, typer.Argument(help="New .csv or .json destination; never overwritten.")]):
     """Export active contact data; JSON preserves portable fields and remappable relationships."""
     from cerebro.modules.contacts_transfer import export_contacts

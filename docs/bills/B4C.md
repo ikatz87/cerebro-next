@@ -59,6 +59,10 @@ B4B's month, currency, payment count and total. Their changes use the
 monthly totals. Ties select the earliest qualifying month. Monthly
 averages use each interval's own selected calendar-month count and
 are null on both sides if either interval contains a partial month.
+Period coverage describes each interval independently. A complete-month
+period can report an applicable coverage denominator while comparative
+monthly averages are unavailable because the other side contains a partial
+month.
 With no matching payments for a currency, averages and extrema are null.
 Active payments on deleted bills remain included and deleted payments
 are excluded.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.14 — B5 final candidate
+
+- Bound workspace lock waits and report contention with retry guidance.
+- Use recorded skill paths for installed module maintenance and show the
+  correct skill path in uninstall previews.
+- Freeze the published Bills migration inputs and improve CLI discovery and
+  workflow documentation. Bills remains at 1.6.0 and schema 5.
+
 ## 0.4.0 — 2026-11-18
 
 - Add workspace-local Core Graph foundation with identity-bound SQLite storage,

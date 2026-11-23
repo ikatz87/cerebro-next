@@ -4,6 +4,9 @@ Source: https://www.six-group.com/dam/download/financial-information/data-center
 This snapshot is part of the immutable Bills schema v1.
 """
 
+from types import MappingProxyType
+
+
 _MINOR_UNIT_GROUPS = {
     0: (
         "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF "
@@ -29,8 +32,8 @@ _MINOR_UNIT_GROUPS = {
     ),
 }
 
-CURRENCY_PRECISION_V1 = {
+CURRENCY_PRECISION_V1 = MappingProxyType({
     code: precision
     for precision, codes in _MINOR_UNIT_GROUPS.items()
     for code in codes.split()
-}
+})

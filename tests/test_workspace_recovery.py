@@ -17,6 +17,7 @@ import pytest
 from typer.testing import CliRunner
 
 from cerebro import workspace_recovery as recovery
+from cerebro.core import profiles
 from cerebro.core.main_router import app
 from cerebro.core.modules import install_module
 from cerebro.core.profiles import register_profile
@@ -88,6 +89,24 @@ def test_restore_complete_workspace_at_isolated_original_path(workspace):
     assert _cli(workspace, "contacts", "list")["contacts"][0]["name"] == "Marko"
     assert _cli(workspace, "learning", "concepts", "show", concept["id"])["data"]["id"] == concept["id"]
     assert _cli(workspace, "graph", "relations", "get", relation["relationship_uid"])["data"] == relation
+
+
+@pytest.mark.parametrize("target", [".", ".cerebro/modules"])
+def test_cli_reports_workspace_contention_without_installing(workspace, monkeypatch, target):
+    install_module(workspace, "contacts")
+    before = _snapshot(workspace)
+    monkeypatch.setattr(profiles, "_WORKSPACE_LOCK_TIMEOUT", 0.05)
+    with recovery._open_dir(workspace / target) as fd:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        attempt = CliRunner().invoke(app, ["modules", "install", "bills", "-d", str(workspace), "--yes"])
+        assert attempt.exit_code == 1, attempt.output
+        error = json.loads(attempt.stderr)
+        assert error["code"] == "workspace_busy"
+        assert "retry" in error["message"]
+        assert _snapshot(workspace) == before
+
+    result = CliRunner().invoke(app, ["modules", "install", "bills", "-d", str(workspace), "--yes"])
+    assert result.exit_code == 0, result.output
 
 
 def test_operator_confirmation_and_lock(workspace):

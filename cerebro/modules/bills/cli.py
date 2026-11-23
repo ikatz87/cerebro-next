@@ -144,11 +144,11 @@ def bills_skill():
 
 @app.command("create", cls=JsonCommand)
 def bills_create(
-    name: str,
-    amount: str | None = None,
-    currency: str | None = None,
-    amount_kind: str = "unknown",
-    due_date: str | None = None,
+    name: Annotated[str, typer.Argument(help="Bill name. Quote names containing spaces.")],
+    amount: Annotated[str | None, typer.Option(help="Decimal amount. Omit for unknown amounts.")] = None,
+    currency: Annotated[str | None, typer.Option(help="ISO 4217 currency code, such as RSD or EUR.")] = None,
+    amount_kind: Annotated[str, typer.Option(help="confirmed or estimated requires amount and currency. unknown omits amount.")] = "unknown",
+    due_date: Annotated[str | None, typer.Option(help="Due date (YYYY-MM-DD).")] = None,
     period_start: str | None = None,
     period_end: str | None = None,
     category: Annotated[str | None, typer.Option("--category", help="Active category UUID.")] = None,
@@ -248,14 +248,14 @@ def bills_restore(bill_id: str):
 
 @payment_commands.command("add", cls=JsonCommand)
 def payments_add(
-    bill_id: str,
+    bill_id: Annotated[str, typer.Argument(help="Full UUID of the bill.")],
     amount: Annotated[str, typer.Option(help="Positive decimal amount in the bill's currency.")],
     date: Annotated[str, typer.Option(help="Payment date (YYYY-MM-DD).")],
     note: str | None = None,
     method: Annotated[str | None, typer.Option(help="Payment method: " + ", ".join(PAYMENT_METHODS_V4) + ".")] = None,
     channel: Annotated[str | None, typer.Option(help="Payment channel: " + ", ".join(PAYMENT_CHANNELS_V4) + ".")] = None,
     reference: Annotated[str | None, typer.Option(help="Optional transaction reference.")] = None,
-    idempotency_key: Annotated[str | None, typer.Option(help="Stable request key for safe retries.")] = None,
+    idempotency_key: Annotated[str | None, typer.Option(help="Reuse the same key and payment details when retrying. Use a new key for each new payment.")] = None,
 ):
     """Record a payment against an existing bill."""
     _result("add_payment", payments.add_payment, bill_id, amount=amount, payment_date=date, note=note,
@@ -270,7 +270,7 @@ def payments_list(bill_id: str, status: Lifecycle = Lifecycle.ACTIVE):
 
 @payment_commands.command("summary", cls=JsonCommand)
 def payments_summary(bill_id: str):
-    """Summarize active payments and any confirmed balance."""
+    """Summarize active payments. Estimated and unknown bills return null for remaining_amount."""
     _result("payment_summary", payments.payment_summary, bill_id)
 
 

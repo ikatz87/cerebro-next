@@ -5,7 +5,7 @@ import hashlib
 from cerebro.module_sdk import ModuleError
 
 from .currencies import CURRENCY_PRECISION_V1
-from .validation import MAX_AMOUNT, utc_now
+from .validation import utc_now
 
 
 def _currency_values(codes):
@@ -18,9 +18,10 @@ _CURRENCY_STEP = " ".join(
     f" THEN {10 ** (4 - precision)}"
     for precision in sorted(set(CURRENCY_PRECISION_V1.values()))
 )
+_SQLITE_INTEGER_MAX = 9223372036854775807  # Fixed in the published v1 and v3 DDL.
 _DATE_PATTERN = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
 _TRIMMED_NAME = "trim(name, char(9,10,11,12,13,32))"
-_AMOUNT_CHECK = f"amount IS NULL OR (typeof(amount) = 'integer' AND amount BETWEEN 0 AND {MAX_AMOUNT})"
+_AMOUNT_CHECK = f"amount IS NULL OR (typeof(amount) = 'integer' AND amount BETWEEN 0 AND {_SQLITE_INTEGER_MAX})"
 _CURRENCY_CHECK = f"currency IS NULL OR currency IN ({_CURRENCIES})"
 _KIND_CHECK = "amount_kind IN ('confirmed', 'estimated', 'unknown')"
 _AMOUNT_STATE_CHECK = (
@@ -149,7 +150,7 @@ ADDITIONS_V2 = {
     BEFORE DELETE ON bill_template_occurrences
     BEGIN SELECT RAISE(ABORT, 'Occurrence identity is immutable'); END""",
 }
-_PAYMENT_AMOUNT_CHECK = f"typeof(amount) = 'integer' AND amount BETWEEN 1 AND {MAX_AMOUNT}"
+_PAYMENT_AMOUNT_CHECK = f"typeof(amount) = 'integer' AND amount BETWEEN 1 AND {_SQLITE_INTEGER_MAX}"
 _PAYMENT_DATE_CHECK = _date_check('payment_date')
 ADDITIONS_V3 = {
     "payments": f"""CREATE TABLE payments (

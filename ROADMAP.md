@@ -4,6 +4,14 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## B5 final stabilization — Engine 0.4.14
+
+B5.4, B5.5 and B5.6 share one candidate. Workspace lock waits are bounded,
+module removal previews reflect the actual skill location, and supported
+commands are discoverable before module installation. Bills remains 1.6.0
+on schema 5. Graph Protocol remains frozen at 1.0.0.
+See [the candidate report](REAL_TEST.txt) for technical and acceptance results.
+
 ## B5.3 installation and upgrade reliability — Engine 0.4.13
 
 Install and verify releases off the active path, activate with an atomic selection,

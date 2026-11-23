@@ -13,6 +13,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import sys
+import time
 from typing import Iterator
 from uuid import UUID, uuid4
 
@@ -51,6 +52,8 @@ def _check_sidecars(directory_fd: int) -> None:
         _check_file(info)
 
 
+_WORKSPACE_LOCK_TIMEOUT = 5.0
+_WORKSPACE_LOCK_POLL_INTERVAL = 0.05
 _ACTIVE_WORKSPACE_LOCKS = ContextVar("cerebro_workspace_locks", default=())
 
 
@@ -63,7 +66,17 @@ def _workspace_lock(descriptor):
     if identity in active:
         yield
         return
-    fcntl.flock(descriptor, fcntl.LOCK_EX)
+    deadline = time.monotonic() + _WORKSPACE_LOCK_TIMEOUT
+    while True:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError as exc:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ProfileError("Workspace is busy. Wait for the other operation to finish and retry.",
+                                   "workspace_busy") from exc
+            time.sleep(min(remaining, _WORKSPACE_LOCK_POLL_INTERVAL))
     token = _ACTIVE_WORKSPACE_LOCKS.set((*active, identity))
     try:
         yield

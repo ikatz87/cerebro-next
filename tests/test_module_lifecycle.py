@@ -110,6 +110,8 @@ def test_plan_is_json_serializable_and_read_only(workspace):
     before = snapshot(workspace)
     plan = build_module_plan(workspace, "contacts")
     assert json.loads(json.dumps(plan)) == plan
+    assert plan["associated_skill"] == str(workspace / ".cerebro/contacts/skills/skill.md")
+    assert plan["skill_identity"] is None
     assert snapshot(workspace) == before
 
 
@@ -180,18 +182,37 @@ def test_changed_target_after_plan_is_preserved(workspace, target):
     assert snapshot(workspace) == before
 
 
-def test_changed_environment_cannot_redirect_deletion(workspace, tmp_path, monkeypatch):
-    install_module(workspace, "contacts")
+@pytest.mark.parametrize("legacy", [False, True])
+def test_changed_environment_cannot_redirect_deletion(workspace, tmp_path, monkeypatch, legacy):
+    if legacy:
+        seed_legacy(workspace)
+    else:
+        install_module(workspace, "contacts")
     plan = build_module_plan(workspace, "contacts")
     other = tmp_path / "other-skills"
     other.mkdir(mode=0o700)
-    (other / "SKILL.md").write_text("Keep")
+    foreign_skill = other / "cerebro-contacts" / "SKILL.md"
+    foreign_skill.parent.mkdir(mode=0o700)
+    foreign_skill.write_text("Keep")
     monkeypatch.setenv("HERMES_SKILLS_DIR", str(other))
-    before = snapshot(workspace)
-    with pytest.raises(ProfileError):
-        execute_module_plan(workspace, "contacts", plan)
-    assert snapshot(workspace) == before
-    assert (other / "SKILL.md").read_text() == "Keep"
+    assert plan == build_module_plan(workspace, "contacts")
+    if legacy:
+        assert plan["associated_skill"] == str(skill_file(workspace))
+        assert plan["skill_identity"] is not None
+    execute_module_plan(workspace, "contacts", plan)
+    assert not skill_file(workspace).exists()
+    assert (workspace / ".cerebro/contacts/skills/skill.md").is_file()
+    assert foreign_skill.read_text() == "Keep"
+
+
+@pytest.mark.parametrize("name", ["contacts", "learning", "bills"])
+def test_installed_module_uses_recorded_skills_path_on_retry(workspace, monkeypatch, name):
+    skills = workspace / "custom-skills"
+    monkeypatch.setenv("HERMES_SKILLS_DIR", str(skills))
+    install_module(workspace, name)
+    monkeypatch.delenv("HERMES_SKILLS_DIR")
+    assert install_module(workspace, name)["skills_dir"] == str(skills)
+    assert build_module_plan(workspace, name)["skill_identity"] is None
 
 
 @pytest.mark.parametrize("target", ["code", "skill", "manifest"])

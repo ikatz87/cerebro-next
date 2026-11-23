@@ -25,7 +25,9 @@ UUID. The filter matches the associated bill's provider, including a provider
 in Trash. Template changes apply to later instances. Editing an individual
 bill's provider changes how its payments are attributed in future queries.
 `--category` accepts a category UUID, including a category in Trash. An
-unknown provider or category returns its standard Bills lookup error.
+unknown provider or category returns its standard Bills lookup error. A
+historical query uses each bill's current provider and category associations.
+Reassigning a bill can change which historical records match a later query.
 `--currency` accepts a supported ISO currency code, case-insensitively.
 Currency filtering on obligations excludes bills with unknown currency.
 

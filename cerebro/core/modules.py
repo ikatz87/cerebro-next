@@ -1,7 +1,6 @@
 """Module installation, skill seeding, and bounded file removal."""
 
 from contextlib import contextmanager, ExitStack
-import fcntl
 import hashlib
 import json
 import os
@@ -186,9 +185,9 @@ def _storage(root, *, create=False, missing=False):
     """Lock installations only within the registered workspace."""
     with _workspace_directory(Path(root)) as (canonical, workspace_fd):
         profile = _read_registration(workspace_fd, canonical)
-        with _child(workspace_fd, "modules", create=create, missing=missing) as modules_fd:
+        with _child(workspace_fd, "modules", create=create, missing=missing) as modules_fd, ExitStack() as locks:
             if modules_fd is not None:
-                fcntl.flock(modules_fd, fcntl.LOCK_EX)
+                locks.enter_context(_workspace_lock(modules_fd))
             yield canonical, profile, modules_fd
 
 
@@ -218,7 +217,7 @@ def _skills(base, name, *, create=False):
         os.close(descriptor)
 
 
-def _receipt(module_fd, descriptor, root, profile, skills_dir):
+def _receipt(module_fd, descriptor, root, profile, skills_dir=None):
     """Verify that the manifest describes only the current profile installation."""
     record = _read_file(module_fd, "module.json", missing=True)
     if record is None:
@@ -238,8 +237,13 @@ def _receipt(module_fd, descriptor, root, profile, skills_dir):
                    or any(char not in "0123456789abcdef" for char in receipt[key])
                    for key in ("module_hash", "skill_hash"))):
         _error("Installed module manifest does not match this profile.", "invalid_module")
-    if receipt.get("skills_dir") != str(skills_dir):
-        _error("Skills directory changed; restore the original HERMES_SKILLS_DIR/profile before changing this installation.", "skills_path_mismatch")
+    if not isinstance(receipt["skills_dir"], str):
+        _error("Installed module manifest has no valid skills directory.", "invalid_module")
+    # Recovery supplies a path it has already validated in the staged workspace.
+    if skills_dir is None:
+        skills_dir = workspace_skills_path(root, Path(receipt["skills_dir"]))
+    if str(skills_dir) != receipt["skills_dir"]:
+        _error("Installed module manifest does not match the validated skills directory.", "invalid_module")
     return receipt, record[1]
 
 
@@ -388,7 +392,6 @@ def install_module(root, name):
     registration = _registration(name)
     code = _package_file(registration.source)
     skill = _package_file(_catalog(name) / descriptor["associated_skill"])
-    skills_dir = get_skills_dir(Path(root))
     try:
         with ExitStack() as stack:
             preflight_complete = True
@@ -396,16 +399,16 @@ def install_module(root, name):
                 # Keep compatibility checks and activation under the same workspace lock.
                 canonical, _ = stack.enter_context(_workspace_directory(Path(root)))
                 preflight_complete = registration.preflight_install(canonical)
-            open_dirs = {"create": preflight_complete, "missing": not preflight_complete}
-            canonical, profile, modules_fd = stack.enter_context(_storage(root, **open_dirs))
+            canonical, profile, modules_fd = stack.enter_context(_storage(root, missing=True))
             module_fd = None
             if modules_fd is not None:
                 _marker(modules_fd, name, canonical, profile)
-                module_fd = stack.enter_context(_child(modules_fd, name, **open_dirs))
+                module_fd = stack.enter_context(_child(modules_fd, name, missing=True))
             previous = None
             existing_code = None
             if module_fd is not None:
-                previous = _receipt(module_fd, descriptor, canonical, profile, skills_dir)
+                previous = _receipt(module_fd, descriptor, canonical, profile)
+            skills_dir = Path(previous[0]["skills_dir"]) if previous else get_skills_dir(canonical, require_registered=False)
             with _skills(skills_dir, name, create=False):
                 if module_fd is not None:
                     existing_code = _read_file(module_fd, descriptor["module_path"], missing=True)
@@ -423,10 +426,10 @@ def install_module(root, name):
             if not preflight_complete:
                 # The explicit install must recover storage and validate compatibility first.
                 result = registration.install(canonical)
-                if modules_fd is None:
-                    _, _, modules_fd = stack.enter_context(_storage(root, create=True))
-                if module_fd is None:
-                    module_fd = stack.enter_context(_child(modules_fd, name, create=True))
+            if modules_fd is None:
+                _, _, modules_fd = stack.enter_context(_storage(root, create=True))
+            if module_fd is None:
+                module_fd = stack.enter_context(_child(modules_fd, name, create=True))
             _marker(modules_fd, name, canonical, profile, create=True)
             if previous is None:
                 _publish_file(module_fd, "module.json", _json(receipt))
@@ -453,20 +456,23 @@ def install_module(root, name):
         raise ProfileError("Module installation stopped; existing data was preserved. Retry with the same paths to complete it.", "module_install_failed") from exc
 
 
-def _plan(canonical, profile, modules_fd, name, descriptor, skills_dir):
+def _plan(canonical, profile, modules_fd, name, descriptor):
     with _child(modules_fd, name) as module_fd:
-        record = _receipt(module_fd, descriptor, canonical, profile, skills_dir)
+        record = _receipt(module_fd, descriptor, canonical, profile)
         if record is None:
             _error("Module manifest is missing; no removal was attempted.", "module_not_installed")
         receipt, manifest_id = record
         code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
         skill = None
+        skill_path = canonical / ".cerebro" / name / "skills" / "skill.md"
         if receipt.get("skill_mode") != "cli":
+            skills_dir = Path(receipt["skills_dir"])
+            skill_path = skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]
             with _skills(skills_dir, name) as skill_fd:
                 skill = _check_content(skill_fd, descriptor["associated_skill"], receipt["skill_hash"])
         return {"module": name, "root": str(canonical), "profile_id": profile["profile_id"],
                 "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
-                "associated_skill": str(skills_dir / f"cerebro-{name}" / descriptor["associated_skill"]),
+                "associated_skill": str(skill_path),
                 "manifest": str(canonical / ".cerebro/modules" / name / "module.json"),
                 "manifest_identity": list(manifest_id),
                 "module_identity": list(code[1]) if code else None,
@@ -476,11 +482,10 @@ def _plan(canonical, profile, modules_fd, name, descriptor, skills_dir):
 def build_module_plan(root, name):
     """Prepare a removal plan without writing or deleting files."""
     descriptor = _descriptor(name)
-    skills_dir = get_skills_dir(Path(root))
     try:
         with _storage(root) as (canonical, profile, modules_fd):
             _marker(modules_fd, name, canonical, profile)
-            return _plan(canonical, profile, modules_fd, name, descriptor, skills_dir)
+            return _plan(canonical, profile, modules_fd, name, descriptor)
     except OSError as exc:
         raise ProfileError("Module removal targets cannot be safely inspected.", "unsafe_module") from exc
 
@@ -488,17 +493,20 @@ def build_module_plan(root, name):
 def execute_module_plan(root, name, plan):
     """Revalidate the plan and delete only the three managed module files."""
     descriptor = _descriptor(name)
-    skills_dir = get_skills_dir(Path(root))
     try:
         with _storage(root) as (canonical, profile, modules_fd):
-            if _plan(canonical, profile, modules_fd, name, descriptor, skills_dir) != plan:
+            if _plan(canonical, profile, modules_fd, name, descriptor) != plan:
                 _error("Module installation changed after the removal plan was displayed.", "module_changed")
             _marker(modules_fd, name, canonical, profile, create=True)
             if _registration(name).declaration.entity_types:
                 from cerebro.core.graph.storage import mark_unavailable
                 mark_unavailable(canonical, name)
             with _child(modules_fd, name) as module_fd:
-                with _skills(skills_dir, name) as skill_fd:
+                with ExitStack() as stack:
+                    skill_fd = None
+                    if plan["skill_identity"] is not None:
+                        skills_dir = Path(plan["associated_skill"]).parent.parent
+                        skill_fd = stack.enter_context(_skills(skills_dir, name))
                     # Verify identities through the same descriptors used for deletion.
                     code = _read_file(module_fd, descriptor["module_path"], missing=True)
                     skill = (_read_file(skill_fd, descriptor["associated_skill"], missing=True)
@@ -531,21 +539,6 @@ def execute_module_plan(root, name, plan):
         raise ProfileError("Module removal stopped; some managed files may already be removed. Database and profile were preserved.", "module_uninstall_failed") from exc
 
 
-def _inventory_receipt(module_fd, descriptor, root, profile):
-    """Proverava izvornu putanju veštine iz manifesta nezavisno od tekućeg okruženja."""
-    record = _read_file(module_fd, "module.json", missing=True)
-    if record is None:
-        return None
-    try:
-        receipt = json.loads(record[0])
-    except (ValueError, UnicodeError, RecursionError) as exc:
-        raise ProfileError("Installed module manifest is invalid.", "invalid_module") from exc
-    if not isinstance(receipt, dict) or not isinstance(receipt.get("skills_dir"), str):
-        _error("Installed module manifest has no valid skills directory.", "invalid_module")
-    skills_dir = workspace_skills_path(root, Path(receipt["skills_dir"]))
-    return _receipt(module_fd, descriptor, root, profile, skills_dir), skills_dir
-
-
 def _inventory_entry(root, profile, modules_fd, name, local_names):
     """Određuje stanje podržanog modula bez menjanja instalacije ili baze."""
     entry = {"name": name, "status": "available"}
@@ -573,11 +566,11 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
             entry["legacy_database"] = True
         return entry
     with _child(modules_fd, name) as module_fd:
-        inspected = _inventory_receipt(module_fd, descriptor, root, profile)
+        inspected = _receipt(module_fd, descriptor, root, profile)
         if inspected is None:
             return {**entry, "status": "incomplete", "error": "Installed module manifest is missing.",
                     "code": "module_not_installed"}
-        (receipt, _), skills_dir = inspected
+        receipt, _ = inspected
         code = _check_content(module_fd, descriptor["module_path"], receipt["module_hash"])
         missing = []
         # A legacy database cannot stand in for the module's current local storage.

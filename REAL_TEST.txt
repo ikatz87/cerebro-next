@@ -1,124 +1,168 @@
-Cerebro B5.3 — Installation & Upgrade Reliability
+Cerebro B5 final candidate — B5.4, B5.5 and B5.6
 
-Candidate
----------
-Bundle: dist/cerebro-0.4.13-b5.3-bundle-20261122-02/
-Source branch: feat/b5.3-installation-reliability
-Source commit: f3a95f08e4e047b2f030d919efc63d4c6aaebda0
-Application wheel: wheels/cerebro_engine-0.4.13-py3-none-any.whl
-Application SHA-256: 5fd6a4aff1b0b589fce37e5e14caecc9d06b2b10fc372dfaf866cd3d21b5045d
-Engine: 0.4.13
+Bundle: cerebro-0.4.14-b5-final-bundle-20261123-01
+Engine: 0.4.14
 Bills: 1.6.0, SQLite schema 5
-Contacts: bundled with Engine, SQLite schema 8
-Learning: bundled with Engine, SQLite schema 8
-Graph: Protocol 1.0.0 (frozen), SQLite schema 3
+Graph Protocol: 1.0.0 (frozen)
+Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
+Wheel SHA-256: ea66fc4cfc60f4236584238fcf6484256691242a10cc39c180065d26cd81437b
+Baseline: Engine 0.4.13 / Bills 1.6.0 / schema 5
+Branch: release/b5-final
 
-Baseline
---------
-The original B5.2 installation used a flat venv. It moved the live venv to a
-sibling backup before moving the prepared candidate into the live prefix. A
-process interruption between the two renames left the old public launcher
-pointing to an absent directory. Caught failures could restore the backup.
-B5.2 also rewrote launcher shebangs after creating the candidate in a temporary
-directory. A separate B5.1 recovery report was unavailable in this checkout.
-The failure window was checked against the original B5.2 source and bundle.
+Resolved issues
+---------------
 
-The original B5.2 bundle is cerebro-0.4.12-b5.2-bundle-20261122-01.
-Source at 484ba621962d46376c10efcc85cde3524181bf6e. The application wheel
-SHA-256 is 758887f4282f253039f7e644feaf9ea5343772e8fc827aea07a1cdc3d63596c5.
-B5.2's prior conditional acceptance remains historical. Its outstanding
-independent system-installation and historical migration checks were not
-satisfied by these development tests.
+- Workspace lock acquisition waits up to five seconds. A held lock returns
+  workspace_busy and asks the caller to retry. Exclusive locking and nested
+  operations retain their existing behavior.
+- Existing module maintenance uses the validated skills location recorded at
+  installation. An inherited HERMES_SKILLS_DIR cannot redirect removal.
+  A new installation still validates any configured override inside the
+  selected workspace and requires explicit consent to register it.
+- Module uninstall preview identifies the current editable skill path.
+  A null skill_identity means there is no managed skill to delete. The
+  verified Engine preview identifies the application and both launchers.
+- Bills preserves published migration SQL and checksums. The old migration
+  DDL uses the original SQLite integer bound and the immutable v1 currency
+  snapshot.
+- Help exposes supported module commands before installation. The module
+  inventory reports selected-workspace status. README.md shows short public
+  workflows for each module and Graph, plus backup and restoration.
+- Bills docs explain provisional balances, safe payment retries, current
+  provider/category attribution, and coverage versus comparative averages.
 
-Architecture and recovery
--------------------------
-The installer creates a release's venv at its final inactive path and verifies
-the interpreter, metadata, dependencies and real console scripts. It then
-atomically replaces the active symlink. Both public launchers resolve it without
-using the root manifest. A verified release survives process termination after
-selection and before manifest publication. A retry or --reconcile updates the
-receipt from the active pointer. Caught final check failures use a pre-created
-rollback link when possible. The previous runtime remains installed.
+Local verification
+------------------
 
-Legacy adoption preserves the original venv path. The transition installs
-compatible launchers before selecting the verified new runtime. A pre-activation
-interruption can leave the old layout aware only of its original inventory.
-The old public application still runs. Retry B5.3 before using uninstall.
-Application rollback selects a compatible installed runtime and retains the
-formerly active version. It does not migrate, downgrade or restore databases.
-Use explicit offline workspace recovery when data restoration is necessary.
+- Full regression: 1,543 passed, 0 failed, 3 skipped in 591.37 seconds
+  (Python 3.12.3, pytest -q -rs). All three skips were unmodeled install
+  cases rejected for the sandbox-mapped /tmp owner: one in test_packaging.py
+  and two in test_simple_install.py.
+- Ruff, shell syntax and Git whitespace checks passed. All 10 pinned wheel
+  hashes and bundled application/scripts were verified against current source.
+  Required context and the complete docs tree match source. The read-only
+  copy_to_vm.sh --print selects this candidate. The previous bundle is in
+  dist/history.
 
-Concurrent operations for the same installation prefix use an OS-backed lock.
-Partial staging stays inactive and can be inspected after installer children
-have exited. See docs/testing/INSTALLATION.md for install, upgrade, rollback,
-reconciliation, cleanup and uninstall. No power-loss durability is claimed.
+- Graph protocol compatibility and transfer script tests: 56 passed together.
+- Original archive wheel 0.4.11 (SHA-256
+  d8245268cf891d37676f1271d41f0e5c9b5fa604d27284cb9490c82a7bc20c96)
+  generated a disposable schema 4 database through the old installed CLI.
+  The installed candidate migrated it explicitly to schema 5. Tests verified
+  original migration ledger entries, database and record identity, providers,
+  categories, recurring occurrences and pause, active and deleted payments,
+  metadata, balances, statistics, legacy deduplication, keyed payment replay
+  and idempotent reinstall. SQLite integrity and foreign keys passed.
+- Local operator smoke used original shell installers and pinned wheels.
+  Fresh 0.4.14 installation, original 0.4.13 installation and upgrade to
+  0.4.14 passed. Shell rollback selected 0.4.13 and then 0.4.14. Both launchers,
+  application uninstall preview and all three module skill previews matched
+  the disposable paths. Public record reads and workspace file hashes were
+  identical across upgrade and both switches. The harness modeled sandbox
+  ownership of known system ancestors, with application runtime and data real.
+- Focused QA compared 266 CLI commands/groups to 0.4.13 and confirmed the same
+  positional/option structure, aliases, defaults and required flags. QA
+  matched all published Bills migration checksums in wheels 0.4.8–0.4.13,
+  exercised the workflow examples, and ran eight targeted rechecks.
+- The focused security recheck passed 92 tests covering workspace isolation,
+  lifecycle and recovery, including real flock contention. No open high or
+  critical finding. Legacy removals still assume trusted same-UID workspace
+  processes and verify the exact preview and managed file hashes.
+- Bills local service timings, 1,000 bills and 2,000 payments, 20 samples
+  per operation. Median milliseconds: bill get 1.76, bill list 4.68,
+  payment summary 1.75, keyed retry 1.81, payment month 2.08, grouped payment
+  year 3.52, grouped due year 2.48, annual comparison 4.51. No measured case
+  warranted an optimization.
 
-Developer verification
-----------------------
-Full regression on the source commit: PASS 1537, FAIL 0, SKIP 3 (9m30s).
-BLOCKED: 1 environment verification category, real Linux system ownership.
-The three skipped tests are the unmodeled install cases in test_packaging
-and test_simple_install. The ordinary shell's expected ownership rejection
-was also reproduced on the final bundle outside the harness.
+Release limitations
+-------------------
 
-Additional runs, reported separately from the full-suite totals:
-- Protocol v1, workspace recovery and VM transfer stubs: 73 passed.
-- Original B4C wheel historical migration check: 1 passed.
-- Independent QA on the original B5.2 shell and wheel: 2 passed.
-- Ruff, shell syntax, Git whitespace checks and bundle SHA256SUMS: pass.
-- Final bundle disposable shell smoke check with modeled ownership: pass.
+- The standalone original B5.1 audit report was unavailable. The findings
+  listed for this cycle were reviewed against source and archived artifacts.
+- Unmodeled shell installation is blocked in this development namespace.
+  The installer rejects ancestors whose root owner appears as UID 65534.
+  Actual Linux VM installation, upgrade and rollback remain operator checks.
+- B5.3 Hermes acceptance applies to the baseline. Independent acceptance of
+  0.4.14 is pending after owner authorization. Production, merge and
+  publication require the owner's approval.
 
-INT-001, INT-002, INT-003, INT-004 and INT-005 preserve the previous public
-runtime. INT-003 kills the installer and permits its separate dependency process
-to continue in the abandoned staging path. INT-005 exercises graceful SIGINT.
-INT-006 terminates on both sides of atomic pointer replacement and observes a
-complete old or new runtime. INT-007 and INT-008 observe a usable new runtime
-with a stale receipt and verify reconciliation. INT-009 verifies retry after
-incomplete staging. INT-010 verifies normal public workspace commands regardless
-of stale metadata. A separate interrupted first install resumes both public
-launchers. The actual original B5.2 shell and wheel are exercised in the legacy
-transition test, including an abrupt interruption during layout preparation,
-rollback, auxiliary help and backup, uninstall and unchanged workspace bytes.
-The same test passes with and without spaces in the installation prefix.
-The shell is real. Only the mapped ownership of known system ancestors is
-modeled in the successful installer checks. The final bundle also passed
-public smoke checks, explicit --reconcile, protocol example execution,
-backup, and rollback from a disposable prefix containing spaces.
+Operator procedure after owner authorization
+--------------------------------------------
 
-The development namespace maps real system ancestors to UID 65534. The unmodeled
-shell refused those paths as intended. Privileged or ordinary unmodeled
-system-owned Linux installation verification is outstanding. No existing shared or
-Hermes installation or workspace was accessed. QA and Security reviewed the source commit without
-blocking findings. A separate local migration check loaded the original
-B4C wheel with its expected hash and verified the schema upgrade. It did
-not substitute for independent B5.2 historical acceptance. Hermes has not reviewed or accepted this candidate.
+Use an ordinary Linux VM user and disposable destinations. Keep the test
+separate from any shared install and Hermes's persistent workspace. On the
+development computer the owner can run ./copy_to_vm.sh to transfer this bundle.
+On the VM, fill in the exact bundle paths and verify the SHA-256 above.
 
-User acceptance after owner approval
-------------------------------------
-Use the bundled installer with your regular account and a new disposable
-installation directory. This is a black-box application check. Developer
-fault injection, filesystem recovery and migration verification are covered
-separately. Do not deploy into a shared installation.
+    sha256sum "$bundle/wheels/cerebro_engine-0.4.14-py3-none-any.whl"
+    test_root=$(mktemp -d)
+    prefix="$test_root/engine"
+    bin="$test_root/bin"
+    workspace="$test_root/workspace"
+    mkdir -m 700 "$workspace"
 
-From the candidate bundle directory:
+For clean installation, run the candidate installer directly with these
+destinations. For the upgrade check, use another disposable prefix and bin
+directory, install the original B5.3 bundle, and seed records through the
+public CLI before the upgrade. Decline optional PATH changes.
 
-    sha256sum -c SHA256SUMS
-    BASE=$(mktemp -d)
-    mkdir -m 700 "$BASE/workspace"
-    bash ./install.sh --prefix "$BASE/engine" --bin-dir "$BASE/commands"
-    CLI="$BASE/commands/cerebro"
-    WORKSPACE_TOOL="$BASE/commands/cerebro-workspace"
-    "$CLI" --version
-    "$CLI" --help
-    "$CLI" service --help
-    "$WORKSPACE_TOOL" --help
-    cd "$BASE/workspace"
-    "$CLI" modules list
-    "$CLI" modules install bills --yes
-    "$CLI" bills --help
-    "$WORKSPACE_TOOL" backup --workspace "$BASE/workspace" --output "$BASE/backup" --offline
+    bash "$baseline/install.sh" --prefix "$prefix" --bin-dir "$bin"
+    "$bin/cerebro" --version
+    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin"
+    "$bin/cerebro" --version
+    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin" --status
+    "$bin/cerebro" uninstall --dry-run
 
-Expected Engine version is 0.4.13. Both executables launch from an unrelated
-directory. Existing application commands and the workspace backup are available.
-Report the exact bundle, command, exit code and observed result. The owner
-controls transfer, VM/system acceptance, merge, publication and deployment.
+Check both launcher paths and the application path. After the upgrade,
+reopen the seeded records and verify that both public launchers work.
+Using the same destinations, run the application rollback in both directions.
+Check the selected version and seeded records after each switch.
+
+    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin" --rollback previous
+    "$bin/cerebro" --version
+    "$bin/cerebro-workspace" --help
+    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin" --rollback previous
+    "$bin/cerebro" --version
+
+For an interrupted installer, check --status, then use --reconcile or retry
+the same bundle as described in docs/testing/INSTALLATION.md. Workspace data
+and schema remain at their current state on application rollback. To recover
+workspace data, use the backup and restore procedure in
+docs/testing/WORKSPACE_RECOVERY.md. Back up before explicit module schema
+migration. Use the original canonical workspace path to restore.
+
+    "$bin/cerebro-workspace" backup --workspace "$workspace" --output "$test_root/backup" --offline
+    "$bin/cerebro-workspace" restore --workspace "$workspace" --backup "$test_root/backup" --offline
+
+Replacing an existing workspace requires --replace. Follow the recovery guide
+to check the retained copy and the restored workspace.
+
+Hermes USER AI acceptance checklist
+-----------------------------------
+
+After the operator provides the candidate, work only in the designated
+disposable workspace. Use public CLI commands and the examples in README.md.
+Report PASS, FAIL or BLOCKED for each item, with the version, commands, exit
+codes and concise evidence.
+
+1. Discovery. Run cerebro --help and cerebro modules list. Distinguish
+   supported commands from modules installed in the selected workspace.
+2. Help. Inspect contacts, learning, bills and graph --help and the help of
+   subcommands used below. Check that required IDs and options are clear.
+3. Contacts. Create, find, update and reopen a contact. Delete and restore a
+   disposable contact by its numeric ID.
+4. Learning. Create and show a concept. Create evidence, link it and list the
+   linked records.
+5. Bills. Create a confirmed bill, record a partial payment and retry with
+   the same key and details. Check the remaining balance and the null balance
+   for estimated/unknown bills. Preview and generate a recurring bill.
+6. Graph. Link two contacts via their module references. List the relationship
+   and read it by its Graph ID.
+7. Persistence. Run the reads from a new shell in the same workspace.
+   Check the previously recorded IDs, values and relationships.
+8. Errors. Try an invalid ID, a missing workspace or a changed payment
+   request with the same key. Check that the error explains the failure.
+9. Consistency. Use --help and --directory across modules. Check that the
+   workspace selection and existing machine-readable output work as described.
+10. Upgrade. After the operator upgrades, reopen the seeded records and
+    complete an ordinary write and read using the new version.

@@ -124,3 +124,9 @@ which files it can remove. It offers separate removal of unchanged
 installer-owned PATH blocks. Old flat runtimes without an inventory are
 preserved in place. Workspaces, databases, and workspace-local skills remain
 outside the removal targets.
+
+For module removal, run `cerebro modules uninstall MODULE --dry-run`. The
+`associated_skill` field identifies the skill path. A null `skill_identity`
+means there is no managed skill file to remove. The editable
+`.cerebro/MODULE/skills/skill.md` is preserved. Legacy managed skill files are
+removed only when they match the verified receipt and preview.

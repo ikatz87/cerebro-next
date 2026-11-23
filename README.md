@@ -1,5 +1,9 @@
 # Cerebro
 
+B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
+command discovery, and verifies compatibility with historical Bills data.
+See [the candidate report](REAL_TEST.txt) for verification and acceptance status.
+
 B5.3 (Engine 0.4.13) adds staged, atomic application upgrades and application
 rollback. See [installation and recovery](docs/testing/INSTALLATION.md).
 
@@ -149,6 +153,12 @@ power loss/SIGKILL may require inspection/retry. Existing registered workspaces
 and Contacts databases retain their identity; explicit reinstallation migrates legacy storage safely. Invalid/copied/moved
 registrations fail without fallback. See PRODUCT.md for same-UID isolation limits.
 
+Workspace operations wait up to five seconds for a contested lock and return
+`workspace_busy` if it remains held. Retry after the other operation finishes.
+Existing module receipts retain the legacy skills location used at installation.
+For a new module, unset an inherited `HERMES_SKILLS_DIR` that points outside
+the selected workspace. A supported legacy override points inside that workspace.
+
 ## Command reference
 
 | Command | Purpose |
@@ -194,8 +204,59 @@ registrations fail without fallback. See PRODUCT.md for same-UID isolation limit
 | `service start/stop/enable/disable/status/uninstall` | Legacy service operations |
 | `ps` | Legacy engine status shortcut |
 
-Use `cerebro COMMAND --help` for syntax and `cerebro contacts skill` for agent
-workflows. Management stays under `modules`; public usage is `cerebro contacts`.
+`cerebro --help` and `cerebro COMMAND --help` show supported syntax even
+before installation. Run `cerebro modules list` to check the selected workspace.
+`available` means supported by the application, while `installed` means the
+workspace has that module. Use `cerebro MODULE skill` for local module guidance.
+
+### Common workflows
+
+Run these examples in a disposable workspace. Replace placeholders with IDs
+from the relevant command output.
+
+```bash
+cerebro contacts create --name Ana --surname Markovic
+cerebro contacts find Ana
+cerebro contacts update CONTACT_ID --favorite
+
+cerebro learning concepts create "SQL joins"
+cerebro learning evidence create "Join exercises" --type practical_task --at 2026-11-23T10:00:00Z
+cerebro learning evidence add-concept EVIDENCE_UUID CONCEPT_UUID
+
+cerebro bills create "Electricity" --amount-kind confirmed --amount 1200.00 --currency RSD
+cerebro bills payments add BILL_UUID --amount 500.00 --date 2026-11-23 --idempotency-key electricity-001
+cerebro bills payments summary BILL_UUID
+
+cerebro bills recurring create "Internet" --frequency monthly --start-date 2026-12-01
+cerebro bills recurring upcoming --from 2026-12-01 --through 2026-12-31 --template TEMPLATE_UUID
+cerebro bills recurring generate --from 2026-12-01 --through 2026-12-31 --template TEMPLATE_UUID
+
+cerebro graph relate create --from contacts:person:1 --to contacts:person:2 --type KNOWS
+cerebro graph relations list
+```
+
+The Graph example requires two active contacts. Contacts accepts numeric IDs,
+while Learning and Bills accept UUIDs. Graph accepts module-qualified references
+such as `contacts:person:1` where the command asks for an entity reference.
+
+Bills uses `confirmed` for a known final amount, `estimated` for a provisional
+amount, and `unknown` when the amount is absent. Payment summaries calculate
+a balance for confirmed bills. Estimated and unknown bills return
+`remaining_amount: null`. A payment requires a known currency. For retries,
+send the same payment fields and idempotency key. Use a new key for a new
+payment. See [payment retries](docs/bills/B5.2.md) and [statistics](docs/bills/B4B.md).
+
+Before a workspace migration, stop activity in the workspace and create a
+backup at a new path outside it. Restore at the original canonical path.
+
+```bash
+cerebro-workspace backup --workspace "$workspace" --output "$backup" --offline
+cerebro-workspace restore --workspace "$workspace" --backup "$backup" --offline
+```
+
+Restoring over an existing workspace requires `--replace`. Read the
+[workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md) before
+replacing an existing workspace.
 `cerebro modules contacts ...` remains a compatibility alias using the same
 implementation. Known uninstalled modules return `module_not_installed` with
 installation/discovery guidance; unknown root commands return `unknown_command`.

@@ -1,10 +1,8 @@
 # Universal Module Protocol v1
 
 Protocol version: **1.0.0**. Engine release: **0.4.5**.
-Status: **RELEASE CANDIDATE — NOT YET FROZEN**. Automated compatibility tests
-and independent VM acceptance are separate gates. Only recorded successful
-acceptance permits changing this status to FROZEN; earlier 0.4.4 acceptance
-does not certify this protocol.
+Status: **FROZEN**. Application release acceptance is tracked separately in
+[REAL_TEST.txt](../../REAL_TEST.txt).
 
 This is the authoritative public integration contract. Start module development
 with [MODULE_AUTHORING.md](../modules/MODULE_AUTHORING.md). Earlier
