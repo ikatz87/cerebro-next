@@ -1,111 +1,106 @@
-Cerebro Assets A4 final stabilization candidate
+Cerebro Links L1 release candidate
+=================================
 
-Bundle: cerebro-0.4.14-assets-a4-bundle-20261123-01
-Source commit: 344cffdfa2e39e248cb9334760c3b04dc7714ea3 (feature/assets-a4)
+Bundle: cerebro-0.4.14-links-l1-bundle-20261123-01
+Source commit: 4f3e194ba0833aa4b02123058459aafd0e66fbee (feature/links-l1)
 Engine: 0.4.14
+Links: 1.0.0
+Links SQLite schema: 1
 Assets: 1.2.1
-Assets SQLite schema: 3
-Graph Protocol: 1.0.0 (unchanged)
+Graph Protocol: 1.0.0 (frozen)
 Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: bf895e19c6ae08987c595a364bfd20d9117b94274e0315001055e2b1f52854d8
+Wheel SHA-256: 31da767f53d7e1684e1015bf1c8a2c915743db6774bb779201d172e761670fd8
 
-Verification
-------------
+Scope and local evidence
+------------------------
 
-- Final complete regression on the committed A4 source: PASS 1,613, FAIL 0,
-  SKIPPED 3 (636.33 seconds). One packaging test and two simple shell/CLI
-  installer tests skipped because the sandbox maps /tmp to an owner the
-  installer rejects.
-- PASS: packaged A1 schema v1 and A2 schema v2 upgraded directly to v3.
-  SQLite integrity and foreign keys passed. Asset and type UUIDs, records,
-  timestamps, Trash, workspace identity, and A2 field definitions and values
-  matched their original values. A packaged A3 workspace retained node UIDs and
-  Asset-to-Asset and Asset-to-Learning relationship UIDs. Repeated installation
-  and synchronization preserved the records and produced no duplicates.
-- PASS: tests covered migration rollback, durable delivery and acknowledgement,
-  pending error reporting and recovery with graph sync, typed JSON and atomic
-  updates, exact AND filtering, clearing, lifecycle, and workspace selection.
-  The packaged CLI reproduced false, zero, and empty text as distinct values.
-- PASS: CLI help, JSON module version discovery, embedded skill, and README
-  examples were verified with the packaged CLI. Ruff, shell syntax and Git
-  whitespace checks passed. Graph Core, the public SDK and the frozen protocol
-  document match A3.
-- PASS: two offline bundle builds matched byte for byte. Packaged sources and
-  scripts matched the commit, pinned wheel hashes were verified, and the
-  candidate's final tester context matches the repository.
-- NOT VERIFIED: real shell installation. The local sandbox mapped /home to
-  an owner rejected by the installer. The installer exited before creating the
-  requested paths. Released and candidate wheels were installed offline in
-  separate disposable environments for compatibility testing.
-- NOT VERIFIED: A4 installation and independent USER AI acceptance on the VM.
-  The owner reported ACCEPT for A1, A2, and A3.
+Links stores bookmarks offline in .cerebro/links/links.sqlite3 in the exact
+selected workspace. Schema v1 uses links_metadata for workspace binding,
+links for UUIDs, URLs, display metadata and UTC lifecycle timestamps, and
+link_tags for normalized tags keyed by Link UUID and tag. A partial unique
+index enforces one active record per exact URL. Create and URL update also
+reserve URLs in Trash. Restore checks for an active conflict.
 
-Confirmed defects fixed
------------------------
+The public commands are create, list, get, find, update, delete, restore and
+skill. Category and tag filters match whole values ignoring case, repeated tag
+filters require all listed tags, and URL/title/description filters match
+case-insensitive substrings. Updates and tag replacement commit together.
+Trash preserves data, creation time and UUID. Links L1 has no Graph entities
+and performs no network operations.
 
-A3 could leave an empty live database if interrupted after file creation
-but before SQLite created a journal. A4 initializes a private staging file,
-commits and closes SQLite, then publishes the database under the workspace lock.
-Tests covered interruption before SQLite opens, during schema creation, and
-after database publication but before module activation. A retry retains a
-published database's identity. In a separate reproduction, A3 reported a
-successful reinstall and created a replacement database with an orphaned
-journal present. A4 rejects orphaned sidecars before changing the installation
-receipt or disabled marker. The existing damaged
-database tests still reject an empty live database from a previously installed
-workspace. An abrupt stop can leave a private .initializing-* scratch file.
-A4 ignores these files on retry.
+- PASS: full regression produced 1,654 passed, 0 failed and 3 skipped
+  (624.84 seconds). Passing cases include Engine, Contacts (399), Learning
+  (174), Bills (205), Assets (52), Graph Core (182), Graph Protocol v1 (48),
+  module lifecycle, packaging and local SSH/SCP stubs. One packaging test and
+  two installer tests skipped the real installer because of the unmapped /tmp
+  owner. Frozen Graph code, SDK and protocol documentation match the baseline.
 
-A scoped read-only QA review verified the staged design and identified the
-orphaned sidecar receipt case. Automated tests verified the fix.
+- PASS: 23 Links behavior cases and the package content check in a focused run.
+- PASS: Ruff, Git whitespace checks, and shell syntax checks.
+- PASS: independent local QA found no blocking or confirmed functional defects.
+  Probes covered competing creates, transaction rollback and unsafe database
+  paths, cross-workspace copies, and incompatible schemas.
+- PASS: offline bundle build, wheel and installer content comparison with the
+  source commit, and 10 pinned wheel hashes. Offline hash-checked wheel
+  installation into a disposable venv outside the checkout passed 50 CLI calls,
+  including README and packaged skill examples.
+- PASS: copy_to_vm.sh --print selects this candidate. Transfer was not run.
+- BLOCKED LOCALLY: the real shell installer rejected /tmp because the sandbox
+  reports its owner as unmapped. The rejection happened before installation
+  writes. Wheel installation is separate evidence. Actual shell installation,
+  VM behavior and independent Hermes USER AI acceptance remain pending.
+
+Local limits include literal URL comparison, unpaginated results, and simple
+field filters. The existing workspace backup includes Links files but its
+module-specific verification does not validate the Links schema.
 
 Operator procedure
 ------------------
 
-After the owner authorizes transfer and installation, run ./copy_to_vm.sh on
-the development computer. Verify the wheel hash on the VM. A4 retains Engine
-0.4.14, so use a fresh disposable prefix and command directory. The installer
-requires an identical artifact for an in-place reinstall of the same version.
+Review this candidate before authorizing transfer or independent acceptance.
+Run ./copy_to_vm.sh on the development computer after owner authorization.
+It selects the sole current candidate and refuses to overwrite an existing
+VM destination. Use fresh disposable install paths because Engine 0.4.14 may
+already be installed with a different wheel. On the VM:
 
     cd /path/to/transferred/bundle
     sha256sum wheels/cerebro_engine-0.4.14-py3-none-any.whl
-    sh install.sh --prefix /path/to/a4-engine --bin-dir /path/to/a4-bin
-    /path/to/a4-bin/cerebro --version
+    sh install.sh --prefix /path/to/fresh-links-engine --bin-dir /path/to/fresh-links-bin
+    /path/to/fresh-links-bin/cerebro --version
 
-Use the candidate launcher explicitly in a disposable workspace. Check the
-Assets entry from cerebro modules list -d PATH --json for
-integration.module_version=1.2.1 and status=installed after installation.
+Compare the hash above. Use the absolute candidate launcher in two newly
+created disposable workspaces. Keep any shared Engine installation or
+persistent Hermes workspace out of the acceptance run.
 
-Final USER AI acceptance
-------------------------
+USER AI acceptance
+------------------
 
-Use the Server, Router, and ESP32 examples in README.md under Assets custom
-properties and Assets in Graph. Use returned UUIDs in place of placeholders.
-The examples assume that cerebro resolves to the A4 launcher.
+Use README.md under Links bookmarks and the candidate's cerebro links --help
+and cerebro links skill. Substitute real UUIDs from data.id and use the candidate
+launcher in every example. Report the command, result, and PASS, FAIL, or BLOCKED
+for each check.
 
-1. Install Assets with --yes in a new workspace, then repeat installation.
-2. Create asset types, fields, and items. Save ram_gb=0, active=false, and
-   hostname= on an item that defines those fields. Verify JSON types and an
-   exact combined search. Reject an invalid multi-field update without changing
-   any values. Clear a value and verify its key is absent.
-3. Create both example Graph relationships. Save the Asset, node and link
-   UIDs. Delete and restore the Asset. Normal relationship queries hide it in
-   Trash and return the same links after restore. Run graph sync twice and
-   graph check. Compare identities and counts.
-4. Inspect a different disposable workspace using -d and confirm the original
-   item and Graph nodes are absent. Workspace selection and registration do
-   not authenticate callers or isolate agents under the same Unix UID.
-5. If checking an upgrade on the VM, use a disposable workspace populated by
-   a released A1 or A2 launcher. Run modules install assets with the A4 launcher
-   and compare original Asset data and Graph registration. Keep a separate copy
-   of the original workspace if rollback to an older schema is needed.
+1. Run cerebro modules list -d FIRST --json and verify Links 1.0.0 initially
+   appears as available. Install with -d FIRST and stdin at EOF to verify
+   confirmation_required and no .cerebro writes. Authorize installation with
+   --yes and verify schema_version=1. Repeat to verify already_installed.
+2. Run the README create, list, get and search examples. Verify exact URL
+   query and fragment, metadata, Unicode case-insensitive search, exact
+   category and tag matching, and AND for multiple tags. Save a distinct
+   query or fragment and verify the records remain distinct.
+3. Save the same URL again and verify duplicate_url, existing_link_id, and
+   preserved metadata. Try an invalid URL or conflicting URL with a new
+   title and verify that the entire update is rejected.
+4. Change URL, title, description, category and tags. Verify UUID and
+   creation time remain stable and updated_at advances. Clear optional
+   values using --clear and verify null description/category and [] tags.
+5. Assign a tag, delete with --yes, and verify the record is visible via
+   list --status soft_deleted and get --include-deleted. Attempt a duplicate
+   save, verify duplicate_deleted_url and original UUID, then restore and
+   verify the original record and tags. Repeat restore to check safe retries.
+6. Install Links in SECOND and verify an empty list and no access to FIRST's
+   UUID. Save the same URL independently. Uninstall Links in FIRST using
+   the normal confirmation, verify the database persists, reinstall, and
+   verify original UUIDs and data are available again.
 
-An Assets error with code graph_sync_pending and committed=true means that
-the domain write succeeded. Use its Asset ID and run graph sync in the same
-workspace. Repeat modules install assets first if installation was interrupted.
-Raw node listings can show the last delivered state until sync. Relationship
-queries check the current source lifecycle.
-
-Report actual versions, commands, exit codes, and PASS, FAIL, SKIPPED, or NOT
-VERIFIED with evidence. Owner approval is required for independent acceptance,
-integration, or deployment.
+Owner approval remains required for merge, push, publication, or deployment.
