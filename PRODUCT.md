@@ -74,14 +74,18 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
-## Links L1
+## Links
 
 Links stores HTTP and HTTPS bookmarks in a workspace-local SQLite database.
 A bookmark has a stable UUID, required title, optional description and category,
 and a set of tags. Users can combine text and metadata filters and restore
 records from recoverable Trash. The CLI validates URL syntax locally, preserves
 the complete spelling for duplicate comparison, and reserves URLs in Trash.
-Links L1 operates offline and has no Graph entities. See [Links usage](README.md#links-bookmarks).
+Each bookmark can have a local log of timestamped observations with stable
+UUIDs. Bookmarks and observations have independent recoverable deletion.
+Deleting a bookmark hides its observations and retains their individual states.
+Links operates offline and stores observations as user-supplied findings. See
+[Links usage](README.md#links-bookmarks).
 
 ## Bills
 

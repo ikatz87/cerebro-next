@@ -81,7 +81,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 preflight_install=_preflight_learning_install,
             ),
             ModuleRegistration(
-                ModuleDeclaration("links", "1.0.0", None, (), ()),
+                ModuleDeclaration("links", "1.1.0", None, (), ()),
                 package / "links/service.py", package / "catalog/links",
                 install_links, links_skill, LinksRegistrationHooks(), preflight_install=preflight_links,
             ),

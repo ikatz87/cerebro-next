@@ -72,7 +72,11 @@ def _timestamp(previous=None):
     now = datetime.now(UTC)
     if previous is not None:
         now = max(now, datetime.fromisoformat(previous) + timedelta(microseconds=1))
-    return now.isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return _format_timestamp(now)
+
+
+def _format_timestamp(value):
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def _record(row):
@@ -81,11 +85,15 @@ def _record(row):
     return record
 
 
-def _get(db, link_id, *, include_deleted=False):
+def _uuid(value, label):
     try:
-        link_id = str(UUID(link_id))
+        return str(UUID(value))
     except (ValueError, TypeError, AttributeError) as exc:
-        raise ModuleError("A valid Link UUID is required.", "invalid_uuid") from exc
+        raise ModuleError(f"A valid {label} UUID is required.", "invalid_uuid") from exc
+
+
+def _get(db, link_id, *, include_deleted=False):
+    link_id = _uuid(link_id, "Link")
     row = db.execute(_LINKS + " WHERE id = ?", (link_id,)).fetchone()
     if row is None:
         raise ModuleError("Link was not found in this workspace.", "link_not_found")

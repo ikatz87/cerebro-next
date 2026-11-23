@@ -10,11 +10,18 @@ import typer
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.module_sdk import ModuleError
 
-from . import service, storage
+from . import observations, service, storage
 
-app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bookmarks offline. See skill for examples.")
+app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bookmarks and observations offline. See skill for examples.")
+observations_app = typer.Typer(cls=JsonGroup, help="Record and search timestamped findings about saved Links.")
+app.add_typer(observations_app, name="observations")
 
 LinkID = Annotated[str, typer.Argument(help="Full UUID of the saved Link.")]
+ObservationID = Annotated[str, typer.Argument(help="Full UUID of the observation.")]
+ParentLink = Annotated[str, typer.Option("--link", help="Full UUID of the parent Link.")]
+Content = Annotated[str, typer.Option(help="Finding in UTF-8 text, up to 16 KiB. Line breaks are supported.")]
+ObservedAt = Annotated[str | None, typer.Option(help="ISO 8601 time with Z or an offset, e.g. 2026-11-22T15:30:00Z.")]
+ConfirmTrash = Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")]
 URL = Annotated[str, typer.Option(help="HTTP or HTTPS URL, saved exactly as supplied.")]
 Title = Annotated[str, typer.Option(help="Display title for the Link.")]
 Description = Annotated[str | None, typer.Option(help="Optional description.")]
@@ -108,27 +115,27 @@ def link_update(
     _result("update", service.update_link, link_id, **changes)
 
 
-def _delete(root, link_id, yes):
+def _delete(root, record_id, yes, get_record, delete_record, label, preview_field):
     from cerebro.core.main_router import confirm_operation
 
     if yes:
-        return service.delete_link(root, link_id)
-    record = service.get_link(root, link_id, include_deleted=True)
+        return delete_record(root, record_id)
+    record = get_record(root, record_id, include_deleted=True)
     if record["deleted_at"] is not None or confirm_operation(
-        "Move this Link to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-        require_input=True, nonblocking=True, record={"id": record["id"], "title": record["title"]},
+        f"Move this {label} to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
+        require_input=True, nonblocking=True, record={"id": record["id"], preview_field: record[preview_field]},
     ):
-        return service.delete_link(root, link_id, expected_updated_at=record["updated_at"])
+        return delete_record(root, record_id, expected_updated_at=record["updated_at"])
     return None
 
 
 @app.command("delete", cls=JsonCommand)
 def link_delete(
     link_id: LinkID,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")] = False,
+    yes: ConfirmTrash = False,
 ):
     """Move a Link to recoverable Trash after confirmation."""
-    _result("delete", _delete, link_id, yes)
+    _result("delete", _delete, link_id, yes, service.get_link, service.delete_link, "Link", "title")
 
 
 @app.command("restore", cls=JsonCommand)
@@ -141,3 +148,56 @@ def link_restore(link_id: LinkID):
 def link_skill():
     """Read the editable Links instructions for the selected workspace."""
     _result("skill", lambda root: {"markdown": storage.read_skill(root)})
+
+
+@observations_app.command("create", cls=JsonCommand)
+def observation_create(link: ParentLink, content: Content, observed_at: ObservedAt = None):
+    """Record a finding about an active Link. The observation time defaults to save time."""
+    _result("create", observations.create_observation, link_id=link, content=content, observed_at=observed_at)
+
+
+@observations_app.command("list", cls=JsonCommand)
+def observation_list(link: ParentLink):
+    """List active observations for a Link, newest observation time first."""
+    _result("list", observations.list_observations, items=True, link_id=link)
+
+
+@observations_app.command("get", cls=JsonCommand)
+def observation_get(
+    observation_id: ObservationID,
+    include_deleted: Annotated[bool, typer.Option(help="Also accept an observation in Trash for an active Link.")] = False,
+):
+    """Read a complete observation by UUID."""
+    _result("get", observations.get_observation, observation_id, include_deleted=include_deleted)
+
+
+@observations_app.command("update", cls=JsonCommand)
+def observation_update(
+    observation_id: ObservationID,
+    content: Annotated[str | None, typer.Option(help="Replacement finding, up to 16 KiB of UTF-8 text.")] = None,
+    observed_at: ObservedAt = None,
+):
+    """Change supplied fields atomically while preserving the original Link and UUID."""
+    _result("update", observations.update_observation, observation_id, content=content, observed_at=observed_at)
+
+
+@observations_app.command("delete", cls=JsonCommand)
+def observation_delete(observation_id: ObservationID, yes: ConfirmTrash = False):
+    """Move an observation to recoverable Trash after confirmation."""
+    _result("delete", _delete, observation_id, yes,
+            observations.get_observation, observations.delete_observation, "observation", "link_id")
+
+
+@observations_app.command("restore", cls=JsonCommand)
+def observation_restore(observation_id: ObservationID):
+    """Restore an observation for an active Link and preserve its UUID."""
+    _result("restore", observations.restore_observation, observation_id)
+
+
+@observations_app.command("find", cls=JsonCommand)
+def observation_find(
+    text: Annotated[str, typer.Option(help="Case-insensitive content substring.")],
+    link: Annotated[str | None, typer.Option("--link", help="Restrict matching observations to this Link UUID.")] = None,
+):
+    """Search active observations, optionally within one Link."""
+    _result("find", observations.list_observations, items=True, link_id=link, text=text)

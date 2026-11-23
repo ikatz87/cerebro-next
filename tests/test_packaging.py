@@ -44,7 +44,8 @@ def test_bundle_matches_current_source_and_contains_agent_features(bundle):
             "cerebro/modules/learning/migrations.py", "cerebro/modules/catalog/learning/SKILL.md",
             "cerebro/modules/catalog/learning/module.json",
             "cerebro/modules/links/cli.py", "cerebro/modules/links/service.py",
-            "cerebro/modules/links/storage.py", "cerebro/modules/catalog/links/SKILL.md",
+            "cerebro/modules/links/storage.py", "cerebro/modules/links/observations.py",
+            "cerebro/modules/catalog/links/SKILL.md",
             "cerebro/modules/catalog/links/module.json",
         }.issubset(names)
         router = archive.read("cerebro/core/main_router.py").decode()

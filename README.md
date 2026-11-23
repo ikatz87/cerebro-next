@@ -1,6 +1,6 @@
 # Cerebro
 
-Links L1 adds offline bookmarks with categories, tags and recoverable Trash.
+Links L2 adds timestamped observations to offline bookmarks.
 See [Links usage](#links-bookmarks) and [the candidate report](REAL_TEST.txt).
 
 B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
@@ -175,6 +175,7 @@ the selected workspace. A supported legacy override points inside that workspace
 | `links list` / `links find [--title TEXT] [--tag TAG]` / `links get UUID` | List, search or read saved bookmarks |
 | `links update UUID [--url URL] [--clear FIELD]` | Edit bookmark metadata atomically |
 | `links delete UUID [--yes]` / `links restore UUID` | Move to Trash or restore the original record |
+| `links observations --help` | Record, search and manage timestamped findings about a bookmark |
 | `links skill` | Read editable Links instructions for AI agents |
 | `modules install assets [-d PATH] [--yes]` | Install or upgrade Assets and register its items in Graph |
 | `assets [-d PATH] --help` | Discover asset type and individual asset commands |
@@ -607,6 +608,48 @@ Restore preserves the UUID, creation time and metadata.
 Links stores data at `.cerebro/links/links.sqlite3` in the selected workspace.
 All operations are offline. Run `cerebro links skill` for the workspace's editable
 agent instructions.
+
+### Links observations
+
+A bookmark description summarizes the resource. An observation records a finding
+from a particular review. Several findings can coexist on one bookmark, even if
+they disagree. Cerebro stores them as text and does not verify them or fetch URLs.
+For an existing Links 1.0.0 workspace, run `cerebro modules install links -d PATH`
+with the new CLI to migrate the database to schema v2. The migration preserves
+bookmarks, tags, Trash and workspace ownership.
+
+```bash
+cerebro links create --url 'https://www.raspberrypi.com/documentation/' --title 'Raspberry Pi Documentation'
+cerebro links create --url 'https://docs.docker.com/' --title 'Docker Documentation'
+cerebro links observations create --link ESP32_UUID --content 'Found the ESP32 hardware reference.'
+cerebro links observations create --link PI_UUID --content 'Found the NVMe adapter guide.' --observed-at '2026-11-22T15:30:00Z'
+cerebro links observations create --link DOCKER_UUID --content 'The Compose reference includes a services section.'
+cerebro links observations list --link PI_UUID
+cerebro links observations find --text 'NVMe'
+cerebro links observations find --link PI_UUID --text 'NVMe'
+cerebro links observations get OBSERVATION_UUID
+cerebro links observations update OBSERVATION_UUID --content 'Found the official NVMe adapter guide.' --observed-at '2026-11-22T17:30:00+02:00'
+cerebro links observations delete OBSERVATION_UUID --yes
+cerebro links observations get OBSERVATION_UUID --include-deleted
+cerebro links observations restore OBSERVATION_UUID
+```
+
+Use `data.id` from the corresponding create command for each UUID. Content must
+be nonblank and can include line breaks. Stored UTF-8 content is limited to 16 KiB.
+Supply an ISO 8601 date and time with seconds and a zone, using
+`YYYY-MM-DDTHH:MM:SS[.ffffff]Z` or an offset such as `+02:00`. A fraction can
+have one to six digits. The CLI stores UTC with six fractional digits and a
+`Z` suffix. When omitted at creation, `observed_at` equals `created_at`. Update
+preserves the UUID, parent and creation time, and advances `updated_at` when
+either editable field changes.
+
+List and find return `data.items`, ordered by observation time descending and
+UUID ascending for ties. Find matches a case-insensitive literal content
+substring and combines it with `--link` when supplied. Trash hides individual
+observations from list and find. Deleting the parent Link preserves its
+observations and hides them from results. Restore the parent before reading or
+changing its observations. Restoring the parent reveals the previously active
+observations. Observations individually moved to Trash need their own restore.
 
 ## Assets custom properties
 

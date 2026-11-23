@@ -2,5 +2,5 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Save, organize and find web bookmarks in a workspace.",
-  "details": "Store HTTP and HTTPS URLs with titles, descriptions, categories, tags and recoverable deletion. Use cerebro links --help."
+  "details": "Store HTTP and HTTPS bookmarks and their timestamped observations offline. Use cerebro links --help."
 }

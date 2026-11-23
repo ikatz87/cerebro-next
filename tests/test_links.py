@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from cerebro.modules.links import service, storage
+from cerebro.modules.links import observations, service, storage
 
 PROJECT = Path(__file__).resolve().parents[1]
 DATABASE = Path(".cerebro/links/links.sqlite3")
@@ -70,7 +70,7 @@ def test_registration_install_schema_reinitialization_and_uninstall(cli, tmp_pat
     entry = next(row for row in inventory if row["name"] == "links")
     assert entry["status"] == "available"
     assert entry["integration"] == {
-        "module_key": "links", "module_version": "1.0.0", "graph_protocol": None,
+        "module_key": "links", "module_version": "1.1.0", "graph_protocol": None,
         "entity_types": [], "capabilities": [], "compatibility": "not_applicable",
     }
     cli("links", "-d", first, "list", error="workspace_not_registered")
@@ -80,15 +80,15 @@ def test_registration_install_schema_reinitialization_and_uninstall(cli, tmp_pat
     assert list(first.iterdir()) == list(second.iterdir()) == []
 
     result = cli("modules", "install", "links", "-d", first, input="Y\n")
-    assert result["schema_version"] == 1 and result["installation"] == "installed"
+    assert result["schema_version"] == 2 and result["installation"] == "installed"
     database = first / DATABASE
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     assert not (first / ".cerebro/graph.sqlite3").exists()
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
         assert db.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").fetchall() == [
-            ("link_tags",), ("links",), ("links_metadata",),
+            ("link_observations",), ("link_tags",), ("links",), ("links_metadata",),
         ]
 
     def run(*args, **kwargs):
@@ -275,7 +275,7 @@ def test_private_database_and_unsupported_schema_fail_closed(links, tmp_path):
     links("list", error="unsafe_database")
     database.chmod(0o600)
     with closing(sqlite3.connect(database)) as db, db:
-        db.execute("PRAGMA user_version=2")
+        db.execute("PRAGMA user_version=3")
     links("list", error="links_schema_unsupported")
 
 
@@ -292,3 +292,234 @@ def test_concurrent_create_returns_one_bookmark(links, tmp_path):
         first, second = workers.map(lambda _: attempt(), range(2))
     assert first[0] == second[0]
     assert first[1] != second[1]
+
+
+@pytest.fixture
+def legacy_database(links, tmp_path):
+    active = create(links, URL, "Active", "--description", "Reference", "--category", "Boards", "--tag", "ESP32")
+    trash = create(links, "https://docs.docker.com/", "Trash", "--tag", "docker", "--tag", "docs")
+    links("update", active["id"], "--title", "Espressif")
+    links("delete", trash["id"], "--yes")
+    database = tmp_path / DATABASE
+    schema = PROJECT / "tests/fixtures/links_l1_schema.sql"
+    tables = ("links_metadata", "links", "link_tags")
+    with closing(sqlite3.connect(database)) as db:
+        rows = {table: db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall() for table in tables}
+    legacy = database.with_name("legacy.sqlite3")
+    legacy.touch(mode=0o600)
+    with closing(sqlite3.connect(legacy)) as db, db:
+        db.executescript(schema.read_text(encoding="utf-8"))
+        for table, values in rows.items():
+            placeholders = ", ".join("?" for _ in values[0])
+            db.executemany(f"INSERT INTO {table} VALUES ({placeholders})", values)
+    legacy.replace(database)
+    return database, rows
+
+
+def test_migrate_released_schema_preserves_bookmarks_and_binding(cli, links, legacy_database):
+    database, rows = legacy_database
+    before = database.read_bytes()
+    links("list", error="links_schema_upgrade_required")
+    assert database.read_bytes() == before
+    result = cli("modules", "install", "links")
+    assert result["schema_version"] == 2 and result["installation"] == "already_installed"
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        for table, expected in rows.items():
+            assert db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall() == expected
+    assert links("find", "--tag", "esp32")["data"]["items"][0]["title"] == "Espressif"
+    assert links("list", "--status", "soft_deleted")["data"]["items"][0]["tags"] == ["docker", "docs"]
+    after = database.read_bytes()
+    assert cli("modules", "install", "links")["schema_version"] == 2
+    assert database.read_bytes() == after
+
+
+def test_migration_failure_rolls_back_ddl_and_keeps_installation(legacy_database, tmp_path, monkeypatch):
+    from cerebro.core.modules import install_module
+
+    database, _ = legacy_database
+    receipt = tmp_path / ".cerebro/modules/links/module.json"
+    before = database.read_bytes(), receipt.read_bytes()
+    migrate = storage._migrate_v1
+
+    def fail(db):
+        migrate(db)
+        raise sqlite3.OperationalError("simulated failure after DDL and version update")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(storage, "_migrate_v1", fail)
+        with pytest.raises(storage.ModuleError, match="database is unavailable"):
+            install_module(tmp_path, "links")
+    assert (database.read_bytes(), receipt.read_bytes()) == before
+    assert install_module(tmp_path, "links")["schema_version"] == 2
+
+
+def test_migration_rejects_foreign_workspace_before_writing(cli, legacy_database, tmp_path):
+    database, _ = legacy_database
+    second = tmp_path / "second"
+    second.mkdir(mode=0o700)
+    cli("modules", "install", "links", "-d", second, "--yes")
+    copied = second / DATABASE
+    shutil.copyfile(database, copied)
+    before = copied.read_bytes()
+    cli("modules", "install", "links", "-d", second, error="links_profile_mismatch")
+    assert copied.read_bytes() == before
+
+
+def test_observation_cli_crud_and_persistence(cli, links):
+    bookmark = create(links)
+    link_id = bookmark["id"]
+
+    def run(*args, **kwargs):
+        return links("observations", *args, **kwargs)
+
+    content = "Čuvanje dokumentacije\nDrugi red."
+    original = run("create", "--link", link_id, "--content", content)["data"]
+    observation_id = original["id"]
+    assert UUID(observation_id).version == 4
+    assert original == {
+        "id": observation_id, "link_id": link_id, "content": content,
+        "observed_at": original["created_at"], "created_at": original["created_at"],
+        "updated_at": original["created_at"], "deleted_at": None,
+    }
+    assert original["created_at"].endswith("Z")
+    assert run("get", observation_id) == {"status": "success", "operation": "get", "data": original}
+    assert run("list", "--link", link_id) == {
+        "status": "success", "operation": "list", "data": {"items": [original]},
+    }
+    updated = run("update", observation_id, "--content", "Corrected", "--observed-at",
+                  "2026-11-22T17:30:00.3+02:00")["data"]
+    assert updated == {**original, "content": "Corrected", "observed_at": "2026-11-22T15:30:00.300000Z",
+                       "updated_at": updated["updated_at"]}
+    assert updated["updated_at"] > original["updated_at"]
+    assert run("update", observation_id, "--observed-at", "2026-11-22T10:30:00.3-05:00")["data"] == updated
+    run("update", observation_id, "--link", link_id, error="invalid_arguments")
+    run("delete", observation_id, input="N\n", status="cancelled")
+    deleted = run("delete", observation_id, input="Y\n")["data"]
+    assert deleted == {**updated, "deleted_at": deleted["updated_at"], "updated_at": deleted["updated_at"]}
+    assert deleted["updated_at"] > updated["updated_at"]
+    assert run("delete", observation_id)["data"] == deleted
+    run("get", observation_id, error="observation_deleted")
+    run("update", observation_id, "--content", "Hidden", error="observation_deleted")
+    assert run("get", observation_id, "--include-deleted")["data"] == deleted
+    assert run("find", "--text", "Corrected")["data"] == {"items": []}
+    assert links("get", link_id)["data"] == bookmark
+    assert cli("modules", "uninstall", "links", input="DELETE\n")["data_preserved"]
+    run("get", observation_id, error="module_not_installed")
+    cli("modules", "install", "links")
+    assert run("get", observation_id, "--include-deleted")["data"] == deleted
+    restored = run("restore", observation_id)["data"]
+    assert restored == {**updated, "updated_at": restored["updated_at"]}
+    assert restored["updated_at"] > deleted["updated_at"]
+    assert run("restore", observation_id)["data"] == restored
+
+
+def test_observation_search_and_parent_lifecycle(links, tmp_path):
+    first = create(links)
+    second = create(links, "https://www.raspberrypi.com/documentation/", "Raspberry Pi")
+    time = "2026-11-22T17:30:00Z"
+    records = [observations.create_observation(tmp_path, link_id=first["id"], content="Straße NVMe_%", observed_at=time)
+               for _ in range(2)]
+    newer = observations.create_observation(tmp_path, link_id=first["id"], content="NVMe_% revision",
+                                            observed_at="2026-11-23T00:00:00Z")
+    other = observations.create_observation(tmp_path, link_id=second["id"], content="NVMe_% guide", observed_at=time)
+    ordered = [newer, *sorted([*records, other], key=lambda record: record["id"])]
+    def run(*args, **kwargs):
+        return links("observations", *args, **kwargs)
+
+    assert run("find", "--text", "nvme_%")["data"]["items"] == ordered
+    assert run("find", "--text", "STRASSE", "--link", first["id"])["data"]["items"] == sorted(
+        records, key=lambda record: record["id"],
+    )
+    assert run("find", "--text", "STRASSE", "--link", second["id"])["data"]["items"] == []
+    assert run("find", "--text", "' OR 1=1 --")["data"]["items"] == []
+    deleted = run("delete", records[0]["id"], "--yes")["data"]
+    links("delete", first["id"], "--yes")
+    assert run("list", "--link", first["id"])["data"]["items"] == []
+    assert run("find", "--text", "NVMe")["data"]["items"] == [other]
+    assert run("find", "--text", "NVMe", "--link", first["id"])["data"]["items"] == []
+    run("create", "--link", first["id"], "--content", "Inactive", error="link_deleted")
+    run("get", records[1]["id"], error="link_deleted")
+    run("get", records[0]["id"], "--include-deleted", error="link_deleted")
+    run("restore", records[0]["id"], error="link_deleted")
+    run("delete", records[1]["id"], "--yes", error="link_deleted")
+    run("update", records[1]["id"], "--content", "Inactive", error="link_deleted")
+    links("restore", first["id"])
+    assert run("list", "--link", first["id"])["data"]["items"] == [newer, records[1]]
+    assert run("get", records[0]["id"], "--include-deleted")["data"] == deleted
+    run("restore", records[0]["id"])
+    assert [row["id"] for row in run("find", "--text", "nvme")["data"]["items"]] == [
+        row["id"] for row in ordered
+    ]
+
+
+@pytest.mark.parametrize("timestamp", [
+    "", "2026-11-22", "2026-02-30T15:30:00Z", "2026-11-22T15:30:00", "2026-11-22T15:30:00+01:60",
+    "2026-11-22T15:30:60Z", "2026-11-22 15:30:00Z", "2026-11-22T15:30:00.1234567Z",
+    "0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00",
+])
+def test_invalid_observation_timestamp(timestamp):
+    with pytest.raises(storage.ModuleError) as error:
+        observations._observed_at(timestamp)
+    assert error.value.code == "invalid_observed_at"
+
+
+def test_observation_atomicity_and_foreign_key(links, tmp_path, monkeypatch):
+    link_id = create(links)["id"]
+    initial = observations.create_observation(tmp_path, link_id=link_id, content="Original")
+    observation_id = initial["id"]
+    links("observations", "update", observation_id, "--content", "Partial", "--observed-at", "bad",
+          error="invalid_observed_at")
+    links("observations", "create", "--link", link_id, "--content", "Rejected", "--observed-at", "bad",
+          error="invalid_observed_at")
+    get = observations._get
+
+    def fail_after_update(db, record_id, **kwargs):
+        record = get(db, record_id, **kwargs)
+        if record["content"] == "Partial":
+            raise sqlite3.OperationalError("simulated failure after update")
+        return record
+
+    with monkeypatch.context() as patches:
+        patches.setattr(observations, "_get", fail_after_update)
+        with pytest.raises(storage.ModuleError, match="database is unavailable"):
+            observations.update_observation(tmp_path, observation_id, content="Partial")
+    with storage.transaction(tmp_path, write=True) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute("UPDATE link_observations SET link_id = ? WHERE id = ?", (str(uuid4()), observation_id))
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute("DELETE FROM links WHERE id = ?", (link_id,))
+    assert observations.list_observations(tmp_path, link_id=link_id) == [initial]
+
+
+def test_observation_help_validation_and_workspace_isolation(cli, links, tmp_path):
+    link_id = create(links)["id"]
+    assert "observations" in links("--help", help_text=True)
+    assert "Usage" in links("observations", "--help", help_text=True)
+    for command in ("create", "list", "get", "update", "delete", "restore", "find"):
+        assert "Usage" in links("observations", command, "--help", help_text=True)
+    assert "cerebro links observations find" in links("skill")["data"]["markdown"]
+    links("observations", "unknown", error="invalid_arguments")
+    links("observations", "list", error="invalid_arguments")
+    links("observations", "find", error="invalid_arguments")
+    links("observations", "find", "--text", " ", error="invalid_arguments")
+    links("observations", "create", "--link", link_id, error="invalid_arguments")
+    links("observations", "create", "--link", link_id, "--content", " ", error="invalid_arguments")
+    links("observations", "get", "invalid", error="invalid_uuid")
+    links("observations", "list", "--link", "invalid", error="invalid_uuid")
+    links("observations", "find", "--text", "match", "--link", uuid4(), error="link_not_found")
+    links("observations", "create", "--link", uuid4(), "--content", "Missing parent", error="link_not_found")
+    allowed = "é" * (observations.MAX_CONTENT_BYTES // 2)
+    with pytest.raises(storage.ModuleError, match="16 KiB"):
+        observations.create_observation(tmp_path, link_id=link_id, content=allowed + "a")
+    for invalid in ("Embedded\x00NUL", "Invalid\ud800Unicode"):
+        with pytest.raises(storage.ModuleError, match="valid text"):
+            observations.create_observation(tmp_path, link_id=link_id, content=invalid)
+    record = observations.create_observation(tmp_path, link_id=link_id, content=allowed)
+    second = tmp_path / "second"
+    second.mkdir(mode=0o700)
+    cli("modules", "install", "links", "-d", second, "--yes")
+    cli("links", "-d", second, "observations", "get", record["id"], error="observation_not_found")
+    cli("links", "-d", second, "observations", "list", "--link", link_id, error="link_not_found")
+    assert cli("links", "-d", second, "observations", "find", "--text", "é")["data"]["items"] == []

@@ -6,13 +6,13 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
-from cerebro.core.modules import _child, _package_file, _publish_file, _read_file, ensure_module_enabled
+from cerebro.core.modules import _child, _package_file, _publish_file, _read_file, _replace_file, ensure_module_enabled
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "links.sqlite3"
-SCHEMA_VERSION = 1
-SCHEMA = {
+SCHEMA_VERSION = 2
+_BOOKMARK_SCHEMA = {
     "links_metadata": "CREATE TABLE links_metadata (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                       "profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
     "links": "CREATE TABLE links (id TEXT PRIMARY KEY NOT NULL, url TEXT NOT NULL CHECK (url <> ''), "
@@ -23,6 +23,14 @@ SCHEMA = {
     "link_tags": "CREATE TABLE link_tags (link_id TEXT NOT NULL REFERENCES links(id), "
                  "tag TEXT NOT NULL CHECK (tag <> ''), PRIMARY KEY (link_id, tag))",
 }
+_OBSERVATION_SCHEMA = {
+    "link_observations": "CREATE TABLE link_observations (id TEXT PRIMARY KEY NOT NULL, "
+                         "link_id TEXT NOT NULL REFERENCES links(id), content TEXT NOT NULL CHECK (content <> ''), "
+                         "observed_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)",
+    "link_observations_link_idx": "CREATE INDEX link_observations_link_idx ON link_observations(link_id)",
+}
+SCHEMA = {**_BOOKMARK_SCHEMA, **_OBSERVATION_SCHEMA}
+_L1_SKILL_HASH = "b1bd6cd1500d70344164bdbccb41c362eaceab67beaf0e89474e29542d693142"
 
 
 def _validate(db, binding):
@@ -30,10 +38,18 @@ def _validate(db, binding):
     if version > SCHEMA_VERSION:
         raise ModuleError("Links database requires a newer Links module.", "links_schema_unsupported")
     objects = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"))
-    if version != SCHEMA_VERSION or objects != SCHEMA:
+    expected = {1: _BOOKMARK_SCHEMA, SCHEMA_VERSION: SCHEMA}
+    if version not in expected or objects != expected[version]:
         raise ModuleError("Links database schema is incompatible.", "invalid_links_schema")
     if db.execute("SELECT profile_id, workspace_root, owner_uid FROM links_metadata").fetchall() != [binding]:
         raise ModuleError("Links database belongs to another workspace or owner.", "links_profile_mismatch")
+    return version
+
+
+def _migrate_v1(db):
+    for statement in _OBSERVATION_SCHEMA.values():
+        db.execute(statement)
+    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 @contextmanager
@@ -114,7 +130,13 @@ def transaction(root, *, write=False, install=False, preflight=False):
                                 db.execute(statement)
                             db.execute("INSERT INTO links_metadata VALUES (1, ?, ?, ?)", binding)
                             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-                        _validate(db, binding)
+                        version = _validate(db, binding)
+                        if version == 1 and install:
+                            _migrate_v1(db)
+                            _validate(db, binding)
+                        elif version == 1 and not preflight:
+                            raise ModuleError("Run cerebro modules install links to upgrade the Links database.",
+                                              "links_schema_upgrade_required")
                         if (install or preflight) and (
                             db.execute("PRAGMA quick_check").fetchall() != [("ok",)]
                             or db.execute("PRAGMA foreign_key_check").fetchone() is not None
@@ -130,8 +152,9 @@ def transaction(root, *, write=False, install=False, preflight=False):
 def preflight_install(root):
     """Check existing data before changing installation metadata."""
     try:
-        with transaction(root, preflight=True):
-            return True
+        with transaction(root, preflight=True) as db:
+            # Migrate before changing the installation receipt.
+            return db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     except ModuleError as exc:
         if exc.code == "module_not_installed":
             return True
@@ -149,8 +172,11 @@ def seed_skill(root, _legacy_skills):
     catalog = Path(__file__).resolve().parents[1] / "catalog/links/SKILL.md"
     with _workspace_directory(root) as (_, workspace_fd):
         with _child(workspace_fd, "links") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
-            if _read_file(skill_fd, "skill.md", missing=True) is None:
+            record = _read_file(skill_fd, "skill.md", missing=True)
+            if record is None:
                 _publish_file(skill_fd, "skill.md", _package_file(catalog))
+            elif record[1][2] == _L1_SKILL_HASH:
+                _replace_file(skill_fd, "skill.md", _package_file(catalog))
 
 
 def read_skill(root):
