@@ -4,6 +4,15 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Assets A2 custom properties
+
+Assets 1.1.0 adds typed, workspace-local custom properties to individual items.
+SQLite v2 adds type-scoped field definitions and values. Explicit module
+reinstallation upgrades a v1 workspace while retaining historical records and
+identities. See [Assets custom properties](README.md#assets-custom-properties)
+for CLI and validation behavior. Graph integration remains deferred to A3.
+Independent user acceptance is tracked in REAL_TEST.txt.
+
 ## Assets A1 foundation — Engine 0.4.14
 
 Assets 1.0.0 adds workspace-local SQLite v1 storage for individual physical

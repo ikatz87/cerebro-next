@@ -2,5 +2,5 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Manage individual physical items and user-defined asset types in a workspace.",
-  "details": "Track identifiable equipment and belongings with workspace-local SQLite storage, stable UUIDs, search, and recoverable deletion. Use cerebro assets --help."
+  "details": "Track identifiable equipment and belongings with workspace-local SQLite storage, typed custom properties, stable UUIDs, search, and recoverable deletion. Use cerebro assets --help."
 }

@@ -15,18 +15,26 @@ from . import service
 
 app = typer.Typer(
     cls=JsonGroup,
-    help="Manage individual physical items and their types. Use skill for more examples.",
+    help="Manage physical items, Asset Types, and custom properties. Use skill for examples.",
 )
 types = typer.Typer(cls=JsonGroup, help="Create and inspect user-defined asset types.")
 app.add_typer(types, name="types")
+fields = typer.Typer(cls=JsonGroup, help="Define and inspect custom fields for an Asset Type.")
+types.add_typer(fields, name="fields")
 
 AssetID = Annotated[str, typer.Argument(help="Full UUID of the asset.")]
-TypeSelector = Annotated[str, typer.Option("--type", help="Type UUID or exact, case-insensitive type name.")]
+TypeSelector = Annotated[str | None, typer.Option("--type", help="Type UUID or exact, case-insensitive type name.")]
 Manufacturer = Annotated[str | None, typer.Option(help="Manufacturer or brand.")]
 Model = Annotated[str | None, typer.Option(help="Model name or number.")]
 SerialNumber = Annotated[str | None, typer.Option(help="Serial number printed on this item.")]
 Location = Annotated[str | None, typer.Option(help="Where the item is kept.")]
 Description = Annotated[str | None, typer.Option(help="Optional description.")]
+
+FieldTypeSelector = Annotated[str, typer.Argument(help="Asset Type UUID or exact, case-insensitive name.")]
+FieldName = Annotated[str, typer.Argument(help="Lowercase field name, such as ram_gb.")]
+PropertyValues = Annotated[list[str] | None, typer.Option(
+    "--property", metavar="NAME=VALUE", help="Set a custom property. Repeat for multiple values.",
+)]
 
 
 class Lifecycle(StrEnum):
@@ -83,6 +91,29 @@ def type_get(type_id: Annotated[str, typer.Argument(help="Full UUID of the asset
     _result("type_get", service.get_type, type_id)
 
 
+@fields.command("add", cls=JsonCommand)
+def field_add(
+    asset_type: FieldTypeSelector,
+    name: FieldName,
+    data_type: Annotated[str, typer.Option("--type", help="One of text, integer, boolean, or date.")],
+    description: Description = None,
+):
+    """Define a custom field. Definitions cannot be renamed, converted, or deleted."""
+    _result("field_add", service.add_field, asset_type, name, data_type, description=description)
+
+
+@fields.command("list", cls=JsonCommand)
+def field_list(asset_type: FieldTypeSelector):
+    """List custom field definitions for one Asset Type."""
+    _result("field_list", service.list_fields, asset_type, items=True)
+
+
+@fields.command("get", cls=JsonCommand)
+def field_get(asset_type: FieldTypeSelector, name: FieldName):
+    """Read one custom field definition."""
+    _result("field_get", service.get_field, asset_type, name)
+
+
 @app.command("create", cls=JsonCommand)
 def asset_create(
     name: Annotated[str, typer.Argument(help="Display name for this individual physical item.")],
@@ -92,10 +123,12 @@ def asset_create(
     serial_number: SerialNumber = None,
     location: Location = None,
     description: Description = None,
+    property_values: PropertyValues = None,
 ):
     """Record one item. Example: cerebro assets create "Raspberry Pi 5" --type Server."""
     _result("create", service.create_asset, name, asset_type, manufacturer=manufacturer,
-            model=model, serial_number=serial_number, location=location, description=description)
+            model=model, serial_number=serial_number, location=location, description=description,
+            property_options=property_values or ())
 
 
 @app.command("get", cls=JsonCommand)
@@ -103,7 +136,7 @@ def asset_get(
     asset_id: AssetID,
     include_deleted: Annotated[bool, typer.Option("--include-deleted", help="Also accept a UUID from Trash.")] = False,
 ):
-    """Read an asset by its UUID."""
+    """Read an asset by UUID, including its assigned custom properties."""
     _result("get", service.get_asset, asset_id, include_deleted=include_deleted)
 
 
@@ -112,14 +145,18 @@ def asset_get(
 def asset_list(
     context: typer.Context,
     name: Annotated[str | None, typer.Option(help="Case-insensitive substring of the asset name.")] = None,
-    asset_type: Annotated[str | None, typer.Option("--type", help="Type UUID or exact, case-insensitive type name.")] = None,
+    asset_type: TypeSelector = None,
     manufacturer: Annotated[str | None, typer.Option(help="Case-insensitive substring of the manufacturer.")] = None,
     model: Annotated[str | None, typer.Option(help="Case-insensitive substring of the model.")] = None,
     location: Annotated[str | None, typer.Option(help="Case-insensitive substring of the location.")] = None,
+    property_filters: Annotated[list[str] | None, typer.Option(
+        "--property", metavar="NAME=VALUE", help="Match a custom property exactly. Repeated filters use AND.",
+    )] = None,
     status: Annotated[Lifecycle, typer.Option(help="Select active items, Trash, or both.")] = Lifecycle.ACTIVE,
 ):
     _result(context.info_name, service.list_assets, items=True, name=name, asset_type=asset_type,
-            manufacturer=manufacturer, model=model, location=location, status=status.value)
+            manufacturer=manufacturer, model=model, location=location, status=status.value,
+            property_options=property_filters or ())
 
 
 @app.command("update", cls=JsonCommand)
@@ -132,9 +169,13 @@ def asset_update(
     serial_number: SerialNumber = None,
     location: Location = None,
     description: Description = None,
+    property_values: PropertyValues = None,
+    clear_property: Annotated[list[str] | None, typer.Option(
+        "--clear-property", metavar="NAME", help="Clear a custom value. Repeat as needed. Unset values are ignored.",
+    )] = None,
     clear: Annotated[list[ClearField] | None, typer.Option("--clear", help="Clear an optional field; repeat as needed.")] = None,
 ):
-    """Change supplied fields. Example: cerebro assets update ASSET_ID --location Office."""
+    """Change fields and custom properties atomically. Clear saved properties before changing type."""
     fields = {
         "name": name,
         "asset_type": asset_type,
@@ -150,7 +191,8 @@ def asset_update(
         if field in changes:
             module_error(f"Cannot set and clear {option.value} in the same update.", "invalid_arguments")
         changes[field] = None
-    _result("update", service.update_asset, asset_id, **changes)
+    _result("update", service.update_asset, asset_id, property_options=property_values or (),
+            clear_properties=clear_property or (), **changes)
 
 
 def _delete(root, asset_id, yes):

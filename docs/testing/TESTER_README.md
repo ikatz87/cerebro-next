@@ -1,4 +1,4 @@
-# B5 candidate testing
+# Cerebro candidate testing
 
 Start with the bundled `REAL_TEST.txt` for the exact artifact,
 versions, SHA-256, local results and open acceptance checks. `README.md`

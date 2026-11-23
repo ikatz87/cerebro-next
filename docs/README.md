@@ -16,7 +16,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Contacts | Root README.md Contacts commands | `modules/contacts.py`, `contacts_groups.py`, `contacts_transfer.py`, `contacts_skill.py`, `modules/storage/`; `test_contacts*.py` |
 | Learning | [Phase roadmap](learning/DEVELOPMENT_ROADMAP.md), [architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [Phase 1 progress](learning/PROGRESS.md) | `modules/learning/`; `test_learning*.py` |
 | Bills | [Data integrity and recovery](bills/B5.2.md), [Comparative analytics](bills/B4C.md), [Statistics](bills/B4B.md), [Providers and payment metadata](bills/B4A.md), [Payments](bills/B3.md), [Recurring Bills](bills/B2.md), [individual bills](bills/B1.md) | `modules/bills/`, `test_bills*.py` |
-| Assets A1 | Root README.md Assets commands and `cerebro assets --help` | `modules/assets/`, `catalog/assets/`; `test_assets.py` |
+| Assets | [Custom properties](../README.md#assets-custom-properties) and `cerebro assets --help` | `modules/assets/`, `catalog/assets/`; `test_assets.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |
 | VM acceptance | [Current candidate](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [transfer notes](testing/kopiranje-vm.txt) | `scripts/build_bundle.py`, `copy_to_vm.sh` |
 

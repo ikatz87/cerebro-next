@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 
+from cerebro.modules.assets.storage import SCHEMA_VERSION as ASSETS_SCHEMA_VERSION
 from cerebro.module_sdk import (
     GRAPH_PROTOCOL_VERSION, REQUIRED_CAPABILITIES, ModuleDeclaration, ModuleRegistration,
     register_module, registered_modules,
@@ -44,10 +45,11 @@ def _assets_skill(root, skills):
 
 
 class _AssetsAdapter:
-    """Assets has no Graph integration in A1."""
+    """Assets has no Graph integration."""
 
     module_key = "assets"
-    schema_version = 1
+    schema_version = ASSETS_SCHEMA_VERSION
+
     entity_types = ()
 
     @contextmanager
@@ -76,16 +78,16 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
     if not _BUILTINS_READY:
         from cerebro.modules.bills.sdk import BillsRegistrationHooks
         from cerebro.modules.bills.storage import install_storage as install_bills, preflight_install as preflight_bills, seed_skill as bills_skill
-        from cerebro.modules.assets.storage import install_assets
+        from cerebro.modules.assets.storage import install_assets, preflight_install as preflight_assets
         from cerebro.modules.graph_adapters import ContactsAdapter
         from cerebro.modules.learning.graph_adapter import LearningAdapter
 
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
-                ModuleDeclaration("assets", "1.0.0", None, (), ()),
+                ModuleDeclaration("assets", "1.1.0", None, (), ()),
                 package / "assets/service.py", package / "catalog/assets",
-                install_assets, _assets_skill, _AssetsAdapter(),
+                install_assets, _assets_skill, _AssetsAdapter(), preflight_install=preflight_assets,
             ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),

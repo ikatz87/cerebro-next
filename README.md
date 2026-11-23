@@ -166,11 +166,12 @@ the selected workspace. A supported legacy override points inside that workspace
 | `modules install assets [-d PATH] [--yes]` | Install workspace-local Assets storage and seed its editable skill |
 | `assets [-d PATH] --help` | Discover asset type and individual asset commands |
 | `assets types create "Server"` / `types list` / `types get UUID` | Define and inspect workspace-local types |
-| `assets create "Raspberry Pi 5" --type Server [--location Office]` | Record one physical item |
+| `assets types fields add TYPE NAME --type DATA_TYPE` / `fields list TYPE` / `fields get TYPE NAME` | Define and inspect [Assets custom properties](#assets-custom-properties) |
+| `assets create "Raspberry Pi 5" --type Server [--property NAME=VALUE]` | Record one physical item |
 | `assets list [--type TYPE] [--status active\|soft_deleted\|all]` | List active items or inspect Trash |
-| `assets find --name Raspberry [--manufacturer BRAND] [--model MODEL] [--location PLACE]` | Search items with combined filters |
+| `assets find --name Raspberry [--property NAME=VALUE]` | Search items with combined filters |
 | `assets get UUID [--include-deleted]` | Read one asset by stable UUID |
-| `assets update UUID [--location PLACE] [--clear FIELD]` | Change supplied fields or clear optional values |
+| `assets update UUID [--property NAME=VALUE] [--clear-property NAME]` | Change supplied fields or clear optional values |
 | `assets delete UUID [--yes]` / `assets restore UUID` | Move to recoverable Trash and restore the same identity |
 | `assets skill` | Read editable Assets instructions for AI agents |
 | `modules install bills [-d PATH] [--yes]` | Install Bills and seed its editable skill |
@@ -554,6 +555,64 @@ based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
 purge. Older receipt formats without a file inventory cannot be removed by this
 uninstaller; the prior working installer/uninstaller remains independent.
+
+## Assets custom properties
+
+Assets 1.1.0 adds workspace-local custom fields to each Asset Type. To upgrade
+an A1 workspace, run `cerebro modules install assets -d PATH`. Reinstallation
+migrates SQLite v1 to v2 in a transaction and keeps existing UUIDs, metadata,
+timestamps, Trash, and edits to the workspace skill. Back up the workspace
+before upgrading if you need to return to a version that only reads schema v1.
+
+Run the examples within the registered workspace. Each type must exist before
+you define fields for it.
+
+```bash
+cerebro assets types create Server
+cerebro assets types fields add Server hostname --type text --description "Local DNS name"
+cerebro assets types fields add Server ram_gb --type integer
+cerebro assets create "Raspberry Pi 5" --type Server --property hostname=micasa --property ram_gb=8
+
+cerebro assets types create Router
+cerebro assets types fields add Router active --type boolean
+cerebro assets create "Home router" --type Router --property active=false
+cerebro assets find --type Router --property active=false
+
+cerebro assets types create ESP32
+cerebro assets types fields add ESP32 flashed_on --type date
+cerebro assets create "Workshop sensor" --type ESP32 --property flashed_on=2026-11-23
+cerebro assets get ASSET_UUID
+cerebro assets update ASSET_UUID --clear-property flashed_on
+```
+
+Field names use 1–64 lowercase ASCII letters, digits, or underscores, starting
+with a letter. Built-in names are reserved and names must be unique per type.
+Use `types fields list TYPE` and `types fields get TYPE NAME` to inspect definitions.
+
+| Type | Accepted values | JSON |
+| --- | --- | --- |
+| `text` | Up to 4096 Unicode characters, excluding NUL. Empty text is valid. | String |
+| `integer` | Signed 64-bit decimal, up to 19 digits with an optional sign. | Number |
+| `boolean` | `true` or `false` | Boolean |
+| `date` | Valid calendar date in `YYYY-MM-DD` | String |
+
+The Assets JSON envelope and existing fields are preserved. Asset records
+include a `properties` object with assigned values. Missing keys indicate unset
+fields, while `false`, `0`, and `""` are saved values. Creating or updating an
+asset validates every supplied value before saving. An invalid value rejects
+the entire operation, including built-in changes and clears. Clearing an
+already unset field has no effect.
+
+`find` and `list` combine repeatable `--property NAME=VALUE` filters with AND,
+including any built-in filters. Text matching is case sensitive and exact.
+Other values match by type. With no `--type`, each filter matches definitions
+that accept its value. Unknown fields and values invalid for all matching
+definitions produce errors. Trash is excluded unless requested with `--status`.
+
+Properties survive Trash and restore. Clear all saved custom values in a
+separate update before moving an asset to another type. Definitions cannot be
+renamed, converted, or deleted. A2 has no Graph integration, range filters,
+formulas, or scripts. Use a dedicated secret store for credentials.
 
 ## Development commands
 

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from cerebro.module_sdk import ModuleError
 
-from . import storage
+from . import properties, storage
 
 
 def _name(value, label):
@@ -42,7 +42,7 @@ def _type(db, value):
         identifier = None
     row = (db.execute("SELECT * FROM asset_types WHERE id=?", (identifier,)).fetchone() if identifier else None)
     if row is None and isinstance(value, str):
-        folded = value.strip().casefold()
+        folded = unicodedata.normalize("NFC", value.strip()).casefold()
         row = next((item for item in db.execute("SELECT * FROM asset_types")
                     if item["name"].casefold() == folded), None)
     if row is None:
@@ -57,7 +57,7 @@ def _asset(db, value, include_deleted=False):
         raise ModuleError("Asset was not found.", "asset_not_found")
     if row["deleted_at"] is not None and not include_deleted:
         raise ModuleError("Asset is in Trash. Use --include-deleted or restore it.", "asset_deleted")
-    return dict(row)
+    return {**dict(row), "properties": properties.read_values(db, identifier)}
 
 
 def create_type(root, name, description=None):
@@ -93,7 +93,34 @@ def get_type(root, type_id):
         return dict(row)
 
 
-def create_asset(root, name, asset_type, **fields):
+def add_field(root, asset_type, name, data_type, description=None):
+    name = properties.field_name(name)
+    if data_type not in properties.DATA_TYPES:
+        raise ModuleError("Field type must be text, integer, boolean, or date.", "invalid_field_type")
+    if description is not None and not properties.valid_text(description):
+        raise ModuleError("Field description must be valid text up to 4096 characters.", "invalid_arguments")
+    with storage.database(root, write=True) as db:
+        type_id = _type(db, asset_type)["id"]
+        if name in properties.definitions(db, type_id):
+            raise ModuleError(f"Custom field '{name}' already exists for this Asset Type.", "asset_field_conflict")
+        record = {"id": str(uuid4()), "type_id": type_id, "name": name, "data_type": data_type,
+                  "description": description, "created_at": _timestamp()}
+        db.execute("INSERT INTO asset_fields VALUES (:id,:type_id,:name,:data_type,:description,:created_at)", record)
+        return record
+
+
+def list_fields(root, asset_type):
+    with storage.database(root) as db:
+        return list(properties.definitions(db, _type(db, asset_type)["id"]).values())
+
+
+def get_field(root, asset_type, name):
+    name = properties.field_name(name)
+    with storage.database(root) as db:
+        return properties.require_field(properties.definitions(db, _type(db, asset_type)["id"]), name)
+
+
+def create_asset(root, name, asset_type, *, property_options=(), **fields):
     if any(value is not None and (not isinstance(value, str) or any(0xD800 <= ord(char) <= 0xDFFF for char in value))
            for value in fields.values()):
         raise ModuleError("Optional asset fields must be valid text.", "invalid_arguments")
@@ -104,7 +131,9 @@ def create_asset(root, name, asset_type, **fields):
     with storage.database(root, write=True) as db:
         kind = _type(db, asset_type)
         record["type_id"] = kind["id"]
+        settings, _ = properties.prepare_changes(db, kind["id"], property_options, ())
         db.execute("INSERT INTO assets (id,name,type_id,manufacturer,model,serial_number,location,description,created_at,updated_at,deleted_at) VALUES (:id,:name,:type_id,:manufacturer,:model,:serial_number,:location,:description,:created_at,:updated_at,:deleted_at)", record)
+        properties.save_values(db, record["id"], kind["id"], settings, ())
         return _asset(db, record["id"])
 
 
@@ -113,7 +142,8 @@ def get_asset(root, asset_id, include_deleted=False):
         return _asset(db, asset_id, include_deleted)
 
 
-def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=None, location=None, status="active"):
+def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=None, location=None, status="active",
+                property_options=()):
     if status not in {"active", "soft_deleted", "all"}:
         raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_arguments")
     fields = {"name": name, "manufacturer": manufacturer, "model": model, "location": location}
@@ -128,22 +158,30 @@ def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=No
                 raise ModuleError("Search filters must be text.", "invalid_arguments")
             text_filters[field] = value.casefold()
     with storage.database(root) as db:
-        if asset_type is not None:
-            kind = _type(db, asset_type)
+        type_id = _type(db, asset_type)["id"] if asset_type is not None else None
+        if type_id is not None:
             clauses.append("a.type_id=?")
-            params.append(kind["id"])
+            params.append(type_id)
+        for matches in properties.search_filters(db, type_id, property_options):
+            pairs = ",".join("(?,?)" for _ in matches)
+            clauses.append("EXISTS (SELECT 1 FROM asset_field_values v WHERE v.asset_id=a.id "
+                           "AND (v.field_id,v.value) IN (VALUES " + pairs + "))")
+            params.extend(item for match in matches for item in match)
         sql = "SELECT a.*,t.name AS type_name FROM assets a JOIN asset_types t ON t.id=a.type_id"
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY a.created_at,a.id"
         records = [dict(row) for row in db.execute(sql, params)]
-        return [record for record in records if all(
-            term in (record[field] or "").casefold() for field, term in text_filters.items())]
+        return [
+            {**record, "properties": properties.read_values(db, record["id"])}
+            for record in records
+            if all(term in (record[field] or "").casefold() for field, term in text_filters.items())
+        ]
 
 
-def update_asset(root, asset_id, **changes):
+def update_asset(root, asset_id, *, property_options=(), clear_properties=(), **changes):
     allowed = {"name", "asset_type", "manufacturer", "model", "serial_number", "location", "description"}
-    if not changes or not changes.keys() <= allowed:
+    if not (changes or property_options or clear_properties) or not changes.keys() <= allowed:
         raise ModuleError("Provide one or more supported fields to update.", "invalid_arguments")
     with storage.database(root, write=True) as db:
         current = _asset(db, asset_id)
@@ -157,9 +195,20 @@ def update_asset(root, asset_id, **changes):
                 if value is not None and (not isinstance(value, str) or any(0xD800 <= ord(char) <= 0xDFFF for char in value)):
                     raise ModuleError("Optional asset fields must be valid text.", "invalid_arguments")
                 update[key] = value.strip() or None if value is not None else None
+        type_id = update.get("type_id", current["type_id"])
+        if type_id != current["type_id"] and current["properties"]:
+            raise ModuleError(
+                "Clear all saved custom properties in a separate update before changing the Asset Type.",
+                "asset_type_has_properties",
+            )
+        settings, clear = properties.prepare_changes(db, type_id, property_options, clear_properties)
+        ids_to_clear = [field_id for name, field_id in clear.items() if name in current["properties"]]
+        if not (update or settings or ids_to_clear):
+            return current
         update["updated_at"] = _later(current["updated_at"])
         db.execute("UPDATE assets SET " + ",".join(f"{key}=:{key}" for key in update) + " WHERE id=:id",
                    {**update, "id": current["id"]})
+        properties.save_values(db, current["id"], type_id, settings, ids_to_clear)
         return _asset(db, current["id"])
 
 

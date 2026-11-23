@@ -12,8 +12,8 @@ from cerebro.core.profiles import (
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "assets.sqlite3"
-SCHEMA_VERSION = 1
-SCHEMA = {
+SCHEMA_VERSION = 2
+SCHEMA_V1 = {
     "assets_metadata": "CREATE TABLE assets_metadata (schema_version INTEGER NOT NULL, database_id TEXT NOT NULL, profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
     "asset_types": "CREATE TABLE asset_types (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, description TEXT, created_at TEXT NOT NULL)",
     "assets": "CREATE TABLE assets (id TEXT PRIMARY KEY, name TEXT NOT NULL, type_id TEXT NOT NULL REFERENCES asset_types(id), manufacturer TEXT, model TEXT, serial_number TEXT, location TEXT, description TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)",
@@ -24,19 +24,28 @@ SCHEMA = {
 }
 
 
+SCHEMA_V2_ADDITIONS = {
+    "assets_id_type_idx": "CREATE UNIQUE INDEX assets_id_type_idx ON assets(id,type_id)",
+    "asset_fields": "CREATE TABLE asset_fields (id TEXT PRIMARY KEY NOT NULL, type_id TEXT NOT NULL REFERENCES asset_types(id), name TEXT NOT NULL, data_type TEXT NOT NULL CHECK (data_type IN ('text','integer','boolean','date')), description TEXT, created_at TEXT NOT NULL, UNIQUE(type_id,name), UNIQUE(id,type_id))",
+    "asset_field_values": "CREATE TABLE asset_field_values (asset_id TEXT NOT NULL, field_id TEXT NOT NULL, type_id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(asset_id,field_id), FOREIGN KEY(asset_id,type_id) REFERENCES assets(id,type_id), FOREIGN KEY(field_id,type_id) REFERENCES asset_fields(id,type_id))",
+    "asset_field_values_lookup_idx": "CREATE INDEX asset_field_values_lookup_idx ON asset_field_values(field_id,value)",
+}
+SCHEMA = {**SCHEMA_V1, **SCHEMA_V2_ADDITIONS}
+
+
 def _schema_error(message="Assets database schema is incompatible.", code="invalid_assets_schema"):
     raise ModuleError(message, code)
 
 
-def _validate(db, canonical, registration):
+def _validate(db, canonical, registration, *, allow_v1=False):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
         _schema_error("Assets database was created by a newer version.", "assets_schema_unsupported")
-    if version != SCHEMA_VERSION:
+    if version not in (1, SCHEMA_VERSION):
         _schema_error()
     actual = {row["name"]: row["sql"] for row in db.execute(
         "SELECT name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")}
-    if actual != SCHEMA:
+    if actual != (SCHEMA_V1 if version == 1 else SCHEMA):
         _schema_error()
     if db.execute("PRAGMA quick_check").fetchone()[0] != "ok" or db.execute("PRAGMA foreign_key_check").fetchone():
         _schema_error("Assets database failed an integrity check.", "assets_database_error")
@@ -49,19 +58,46 @@ def _validate(db, canonical, registration):
         UUID(row["profile_id"])
     except (ValueError, TypeError, AttributeError) as exc:
         raise ModuleError("Assets database metadata is invalid.", "invalid_assets_schema") from exc
-    if (row["schema_version"], row["profile_id"], row["workspace_root"], row["owner_uid"]
-            ) != (SCHEMA_VERSION, registration["profile_id"], str(canonical), os.getuid()):
+    if row["schema_version"] != version:
+        _schema_error()
+    if (row["profile_id"], row["workspace_root"], row["owner_uid"]
+            ) != (registration["profile_id"], str(canonical), os.getuid()):
         raise ModuleError("Assets database belongs to another workspace or owner.", "assets_profile_mismatch")
+
+    if version == 1 and not allow_v1:
+        raise ModuleError("Assets schema v1 requires an upgrade. Run 'cerebro modules install assets' in this workspace.",
+                          "assets_upgrade_required")
+    return version
+
+
+def _initialize(db, canonical, registration, empty):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if empty:
+            for statement in SCHEMA.values():
+                db.execute(statement)
+            db.execute(
+                "INSERT INTO assets_metadata VALUES (?,?,?,?,?)",
+                (SCHEMA_VERSION, str(uuid4()), registration["profile_id"], str(canonical), os.getuid()),
+            )
+        elif _validate(db, canonical, registration, allow_v1=True) == 1:
+            for statement in SCHEMA_V2_ADDITIONS.values():
+                db.execute(statement)
+            db.execute("UPDATE assets_metadata SET schema_version=?", (SCHEMA_VERSION,))
+        else:
+            return
+        db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        _validate(db, canonical, registration)
 
 
 @contextmanager
 def database(root, write=False, install=False):
     try:
-        if not install:
-            from cerebro.core.modules import ensure_module_enabled
-            ensure_module_enabled(root, "assets")
         with _workspace_directory(root) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
+            if not install:
+                from cerebro.core.modules import ensure_module_enabled
+                ensure_module_enabled(canonical, "assets")
             with _child(workspace_fd, "assets", create=install) as directory_fd:
                 present = _database_present(directory_fd, filename=FILENAME)
                 if not present and not install:
@@ -78,11 +114,13 @@ def database(root, write=False, install=False):
                 try:
                     info = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
                     _check_file(info)
+                    sidecars = set()
                     for suffix in ("-journal", "-wal", "-shm"):
                         try:
                             _check_file(os.stat(FILENAME + suffix, dir_fd=directory_fd, follow_symlinks=False))
                         except FileNotFoundError:
-                            pass
+                            continue
+                        sidecars.add(suffix)
                     fd = os.open(FILENAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
                     try:
                         pinned = os.fstat(fd)
@@ -90,36 +128,26 @@ def database(root, write=False, install=False):
                         if (info.st_dev, info.st_ino) != (pinned.st_dev, pinned.st_ino):
                             raise ModuleError("Assets database changed while opening.", "unsafe_database")
                         header = os.read(fd, 100)
-                        if not created and (not header.startswith(b"SQLite format 3\x00") or header[18:20] != b"\x01\x01"):
+                        empty = not header and install and (created or "-journal" in sidecars)
+                        if not empty and (not header.startswith(b"SQLite format 3\x00") or header[18:20] != b"\x01\x01"):
                             raise ModuleError("Invalid Assets database file.", "invalid_assets_schema")
                     finally:
                         os.close(fd)
-                    db = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode=rw", uri=True, timeout=5)
-                    db.row_factory = sqlite3.Row
-                    db.execute("PRAGMA trusted_schema=OFF")
-                    db.execute("PRAGMA foreign_keys=ON")
-                    db.execute("PRAGMA query_only=OFF" if write or created else "PRAGMA query_only=ON")
-                    if created:
-                        with db:
-                            for statement in SCHEMA.values():
-                                db.execute(statement)
-                            db.execute(
-                                "INSERT INTO assets_metadata VALUES (?,?,?,?,?)",
-                                (SCHEMA_VERSION, str(uuid4()), registration["profile_id"], str(canonical), os.getuid()),
-                            )
-                            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-                    after = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
-                    if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
-                        raise ModuleError("Assets database changed while opening.", "unsafe_database")
-                    _validate(db, canonical, registration)
+                    mode = "rw" if write else "ro"
+                    db = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
                     try:
-                        yield db
-                        if write:
-                            db.commit()
-                    except BaseException:
-                        if write:
-                            db.rollback()
-                        raise
+                        db.row_factory = sqlite3.Row
+                        db.execute("PRAGMA trusted_schema=OFF")
+                        db.execute("PRAGMA foreign_keys=ON")
+                        after = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
+                        if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
+                            raise ModuleError("Assets database changed while opening.", "unsafe_database")
+                        if install:
+                            _initialize(db, canonical, registration, empty)
+                        else:
+                            _validate(db, canonical, registration)
+                        with db:
+                            yield db
                     finally:
                         db.close()
                 except BaseException:
@@ -131,6 +159,14 @@ def database(root, write=False, install=False):
                     raise
     except sqlite3.Error as exc:
         raise ModuleError("Assets database is unavailable or incompatible; existing data was not reset.", "assets_database_error") from exc
+
+
+def preflight_install(root):
+    # Existing databases must validate or migrate before changing their receipt.
+    # Fresh installations publish the disabled marker before creating storage.
+    with _workspace_directory(root) as (_, workspace_fd):
+        with _child(workspace_fd, "assets", missing=True) as directory_fd:
+            return directory_fd is None or not _database_present(directory_fd, filename=FILENAME)
 
 
 def install_assets(root):
@@ -155,7 +191,7 @@ def seed_skill(root, _legacy_skills):
                 _publish_file(skill_fd, "skill.md", content, replace=prior is not None)
 
 
-_INITIAL_SKILL_HASH = ""
+_INITIAL_SKILL_HASH = "b262b0c2c90197a449a6e70475206c13520445e66f48832dc8bfa85f28bdcdca"
 
 
 def read_skill(root):

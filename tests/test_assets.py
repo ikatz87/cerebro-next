@@ -20,14 +20,18 @@ PROJECT = Path(__file__).resolve().parents[1]
 DATABASE = Path(".cerebro/assets/assets.sqlite3")
 
 
+def source_environment():
+    env = {**os.environ, "PYTHONPATH": str(PROJECT), "NO_COLOR": "1"}
+    env.pop("HERMES_SKILLS_DIR", None)
+    return env
+
+
 @pytest.fixture
 def cli(tmp_path):
     def run(*args, cwd=tmp_path, input="", error=None, status="success", plain=False):
-        env = {**os.environ, "PYTHONPATH": str(PROJECT), "NO_COLOR": "1"}
-        env.pop("HERMES_SKILLS_DIR", None)
         result = subprocess.run(
             [sys.executable, "-m", "cerebro", *(str(arg) for arg in args)],
-            cwd=cwd, env=env, input=input, text=True, capture_output=True, timeout=30,
+            cwd=cwd, env=source_environment(), input=input, text=True, capture_output=True, timeout=30,
         )
         assert result.returncode == (1 if error else 0), result.stdout + result.stderr
         if plain:
@@ -79,7 +83,7 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
         assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert cli("assets", "-d", first, "types", "list")["data"] == {"items": []}
@@ -102,6 +106,67 @@ def test_concurrent_first_install_preserves_a_single_database(cli, tmp_path):
     assert results[0]["profile_id"] == results[1]["profile_id"]
     assert results[0]["database_id"] == results[1]["database_id"]
     assert cli("assets", "list")["data"] == {"items": []}
+
+
+def test_install_retries_after_process_stops_during_schema_creation(cli, tmp_path):
+    script = """
+import os
+import sqlite3
+
+connect = sqlite3.connect
+
+class InterruptAssetsInitialization(sqlite3.Connection):
+    def execute(self, sql, *args):
+        result = super().execute(sql, *args)
+        if sql.startswith('CREATE TABLE assets_metadata'):
+            os._exit(42)
+        return result
+
+sqlite3.connect = lambda *args, **kwargs: connect(*args, factory=InterruptAssetsInitialization, **kwargs)
+from cerebro.core.main_router import main
+
+main()
+"""
+    stopped = subprocess.run(
+        [sys.executable, "-c", script, "modules", "install", "assets", "--yes"],
+        cwd=tmp_path, env=source_environment(), text=True, capture_output=True, timeout=30,
+    )
+    assert stopped.returncode == 42, stopped.stdout + stopped.stderr
+    cli("modules", "install", "assets", "--yes")
+    assert cli("assets", "list")["data"] == {"items": []}
+    assert cli("assets", "types", "list")["data"] == {"items": []}
+
+
+def test_reads_do_not_recover_an_interrupted_sqlite_write(cli, assets, tmp_path):
+    kind = assets("types", "create", "Server", "--description", "Committed description")
+    path = tmp_path / DATABASE
+    committed = path.read_bytes()
+    journal = path.with_name(path.name + "-journal")
+    script = """
+import os
+import sqlite3
+import sys
+
+db = sqlite3.connect(sys.argv[1])
+db.execute('PRAGMA cache_size=1')
+db.execute('BEGIN IMMEDIATE')
+db.execute('UPDATE asset_types SET description=?', ('x' * 1_000_000,))
+os._exit(42)
+"""
+    stopped = subprocess.run(
+        [sys.executable, "-c", script, str(path)], cwd=tmp_path, text=True, capture_output=True, timeout=30,
+    )
+    assert stopped.returncode == 42, stopped.stdout + stopped.stderr
+    interrupted = path.read_bytes()
+    assert interrupted != committed
+    journal_before = journal.read_bytes()
+
+    assets("types", "list", error={"assets_database_error", "assets_recovery_required"})
+    assert path.read_bytes() == interrupted
+    assert journal.read_bytes() == journal_before
+    cli("modules", "install", "assets")
+    assert not journal.exists()
+    assert assets("types", "get", kind["id"]) == kind
 
 
 def test_type_and_asset_lifecycle_survives_process_restarts(assets):
@@ -152,6 +217,12 @@ def test_type_and_asset_lifecycle_survives_process_restarts(assets):
     assert restored["updated_at"] > deleted["updated_at"]
     assert assets("restore", asset["id"]) == restored
     assert assets("get", asset["id"]) == restored
+
+
+def test_unicode_normalization_is_consistent_for_type_creation_and_lookup(assets):
+    kind = assets("types", "create", "Cafe\u0301")
+    assets("types", "create", "CAFÉ", error="type_name_conflict")
+    assert assets("create", "Pi", "--type", "Cafe\u0301")["type_id"] == kind["id"]
 
 
 def test_search_combines_literal_case_insensitive_filters(assets):
@@ -244,8 +315,16 @@ def test_workspace_isolation_and_foreign_database_rejection(cli, tmp_path):
     assert cli("assets", "-d", first, "get", item["id"])["data"] == item
 
 
-@pytest.mark.parametrize("damage", ["symlink", "hardlink", "insecure_mode", "sidecar", "schema", "future_version"])
-def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path, damage):
+@pytest.mark.parametrize(("damage", "error"), [
+    ("symlink", "unsafe_database"),
+    ("hardlink", "unsafe_database"),
+    ("insecure_mode", "unsafe_database"),
+    ("sidecar", "unsafe_database"),
+    ("schema", "invalid_assets_schema"),
+    ("truncated", "invalid_assets_schema"),
+    ("future_version", "assets_schema_unsupported"),
+])
+def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path, damage, error):
     assets("types", "create", "Server")
     path = tmp_path / DATABASE
     target = tmp_path / "exposed.sqlite3"
@@ -255,6 +334,8 @@ def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path
             path.symlink_to(target)
         else:
             os.link(target, path)
+    elif damage == "truncated":
+        path.write_bytes(b"")
     elif damage == "insecure_mode":
         path.chmod(0o644)
     elif damage == "sidecar":
@@ -268,11 +349,13 @@ def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path
                 db.execute("PRAGMA user_version=99")
     before = path.read_bytes()
     target_before = target.read_bytes() if target.exists() else None
-    errors = {"unsafe_database", "unsafe_mode", "invalid_assets_schema", "assets_database_error",
-              "assets_schema_unsupported", "unsupported_assets_schema"}
-    assets("list", error=errors)
-    cli("modules", "install", "assets", "-d", tmp_path, error=errors)
+    manifest = tmp_path / ".cerebro/modules/assets/module.json"
+    manifest_before = manifest.read_bytes()
+    assets("list", error=error)
+    cli("modules", "install", "assets", "-d", tmp_path, error=error)
     assert path.read_bytes() == before
+    assert manifest.read_bytes() == manifest_before
+    assert not (manifest.parent.parent / "assets.disabled").exists()
     if target_before is not None:
         assert target.read_bytes() == target_before
 
@@ -282,12 +365,16 @@ def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path
     (("types",), ("create", "list", "get")),
     (("types", "create"), ("--description", "required")),
     (("types", "list"), ("Usage:",)),
+    (("types", "fields"), ("add", "list", "get")),
+    (("types", "fields", "add"), ("--type", "integer", "--description")),
+    (("types", "fields", "list"), ("UUID",)),
+    (("types", "fields", "get"), ("UUID", "ram_gb")),
     (("types", "get"), ("UUID", "required")),
     (("create",), ("--type", "--serial-number", "required")),
     (("list",), ("--type", "--status")),
     (("get",), ("--include-deleted", "UUID")),
     (("find",), ("--name", "--manufacturer", "--model", "--location")),
-    (("update",), ("--clear", "--location")),
+    (("update",), ("--clear", "--location", "--property", "--clear-property")),
     (("delete",), ("--yes", "UUID")),
     (("restore",), ("UUID", "required")),
     (("skill",), ("instructions",)),
@@ -326,3 +413,188 @@ def test_json_uses_existing_success_and_error_envelopes(cli, assets):
     for error, args in (("invalid_arguments", ("unknown",)), ("invalid_uuid", ("get", "not-uuid"))):
         result = cli("assets", *args, error=error)
         assert result["status"] == "error" and result["code"] == error
+
+
+@pytest.fixture
+def a1_database(tmp_path, assets):
+    """Use the released v1 DDL with disposable profile binding and historical records."""
+    path = tmp_path / DATABASE
+    created = "2026-11-01T00:00:00.000000Z"
+    updated = "2026-11-02T00:00:00.000000Z"
+    kind = str(uuid4())
+    active, deleted = str(uuid4()), str(uuid4())
+    with closing(sqlite3.connect(path)) as db, db:
+        metadata = db.execute("SELECT * FROM assets_metadata").fetchone()
+        db.executescript(
+            "DROP TABLE asset_field_values; DROP TABLE asset_fields; DROP TABLE assets;"
+            "DROP TABLE asset_types; DROP TABLE assets_metadata;"
+            + (PROJECT / "tests/fixtures/assets_a1.sql").read_text()
+        )
+        db.execute("INSERT INTO assets_metadata VALUES(1,?,?,?,?)", metadata[1:])
+        db.execute("INSERT INTO asset_types VALUES(?,?,?,?)", (kind, "Server", "Historical type", created))
+        db.executemany(
+            "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            [(active, "Pi", kind, "Raspberry Pi", "5", "001", "Rack", "Existing", created, updated, None),
+             (deleted, "Old Pi", kind, None, None, None, None, None, created, updated, updated)],
+        )
+    return path, kind, active, deleted
+
+
+def _historical_rows(path):
+    with closing(sqlite3.connect(path)) as db:
+        return (
+            db.execute("SELECT database_id,profile_id,workspace_root,owner_uid FROM assets_metadata").fetchall(),
+            db.execute("SELECT * FROM asset_types ORDER BY id").fetchall(),
+            db.execute("SELECT * FROM assets ORDER BY id").fetchall(),
+        )
+
+
+def test_upgrade_preserves_a1_history_and_is_repeatable(cli, assets, a1_database):
+    path, kind, active, deleted = a1_database
+    history = _historical_rows(path)
+    before = path.read_bytes()
+    assets("list", error="assets_upgrade_required")
+    assert path.read_bytes() == before
+    upgraded = cli("modules", "install", "assets")  # Existing registration authorizes the upgrade.
+    assert upgraded["database_id"] == history[0][0][0]
+    assert upgraded["schema_version"] == 2
+    assert _historical_rows(path) == history
+    assert assets("types", "get", kind)["description"] == "Historical type"
+    assert assets("get", active)["properties"] == {}
+    old_deleted = next(row for row in history[2] if row[0] == deleted)
+    assert assets("get", deleted, "--include-deleted")["deleted_at"] == old_deleted[-1]
+    current = path.read_bytes()
+    cli("modules", "install", "assets")
+    assert path.read_bytes() == current
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_upgrade_rolls_back_after_ddl_failure(assets, a1_database, tmp_path, monkeypatch):
+    from cerebro.module_sdk import ModuleError
+    from cerebro.modules.assets import storage
+
+    path, _, _, _ = a1_database
+    before = path.read_bytes()
+    manifest = tmp_path / ".cerebro/modules/assets/module.json"
+    receipt = manifest.read_bytes()
+    monkeypatch.setitem(storage.SCHEMA_V2_ADDITIONS, "fail", "CREATE TABLE assets (already_exists TEXT)")
+    from cerebro.core.modules import install_module
+
+    with pytest.raises(ModuleError, match="existing data was not reset"):
+        install_module(tmp_path, "assets")
+    assert path.read_bytes() == before
+    assert manifest.read_bytes() == receipt
+    assert not (manifest.parent.parent / "assets.disabled").exists()
+    assets("list", error="assets_upgrade_required")
+
+
+def test_custom_definitions_validation_and_scope(assets):
+    server = assets("types", "create", "Server")["id"]
+    router = assets("types", "create", "Router")["id"]
+    assert assets("types", "fields", "list", server) == {"items": []}
+    field = assets("types", "fields", "add", server, "hostname", "--type", "text", "--description", "DNS name")
+    assert UUID(field["id"]).version == 4
+    assert field["type_id"] == server and field["description"] == "DNS name"
+    assert assets("types", "fields", "get", "server", "hostname") == field
+    assert assets("types", "fields", "list", server) == {"items": [field]}
+    assets("types", "fields", "add", server, "hostname", "--type", "integer", error="asset_field_conflict")
+    assert assets("types", "fields", "add", router, "hostname", "--type", "text")["id"] != field["id"]
+    for name in ("UPPER", "serial_number", "type", "x-y", "1ram", "x');", "a" * 65):
+        assets("types", "fields", "add", server, name, "--type", "text", error="invalid_field_name")
+    assets("types", "fields", "add", server, "rating", "--type", "float", error="invalid_field_type")
+    assets("types", "fields", "list", "Unknown", error="asset_type_not_found")
+    assets("types", "fields", "get", server, "missing", error="asset_field_not_found")
+
+
+@pytest.fixture
+def server_fields(assets):
+    server = assets("types", "create", "Server")["id"]
+    for name, kind in (("hostname", "text"), ("ram_gb", "integer"), ("active", "boolean"), ("installed", "date")):
+        assets("types", "fields", "add", server, name, "--type", kind)
+    return server
+
+
+def test_typed_properties_atomic_create_update_and_clear(assets, server_fields):
+    assets("create", "Bad", "--type", server_fields, "--property", "installed=2026-02-29",
+           error="invalid_property_value")
+    assert assets("list") == {"items": []}
+    row = assets("create", "Pi", "--type", server_fields, "--property", "hostname=Ž=été",
+                 "--property", "ram_gb=+00", "--property", "active=false", "--property", "installed=2024-02-29")
+    aid = row["id"]
+    assert row["properties"] == {"hostname": "Ž=été", "ram_gb": 0, "active": False, "installed": "2024-02-29"}
+    assert type(row["properties"]["active"]) is bool and type(row["properties"]["ram_gb"]) is int
+    assert assets("get", aid) == row
+    for invalid in ("ram_gb=3.0", "ram_gb=1_000", "ram_gb=9223372036854775808", "active=1",
+                    "installed=20240229", "installed=2024-2-29", "installed=2023-02-29"):
+        assets("update", aid, "--name", "Changed", "--clear-property", "hostname",
+               "--property", invalid, error="invalid_property_value")
+        assert assets("get", aid) == row
+    assets("update", aid, "--property", "installed=2026-11-24", "--property", "ram_gb=3.0",
+           error="invalid_property_value")
+    assert assets("get", aid) == row
+    assets("update", aid, "--property", "hostname=" + "a" * 4097, error="invalid_property_value")
+    assets("update", aid, "--property", "hostname", error="invalid_arguments")
+    assets("update", aid, "--property", "ram_gb=1", "--property", "ram_gb=2", error="invalid_arguments")
+    assets("update", aid, "--property", "missing=x", error="asset_field_not_found")
+    assets("update", aid, "--clear-property", "missing", error="asset_field_not_found")
+    assets("update", aid, "--clear-property", "ram_gb", "--property", "ram_gb=8", error="invalid_arguments")
+    update = assets("update", aid, "--location", "Lab", "--property", "hostname=", "--property", "ram_gb=8",
+                    "--clear-property", "installed")
+    assert update["location"] == "Lab"
+    assert update["properties"] == {"hostname": "", "ram_gb": 8, "active": False}
+    assert assets("update", aid, "--clear-property", "installed") == update
+    assert assets("types", "fields", "get", server_fields, "installed")["data_type"] == "date"
+
+
+def test_exact_custom_search_and_lifecycle(assets, server_fields):
+    router = assets("types", "create", "Router")["id"]
+    assets("types", "fields", "add", router, "ram_gb", "--type", "text")
+    other = assets("create", "Router", "--type", router, "--property", "ram_gb=08")
+    typed = assets("create", "Pi", "--type", server_fields, "--property", "hostname=Micasa",
+                   "--property", "ram_gb=8", "--property", "active=true", "--property", "installed=2026-11-23")
+    aid = typed["id"]
+    for value in ("hostname=Micasa", "ram_gb=8", "active=true", "installed=2026-11-23"):
+        assert assets("find", "--property", value) == {"items": [typed]}
+    assert assets("find", "--property", "ram_gb=08", "--type", router) == {"items": [other]}
+    assert assets("find", "--property", "ram_gb=08", "--type", server_fields) == {"items": [typed]}
+    assert {item["id"] for item in assets("find", "--property", "ram_gb=08")["items"]} == {aid, other["id"]}
+    assert assets("find", "--type", server_fields, "--property", "ram_gb=+08",
+                  "--property", "active=true", "--name", "pI") == {"items": [typed]}
+    for value in ("hostname=micasa", "hostname=Mica", "active=false", "hostname=' OR 1=1"):
+        assert assets("find", "--property", value) == {"items": []}
+    assets("find", "--property", "active=perhaps", error="invalid_property_value")
+    assets("find", "--property", "bogus=1", error="asset_field_not_found")
+    assets("find", "--type", router, "--property", "active=true", error="asset_field_not_found")
+    assets("update", aid, "--type", router, error="asset_type_has_properties")
+    deleted = assets("delete", aid, "--yes")
+    assert deleted["properties"] == typed["properties"]
+    assert assets("find", "--property", "active=true") == {"items": []}
+    assert assets("find", "--property", "active=true", "--status", "soft_deleted") == {"items": [deleted]}
+    assert assets("get", aid, "--include-deleted") == deleted
+    restored = assets("restore", aid)
+    assert restored["id"] == aid and restored["properties"] == typed["properties"]
+    assets("update", aid, "--clear-property", "ram_gb", "--clear-property", "hostname",
+           "--clear-property", "active", "--clear-property", "installed")
+    moved = assets("update", aid, "--type", router, "--property", "ram_gb=08")
+    assert (moved["id"], moved["type_id"], moved["properties"]) == (aid, router, {"ram_gb": "08"})
+
+
+def test_custom_properties_are_workspace_local_and_have_type_constraints(cli, assets, server_fields, tmp_path):
+    field = assets("types", "fields", "get", server_fields, "hostname")
+    item = assets("create", "Pi", "--type", server_fields, "--property", "hostname=private")
+    router = assets("types", "create", "Router")["id"]
+    target = assets("create", "Router", "--type", router)["id"]
+    with closing(sqlite3.connect(tmp_path / DATABASE)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute("INSERT INTO asset_field_values VALUES(?,?,?,?)", (target, field["id"], router, "invalid"))
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute("UPDATE assets SET type_id=? WHERE id=?", (router, item["id"]))
+    second = tmp_path / "another"
+    second.mkdir(mode=0o700)
+    cli("modules", "install", "assets", "-d", second, "--yes")
+    cli("assets", "-d", second, "types", "create", "Server")
+    cli("assets", "-d", second, "get", item["id"], error="asset_not_found")
+    cli("assets", "-d", second, "find", "--property", "hostname=private", error="asset_field_not_found")
