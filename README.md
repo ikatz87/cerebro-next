@@ -151,7 +151,10 @@ and preserves data. Failed first installations roll back newly created managed
 files and registration while preserving pre-existing data. Ctrl-C is handled;
 power loss/SIGKILL may require inspection/retry. Existing registered workspaces
 and Contacts databases retain their identity; explicit reinstallation migrates legacy storage safely. Invalid/copied/moved
-registrations fail without fallback. See PRODUCT.md for same-UID isolation limits.
+registrations fail without fallback. Workspace selection and registration keep
+normal operations in the selected workspace. They do not authenticate callers
+or provide a security boundary between agents running under the same Unix UID.
+See PRODUCT.md for the workspace isolation model.
 
 Workspace operations wait up to five seconds for a contested lock and return
 `workspace_busy` if it remains held. Retry after the other operation finishes.
@@ -564,6 +567,11 @@ migrates Assets SQLite to v3 in a transaction and preserves asset and type
 UUIDs, metadata, timestamps, Trash, and edits to the workspace skill. Back up
 the workspace before upgrading if you need to return to an older schema.
 
+Run `cerebro modules list -d PATH --json` and read
+`modules[].integration.module_version` on the entry named `assets`. This is the
+Assets version bundled with the running Engine. The same entry's `status` shows
+whether Assets is installed in the selected workspace.
+
 Run the examples within the registered workspace. Each type must exist before
 you define fields for it.
 
@@ -615,7 +623,7 @@ renamed, converted, or deleted. Use a dedicated secret store for credentials.
 
 ## Assets in Graph
 
-Assets 1.2.0 registers each item as `assets:asset:ASSET_UUID`. Resolve that
+Assets registers each item as `assets:asset:ASSET_UUID`. Resolve that
 reference to find the stable Graph node UID and the current lifecycle. Graph
 returns the Protocol v1 identity and timestamps. Use `assets get ASSET_UUID`
 for current names, type, and custom properties.

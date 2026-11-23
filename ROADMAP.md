@@ -4,6 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Assets A4 stabilization
+
+Assets 1.2.1 makes first installation retryable after a process interruption
+before SQLite initializes. Assets schema v3 and Graph Protocol 1.0.0 are
+unchanged. The owner reported ACCEPT for A1, A2, and A3. The A4 candidate and
+its outstanding acceptance checks are tracked in REAL_TEST.txt.
+
 ## Assets A3 Graph integration
 
 Assets 1.2.0 registers stable item identities through Graph Protocol 1.0.0.

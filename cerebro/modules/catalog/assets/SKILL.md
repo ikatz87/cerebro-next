@@ -7,7 +7,10 @@ description: Manage workspace-local equipment, Asset Types, and typed custom pro
 
 Run commands inside the target workspace or use `cerebro assets -d PATH`.
 Install or upgrade with `cerebro modules install assets -d PATH --yes` after
-explicit authorization. Upgrading from A1 or A2 preserves records and registers existing assets in Graph.
+explicit authorization. Upgrading from A1 or A2 preserves records and registers
+existing assets in Graph. In `cerebro modules list -d PATH --json`, the `assets`
+entry gives the running module version in `integration.module_version` and
+the selected workspace's installation state in `status`.
 Use `cerebro assets --help` and subcommand help for option syntax.
 
 - Define types with `cerebro assets types create NAME`. Inspect them with `types list` or `types get TYPE_UUID`.

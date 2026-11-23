@@ -69,6 +69,7 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     available = cli("modules", "list", "-d", first, "--json")["modules"]
     entry = next(module for module in available if module["name"] == "assets")
     assert entry["status"] == "available"
+    assert entry["integration"]["module_version"] == "1.2.1"
     assert entry["integration"]["graph_protocol"] == "1.0.0"
     assert entry["integration"]["entity_types"] == ["asset"]
     assert "assets" in cli("modules", "info", "assets", "-d", first, plain=True)
@@ -93,7 +94,9 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     assert cli("modules", "install", "assets", "-d", first)["installation"] == "already_installed"
     assert database.read_bytes() == before
     inventory = cli("modules", "list", "-d", first, "--json")["modules"]
-    assert next(module for module in inventory if module["name"] == "assets")["status"] == "installed"
+    installed = next(module for module in inventory if module["name"] == "assets")
+    assert installed["status"] == "installed"
+    assert installed["integration"]["module_version"] == "1.2.1"
     assert cli("graph", "-d", first, "nodes", "list", "--module", "assets")["data"] == []
 
 
@@ -542,10 +545,13 @@ def test_typed_properties_atomic_create_update_and_clear(assets, server_fields):
     assets("update", aid, "--property", "missing=x", error="asset_field_not_found")
     assets("update", aid, "--clear-property", "missing", error="asset_field_not_found")
     assets("update", aid, "--clear-property", "ram_gb", "--property", "ram_gb=8", error="invalid_arguments")
-    update = assets("update", aid, "--location", "Lab", "--property", "hostname=", "--property", "ram_gb=8",
+    update = assets("update", aid, "--location", "Lab", "--property", "hostname=", "--property", "ram_gb=0",
                     "--clear-property", "installed")
     assert update["location"] == "Lab"
-    assert update["properties"] == {"hostname": "", "ram_gb": 8, "active": False}
+    assert update["properties"] == {"hostname": "", "ram_gb": 0, "active": False}
+    assert type(update["properties"]["ram_gb"]) is int and type(update["properties"]["active"]) is bool
+    assert assets("find", "--property", "hostname=", "--property", "ram_gb=0",
+                  "--property", "active=false") == {"items": [update]}
     assert assets("update", aid, "--clear-property", "installed") == update
     assert assets("types", "fields", "get", server_fields, "installed")["data_type"] == "date"
 
@@ -851,3 +857,75 @@ def test_upgrade_retries_graph_delivery_without_changing_committed_nodes(cli, a2
     nodes = cli(*nodes_command)["data"]
     assert {node["node_uid"] for node in nodes} == {node["node_uid"] for node in unavailable}
     assert {node["entity_uid"]: node["status"] for node in nodes} == {active: "active", deleted: "soft_deleted"}
+
+
+def test_install_retries_if_interrupted_before_sqlite_creates_a_journal(cli, tmp_path):
+    script = """
+import os
+import sqlite3
+
+connect = sqlite3.connect
+
+def interrupt_assets(path, *args, **kwargs):
+    if str(path).endswith("assets.sqlite3?mode=rw"):
+        os._exit(42)
+    return connect(path, *args, **kwargs)
+
+sqlite3.connect = interrupt_assets
+from cerebro.core.main_router import main
+
+main()
+"""
+    stopped = subprocess.run(
+        [sys.executable, "-c", script, "modules", "install", "assets", "--yes"],
+        cwd=tmp_path, env=source_environment(), text=True, capture_output=True, timeout=30,
+    )
+    assert stopped.returncode == 42, stopped.stdout + stopped.stderr
+    assert not (tmp_path / DATABASE).exists()
+    cli("assets", "list", error="module_not_installed")
+    cli("modules", "install", "assets", "--yes")
+    assert cli("assets", "list")["data"] == {"items": []}
+
+
+def test_install_preserves_receipt_when_database_is_missing_but_journal_exists(cli, assets, tmp_path):
+    path = tmp_path / DATABASE
+    retained = path.with_name("retained.sqlite3")
+    path.rename(retained)
+    original = retained.read_bytes()
+    journal = path.with_name(path.name + "-journal")
+    journal.write_bytes(b"Retained journal")
+    journal.chmod(0o600)
+    manifest = tmp_path / ".cerebro/modules/assets/module.json"
+    receipt = manifest.read_bytes()
+
+    cli("modules", "install", "assets", error="invalid_assets_schema")
+
+    assert not path.exists()
+    assert retained.read_bytes() == original and journal.read_bytes() == b"Retained journal"
+    assert manifest.read_bytes() == receipt
+    assert not (manifest.parent.parent / "assets.disabled").exists()
+
+
+def test_install_reuses_committed_database_after_interruption_before_activation(cli, tmp_path):
+    script = """
+import os
+from cerebro.core.main_router import main
+from cerebro.modules.assets import storage
+
+storage.seed_skill = lambda *args: os._exit(42)
+main()
+"""
+    stopped = subprocess.run(
+        [sys.executable, "-c", script, "modules", "install", "assets", "--yes"],
+        cwd=tmp_path, env=source_environment(), text=True, capture_output=True, timeout=30,
+    )
+    assert stopped.returncode == 42, stopped.stdout + stopped.stderr
+    path = tmp_path / DATABASE
+    original = path.read_bytes()
+    with closing(sqlite3.connect(path)) as db:
+        identity = db.execute("SELECT database_id,profile_id FROM assets_metadata").fetchone()
+    cli("assets", "list", error="module_not_installed")
+    result = cli("modules", "install", "assets", "--yes")
+    assert (result["database_id"], result["profile_id"]) == identity
+    assert path.read_bytes() == original
+    assert cli("assets", "list")["data"] == {"items": []}

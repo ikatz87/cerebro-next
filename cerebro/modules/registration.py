@@ -56,7 +56,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
-                ModuleDeclaration("assets", "1.2.0", GRAPH_PROTOCOL_VERSION,
+                ModuleDeclaration("assets", "1.2.1", GRAPH_PROTOCOL_VERSION,
                                   ("asset",), REQUIRED_CAPABILITIES),
                 package / "assets/service.py", package / "catalog/assets",
                 install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,

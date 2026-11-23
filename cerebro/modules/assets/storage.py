@@ -107,6 +107,14 @@ def _initialize(db, canonical, registration, empty):
         _validate(db, canonical, registration)
 
 
+def _sidecars(directory_fd, *, database_present):
+    sidecars = {suffix for suffix in ("-journal", "-wal", "-shm")
+                if _database_present(directory_fd, filename=FILENAME + suffix)}
+    if sidecars and not database_present:
+        _schema_error("Assets database is missing but SQLite sidecars exist.")
+    return sidecars
+
+
 @contextmanager
 def database(root, write=False, install=False, *, graph_delivery=False):
     # Graph delivery can run under the disabled marker during installation.
@@ -121,26 +129,20 @@ def database(root, write=False, install=False, *, graph_delivery=False):
                 present = _database_present(directory_fd, filename=FILENAME)
                 if not present and not install:
                     raise ModuleError("Install Assets before using it.", "module_not_installed")
-                created = False
-                if not present:
-                    try:
-                        descriptor = os.open(FILENAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                                             0o600, dir_fd=directory_fd)
-                    except FileExistsError:
-                        raise ModuleError("Assets database appeared during initialization; retry.", "assets_database_error")
+                sidecars = _sidecars(directory_fd, database_present=present)
+                created = not present
+                filename = FILENAME
+                if created:
+                    # Publish only after SQLite commits and closes. A process
+                    # interruption leaves the live database path untouched.
+                    filename = f".initializing-{uuid4().hex}-{FILENAME}"
+                    descriptor = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                         0o600, dir_fd=directory_fd)
                     os.close(descriptor)
-                    created = True
                 try:
-                    info = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
+                    info = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
                     _check_file(info)
-                    sidecars = set()
-                    for suffix in ("-journal", "-wal", "-shm"):
-                        try:
-                            _check_file(os.stat(FILENAME + suffix, dir_fd=directory_fd, follow_symlinks=False))
-                        except FileNotFoundError:
-                            continue
-                        sidecars.add(suffix)
-                    fd = os.open(FILENAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+                    fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
                     try:
                         pinned = os.fstat(fd)
                         _check_file(pinned)
@@ -153,12 +155,12 @@ def database(root, write=False, install=False, *, graph_delivery=False):
                     finally:
                         os.close(fd)
                     mode = "rw" if write else "ro"
-                    db = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
+                    db = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
                     try:
                         db.row_factory = sqlite3.Row
                         db.execute("PRAGMA trusted_schema=OFF")
                         db.execute("PRAGMA foreign_keys=ON")
-                        after = os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
+                        after = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
                         if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
                             raise ModuleError("Assets database changed while opening.", "unsafe_database")
                         if install:
@@ -169,10 +171,15 @@ def database(root, write=False, install=False, *, graph_delivery=False):
                             yield db
                     finally:
                         db.close()
+                    if created:
+                        if _database_present(directory_fd, filename=FILENAME):
+                            raise ModuleError("Assets database appeared during initialization; retry.", "assets_database_error")
+                        os.rename(filename, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+                        os.fsync(directory_fd)
                 except BaseException:
                     if created:
                         try:
-                            os.unlink(FILENAME, dir_fd=directory_fd)
+                            os.unlink(filename, dir_fd=directory_fd)
                         except FileNotFoundError:
                             pass
                     raise
@@ -185,7 +192,12 @@ def preflight_install(root):
     # Fresh installations publish the disabled marker before creating storage.
     with _workspace_directory(root) as (_, workspace_fd):
         with _child(workspace_fd, "assets", missing=True) as directory_fd:
-            return directory_fd is None or not _database_present(directory_fd, filename=FILENAME)
+            if directory_fd is None:
+                return True
+            present = _database_present(directory_fd, filename=FILENAME)
+            if not present:
+                _sidecars(directory_fd, database_present=False)
+            return not present
 
 
 def install_assets(root):
@@ -213,6 +225,7 @@ def seed_skill(root, _legacy_skills):
 _RELEASED_SKILL_HASHES = {
     "b262b0c2c90197a449a6e70475206c13520445e66f48832dc8bfa85f28bdcdca",
     "6dec61d04d7feeabeb8a2f6b7edb2923ec42cbc62c24a5954bbf8c885d628682",
+    "ed43dd1669cd2ca24d2f2e443cd7a3df38e34a14b92dc30eba7d92747a0d4b36",
 }
 
 
