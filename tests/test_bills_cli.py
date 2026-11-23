@@ -148,7 +148,8 @@ def test_contacts_learning_graph_compatibility(cli, tmp_path):
     assert cli("graph", "-d", tmp_path, "reconcile")["data"]["integrity"] == "ok"
     inventory = cli("modules", "list", "-d", tmp_path, "--json")["modules"]
     assert [row["name"] for row in inventory if row["status"] == "installed"] == ["bills", "contacts", "learning"]
-    assert inventory[0]["integration"]["compatibility"] == "not_applicable"
+    bills = next(row for row in inventory if row["name"] == "bills")
+    assert bills["integration"]["compatibility"] == "not_applicable"
 
 
 def test_concurrent_first_installs_share_registration_and_database(cli, tmp_path):
