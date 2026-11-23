@@ -30,12 +30,13 @@ Graph Traversal (0.4.3): use `graph context --node contacts:contact:<id>
 --depth 2 --limit 50` for bounded, lifecycle-aware BFS context. See
 [Traversal](docs/graph/TRAVERSAL.md) and the [documentation map](docs/README.md).
 
-Graph Relationships (0.4.2): resolve entities with `graph nodes resolve
-contacts:person:<id>`, connect them with `graph relate create`, and inspect/manage
-links with `graph relations list/get/delete/restore`. `graph types list/create`
-provides typed, directed or symmetric connections. Existing Graph diagnostics,
-Contacts identities and durable synchronization remain supported. Learning has no
-domain entities yet. See [Relationships](docs/graph/RELATIONSHIPS.md).
+Resolve entities with `graph nodes resolve contacts:person:<id>`, connect
+them with `graph relate create`, and inspect links with `graph relations list`.
+Use `graph types list` and `graph types get NAME` to inspect the workspace-local
+registry. Register a directed type with
+`graph types create NAME --description "What the source does to the target."`
+or add `--symmetric` for a symmetric type. Engine 0.4.15 adds descriptions and
+direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,

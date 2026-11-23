@@ -19,6 +19,7 @@ from zipfile import ZipFile
 import pytest
 
 from cerebro.core.graph.relationships import get_relationship
+from cerebro.core.graph.storage import upgrade_graph
 from cerebro.core.modules import install_module, install_new_workspace_module
 from cerebro.module_sdk import ModuleError
 from cerebro.modules.bills import migrations, payments, service, storage
@@ -313,6 +314,19 @@ def test_v4_upgrade_is_atomic_and_preserves_historical_rows_and_graph(tmp_path, 
     bills_db = root / ".cerebro/bills/bills.sqlite3"
     graph_db = root / ".cerebro/graph.sqlite3"
     before, graph_before = bills_db.read_bytes(), graph_db.read_bytes()
+
+    def graph_snapshot():
+        with closing(sqlite3.connect(graph_db)) as db:
+            return [db.execute(query).fetchall() for query in (
+                "SELECT * FROM graph_meta",
+                "SELECT * FROM graph_modules ORDER BY module_name",
+                "SELECT * FROM graph_nodes ORDER BY node_id",
+                "SELECT * FROM graph_relationships ORDER BY relationship_uid",
+                "SELECT name, symmetric, builtin, created_at FROM graph_relationship_types ORDER BY name",
+                "SELECT * FROM schema_migrations WHERE version <= 3 ORDER BY version",
+            )]
+
+    historical_graph = graph_snapshot()
     with closing(sqlite3.connect(bills_db)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (4,)
         assert db.execute("SELECT checksum FROM schema_migrations WHERE version=4").fetchone() == (
@@ -343,8 +357,14 @@ def test_v4_upgrade_is_atomic_and_preserves_historical_rows_and_graph(tmp_path, 
     bill_id = expected["bill"]["id"]
     assert service.get_bill(root, bill_id) == expected["bill"]
     assert payments.list_payments(root, bill_id, status="all")["items"] == [expected["active"], expected["inactive"]]
-    assert get_relationship(root, expected["relationship"]["relationship_uid"]) == expected["relationship"]
     assert graph_db.read_bytes() == graph_before
-    updated = bills_db.read_bytes()
+
+    upgrade_graph(root)
+    assert get_relationship(root, expected["relationship"]["relationship_uid"]) == expected["relationship"]
+    assert graph_snapshot() == historical_graph
+    with closing(sqlite3.connect(graph_db)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("SELECT count(description) FROM graph_relationship_types").fetchone() == (0,)
+    updated, graph_updated = bills_db.read_bytes(), graph_db.read_bytes()
     assert install_module(root, "bills")["schema_upgrade"] == {"from": 5, "to": 5, "applied": False}
-    assert bills_db.read_bytes() == updated
+    assert bills_db.read_bytes() == updated and graph_db.read_bytes() == graph_updated

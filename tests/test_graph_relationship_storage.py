@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from cerebro.core.graph.migrations import BUILTIN_TYPES, MIGRATIONS, check_integrity, migrate, utc_now
+from cerebro.core.graph.migrations import BUILTIN_TYPES, MIGRATIONS, SCHEMA_VERSION, check_integrity, migrate, utc_now
 from cerebro.core.graph.registry import list_entities
 from cerebro.core.graph.relationships import (
     create_relationship, create_type, delete_relationship, get_relationship, list_relationships,
@@ -194,7 +194,7 @@ def test_filters_pagination_and_invalid_endpoints(workspace):
         list_relationships(root, node_uid="missing")
 
 
-@pytest.mark.parametrize("previous_version", [1, 2])
+@pytest.mark.parametrize("previous_version", [1, 2, 3])
 def test_upgrade_known_graph_preserves_identity_and_is_repeat_safe(tmp_path, previous_version):
     root = tmp_path / "old"
     root.mkdir(mode=0o700)
@@ -203,6 +203,9 @@ def test_upgrade_known_graph_preserves_identity_and_is_repeat_safe(tmp_path, pre
     graph = root / ".cerebro/graph.sqlite3"
     graph.touch(mode=0o600)
     database_id, node_uid = str(uuid4()), uuid4().hex
+    relationship_uid = uuid4().hex
+    original_edge = (relationship_uid, node_uid, node_uid, "LEGACY_TYPE", "soft_deleted",
+                     "created", "updated", "deleted")
     with sqlite3.connect(graph) as db:
         def initialize(connection):
             connection.execute("INSERT INTO graph_meta VALUES (1, ?, ?, ?, ?, ?)",
@@ -211,17 +214,27 @@ def test_upgrade_known_graph_preserves_identity_and_is_repeat_safe(tmp_path, pre
             connection.execute("INSERT INTO graph_nodes VALUES (?, 'fixture', 'item', 'stable', "
                                "'active', NULL, 'created', 'updated', NULL)", (node_uid,))
         migrate(db, migrations=MIGRATIONS[:previous_version], initialize=initialize)
+        if previous_version == 3:
+            db.execute("INSERT INTO graph_relationship_types VALUES ('LEGACY_TYPE', 0, 0, 'original')")
+            db.execute("INSERT INTO graph_relationships VALUES (?, ?, ?, ?, ?, ?, ?, ?)", original_edge)
     upgrade_graph(root)
-    assert read_status(root)["schema_version"] == 3
+    assert read_status(root)["schema_version"] == SCHEMA_VERSION
     assert read_status(root)["database_id"] == database_id
     with database(root) as (db, *_):
         assert db.execute("SELECT node_id, entity_uid FROM graph_nodes").fetchone()[:] == (node_uid, "stable")
-        assert db.execute("SELECT checksum FROM schema_migrations WHERE version=1").fetchone()[0] == MIGRATIONS[0].checksum
+        assert [row[0] for row in db.execute("SELECT checksum FROM schema_migrations ORDER BY version")] == [
+            migration.checksum for migration in MIGRATIONS
+        ]
+        if previous_version == 3:
+            assert tuple(db.execute("SELECT * FROM graph_relationships").fetchone()) == original_edge
+            assert tuple(db.execute("SELECT * FROM graph_relationship_types WHERE name='LEGACY_TYPE'").fetchone()) == (
+                "LEGACY_TYPE", 0, 0, "original", None,
+            )
         check_integrity(db)
     before = graph.read_bytes()
     upgrade_graph(root)
     assert graph.read_bytes() == before
-    assert len(list_types(root)) == 10
+    assert len(list_types(root)) == (11 if previous_version == 3 else 10)
 
 
 def test_upgrade_rolls_back_all_new_objects_on_failure(tmp_path):

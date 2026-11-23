@@ -53,6 +53,10 @@ For a headless soft delete, use
 Graph identities. A conflicting active name returns `name_conflict` with the
 `conflicting_id`; use `restore ID --name NAME` with a free name.
 Use `learning:concept:<id>` as the Graph reference.
+Use `cerebro graph types list` to discover registered types and
+`cerebro graph types get NAME` to inspect a definition before relating concepts.
+Register a new type explicitly when authorized with
+`cerebro graph types create NAME --description "Meaning from source to target."`.
 If a write reports `graph_sync_pending` and `committed: true`, retain the returned
 ID and run `cerebro graph -d PATH sync` for that workspace before using the reference.
 Learning commits the entity and its outbox revision together. Graph delivery and

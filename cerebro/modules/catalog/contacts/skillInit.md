@@ -38,6 +38,10 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   To list Graph relationships separately, use
   `cerebro graph relations list --node contacts:person:15`, replacing `15`
   with the contact ID.
+- For Graph relationships, use `cerebro graph types list` to discover types
+  and `cerebro graph types get NAME` to read a definition. Register a new
+  type explicitly when authorized with
+  `cerebro graph types create NAME --description "Meaning from source to target."`.
 - Relationships are stored once per pair and type in a dedicated table, with no
   owning contact. Reads return the same type and the other contact's ID from either side.
   `update ID --relations '[{"type":"friend","target_id":2}]'` atomically replaces

@@ -4,6 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Graph relationship type descriptions
+
+Engine 0.4.15 adds descriptions and direct lookup to the existing workspace-local
+registry. Graph SQLite schema 4 preserves the existing rows and identities.
+Graph Protocol remains 1.0.0. See [Relationships](docs/graph/RELATIONSHIPS.md)
+and the independent acceptance procedure in [REAL_TEST.txt](REAL_TEST.txt).
+
 ## Links L3/L4 final candidate
 
 Links 1.2.0 registers bookmarks with Graph Protocol 1.0.0 and keeps observations

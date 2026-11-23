@@ -17,7 +17,7 @@ from .registry import list_entities, get_node
 from cerebro.modules.graph_adapters import available_modules, sync_workspace, entity_resolvers, module_adapters
 from .resolver import resolve_reference, resolve_endpoint, source_lifecycle
 from .relationships import (
-    list_types, create_type, create_relationship, list_relationships, get_relationship,
+    list_types, get_type, create_type, create_relationship, list_relationships, get_relationship,
     delete_relationship, restore_relationship,
 )
 
@@ -129,13 +129,24 @@ graph_app.add_typer(relations_app, name="relations")
 
 @types_app.command("list", cls=JsonCommand)
 def types_list():
+    """List built-in and custom relationship types in the selected workspace."""
     _report(list_types)
 
 
+@types_app.command("get", cls=JsonCommand)
+def types_get(name: str):
+    """Retrieve a built-in or custom relationship type by name."""
+    _report(lambda root: get_type(root, name))
+
+
 @types_app.command("create", cls=JsonCommand)
-def types_create(name: str, symmetric: Annotated[bool, typer.Option("--symmetric")] = False):
-    """Register an uppercase type; custom types are directed by default."""
-    _report(lambda root: create_type(root, name, symmetric=symmetric))
+def types_create(
+    name: str,
+    symmetric: Annotated[bool, typer.Option("--symmetric", help="Use symmetric endpoints instead of a directed type.")] = False,
+    description: Annotated[str | None, typer.Option("--description", help="Describe what the relationship means.")] = None,
+):
+    """Register an immutable type matching [A-Z][A-Z0-9_]{0,63}. Directed by default."""
+    _report(lambda root: create_type(root, name, symmetric=symmetric, description=description))
 
 
 @relate_app.command("create", cls=JsonCommand)

@@ -12,7 +12,8 @@ from cerebro.core.profiles import (
 )
 from .migrations import (
     IDENTITY_SQL, RETAIN_SQL, LEDGER_SQL, METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL,
-    RELATIONSHIP_SCHEMA, SCHEMA_VERSION, check_integrity, migrate, utc_now, validate_history,
+    RELATIONSHIP_SCHEMA, SCHEMA_VERSION, TYPE_SCHEMA_WITH_DESCRIPTION, check_integrity, migrate,
+    utc_now, validate_history,
 )
 
 
@@ -22,6 +23,7 @@ SCHEMAS = {1: {"graph_meta": METADATA_SQL, "schema_migrations": LEDGER_SQL,
                "graph_modules": REGISTRY_SQL, "graph_nodes": NODES_SQL, "graph_nodes_status": NODE_INDEX_SQL}}
 SCHEMAS[2] = {**SCHEMAS[1], "graph_node_identity": IDENTITY_SQL, "graph_node_retained": RETAIN_SQL}
 SCHEMAS[3] = {**SCHEMAS[2], **RELATIONSHIP_SCHEMA}
+SCHEMAS[4] = {**SCHEMAS[3], "graph_relationship_types": TYPE_SCHEMA_WITH_DESCRIPTION}
 
 
 def _sidecars(directory_fd):

@@ -52,8 +52,15 @@ files from an unrestricted process running as their owner.
 
 Graph context navigates arbitrary registered entities through bounded, deterministic
 BFS, with typed directions, lifecycle filtering and explicit historical inspection.
-Modules retain domain ownership; Graph schema remains 3. See
+Modules retain domain ownership. See
 [Traversal](docs/graph/TRAVERSAL.md) for the API and response contract.
+
+## User-defined Graph relationship types
+
+Explicitly register workspace-local types by symbolic name. A type is directed
+by default and can include an immutable description of what its endpoints mean.
+Use the same relationship creation, filtering, traversal and lifecycle commands
+for built-in and custom types. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 ## Graph Foundation
 

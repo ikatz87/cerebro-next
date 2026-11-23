@@ -93,6 +93,62 @@ def test_custom_type_registration_and_immutable_semantics(root):
     assert create(root, source="contacts:person:2", target="contacts:person:1", kind="SHARES_WITH")["data"] == first
 
 
+def test_described_types_are_workspace_local_and_directed(root, tmp_path):
+    name = "RECOMMENDED"
+    description = "The source recommended the target as a mentor."
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    register_profile(other)
+    install_module(other, "contacts")
+
+    before = graph_bytes(root)
+    unknown = create(root, kind=name, code=1)
+    assert unknown["error"]["code"] == "relationship_type_not_found"
+    assert f"cerebro graph types create {name}" in unknown["error"]["message"]
+    assert graph_bytes(root) == before
+
+    created = invoke(root, "types", "create", name, "--description", description)
+    definition = created["data"]
+    assert created == {"status": "success", "data": definition, "error": None, "warnings": []}
+    assert definition == {"name": name, "description": description, "directed": True,
+                          "symmetric": False, "builtin": False, "created_at": definition["created_at"]}
+    assert definition["created_at"]
+    before = graph_bytes(root)
+    assert invoke(root, "types", "get", name) == created
+    assert definition in invoke(root, "types", "list")["data"]
+    assert invoke(root, "types", "create", name) == created
+    assert invoke(root, "types", "create", name, "--description", f" {description} ") == created
+    conflict = invoke(root, "types", "create", name, "--description", "Changed meaning.", code=1)
+    assert conflict["status"] == "error" and conflict["data"] is None
+    assert conflict["error"]["code"] == "relationship_type_conflict"
+    for value in ("   ", "a" * 1001):
+        invalid = invoke(root, "types", "create", "OTHER", "--description", value, code=1)
+        assert invalid["error"]["code"] == "invalid_relationship_type"
+    assert invoke(root, "types", "get", name.lower(), code=1)["error"]["code"] == "invalid_relationship_type"
+    builtin = invoke(root, "types", "get", "OWNS")["data"]
+    assert builtin["builtin"] and builtin["description"] is None
+    assert graph_bytes(root) == before
+
+    assert invoke(other, "types", "get", name, code=1)["error"]["code"] == "relationship_type_not_found"
+    assert definition not in invoke(other, "types", "list")["data"]
+    other_definition = invoke(other, "types", "create", name, "--description", "Another meaning.")["data"]
+    assert other_definition["description"] == "Another meaning."
+    assert invoke(root, "types", "get", name) == created
+
+    create(root, kind="KNOWS")
+    edge = create(root, kind=name)["data"]
+    assert invoke(root, "relations", "list", "--type", name)["data"] == [edge]
+    assert edge["source_node_uid"] != edge["target_node_uid"]
+    for direction, count in (("out", 1), ("in", 0)):
+        result = invoke(root, "context", "--node", edge["source_node_uid"],
+                        "--type", name, "--direction", direction)["data"]
+        assert len(result["relationships"]) == count
+    uid = edge["relationship_uid"]
+    assert invoke(root, "relations", "delete", uid, response="yes\n")["data"]["relationship_uid"] == uid
+    assert invoke(root, "relations", "list", "--type", name)["data"] == []
+    assert invoke(root, "relations", "restore", uid)["data"]["relationship_uid"] == uid
+
+
 def test_contacts_delete_restore_preserves_link_and_confirmation_contract(root):
     relationship = create(root)["data"]
     uid = relationship["relationship_uid"]

@@ -110,6 +110,11 @@ for the stable Graph node UID, lifecycle and timestamps. Use
 Graph owns relationships. Links owns bookmarks and observations in its own
 SQLite database. Individual observations have no Graph references.
 
+Use `graph types list` before creating a relationship and `graph types get NAME`
+to read a definition. To register a new type when authorized, run
+`graph types create NAME --description "Meaning from source to target."` in
+the same workspace. Custom types are directed by default.
+
 ```bash
 cerebro graph nodes resolve links:link:PI_UUID
 cerebro graph relate create --from links:link:PI_UUID --to assets:asset:ASSET_UUID --type RELATED_TO

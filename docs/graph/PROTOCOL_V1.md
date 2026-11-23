@@ -281,6 +281,7 @@ Common response records:
   `created_at`, `updated_at`, `deleted_at`; resolve adds `local_id`. Node states
   are `active`, `soft_deleted`, `unavailable`; deleted timestamps are nullable.
 - **Type**: `name`, `symmetric`, `directed`, `builtin`, `created_at`.
+  Engine 0.4.15 adds the optional `description` field (string or null).
 - **Relationship**: `relationship_uid`, `source_node_uid`, `target_node_uid`,
   `relation_type`, `status`, `created_at`, `updated_at`, `deleted_at`, `symmetric`,
   `source`, `target`, `usable`. Each endpoint has `node_uid`, `module_key`,
@@ -305,7 +306,8 @@ Common response records:
 | `nodes get NODE_UID` | Graph node UID | Node |
 | `nodes resolve REFERENCE` | Encoded universal entity reference | Node plus local ID |
 | `types list` | None | Type array |
-| `types create NAME` | Name; optional `--symmetric` (default directed) | Type; same definition is idempotent |
+| `types get NAME` | Registered name (added in Engine 0.4.15) | Type |
+| `types create NAME` | Name; optional `--symmetric` (default directed) and `--description TEXT` (added in Engine 0.4.15) | Type; same definition is idempotent |
 | `relate create` | `--from REFERENCE_OR_NODE_UID --to REFERENCE_OR_NODE_UID --type NAME` | Relationship |
 | `relations list` | Optional `--node REFERENCE_OR_NODE_UID`, `--type NAME`, `--include-inactive`, `--limit 1..500` (50), `--offset INTEGER>=0` (0) | Relationship array |
 | `relations get RELATIONSHIP_UID` | Relationship UID; optional `--include-inactive` | Relationship |

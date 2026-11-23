@@ -44,7 +44,8 @@ def _connection(root, *, write=False, available_modules=None):
 def _type(db, name):
     row = db.execute("SELECT * FROM graph_relationship_types WHERE name=?", (_type_name(name),)).fetchone()
     if row is None:
-        raise ProfileError("Relationship type is not registered; use cerebro graph types create.",
+        raise ProfileError(f"Relationship type {name} is not registered. Use 'cerebro graph types list' to "
+                           f"discover types or 'cerebro graph types create {name}' to register it.",
                            "relationship_type_not_found")
     return row
 

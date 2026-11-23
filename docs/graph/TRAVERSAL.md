@@ -1,8 +1,8 @@
 # Graph Traversal & Context Engine (0.4.3)
 
 Graph navigates registered workspace identities without importing module schemas.
-Modules continue to own domain records. Graph schema remains **3**, Contacts **8**,
-Learning **1**; no migration, identity change or new production module is needed.
+Modules continue to own domain records. The traversal feature was introduced
+without a storage migration or identity change.
 See [relationships](RELATIONSHIPS.md) for types, retention and authoritative
 lifecycle verification, and [entity protocol](ENTITY_PROTOCOL.md) for adapters.
 

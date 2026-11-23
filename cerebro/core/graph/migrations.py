@@ -113,6 +113,10 @@ RELATIONSHIP_SCHEMA = {
         "BEGIN SELECT RAISE(ABORT, 'Graph relationship types must be retained'); END"
     ),
 }
+TYPE_DESCRIPTION_COLUMN = "description TEXT"
+TYPE_SCHEMA_WITH_DESCRIPTION = (
+    RELATIONSHIP_SCHEMA["graph_relationship_types"][:-1] + f", {TYPE_DESCRIPTION_COLUMN})"
+)
 _TYPE_SEEDS = tuple(
     "INSERT INTO graph_relationship_types VALUES "
     f"('{name}', {int(symmetric)}, 1, strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now'))"
@@ -122,6 +126,8 @@ MIGRATIONS = (
     Migration(1, "graph_foundation", (METADATA_SQL, REGISTRY_SQL, NODES_SQL, NODE_INDEX_SQL)),
     Migration(2, "entity_registry", (IDENTITY_SQL, RETAIN_SQL)),
     Migration(3, "typed_relationships", (*RELATIONSHIP_SCHEMA.values(), *_TYPE_SEEDS)),
+    Migration(4, "relationship_type_descriptions",
+              (f"ALTER TABLE graph_relationship_types ADD COLUMN {TYPE_DESCRIPTION_COLUMN}",)),
 )
 SCHEMA_VERSION = MIGRATIONS[-1].version
 

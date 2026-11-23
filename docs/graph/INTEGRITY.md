@@ -2,9 +2,9 @@
 
 Modules own authoritative domain records. Graph owns workspace-local node
 identities and relationships. Maintenance compares these two sources without
-moving ownership into Graph. Graph schema remains **3**, Contacts **8**, Learning
-**1**. Existing migrations, identities and public relationship interfaces remain
-compatible. See [recovery](RECOVERY.md) for application and interruption behavior.
+moving ownership into Graph. Maintenance preserves existing migration history,
+identities and public relationship interfaces. See [recovery](RECOVERY.md) for
+application and interruption behavior.
 
 ## Integrity layers
 

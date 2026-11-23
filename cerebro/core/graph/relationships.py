@@ -20,19 +20,32 @@ def list_types(root):
         return [_serialize_type(row) for row in db.execute("SELECT * FROM graph_relationship_types ORDER BY name")]
 
 
-def create_type(root, name, *, symmetric=False):
+def get_type(root, name):
+    with _connection(root) as (db, _):
+        return _serialize_type(_type(db, name))
+
+
+def create_type(root, name, *, symmetric=False, description=None):
     _type_name(name)
     if type(symmetric) is not bool:
         raise ProfileError("Relationship symmetry must be boolean.", "invalid_relationship_type")
+    if description is not None:
+        if not isinstance(description, str) or not 1 <= len(description.strip()) <= 1000 or "\0" in description:
+            raise ProfileError("Provide a relationship type description of 1 to 1000 characters.",
+                               "invalid_relationship_type")
+        description = description.strip()
     with _connection(root, write=True) as (db, _):
         existing = db.execute("SELECT * FROM graph_relationship_types WHERE name=?", (name,)).fetchone()
         if existing is not None:
             if bool(existing["symmetric"]) != symmetric:
                 raise ProfileError("Relationship type already exists with different symmetry; definitions are immutable.",
                                    "relationship_type_conflict")
+            if description is not None and existing["description"] != description:
+                raise ProfileError("Relationship type already exists with a different description; definitions are immutable.",
+                                   "relationship_type_conflict")
             return _serialize_type(existing)
-        db.execute("INSERT INTO graph_relationship_types VALUES (?, ?, 0, ?)",
-                   (name, int(symmetric), utc_now()))
+        db.execute("INSERT INTO graph_relationship_types (name, symmetric, builtin, created_at, description) "
+                   "VALUES (?, ?, 0, ?, ?)", (name, int(symmetric), utc_now(), description))
         return _serialize_type(_type(db, name))
 
 

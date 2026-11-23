@@ -105,14 +105,19 @@ existing Graph conventions. There is no domain record cache on an edge.
 `strength`, `confidence`, activation counts and reinforcement are not stored;
 future metadata can be added through another versioned migration.
 
-Migration histories and exact schema definitions for versions 1 and 2 remain
-unchanged. Fresh initialization and upgrade 1/2 → 3 use the shared transactional
-migration machinery and integrity/FK checks. This migration is additive and
-non-destructive, so it does not require a destructive-migration backup. Unknown,
-corrupt, copied or incompatible databases are rejected without reset. Explicit
-`graph sync` or module install/reinstall upgrades an existing workspace; read-only
-commands and relationship writes require the current schema and never upgrade it
-implicitly. Contacts stays on schema 8 and Learning on schema 1.
+Graph schema **4** adds a nullable `description` column to
+`graph_relationship_types`. The upgrade preserves existing type definitions,
+relationships, node and relationship UIDs, timestamps, and Trash state. The
+existing type immutability trigger also covers the new column.
+
+Fresh initialization and upgrades use the shared transactional migration
+machinery with SQLite integrity and foreign key checks. The new migration
+is additive and does not require a destructive-migration backup. Run
+`cerebro graph -d WORKSPACE sync` with Engine 0.4.15 to upgrade a workspace
+explicitly. Installing or reinstalling a Graph-participating module can also
+apply the upgrade.
+Read-only commands and relationship writes require the current schema. An older
+engine that supports only schema 3 cannot open an upgraded Graph database.
 
 ## Type registry and direction
 
@@ -139,15 +144,43 @@ allowed and obey the same uniqueness/lifecycle rules.
 
 ```sh
 cerebro graph types list
+cerebro graph types get OWNS
 cerebro graph types create COLLABORATES_WITH --symmetric
-cerebro graph types create REFERENCES
+cerebro graph types create RECOMMENDED --description "The source recommended the target as a mentor."
+cerebro graph types get RECOMMENDED
+cerebro graph relate create --from contacts:contact:15 --to contacts:contact:27 --type RECOMMENDED
+cerebro graph relations list --type RECOMMENDED
+cerebro graph context --node contacts:contact:15 --direction out --type RECOMMENDED
 ```
 
-Custom types default to directed. Re-registering the same name and symmetry is
-idempotent, including a built-in such as `types create MENTORS`. A different
-symmetry returns `relationship_type_conflict`. Repeating registration of a
-symmetric built-in/custom type therefore requires `--symmetric`; e.g.
-`types create KNOWS --symmetric`. No update/delete type command or inference exists.
+Replace `15` and `27` with existing contact IDs in the selected workspace. List
+the available types before deciding whether to register a new one. For example,
+`OWNS` already expresses ownership. A valid but unregistered name returns
+`relationship_type_not_found`, with the command to register that name.
+
+Custom types default to directed. An optional description explains what the
+source does or means in relation to the target. Descriptions are trimmed and
+must have 1 to 1000 characters when supplied. The `description` field in the
+JSON response is `null` when absent. The workspace-local registry uses the
+symbolic name as its key and records the original creation timestamp.
+
+Re-registering a name with the same symmetry and omitting the description or
+supplying the existing description returns the existing definition. Supplying
+a different description or symmetry returns `relationship_type_conflict`.
+Repeat `--symmetric` when registering an existing symmetric type. For example,
+use `types create KNOWS --symmetric`. Registered types are immutable.
+
+Future Companies examples show how directed types read. Companies is not
+currently available as an executable endpoint.
+
+| Example | Meaning |
+| --- | --- |
+| Contact Marko → `OWNER_OF` → Company X | Marko owns Company X |
+| Contact Marko → `RECOMMENDED` → Company X | Marko recommended Company X |
+| Contact Marko → `EMPLOYEE_OF` → Company X | Marko works for Company X |
+
+The description documents the user's intent. Graph checks type registration,
+endpoint availability and lifecycle uniformly across modules.
 
 ## Create, inspect and paginate
 

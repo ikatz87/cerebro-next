@@ -73,7 +73,10 @@ cerebro graph relate create --from assets:asset:PI_UUID --to learning:concept:DO
 cerebro graph relations list --node assets:asset:PI_UUID
 ```
 
-Use `graph types list` to discover supported types. Graph relationships and
+Use `graph types list` to discover registered types and `graph types get NAME`
+to read a definition. If a new type is needed and authorized, explicitly run
+`graph types create NAME --description "Meaning from source to target."` in
+the same workspace. Custom types are directed by default. Graph relationships and
 node UIDs survive Assets updates, Trash, restore, and module reinstall. Trash
 or uninstall hides affected links from normal results. Use
 `--include-inactive` for history, with the Graph node UID when the owning
