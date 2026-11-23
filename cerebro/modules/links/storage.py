@@ -11,7 +11,7 @@ from cerebro.core.profiles import _check_file, _database_present, _read_registra
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "links.sqlite3"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _BOOKMARK_SCHEMA = {
     "links_metadata": "CREATE TABLE links_metadata (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                       "profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
@@ -29,8 +29,23 @@ _OBSERVATION_SCHEMA = {
                          "observed_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)",
     "link_observations_link_idx": "CREATE INDEX link_observations_link_idx ON link_observations(link_id)",
 }
-SCHEMA = {**_BOOKMARK_SCHEMA, **_OBSERVATION_SCHEMA}
-_L1_SKILL_HASH = "b1bd6cd1500d70344164bdbccb41c362eaceab67beaf0e89474e29542d693142"
+_OUTBOX_REVISION = (
+    "INSERT INTO graph_outbox VALUES (NEW.id, lower(hex(randomblob(16)))) "
+    "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision;"
+)
+_GRAPH_SCHEMA = {
+    "graph_outbox": "CREATE TABLE graph_outbox (entity_uid TEXT PRIMARY KEY NOT NULL REFERENCES links(id), "
+                    "revision TEXT NOT NULL)",
+    "links_graph_insert": f"CREATE TRIGGER links_graph_insert AFTER INSERT ON links BEGIN {_OUTBOX_REVISION} END",
+    "links_graph_update": f"CREATE TRIGGER links_graph_update AFTER UPDATE ON links BEGIN {_OUTBOX_REVISION} END",
+}
+_SCHEMA_V2 = {**_BOOKMARK_SCHEMA, **_OBSERVATION_SCHEMA}
+SCHEMA = {**_SCHEMA_V2, **_GRAPH_SCHEMA}
+_SCHEMAS = {1: _BOOKMARK_SCHEMA, 2: _SCHEMA_V2, 3: SCHEMA}
+_RELEASED_SKILL_HASHES = {
+    "b1bd6cd1500d70344164bdbccb41c362eaceab67beaf0e89474e29542d693142",
+    "6fb0875949cb78ea03add29072316a680825954adea660a8c243d288956dc2b7",
+}
 
 
 def _validate(db, binding):
@@ -38,17 +53,20 @@ def _validate(db, binding):
     if version > SCHEMA_VERSION:
         raise ModuleError("Links database requires a newer Links module.", "links_schema_unsupported")
     objects = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"))
-    expected = {1: _BOOKMARK_SCHEMA, SCHEMA_VERSION: SCHEMA}
-    if version not in expected or objects != expected[version]:
+    if objects != _SCHEMAS.get(version):
         raise ModuleError("Links database schema is incompatible.", "invalid_links_schema")
     if db.execute("SELECT profile_id, workspace_root, owner_uid FROM links_metadata").fetchall() != [binding]:
         raise ModuleError("Links database belongs to another workspace or owner.", "links_profile_mismatch")
     return version
 
 
-def _migrate_v1(db):
-    for statement in _OBSERVATION_SCHEMA.values():
+def _migrate(db, version):
+    if version == 1:
+        for statement in _OBSERVATION_SCHEMA.values():
+            db.execute(statement)
+    for statement in _GRAPH_SCHEMA.values():
         db.execute(statement)
+    db.execute("INSERT INTO graph_outbox SELECT id, lower(hex(randomblob(16))) FROM links")
     db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
@@ -112,12 +130,13 @@ def _connect(directory_fd, filename, *, write, created):
 
 
 @contextmanager
-def transaction(root, *, write=False, install=False, preflight=False):
+def transaction(root, *, write=False, install=False, preflight=False, graph_delivery=False):
     """Hold the workspace lock and commit each operation as a single transaction."""
     try:
         with _workspace_directory(root) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
-            if not (install or preflight):
+            # Installation delivers a committed snapshot before clearing the disabled marker.
+            if not (install or preflight or graph_delivery):
                 ensure_module_enabled(canonical, "links")
             with _child(workspace_fd, "links", create=install) as directory_fd:
                 with _database_file(directory_fd, install) as (filename, created):
@@ -131,10 +150,10 @@ def transaction(root, *, write=False, install=False, preflight=False):
                             db.execute("INSERT INTO links_metadata VALUES (1, ?, ?, ?)", binding)
                             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                         version = _validate(db, binding)
-                        if version == 1 and install:
-                            _migrate_v1(db)
+                        if version < SCHEMA_VERSION and install:
+                            _migrate(db, version)
                             _validate(db, binding)
-                        elif version == 1 and not preflight:
+                        elif version < SCHEMA_VERSION and not preflight:
                             raise ModuleError("Run cerebro modules install links to upgrade the Links database.",
                                               "links_schema_upgrade_required")
                         if (install or preflight) and (
@@ -175,7 +194,7 @@ def seed_skill(root, _legacy_skills):
             record = _read_file(skill_fd, "skill.md", missing=True)
             if record is None:
                 _publish_file(skill_fd, "skill.md", _package_file(catalog))
-            elif record[1][2] == _L1_SKILL_HASH:
+            elif record[1][2] in _RELEASED_SKILL_HASHES:
                 _replace_file(skill_fd, "skill.md", _package_file(catalog))
 
 
@@ -189,28 +208,3 @@ def read_skill(root):
                 return record[0].decode("utf-8")
             except UnicodeError as exc:
                 raise ModuleError("Links skill must be UTF-8 Markdown.", "invalid_skill") from exc
-
-
-class LinksRegistrationHooks:
-    """Supply the lifecycle SDK's empty session for a nonparticipating module."""
-
-    module_key = "links"
-    schema_version = SCHEMA_VERSION
-    entity_types = ()
-
-    @contextmanager
-    def read_session(self, root):
-        with transaction(root):
-            yield self
-
-    session = read_session
-
-    def entities(self):
-        return ()
-
-    def pending(self):
-        return {}
-
-    def acknowledge(self, revisions):
-        if revisions:
-            raise ModuleError("Links has no Graph delivery revisions.", "invalid_graph_entity")

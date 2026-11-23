@@ -12,7 +12,10 @@ from cerebro.module_sdk import ModuleError
 
 from . import observations, service, storage
 
-app = typer.Typer(cls=JsonGroup, help="Manage workspace-local bookmarks and observations offline. See skill for examples.")
+app = typer.Typer(
+    cls=JsonGroup,
+    help="Manage bookmarks and observations offline. See skill for Graph reference examples.",
+)
 observations_app = typer.Typer(cls=JsonGroup, help="Record and search timestamped findings about saved Links.")
 app.add_typer(observations_app, name="observations")
 
@@ -76,7 +79,7 @@ def link_get(
     link_id: LinkID,
     include_deleted: Annotated[bool, typer.Option(help="Also accept a UUID from Trash.")] = False,
 ):
-    """Read a saved Link by UUID."""
+    """Read a saved Link by UUID. Use graph nodes resolve for its Graph node."""
     _result("get", service.get_link, link_id, include_deleted=include_deleted)
 
 

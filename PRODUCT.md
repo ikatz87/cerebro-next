@@ -84,7 +84,9 @@ the complete spelling for duplicate comparison, and reserves URLs in Trash.
 Each bookmark can have a local log of timestamped observations with stable
 UUIDs. Bookmarks and observations have independent recoverable deletion.
 Deleting a bookmark hides its observations and retains their individual states.
-Links operates offline and stores observations as user-supplied findings. See
+Links operates offline and stores observations as user-supplied findings.
+Bookmarks participate in Graph Protocol v1 as `links:link:<LINK_UUID>`.
+Graph owns relationships, and Links retains observations locally. See
 [Links usage](README.md#links-bookmarks).
 
 ## Bills

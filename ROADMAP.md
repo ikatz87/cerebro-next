@@ -4,13 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Links L2 observations
+## Links L3/L4 final candidate
 
-Links 1.1.0 adds a timestamped observation log with content search and
-recoverable Trash. Workspace-local SQLite schema v2 adds observation storage
-and preserves Links 1.0.0 bookmarks and metadata. Candidate builds use Engine
-0.4.14. Graph integration remains a future phase. Local verification and
-independent acceptance checks are recorded in [REAL_TEST.txt](REAL_TEST.txt).
+Links 1.2.0 registers bookmarks with Graph Protocol 1.0.0 and keeps observations
+local. SQLite schema v3 migrates L1 and L2 workspaces additively and uses a durable
+outbox for Graph delivery. The combined L3/L4 candidate uses Engine 0.4.14.
+The owner reported independent USER AI acceptance for L1 and L2. Local
+verification and final acceptance checks are recorded in [REAL_TEST.txt](REAL_TEST.txt).
 
 ## Assets A4 stabilization
 

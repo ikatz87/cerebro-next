@@ -102,5 +102,36 @@ Restore the parent before reading or managing any of its observations. A parent
 restore reveals previously active observations and leaves individually deleted
 observations in Trash. Restore those separately using their original UUIDs.
 
-With the new CLI, re-run `cerebro modules install links -d PATH` to migrate an
-existing Links 1.0.0 workspace to schema v2.
+## Relate bookmarks in Graph
+
+Use `links:link:<LINK_UUID>` with the bookmark's `data.id`. Resolve the reference
+for the stable Graph node UID, lifecycle and timestamps. Use
+`cerebro links get LINK_UUID` for the bookmark title, URL and other details.
+Graph owns relationships. Links owns bookmarks and observations in its own
+SQLite database. Individual observations have no Graph references.
+
+```bash
+cerebro graph nodes resolve links:link:PI_UUID
+cerebro graph relate create --from links:link:PI_UUID --to assets:asset:ASSET_UUID --type RELATED_TO
+cerebro graph relate create --from links:link:DOCKER_UUID --to learning:concept:CONCEPT_UUID --type RELATED_TO
+cerebro graph relate create --from links:link:ESP32_UUID --to links:link:PI_UUID --type RELATED_TO
+cerebro graph relations list --node links:link:PI_UUID
+cerebro graph sync
+```
+
+Use IDs of active endpoints in the selected workspace. Updates keep the same
+node and edges. Trash preserves the node and edges but hides unusable edges
+from ordinary results. For retained history, use `graph relations list
+--node NODE_UID --include-inactive`. After restore, an edge is usable when it
+and both endpoints are active.
+
+For `graph_sync_pending`, use the committed Link's `id` and run
+`cerebro graph sync` in the same workspace. Graph node listings may reflect the
+last delivered state while synchronization is pending. A failed or interrupted
+module installation is retried with `cerebro modules install links -d PATH`.
+Use that command with the new CLI to migrate an existing Links 1.0.0 or 1.1.0
+workspace to schema v3. Both active and deleted bookmarks are registered.
+
+Workspace selection scopes commands. Agents sharing a Unix UID have the same
+OS-level access, and workspace selection provides no authentication boundary
+between them.

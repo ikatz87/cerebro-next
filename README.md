@@ -1,6 +1,6 @@
 # Cerebro
 
-Links L2 adds timestamped observations to offline bookmarks.
+Links stores offline bookmarks with timestamped observations and Graph relationships.
 See [Links usage](#links-bookmarks) and [the candidate report](REAL_TEST.txt).
 
 B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
@@ -176,6 +176,7 @@ the selected workspace. A supported legacy override points inside that workspace
 | `links update UUID [--url URL] [--clear FIELD]` | Edit bookmark metadata atomically |
 | `links delete UUID [--yes]` / `links restore UUID` | Move to Trash or restore the original record |
 | `links observations --help` | Record, search and manage timestamped findings about a bookmark |
+| `graph nodes resolve links:link:LINK_UUID` | Resolve a saved bookmark to its Graph node |
 | `links skill` | Read editable Links instructions for AI agents |
 | `modules install assets [-d PATH] [--yes]` | Install or upgrade Assets and register its items in Graph |
 | `assets [-d PATH] --help` | Discover asset type and individual asset commands |
@@ -614,9 +615,6 @@ agent instructions.
 A bookmark description summarizes the resource. An observation records a finding
 from a particular review. Several findings can coexist on one bookmark, even if
 they disagree. Cerebro stores them as text and does not verify them or fetch URLs.
-For an existing Links 1.0.0 workspace, run `cerebro modules install links -d PATH`
-with the new CLI to migrate the database to schema v2. The migration preserves
-bookmarks, tags, Trash and workspace ownership.
 
 ```bash
 cerebro links create --url 'https://www.raspberrypi.com/documentation/' --title 'Raspberry Pi Documentation'
@@ -650,6 +648,44 @@ observations from list and find. Deleting the parent Link preserves its
 observations and hides them from results. Restore the parent before reading or
 changing its observations. Restoring the parent reveals the previously active
 observations. Observations individually moved to Trash need their own restore.
+
+### Links in Graph
+
+Every bookmark has a Graph reference of the form `links:link:<LINK_UUID>`. Use
+the bookmark's `data.id` and existing Asset and Learning concept IDs from the
+same workspace. Graph owns relationship records and stores node identity and
+lifecycle timestamps. Links owns bookmark titles, URLs, tags and observations.
+Use `cerebro links get LINK_UUID` for bookmark details. Observations stay in
+Links SQLite and have no Graph references.
+
+```bash
+cerebro graph nodes resolve links:link:PI_UUID
+cerebro graph relate create --from links:link:PI_UUID --to assets:asset:ASSET_UUID --type RELATED_TO
+cerebro graph relate create --from links:link:DOCKER_UUID --to learning:concept:CONCEPT_UUID --type RELATED_TO
+cerebro graph relate create --from links:link:ESP32_UUID --to links:link:PI_UUID --type RELATED_TO
+cerebro graph relations list --node links:link:PI_UUID
+cerebro graph sync
+```
+
+Updating, deleting, restoring or reinstalling Links preserves node and
+relationship identities. Trash hides endpoints and their edges from normal
+results. Use `graph relations list --node NODE_UID --include-inactive` for
+retained history. Restoring a bookmark makes its edges usable when the edge
+and both endpoints are active.
+
+Bookmark writes commit along with a pending Graph revision. A
+`graph_sync_pending` error includes the committed bookmark UUID in `id` and
+`committed: true`. Recover with `cerebro graph sync` in that workspace. A read
+with `graph nodes resolve` may report `graph_sync_required`; direct node
+listings can show the last delivered snapshot until synchronization succeeds.
+Relationship usability checks the authoritative source lifecycle.
+
+To upgrade a Links 1.0.0 or 1.1.0 workspace, run
+`cerebro modules install links -d PATH` with the new CLI. It migrates SQLite
+to schema v3 and registers active and deleted bookmarks. If installation is
+interrupted, retry the same install. Workspace selection scopes CLI commands.
+Agents sharing a Unix UID have the same OS-level access, and workspace
+selection provides no authentication boundary between them.
 
 ## Assets custom properties
 

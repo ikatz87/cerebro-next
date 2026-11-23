@@ -1,5 +1,6 @@
 """Link validation, search, and lifecycle operations."""
 
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 import json
 import re
@@ -7,7 +8,7 @@ import unicodedata
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from cerebro.module_sdk import ModuleError
+from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from .storage import transaction
 
@@ -123,6 +124,23 @@ def _save_tags(db, link_id, tags):
                    ((link_id, tag) for tag in tags))
 
 
+@contextmanager
+def _write_link(root, link_id):
+    with workspace(root) as canonical:
+        with transaction(canonical, write=True) as db:
+            yield db
+            identifier = _uuid(link_id, "Link")
+            pending = db.execute("SELECT 1 FROM graph_outbox WHERE entity_uid=?", (identifier,)).fetchone()
+        if pending:
+            try:
+                Graph(canonical).sync("links")
+            except Exception as exc:
+                raise ModuleError(
+                    "Links write committed; Graph synchronization is pending. Run cerebro graph sync.",
+                    "graph_sync_pending", details={"id": identifier, "committed": True},
+                ) from exc
+
+
 def create_link(root, *, url, title, description=None, category=None, tags=None):
     url = _url(url)
     title = _text(title, "Title")
@@ -130,7 +148,7 @@ def create_link(root, *, url, title, description=None, category=None, tags=None)
     category = _text(category, "Category", optional=True)
     tags = _tags(tags)
     link_id = str(uuid4())
-    with transaction(root, write=True) as db:
+    with _write_link(root, link_id) as db:
         _available_url(db, url, link_id)
         stamp = _timestamp()
         db.execute(
@@ -188,7 +206,7 @@ def update_link(root, link_id, **changes):
     if "tags" in changes:
         changes["tags"] = _tags(changes["tags"])
 
-    with transaction(root, write=True) as db:
+    with _write_link(root, link_id) as db:
         current = _get(db, link_id)
         if not any(current[field] != value for field, value in changes.items()):
             return current
@@ -204,7 +222,7 @@ def update_link(root, link_id, **changes):
 
 
 def delete_link(root, link_id, *, expected_updated_at=None):
-    with transaction(root, write=True) as db:
+    with _write_link(root, link_id) as db:
         current = _get(db, link_id, include_deleted=True)
         if current["deleted_at"] is not None:
             return current
@@ -216,7 +234,7 @@ def delete_link(root, link_id, *, expected_updated_at=None):
 
 
 def restore_link(root, link_id):
-    with transaction(root, write=True) as db:
+    with _write_link(root, link_id) as db:
         current = _get(db, link_id, include_deleted=True)
         if current["deleted_at"] is None:
             return current

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from cerebro.module_sdk import GRAPH_PROTOCOL_VERSION, REQUIRED_CAPABILITIES, Graph
 from cerebro.modules.links import observations, service, storage
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,10 @@ def cli(tmp_path):
             assert not result.stdout
             response = json.loads(result.stderr.splitlines()[-1])
             assert response["status"] == "error"
-            assert response["code"] == error and response["error"] == response["message"]
+            if args[0] == "graph":
+                assert response["error"]["code"] == error and response["error"]["message"]
+            else:
+                assert response["code"] == error and response["error"] == response["message"]
         else:
             response = json.loads(result.stdout)
             assert response["status"] == status
@@ -70,8 +74,8 @@ def test_registration_install_schema_reinitialization_and_uninstall(cli, tmp_pat
     entry = next(row for row in inventory if row["name"] == "links")
     assert entry["status"] == "available"
     assert entry["integration"] == {
-        "module_key": "links", "module_version": "1.1.0", "graph_protocol": None,
-        "entity_types": [], "capabilities": [], "compatibility": "not_applicable",
+        "module_key": "links", "module_version": "1.2.0", "graph_protocol": GRAPH_PROTOCOL_VERSION,
+        "entity_types": ["link"], "capabilities": list(REQUIRED_CAPABILITIES), "compatibility": "supported",
     }
     cli("links", "-d", first, "list", error="workspace_not_registered")
     cli("modules", "install", "links", "-d", first, error="confirmation_required")
@@ -80,15 +84,15 @@ def test_registration_install_schema_reinitialization_and_uninstall(cli, tmp_pat
     assert list(first.iterdir()) == list(second.iterdir()) == []
 
     result = cli("modules", "install", "links", "-d", first, input="Y\n")
-    assert result["schema_version"] == 2 and result["installation"] == "installed"
+    assert result["schema_version"] == 3 and result["installation"] == "installed"
     database = first / DATABASE
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
-    assert not (first / ".cerebro/graph.sqlite3").exists()
+    assert cli("graph", "-d", first, "nodes", "list", "--module", "links")["data"] == []
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         assert db.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").fetchall() == [
-            ("link_observations",), ("link_tags",), ("links",), ("links_metadata",),
+            ("graph_outbox",), ("link_observations",), ("link_tags",), ("links",), ("links_metadata",),
         ]
 
     def run(*args, **kwargs):
@@ -167,11 +171,13 @@ def test_basic_arguments_and_help(links):
     commands = ("create", "get", "list", "find", "update", "delete", "restore", "skill")
     top = links("--help", help_text=True)
     assert all(command in top for command in commands)
+    assert "Graph reference" in top
     for command in commands:
         assert "Usage" in links(command, "--help", help_text=True)
     instructions = links("skill")["data"]["markdown"]
     assert all(f"cerebro links {command}" in instructions for command in commands if command != "skill")
     assert "duplicate_deleted_url" in instructions
+    assert "links:link:<LINK_UUID>" in instructions
 
 
 def test_exact_duplicates_and_restore_collision(links, tmp_path):
@@ -275,7 +281,7 @@ def test_private_database_and_unsupported_schema_fail_closed(links, tmp_path):
     links("list", error="unsafe_database")
     database.chmod(0o600)
     with closing(sqlite3.connect(database)) as db, db:
-        db.execute("PRAGMA user_version=3")
+        db.execute("PRAGMA user_version=4")
     links("list", error="links_schema_unsupported")
 
 
@@ -294,17 +300,30 @@ def test_concurrent_create_returns_one_bookmark(links, tmp_path):
     assert first[1] != second[1]
 
 
-@pytest.fixture
-def legacy_database(links, tmp_path):
-    active = create(links, URL, "Active", "--description", "Reference", "--category", "Boards", "--tag", "ESP32")
-    trash = create(links, "https://docs.docker.com/", "Trash", "--tag", "docker", "--tag", "docs")
-    links("update", active["id"], "--title", "Espressif")
-    links("delete", trash["id"], "--yes")
+@pytest.fixture(params=[1, 2], ids=["released-l1", "released-l2"])
+def legacy_database(links, tmp_path, request):
+    version = request.param
     database = tmp_path / DATABASE
-    schema = PROJECT / "tests/fixtures/links_l1_schema.sql"
-    tables = ("links_metadata", "links", "link_tags")
+    schema = PROJECT / f"tests/fixtures/links_l{version}_schema.sql"
+    active, trash = str(uuid4()), str(uuid4())
+    created = "2026-11-21T08:00:00.000000Z"
+    updated = "2026-11-22T09:30:00.000000Z"
     with closing(sqlite3.connect(database)) as db:
-        rows = {table: db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall() for table in tables}
+        binding = db.execute("SELECT * FROM links_metadata").fetchall()
+    rows = {
+        "links_metadata": binding,
+        "links": sorted([
+            (active, URL, "Espressif", "Reference", "Boards", created, updated, None),
+            (trash, "https://docs.docker.com/", "Trash", "Archived", "Containers", created, updated, updated),
+        ]),
+        "link_tags": sorted([(active, "esp32"), (trash, "docker"), (trash, "docs")]),
+    }
+    if version == 2:
+        rows["link_observations"] = sorted([
+            (str(uuid4()), active, "Reference\nČuvanje sadržaja.", created, updated, updated, None),
+            (str(uuid4()), active, "Finding in Trash", created, created, updated, updated),
+            (str(uuid4()), trash, "Finding with parent in Trash", created, created, created, None),
+        ])
     legacy = database.with_name("legacy.sqlite3")
     legacy.touch(mode=0o600)
     with closing(sqlite3.connect(legacy)) as db, db:
@@ -322,17 +341,24 @@ def test_migrate_released_schema_preserves_bookmarks_and_binding(cli, links, leg
     links("list", error="links_schema_upgrade_required")
     assert database.read_bytes() == before
     result = cli("modules", "install", "links")
-    assert result["schema_version"] == 2 and result["installation"] == "already_installed"
+    assert result["schema_version"] == 3 and result["installation"] == "already_installed"
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert not db.execute("SELECT * FROM graph_outbox").fetchall()
         for table, expected in rows.items():
             assert db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall() == expected
     assert links("find", "--tag", "esp32")["data"]["items"][0]["title"] == "Espressif"
     assert links("list", "--status", "soft_deleted")["data"]["items"][0]["tags"] == ["docker", "docs"]
+    nodes_command = ("graph", "nodes", "list", "--module", "links", "--status", "all")
+    nodes = cli(*nodes_command)["data"]
+    assert {node["entity_uid"]: node["status"] for node in nodes} == {
+        row[0]: "active" if row[-1] is None else "soft_deleted" for row in rows["links"]
+    }
     after = database.read_bytes()
-    assert cli("modules", "install", "links")["schema_version"] == 2
+    assert cli("modules", "install", "links")["schema_version"] == 3
     assert database.read_bytes() == after
+    assert cli(*nodes_command)["data"] == nodes
 
 
 def test_migration_failure_rolls_back_ddl_and_keeps_installation(legacy_database, tmp_path, monkeypatch):
@@ -341,18 +367,18 @@ def test_migration_failure_rolls_back_ddl_and_keeps_installation(legacy_database
     database, _ = legacy_database
     receipt = tmp_path / ".cerebro/modules/links/module.json"
     before = database.read_bytes(), receipt.read_bytes()
-    migrate = storage._migrate_v1
+    migrate = storage._migrate
 
-    def fail(db):
-        migrate(db)
+    def fail(db, version):
+        migrate(db, version)
         raise sqlite3.OperationalError("simulated failure after DDL and version update")
 
     with monkeypatch.context() as patches:
-        patches.setattr(storage, "_migrate_v1", fail)
+        patches.setattr(storage, "_migrate", fail)
         with pytest.raises(storage.ModuleError, match="database is unavailable"):
             install_module(tmp_path, "links")
     assert (database.read_bytes(), receipt.read_bytes()) == before
-    assert install_module(tmp_path, "links")["schema_version"] == 2
+    assert install_module(tmp_path, "links")["schema_version"] == 3
 
 
 def test_migration_rejects_foreign_workspace_before_writing(cli, legacy_database, tmp_path):
@@ -523,3 +549,203 @@ def test_observation_help_validation_and_workspace_isolation(cli, links, tmp_pat
     cli("links", "-d", second, "observations", "get", record["id"], error="observation_not_found")
     cli("links", "-d", second, "observations", "list", "--link", link_id, error="link_not_found")
     assert cli("links", "-d", second, "observations", "find", "--text", "é")["data"]["items"] == []
+
+
+def _pending(root):
+    with closing(sqlite3.connect(root / DATABASE)) as db:
+        return dict(db.execute("SELECT entity_uid, revision FROM graph_outbox"))
+
+
+def test_graph_identity_relationships_and_lifecycle(cli, links, tmp_path):
+    cli("modules", "install", "assets")
+    cli("modules", "install", "learning")
+    asset_type = cli("assets", "types", "create", "Board")["data"]
+    asset = cli("assets", "create", "Raspberry Pi", "--type", asset_type["id"])["data"]
+    concept = cli("learning", "concepts", "create", "Containers")["data"]
+    first = create(links)
+    second = create(links, "https://docs.docker.com/", "Docker Documentation")
+    link_id = first["id"]
+    reference = f"links:link:{link_id}"
+    resolver = ("graph", "nodes", "resolve")
+    node = cli(*resolver, reference)["data"]
+    assert node == {
+        "node_uid": node["node_uid"], "module_key": "links", "entity_type": "link",
+        "entity_uid": link_id, "local_id": link_id, "status": "active",
+        "created_at": first["created_at"], "updated_at": first["updated_at"], "deleted_at": None,
+    }
+    cli(*resolver, "links:link:malformed", error="invalid_entity_reference")
+    observation = observations.create_observation(tmp_path, link_id=link_id, content="Local finding")
+    observations.update_observation(tmp_path, observation["id"], content="New local finding")
+    observations.delete_observation(tmp_path, observation["id"])
+    observations.restore_observation(tmp_path, observation["id"])
+    assert cli(*resolver, reference)["data"] == node
+    cli(*resolver, f"links:observation:{observation['id']}", error="graph_entity_type_unsupported")
+    cli(*resolver, f"links:link:{observation['id']}", error="graph_entity_not_found")
+    assert _pending(tmp_path) == {}
+
+    relate = ("graph", "relate", "create", "--from", reference, "--to")
+    targets = (f"assets:asset:{asset['id']}", f"learning:concept:{concept['id']}", f"links:link:{second['id']}")
+    edges = [cli(*relate, target, "--type", "RELATED_TO")["data"] for target in targets]
+    assert cli(*relate, targets[-1], "--type", "RELATED_TO")["data"] == edges[-1]
+    edge_ids = {edge["relationship_uid"] for edge in edges}
+    relation_list = ("graph", "relations", "list", "--node")
+    assert {edge["relationship_uid"] for edge in cli(*relation_list, reference)["data"]} == edge_ids
+
+    updated = links("update", link_id, "--title", "ESP32 technical documentation",
+                    "--url", "https://docs.espressif.com/projects/esp-idf/")["data"]
+    assert cli(*resolver, reference)["data"] == {**node, "updated_at": updated["updated_at"]}
+    deleted = links("delete", link_id, "--yes")["data"]
+    assert cli(*resolver, reference)["data"] == {
+        **node, "updated_at": deleted["updated_at"], "deleted_at": deleted["deleted_at"], "status": "soft_deleted",
+    }
+    assert [row["entity_uid"] for row in cli("graph", "nodes", "list", "--module", "links")["data"]] == [second["id"]]
+    cli(*relate, targets[0], "--type", "RELATED_TO", error="graph_node_inactive")
+    assert cli(*relation_list, node["node_uid"])["data"] == []
+    hidden = cli(*relation_list, node["node_uid"], "--include-inactive")["data"]
+    assert {edge["relationship_uid"] for edge in hidden} == edge_ids
+    assert all(not edge["usable"] and edge["status"] == "active" for edge in hidden)
+    assert observations.list_observations(tmp_path, link_id=link_id) == []
+    restored = links("restore", link_id)["data"]
+    assert cli(*resolver, reference)["data"] == {**node, "updated_at": restored["updated_at"]}
+    assert len(observations.list_observations(tmp_path, link_id=link_id)) == 1
+
+    cli("modules", "uninstall", "links", input="DELETE\n")
+    cli(*resolver, reference, error="graph_module_unavailable")
+    assert cli(*relation_list, node["node_uid"])["data"] == []
+    cli("modules", "install", "links")
+    assert cli(*resolver, reference)["data"]["node_uid"] == node["node_uid"]
+    assert {edge["relationship_uid"] for edge in cli(*relation_list, reference)["data"]} == edge_ids
+    assert len(cli("graph", "nodes", "list", "--module", "links", "--status", "all")["data"]) == 2
+    second_workspace = tmp_path / "isolated"
+    second_workspace.mkdir(mode=0o700)
+    cli("modules", "install", "links", "--yes", cwd=second_workspace)
+    cli(*resolver, reference, cwd=second_workspace, error="graph_entity_not_found")
+    cli("graph", "nodes", "get", node["node_uid"], cwd=second_workspace, error="graph_node_not_found")
+
+
+def test_graph_commit_failure_reports_durable_link_and_public_sync_recovers(cli, links, tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from cerebro.core.graph import registry
+    from cerebro.core.main_router import app
+
+    apply_entities = registry.apply_entities
+
+    def fail_graph_commit(db, adapter, entities):
+        apply_entities(db, adapter, entities)
+        raise storage.ModuleError("Injected failure before Graph commit.", "graph_error")
+
+    command = ["links", "-d", str(tmp_path), "create", "--url", URL, "--title", "Pending", "--tag", "kept"]
+    with monkeypatch.context() as patches:
+        patches.setattr(registry, "apply_entities", fail_graph_commit)
+        result = CliRunner().invoke(app, command)
+    assert result.exit_code == 1 and not result.stdout
+    error = json.loads(result.stderr)
+    assert error["code"] == "graph_sync_pending" and error["committed"] is True
+    assert "cerebro graph sync" in error["message"]
+    identifier = error["id"]
+    reference = f"links:link:{identifier}"
+    assert links("get", identifier)["data"]["tags"] == ["kept"]
+    assert set(_pending(tmp_path)) == {identifier}
+    nodes = ("graph", "nodes", "list", "--module", "links")
+    assert cli(*nodes)["data"] == []
+    cli("graph", "nodes", "resolve", reference, error="graph_sync_required")
+    sync = cli("graph", "sync")["data"]["modules"]
+    assert next(row for row in sync if row["module_key"] == "links")["acknowledged"] == 1
+    original = cli(*nodes)["data"]
+    assert len(original) == 1 and original[0]["entity_uid"] == identifier
+    assert _pending(tmp_path) == {}
+    sync = cli("graph", "sync")["data"]["modules"]
+    assert next(row for row in sync if row["module_key"] == "links")["acknowledged"] == 0
+    assert cli(*nodes)["data"] == original
+
+
+def test_graph_delete_pending_cannot_make_inactive_relationship_usable(cli, links, tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from cerebro.core.main_router import app
+
+    first, second = create(links), create(links, "https://docs.docker.com/")
+    identifier = first["id"]
+    reference = f"links:link:{identifier}"
+    resolver = ("graph", "nodes", "resolve", reference)
+    node = cli(*resolver)["data"]
+    edge = cli("graph", "relate", "create", "--from", reference, "--to", f"links:link:{second['id']}",
+               "--type", "RELATED_TO")["data"]
+
+    def unavailable(*args):
+        raise storage.ModuleError("Injected failure.", "graph_error")
+
+    delete = ["links", "-d", str(tmp_path), "delete", identifier]
+    runner = CliRunner()
+    with monkeypatch.context() as patches:
+        patches.setattr(Graph, "sync", unavailable)
+        first_attempt = runner.invoke(app, [*delete, "--yes"])
+        retry = runner.invoke(app, delete)
+    assert first_attempt.exit_code == retry.exit_code == 1
+    assert json.loads(first_attempt.stderr) == json.loads(retry.stderr)
+    assert json.loads(retry.stderr)["code"] == "graph_sync_pending"
+    deleted = links("get", identifier, "--include-deleted")["data"]
+    assert deleted["deleted_at"] and set(_pending(tmp_path)) == {identifier}
+    cli(*resolver, error="graph_sync_required")
+    assert cli("graph", "relations", "list", "--node", node["node_uid"])["data"] == []
+    history = cli("graph", "relations", "get", edge["relationship_uid"], "--include-inactive")["data"]
+    assert history["usable"] is False
+    assert links("delete", identifier)["data"] == deleted
+    assert _pending(tmp_path) == {}
+    assert cli(*resolver)["data"]["status"] == "soft_deleted"
+    links("restore", identifier)
+    assert cli(*resolver)["data"]["node_uid"] == node["node_uid"]
+    assert cli("graph", "relations", "get", edge["relationship_uid"])["data"] == edge
+
+
+def test_graph_ack_interruption_recovers_with_same_node(cli, links, tmp_path):
+    script = """
+import os
+from cerebro.modules.links.graph_adapter import LinksSession
+from cerebro.core.main_router import main
+
+LinksSession.acknowledge = lambda *args: os._exit(42)
+main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "links", "create", "--url", URL, "--title", "Interrupted"],
+        cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(PROJECT)}, text=True, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 42, result.stdout + result.stderr
+    link, = links("list")["data"]["items"]
+    assert set(_pending(tmp_path)) == {link["id"]}
+    resolve = ("graph", "nodes", "resolve", f"links:link:{link['id']}")
+    node = cli(*resolve)["data"]
+    cli("graph", "sync")
+    assert _pending(tmp_path) == {}
+    assert cli(*resolve)["data"] == node
+
+
+def test_interrupted_upgrade_keeps_rows_and_reuses_delivered_nodes(cli, links, legacy_database, tmp_path, monkeypatch):
+    from cerebro.core.modules import install_module
+    from cerebro.modules.links.graph_adapter import LinksSession
+
+    database, rows = legacy_database
+
+    def fail_acknowledgement(*args):
+        raise storage.ModuleError("Injected installation acknowledgement failure.", "links_database_error")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(LinksSession, "acknowledge", fail_acknowledgement)
+        with pytest.raises(storage.ModuleError, match="Injected installation acknowledgement failure"):
+            install_module(tmp_path, "links")
+    assert set(_pending(tmp_path)) == {row[0] for row in rows["links"]}
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        for table, expected in rows.items():
+            assert db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall() == expected
+    links("list", error="module_not_installed")
+    nodes = ("graph", "nodes", "list", "--module", "links", "--status", "all")
+    pending = cli(*nodes)["data"]
+    assert len(pending) == 2 and {node["status"] for node in pending} == {"unavailable"}
+    assert cli("modules", "install", "links")["schema_version"] == 3
+    assert _pending(tmp_path) == {}
+    registered = cli(*nodes)["data"]
+    assert {node["node_uid"] for node in registered} == {node["node_uid"] for node in pending}
+    assert {node["status"] for node in registered} == {"active", "soft_deleted"}
