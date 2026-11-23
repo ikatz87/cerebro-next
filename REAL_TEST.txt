@@ -1,233 +1,106 @@
-Cerebro Assets A1 release candidate — Engine 0.4.14
+Cerebro Assets A2 release candidate
 
-Bundle: cerebro-0.4.14-assets-a1-bundle-20261123-01
+Bundle: cerebro-0.4.14-assets-a2-bundle-20261123-01
+Source commit: ac11235216bafdede56f668adf0cbe3f1947145f (feature/assets-a2)
+Wheel build commit: 630436d78fee8cf69de734819fd67ff371df63ef (identical packaged source)
 Engine: 0.4.14
-Assets: 1.0.0, SQLite schema 1
-Graph Protocol: 1.0.0 remains frozen; Assets A1 has no Graph integration
-Source commit: d2eed28 (feature/assets-a1)
+Assets: 1.1.0
+Assets SQLite schema: 2
+Graph Protocol: 1.0.0
 Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: bd4f95c45f07d33115ea6f5e882d1f69424098c52513e9725c2f15e6f63f68dd
+Wheel SHA-256: d4aaf7a79c3a5bde63be7e3e1d5afb51e365b97777e90b667b822f6f2eaf1945
 
 Local verification
 ------------------
 
-- Assets A1, module inventory/lifecycle, registration and Protocol v1: 161 passed.
-- Contacts, Learning, Bills CLI and packaging regression: 275 passed, 1 skipped.
-- Full Ruff and Git whitespace checks passed.
-- The candidate wheel was installed in a disposable venv. Installed Assets help,
-  authorized module installation in a disposable workspace and type creation passed.
-- The shell installer could not be verified here: the sandbox maps /tmp to an
-  owner other than the current user or root, which its destination safety check
-  correctly rejects. No profile or system installation was touched.
-- VM acceptance has not been run. The tester should use a new disposable workspace:
+- Assets, Graph Protocol v1, and copy-to-VM tests passed (98 tests).
+- Full regression: 1,599 passed, 4 failed, 3 skipped before the last corrections.
+  All four failures passed on rerun. The affected final suites passed (98
+  Assets, Protocol v1 and transfer, 49 Graph and Learning, 34 module CLI).
+  The failures were a missing full command in the Assets skill and three
+  inventory assertions that also failed on A1. The three skips require
+  system ancestor ownership the sandbox does not provide.
+- Ruff, shell syntax, and Git whitespace checks passed.
+- The packaged application and installer scripts matched the source commit.
+  All pinned wheel hashes were verified.
+- Offline wheel installs in a disposable venv exercised a database created by
+  the released A1 wheel and migrated by the A2 wheel. Original asset and type
+  rows, UUIDs, timestamps, metadata, and Trash were preserved. The v1 read
+  required an explicit upgrade. Repeating the upgrade made no database changes.
+  Automated tests also verified rollback on a failed migration and on invalid
+  custom property updates.
+- Scoped QA review found an interruption window between creating a fresh
+  database and its installation marker. The fix restores marker-first ordering
+  for a fresh install. QA also requested a multi-property rollback assertion,
+  which passed. There were no high or critical findings.
+- The unmodeled shell installer rejected the sandbox ownership mapping at
+  /home. Direct wheel verification does not establish shell installation
+  success. VM installation and independent USER AI acceptance are pending.
 
-  ```sh
-  cerebro --version
-  cerebro modules install assets -d /path/to/assets-a1-test --yes
-  cerebro assets -d /path/to/assets-a1-test types create "Server"
-  cerebro assets -d /path/to/assets-a1-test create "Raspberry Pi 5" --type Server --location Office
-  cerebro assets -d /path/to/assets-a1-test find --name Raspberry --type Server
-  cerebro assets -d /path/to/assets-a1-test update ASSET_UUID --location Shelf
-  cerebro assets -d /path/to/assets-a1-test delete ASSET_UUID --yes
-  cerebro assets -d /path/to/assets-a1-test get ASSET_UUID --include-deleted
-  cerebro assets -d /path/to/assets-a1-test restore ASSET_UUID
-  ```
-
-  Replace `ASSET_UUID` with the UUID returned by the create command. Confirm
-  deleted records are excluded from ordinary `list` output and restored records
-  retain the same UUID. Do not reuse a workspace containing user data.
-
-Architectural note
+Operator procedure
 ------------------
 
-A1 stores stable type and asset identities with explicit columns. A2 can add
-type-scoped property definitions and values keyed by asset/type/property without
-turning A1 into a generic schema engine. No custom-property columns or values
-are present in this candidate.
+After the owner authorizes transfer and installation, run ./copy_to_vm.sh on
+the development computer and check the candidate wheel SHA-256 on the VM.
+Use a fresh disposable Engine prefix and bin directory. The installer requires
+an identical artifact for an in-place reinstall of the same Engine version.
 
-Previous candidate — B5 final, B5.4, B5.5 and B5.6
+    cd /path/to/transferred/bundle
+    sha256sum wheels/cerebro_engine-0.4.14-py3-none-any.whl
+    sh install.sh --prefix /path/to/a2-engine --bin-dir /path/to/a2-bin
+    /path/to/a2-bin/cerebro --version
 
-Bundle: cerebro-0.4.14-b5-final-bundle-20261123-02
-Engine: 0.4.14
-Bills: 1.6.0, SQLite schema 5
-Graph Protocol: 1.0.0 (frozen)
-Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: 2dff1977cc9adbdd48ac55d0a6ad3cf4fb54b148b76d995e0c028b09e8f8d457
-Baseline: Engine 0.4.13 / Bills 1.6.0 / schema 5
-Branch: release/b5-final
+For VM migration acceptance, create a separate disposable workspace with the
+released A1 CLI. Create at least one type and two assets, move one asset to
+Trash, and record the original JSON, including UUIDs and timestamps. Select
+that same disposable workspace with the A2 CLI, verify the read reports
+assets_upgrade_required, then run:
 
-Resolved issues
----------------
+    /path/to/a2-bin/cerebro modules install assets -d /path/to/disposable-a1-workspace
 
-- Workspace lock acquisition waits up to five seconds. A held lock returns
-  workspace_busy and asks the caller to retry. Exclusive locking and nested
-  operations retain their existing behavior.
-- Existing module maintenance uses the validated skills location recorded at
-  installation. An inherited HERMES_SKILLS_DIR cannot redirect removal.
-  A new installation still validates any configured override inside the
-  selected workspace and requires explicit consent to register it.
-- Module uninstall preview identifies the current editable skill path.
-  A null skill_identity means there is no managed skill to delete. The
-  verified Engine preview identifies the application and both launchers.
-- Bills preserves published migration SQL and checksums. The old migration
-  DDL uses the original SQLite integer bound and the immutable v1 currency
-  snapshot.
-- Help exposes supported module commands before installation. The module
-  inventory reports selected-workspace status. README.md shows short public
-  workflows for each module and Graph, plus backup and restoration.
-- Contacts help, README and the bundled skill clarify that resolved_relations
-  lists Contacts-native relationships with active targets. The Graph CLI
-  lists Graph relationships separately.
-- Bills docs explain provisional balances, safe payment retries, current
-  provider/category attribution, and coverage versus comparative averages.
+Compare the prior type and asset records with A2 get results. The new
+properties object should be empty. Include the Trash item with --include-deleted.
+Repeat the install and confirm the same database and profile IDs. Report the
+separate shell installation and migration results. Use disposable paths only.
 
-Local verification
-------------------
+Hermes USER AI acceptance
+-------------------------
 
-Candidate revision 02 (Contacts documentation and help):
+After the operator supplies the A2 CLI, use a new disposable workspace.
+Use the supplied launcher explicitly if an older Engine is on PATH. The
+examples below assume that cerebro resolves to the A2 launcher and the
+current directory is the disposable workspace.
 
-- Focused regression: 218 passed, 0 failed, 0 skipped. Checks covered Contacts
-  help, workspace behavior, editable skill, relationship and Trash behavior,
-  Graph CLI and Protocol v1, bundle contents and transfer selection.
-- Ruff and Git whitespace checks passed. Help was executed directly from the
-  wheel. Package comparison with revision 01 found only help text, bundled
-  Contacts guidance, README metadata and wheel record changes. Pinned wheel
-  hashes and the refreshed tester context were verified.
-- Revision 02 retains Engine 0.4.14. The installer rejects a changed wheel
-  at the same version over revision 01. For authorized testing, use a fresh
-  prefix and bin directory or an isolated 0.4.13 baseline.
+    cerebro assets --help
+    cerebro modules install assets --yes
+    cerebro assets types create Server
+    cerebro assets types fields add Server hostname --type text
+    cerebro assets types fields add Server ram_gb --type integer
+    cerebro assets types fields add Server active --type boolean
+    cerebro assets types fields add Server installed --type date
+    cerebro assets types fields list Server
+    cerebro assets types fields get Server ram_gb
+    cerebro assets create "Raspberry Pi 5" --type Server --location Rack --property hostname=micasa
+    cerebro assets update ASSET_UUID --property ram_gb=0 --property active=false --property installed=2026-11-23
+    cerebro assets update ASSET_UUID --location Office --property ram_gb=8 --property active=perhaps
+    cerebro assets get ASSET_UUID
+    cerebro assets find --type Server --property hostname=micasa --property active=false
+    cerebro assets delete ASSET_UUID --yes
+    cerebro assets find --property hostname=micasa
+    cerebro assets get ASSET_UUID --include-deleted
+    cerebro assets restore ASSET_UUID
+    cerebro assets update ASSET_UUID --clear-property hostname
+    cerebro assets types fields get Server hostname
+    cerebro assets get ASSET_UUID
 
-Candidate revision 01 (prior technical verification):
+Replace ASSET_UUID with the ID returned by create. The invalid update must fail
+and preserve the previous location and values. Check that 0 and false are JSON
+numbers and booleans, respectively, and unset keys are absent. Default search
+excludes Trash. Restore must return the original UUID and property values.
+After clearing hostname, the definition must still exist and the other values
+must remain. Repeat the clear and confirm it is a no-op. Verify that a second
+workspace cannot read the first workspace's asset or definitions.
 
-- Full regression: 1,543 passed, 0 failed, 3 skipped in 591.37 seconds
-  (Python 3.12.3, pytest -q -rs). All three skips were unmodeled install
-  cases rejected for the sandbox-mapped /tmp owner: one in test_packaging.py
-  and two in test_simple_install.py.
-- Ruff, shell syntax and Git whitespace checks passed. All 10 pinned wheel
-  hashes and bundled application/scripts were verified against current source.
-  Required context and the complete docs tree match source. The read-only
-  copy_to_vm.sh --print selects this candidate. The previous bundle is in
-  dist/history.
-
-- Graph protocol compatibility and transfer script tests: 56 passed together.
-- Original archive wheel 0.4.11 (SHA-256
-  d8245268cf891d37676f1271d41f0e5c9b5fa604d27284cb9490c82a7bc20c96)
-  generated a disposable schema 4 database through the old installed CLI.
-  The installed candidate migrated it explicitly to schema 5. Tests verified
-  original migration ledger entries, database and record identity, providers,
-  categories, recurring occurrences and pause, active and deleted payments,
-  metadata, balances, statistics, legacy deduplication, keyed payment replay
-  and idempotent reinstall. SQLite integrity and foreign keys passed.
-- Local operator smoke used original shell installers and pinned wheels.
-  Fresh 0.4.14 installation, original 0.4.13 installation and upgrade to
-  0.4.14 passed. Shell rollback selected 0.4.13 and then 0.4.14. Both launchers,
-  application uninstall preview and all three module skill previews matched
-  the disposable paths. Public record reads and workspace file hashes were
-  identical across upgrade and both switches. The harness modeled sandbox
-  ownership of known system ancestors, with application runtime and data real.
-- Focused QA compared 266 CLI commands/groups to 0.4.13 and confirmed the same
-  positional/option structure, aliases, defaults and required flags. QA
-  matched all published Bills migration checksums in wheels 0.4.8–0.4.13,
-  exercised the workflow examples, and ran eight targeted rechecks.
-- The focused security recheck passed 92 tests covering workspace isolation,
-  lifecycle and recovery, including real flock contention. No open high or
-  critical finding. Legacy removals still assume trusted same-UID workspace
-  processes and verify the exact preview and managed file hashes.
-- Bills local service timings, 1,000 bills and 2,000 payments, 20 samples
-  per operation. Median milliseconds: bill get 1.76, bill list 4.68,
-  payment summary 1.75, keyed retry 1.81, payment month 2.08, grouped payment
-  year 3.52, grouped due year 2.48, annual comparison 4.51. No measured case
-  warranted an optimization.
-
-Release limitations
--------------------
-
-- The standalone original B5.1 audit report was unavailable. The findings
-  listed for this cycle were reviewed against source and archived artifacts.
-- Unmodeled shell installation is blocked in this development namespace.
-  The installer rejects ancestors whose root owner appears as UID 65534.
-  Actual Linux VM installation, upgrade and rollback remain operator checks.
-- B5.3 Hermes acceptance applies to the baseline. Independent acceptance of
-  0.4.14 is pending after owner authorization. Production, merge and
-  publication require the owner's approval.
-
-Operator procedure after owner authorization
---------------------------------------------
-
-Use an ordinary Linux VM user and disposable destinations. Keep the test
-separate from any shared install and Hermes's persistent workspace. On the
-development computer the owner can run ./copy_to_vm.sh to transfer this bundle.
-On the VM, fill in the exact bundle paths and verify the SHA-256 above.
-
-    sha256sum "$bundle/wheels/cerebro_engine-0.4.14-py3-none-any.whl"
-    test_root=$(mktemp -d)
-    prefix="$test_root/engine"
-    bin="$test_root/bin"
-    workspace="$test_root/workspace"
-    mkdir -m 700 "$workspace"
-
-For clean installation, run the candidate installer directly with these
-destinations. For the upgrade check, use another disposable prefix and bin
-directory, install the original B5.3 bundle, and seed records through the
-public CLI before the upgrade. Decline optional PATH changes.
-
-    bash "$baseline/install.sh" --prefix "$prefix" --bin-dir "$bin"
-    "$bin/cerebro" --version
-    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin"
-    "$bin/cerebro" --version
-    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin" --status
-    "$bin/cerebro" uninstall --dry-run
-
-Check both launcher paths and the application path. After the upgrade,
-reopen the seeded records and verify that both public launchers work.
-Using the same destinations, run the application rollback in both directions.
-Check the selected version and seeded records after each switch.
-
-    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin" --rollback previous
-    "$bin/cerebro" --version
-    "$bin/cerebro-workspace" --help
-    bash "$bundle/install.sh" --prefix "$prefix" --bin-dir "$bin" --rollback previous
-    "$bin/cerebro" --version
-
-For an interrupted installer, check --status, then use --reconcile or retry
-the same bundle as described in docs/testing/INSTALLATION.md. Workspace data
-and schema remain at their current state on application rollback. To recover
-workspace data, use the backup and restore procedure in
-docs/testing/WORKSPACE_RECOVERY.md. Back up before explicit module schema
-migration. Use the original canonical workspace path to restore.
-
-    "$bin/cerebro-workspace" backup --workspace "$workspace" --output "$test_root/backup" --offline
-    "$bin/cerebro-workspace" restore --workspace "$workspace" --backup "$test_root/backup" --offline
-
-Replacing an existing workspace requires --replace. Follow the recovery guide
-to check the retained copy and the restored workspace.
-
-Hermes USER AI acceptance checklist
------------------------------------
-
-After the operator provides the candidate, work only in the designated
-disposable workspace. Use public CLI commands and the examples in README.md.
-Report PASS, FAIL or BLOCKED for each item, with the version, commands, exit
-codes and concise evidence.
-
-1. Discovery. Run cerebro --help and cerebro modules list. Distinguish
-   supported commands from modules installed in the selected workspace.
-2. Help. Inspect contacts, learning, bills and graph --help and the help of
-   subcommands used below. Check that required IDs and options are clear.
-3. Contacts. Create, find, update and reopen a contact. Delete and restore a
-   disposable contact by its numeric ID.
-4. Learning. Create and show a concept. Create evidence, link it and list the
-   linked records.
-5. Bills. Create a confirmed bill, record a partial payment and retry with
-   the same key and details. Check the remaining balance and the null balance
-   for estimated/unknown bills. Preview and generate a recurring bill.
-6. Graph. Link two contacts via their module references. List the relationship
-   and read it by its Graph ID.
-7. Persistence. Run the reads from a new shell in the same workspace.
-   Check the previously recorded IDs, values and relationships.
-8. Errors. Try an invalid ID, a missing workspace or a changed payment
-   request with the same key. Check that the error explains the failure.
-9. Consistency. Use --help and --directory across modules. Check that the
-   workspace selection and existing machine-readable output work as described.
-10. Upgrade. After the operator upgrades, reopen the seeded records and
-    complete an ordinary write and read using the new version.
+Report the actual launcher version, commands, exit codes, and PASS, FAIL, or
+BLOCKED with evidence. See README.md for Router and ESP32 examples. The owner
+controls VM installation, migration, and approval to integrate the branch.
