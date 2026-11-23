@@ -161,6 +161,9 @@ def test_discovery_and_help_without_registration(workspace):
         assert module in commands
         assert runner.invoke(app, [module, "--help"]).exit_code == 0
     assert runner.invoke(app, ["contacts", "create", "--help"]).exit_code == 0
+    get_help = runner.invoke(app, ["contacts", "get", "--help"])
+    assert get_help.exit_code == 0, get_help.output
+    assert "Get a contact with current names for its Contacts relationships." in " ".join(get_help.stdout.split())
     assert runner.invoke(app, ["contacts", "groups", "create", "--help"]).exit_code == 0
     assert list(workspace.iterdir()) == []
     assert runner.invoke(app, ["contacts"]).exit_code != 0

@@ -1,11 +1,11 @@
 Cerebro B5 final candidate — B5.4, B5.5 and B5.6
 
-Bundle: cerebro-0.4.14-b5-final-bundle-20261123-01
+Bundle: cerebro-0.4.14-b5-final-bundle-20261123-02
 Engine: 0.4.14
 Bills: 1.6.0, SQLite schema 5
 Graph Protocol: 1.0.0 (frozen)
 Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: ea66fc4cfc60f4236584238fcf6484256691242a10cc39c180065d26cd81437b
+Wheel SHA-256: 2dff1977cc9adbdd48ac55d0a6ad3cf4fb54b148b76d995e0c028b09e8f8d457
 Baseline: Engine 0.4.13 / Bills 1.6.0 / schema 5
 Branch: release/b5-final
 
@@ -28,11 +28,29 @@ Resolved issues
 - Help exposes supported module commands before installation. The module
   inventory reports selected-workspace status. README.md shows short public
   workflows for each module and Graph, plus backup and restoration.
+- Contacts help, README and the bundled skill clarify that resolved_relations
+  lists Contacts-native relationships with active targets. The Graph CLI
+  lists Graph relationships separately.
 - Bills docs explain provisional balances, safe payment retries, current
   provider/category attribution, and coverage versus comparative averages.
 
 Local verification
 ------------------
+
+Candidate revision 02 (Contacts documentation and help):
+
+- Focused regression: 218 passed, 0 failed, 0 skipped. Checks covered Contacts
+  help, workspace behavior, editable skill, relationship and Trash behavior,
+  Graph CLI and Protocol v1, bundle contents and transfer selection.
+- Ruff and Git whitespace checks passed. Help was executed directly from the
+  wheel. Package comparison with revision 01 found only help text, bundled
+  Contacts guidance, README metadata and wheel record changes. Pinned wheel
+  hashes and the refreshed tester context were verified.
+- Revision 02 retains Engine 0.4.14. The installer rejects a changed wheel
+  at the same version over revision 01. For authorized testing, use a fresh
+  prefix and bin directory or an isolated 0.4.13 baseline.
+
+Candidate revision 01 (prior technical verification):
 
 - Full regression: 1,543 passed, 0 failed, 3 skipped in 591.37 seconds
   (Python 3.12.3, pytest -q -rs). All three skips were unmodeled install

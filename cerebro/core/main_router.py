@@ -415,7 +415,7 @@ def modules_info(
     typer.echo(f"{module} — {information['description']}\n\n{information['details']}\n\nStatus: {entry['status']}")
 
 
-@contacts_app.command("get", cls=ContactsCommand, help="Get a contact with resolved relation names.")
+@contacts_app.command("get", cls=ContactsCommand, help="Get a contact with current names for its Contacts relationships.")
 def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID.")]) -> None:
     """Vraća kontakt i izvedena imena njegovih povezanih kontakata."""
     try:

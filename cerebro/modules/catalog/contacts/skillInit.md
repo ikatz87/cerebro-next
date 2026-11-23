@@ -33,7 +33,11 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   Consult `find --help` for
   phone, email, surname, city, tag, group and other supported filters.
 - Multiple ambiguous matches require user clarification. Never guess the target.
-- `cerebro contacts get 1` retrieves details and resolved active relationships.
+- `cerebro contacts get 1` returns `resolved_relations` with current names for
+  Contacts-native relationships whose target contacts are active.
+  To list Graph relationships separately, use
+  `cerebro graph relations list --node contacts:person:15`, replacing `15`
+  with the contact ID.
 - Relationships are stored once per pair and type in a dedicated table, with no
   owning contact. Reads return the same type and the other contact's ID from either side.
   `update ID --relations '[{"type":"friend","target_id":2}]'` atomically replaces

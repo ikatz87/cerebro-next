@@ -188,7 +188,7 @@ the selected workspace. A supported legacy override points inside that workspace
 | `contacts create --name NAME [options]` | Create a contact |
 | `contacts list [short\|standard\|full]` | List contacts as JSON; default `short` |
 | `contacts find QUERY [--limit N]` | Substring/fuzzy search; default limit 50 |
-| `contacts get ID` | Complete record and resolved relations |
+| `contacts get ID` | Complete record and current names for its Contacts relationships |
 | `contacts update ID [options]` | Partial update |
 | `contacts stats` | Totals, groups/tags, last update |
 | `contacts recent [--limit N]` | Recent activity; default limit 10 |
@@ -208,6 +208,14 @@ the selected workspace. A supported legacy override points inside that workspace
 before installation. Run `cerebro modules list` to check the selected workspace.
 `available` means supported by the application, while `installed` means the
 workspace has that module. Use `cerebro MODULE skill` for local module guidance.
+
+In `contacts get ID`, `resolved_relations` includes only Contacts-native
+relationships whose target contacts are active. Use the Graph CLI to list
+Graph relationships separately. Replace `15` with the contact ID.
+
+```bash
+cerebro graph relations list --node contacts:person:15
+```
 
 ### Common workflows
 
