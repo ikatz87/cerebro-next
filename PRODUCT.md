@@ -81,6 +81,16 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Companies
+
+Companies stores organizations with stable UUIDs, user-defined organization
+types and roles, organizational contact details, and recoverable Trash. A
+company's type describes what it is. Its roles describe its relationship to
+the user. Companies owns the record and Graph owns cross-module relationships.
+Graph Protocol v1 identifies companies as `companies:company:<COMPANY_UUID>`.
+The public CLI can retrieve a company by UUID for future consumers. See
+[Companies usage](README.md#companies).
+
 ## Links
 
 Links stores HTTP and HTTPS bookmarks in a workspace-local SQLite database.

@@ -8,8 +8,10 @@ import typer
 from typer.core import TyperCommand, TyperGroup
 
 if __package__:
+    from .profiles import ProfileError
     from .profiles import resolve_workspace as resolve_selected_workspace
 else:
+    from profiles import ProfileError
     from profiles import resolve_workspace as resolve_selected_workspace
 
 
@@ -28,6 +30,32 @@ def module_error(message: str, code: str = "operation_failed", *, details: dict 
         payload = {**details, **payload}
     typer.echo(json.dumps(payload, ensure_ascii=False), err=True)
     raise typer.Exit(code=1)
+
+
+def module_result(operation, action, *args, items=False, **kwargs):
+    try:
+        data = action(resolve_workspace(), *args, **kwargs)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
+    if data is None:
+        payload = {"status": "cancelled", "operation": operation}
+    else:
+        payload = {"status": "success", "operation": operation, "data": {"items": data} if items else data}
+    typer.echo(json.dumps(payload, ensure_ascii=False))
+
+
+def confirmed_trash(root, record_id, yes, get_record, delete_record, label, preview_field):
+    from cerebro.core.main_router import confirm_operation
+
+    if yes:
+        return delete_record(root, record_id)
+    record = get_record(root, record_id, include_deleted=True)
+    if record["deleted_at"] is not None or confirm_operation(
+        f"Move this {label} to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
+        require_input=True, nonblocking=True, record={"id": record["id"], preview_field: record[preview_field]},
+    ):
+        return delete_record(root, record_id, expected_updated_at=record["updated_at"])
+    return None
 
 
 class JsonCommand(TyperCommand):

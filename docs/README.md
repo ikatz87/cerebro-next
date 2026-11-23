@@ -17,6 +17,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Learning | [Phase roadmap](learning/DEVELOPMENT_ROADMAP.md), [architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [Phase 1 progress](learning/PROGRESS.md) | `modules/learning/`; `test_learning*.py` |
 | Bills | [Data integrity and recovery](bills/B5.2.md), [Comparative analytics](bills/B4C.md), [Statistics](bills/B4B.md), [Providers and payment metadata](bills/B4A.md), [Payments](bills/B3.md), [Recurring Bills](bills/B2.md), [individual bills](bills/B1.md) | `modules/bills/`, `test_bills*.py` |
 | Assets | [Custom properties](../README.md#assets-custom-properties), [Graph integration](../README.md#assets-in-graph) | `modules/assets/`, `catalog/assets/`; `test_assets.py` |
+| Companies | [Usage and Graph](../README.md#companies), `cerebro companies skill` | `modules/companies/`, `catalog/companies/`; `test_companies.py` |
 | Links | [Usage](../README.md#links-bookmarks), `cerebro links skill` | `modules/links/`, `catalog/links/`; `test_links.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |
 | VM acceptance | [Current candidate](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [transfer notes](testing/kopiranje-vm.txt) | `scripts/build_bundle.py`, `copy_to_vm.sh` |

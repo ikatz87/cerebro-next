@@ -4,12 +4,19 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Companies C1–C3 candidate
+
+Companies 1.0.0 adds an offline organization registry, SQLite schema 1, and
+durable delivery to Graph Protocol 1.0.0. Engine 0.4.15 and Graph SQLite
+schema 4 are retained. See [Companies usage](README.md#companies) and the
+[Companies candidate report](REAL_TEST.txt) for verification and VM acceptance.
+
 ## Graph relationship type descriptions
 
 Engine 0.4.15 adds descriptions and direct lookup to the existing workspace-local
 registry. Graph SQLite schema 4 preserves the existing rows and identities.
 Graph Protocol remains 1.0.0. See [Relationships](docs/graph/RELATIONSHIPS.md)
-and the independent acceptance procedure in [REAL_TEST.txt](REAL_TEST.txt).
+and the archived Graph relationship types candidate for its acceptance procedure.
 
 ## Links L3/L4 final candidate
 

@@ -3,13 +3,12 @@
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 import json
-import re
 import unicodedata
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
+from ..web_url import validate_web_url
 from .storage import transaction
 
 _LINKS = """
@@ -19,33 +18,6 @@ _LINKS = """
     ) AS tags
     FROM links
 """
-_HOST = re.compile(r"[a-zA-Z0-9_](?:[a-zA-Z0-9_-]*[a-zA-Z0-9_])?", re.ASCII)
-_BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
-
-
-def _url(value):
-    try:
-        if (not value or any(char.isspace() or unicodedata.category(char) in {"Cc", "Cs"}
-                             or char in '<>"{}|\\^\x60' for char in value)
-                or _BAD_ESCAPE.search(value)):
-            raise ValueError
-        parsed = urlsplit(value)
-        authority = parsed.netloc.rsplit("@", 1)[-1]
-        host = parsed.hostname
-        if (parsed.scheme not in {"http", "https"} or not host or parsed.netloc.count("@") > 1
-                or (parsed.port is None and authority.endswith(":"))):
-            raise ValueError
-        if authority.startswith("["):
-            if not re.fullmatch(r"\[[^\[\]]+\](?::[0-9]+)?", authority):
-                raise ValueError
-        else:
-            labels = host.removesuffix(".").split(".")
-            if any(not _HOST.fullmatch(label.encode("idna").decode("ascii")) for label in labels):
-                raise ValueError
-    except ValueError as exc:
-        raise ModuleError("Use a valid HTTP or HTTPS URL with a host, such as https://example.org/docs.",
-                          "invalid_url") from exc
-    return value
 
 
 def _text(value, label, *, optional=False):
@@ -142,7 +114,7 @@ def _write_link(root, link_id):
 
 
 def create_link(root, *, url, title, description=None, category=None, tags=None):
-    url = _url(url)
+    url = validate_web_url(url)
     title = _text(title, "Title")
     description = _text(description, "Description", optional=True)
     category = _text(category, "Category", optional=True)
@@ -199,7 +171,7 @@ def list_links(root, *, url=None, title=None, description=None, category=None, t
 
 def update_link(root, link_id, **changes):
     if "url" in changes:
-        changes["url"] = _url(changes["url"])
+        changes["url"] = validate_web_url(changes["url"])
     for field in ("title", "description", "category"):
         if field in changes:
             changes[field] = _text(changes[field], field.capitalize(), optional=field != "title")

@@ -50,6 +50,10 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.bills.storage import install_storage as install_bills, preflight_install as preflight_bills, seed_skill as bills_skill
         from cerebro.modules.assets.graph_adapter import AssetsAdapter
         from cerebro.modules.assets.storage import install_assets, preflight_install as preflight_assets
+        from cerebro.modules.companies.graph_adapter import CompaniesAdapter
+        from cerebro.modules.companies.storage import (
+            install_companies, preflight_install as preflight_companies, seed_skill as companies_skill,
+        )
         from cerebro.modules.graph_adapters import ContactsAdapter
         from cerebro.modules.learning.graph_adapter import LearningAdapter
         from cerebro.modules.links.graph_adapter import LinksAdapter
@@ -67,6 +71,12 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),
                 package / "bills/service.py", package / "catalog/bills",
                 install_bills, bills_skill, BillsRegistrationHooks(), preflight_install=preflight_bills,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("companies", "1.0.0", GRAPH_PROTOCOL_VERSION,
+                                  ("company",), REQUIRED_CAPABILITIES),
+                package / "companies/service.py", package / "catalog/companies",
+                install_companies, companies_skill, CompaniesAdapter(), preflight_install=preflight_companies,
             ),
             ModuleRegistration(
                 ModuleDeclaration("contacts", "1.0.0", GRAPH_PROTOCOL_VERSION,

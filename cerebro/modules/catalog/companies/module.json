@@ -1,0 +1,6 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Save and find organizations and their contact details in a workspace.",
+  "details": "Manage organizations offline with user-defined types, roles, and Graph relationships. Use cerebro companies --help."
+}

@@ -1,7 +1,7 @@
 # Cerebro
 
-Links stores offline bookmarks with timestamped observations and Graph relationships.
-See [Links usage](#links-bookmarks) and [the candidate report](REAL_TEST.txt).
+Companies stores organizations, roles, and contact details offline and connects
+them through Graph. See [Companies usage](#companies) and [the candidate report](REAL_TEST.txt).
 
 B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
 command discovery, and verifies compatibility with historical Bills data.
@@ -40,7 +40,7 @@ direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
-Bills, Assets and Links run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Bills, Assets, Links and Companies run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -170,6 +170,14 @@ the selected workspace. A supported legacy override points inside that workspace
 
 | Command | Purpose |
 | --- | --- |
+| `modules install companies [-d PATH] [--yes]` | Install Companies and its editable skill |
+| `companies [-d PATH] --help` | Discover organization commands |
+| `companies create --name NAME [--type TYPE] [--role ROLE]` | Record an organization and return its UUID |
+| `companies list` / `companies find [--name TEXT] [--role ROLE]` / `companies get UUID` | List, search, or read organizations |
+| `companies update UUID [--phone PHONE] [--clear FIELD]` | Edit fields and replace supplied collections atomically |
+| `companies delete UUID [--yes]` / `companies restore UUID` | Move to Trash or restore the original record |
+| `companies skill` | Read workspace-specific instructions for AI agents |
+| `graph nodes resolve companies:company:COMPANY_UUID` | Resolve an organization to its Graph node |
 | `modules install links [-d PATH] [--yes]` | Install Links and seed its editable skill |
 | `links [-d PATH] --help` | Discover bookmark commands and filters |
 | `links create --url URL --title TITLE [--category CATEGORY] [--tag TAG]` | Save a bookmark and return its UUID |
@@ -571,6 +579,91 @@ based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
 purge. Older receipt formats without a file inventory cannot be removed by this
 uninstaller; the prior working installer/uninstaller remains independent.
+
+## Companies
+
+Companies stores organizations. Contacts stores individual people. A Graph
+relationship records a connection between entities, such as a person
+recommending a company. An organization type describes what a company is
+(for example, Bookstore). Roles describe how it works with the user (for
+example, supplier and customer). Types and roles are user-defined.
+
+Run commands from the workspace or use `cerebro companies -d PATH COMMAND`.
+Installation in a new workspace requires explicit authorization. Installing
+Companies does not require any other optional module.
+
+```bash
+cerebro modules install companies --yes
+cerebro companies create --name Fenix --type Bookstore \
+  --role supplier --role customer --phone 012-123-456 --phone '+381 12 123 457' \
+  --email orders@example.com --email info@example.com --website https://example.com \
+  --address 'Požarevac, Serbia' --working-hours 'Mon-Fri 08:00-19:00'
+cerebro companies list
+cerebro companies find --name Fenix
+cerebro companies find --type bookstore --role supplier --role customer
+cerebro companies find --phone 012 --address Požarevac
+cerebro companies get COMPANY_UUID
+cerebro companies update COMPANY_UUID --phone '+381 12 123 457'
+cerebro companies update COMPANY_UUID --clear working_hours --clear emails
+cerebro companies delete COMPANY_UUID --yes
+cerebro companies list --status soft_deleted
+cerebro companies get COMPANY_UUID --include-deleted
+cerebro companies restore COMPANY_UUID
+cerebro companies skill
+```
+
+Replace `COMPANY_UUID` with `data.id` from create or the matching record's `id`
+from find. Same-name companies can coexist. List and find return `data.items` newest first with a UUID
+tie-breaker. The default scope is active records. Use `--status all` for both
+active and deleted records. Search uses case-insensitive substrings for name,
+type, phone, email, website, and address. Roles match whole values ignoring case.
+All filters, including repeated roles, use AND.
+
+Update retains omitted fields. Repeated `--role`, `--phone`, and `--email`
+options replace the supplied collection. Pass the values to keep when removing
+individual entries. Use repeatable `--clear` with optional JSON field names
+(`organization_type`, `roles`, `phones`, `emails`, `website`, `address`,
+`working_hours`, `description`, `notes`). Setting and clearing a field together
+is rejected. Values retain their spelling after trimming outer whitespace.
+Duplicate roles and emails collapse using Unicode case-insensitive comparison.
+Phone duplicates collapse when the trimmed text is identical. Phone formatting
+is preserved. Email and HTTP/HTTPS website validation checks syntax offline.
+Contact details and working hours are user-supplied.
+
+The private database is `.cerebro/companies/companies.sqlite3` in the workspace.
+Uninstall preserves its contents. Reinstall restores module availability.
+Workspace selection scopes commands and provides no security boundary between
+processes sharing a Unix UID.
+
+### Companies in Graph
+
+The Graph reference is `companies:company:COMPANY_UUID`. Use existing Contact
+and Link IDs from the same workspace. Check the workspace type registry and
+explicitly create `RECOMMENDED` if needed. Register distinct types for ownership
+and employment when those meanings are needed.
+
+```bash
+cerebro graph nodes resolve companies:company:COMPANY_UUID
+cerebro graph types list
+cerebro graph types create RECOMMENDED --description 'The source person recommended the target organization.'
+cerebro graph types get RECOMMENDED
+cerebro graph relate create --from contacts:contact:CONTACT_ID --to companies:company:COMPANY_UUID --type RECOMMENDED
+cerebro graph relate create --from companies:company:COMPANY_UUID --to links:link:LINK_UUID --type RELATED_TO
+cerebro graph relations list --node companies:company:COMPANY_UUID
+```
+
+Updates, Trash, restore, and reinstall preserve the company UUID, creation time,
+and Graph node and relationship identities. Trash hides the company and its
+relationships from ordinary active results. Use `graph relations list
+--include-inactive` to inspect retained relationships. Restoring the company
+makes its relationships usable when both endpoints and the edges are active.
+
+The company change and an outbox revision commit together. A
+`graph_sync_pending` error reports the committed UUID in `id` and
+`committed: true`. Run `cerebro graph sync` in the same workspace to deliver
+pending changes, then verify the record with `companies get` or resolve its
+reference with `graph nodes resolve`. Repeat sync safely if delivery was
+interrupted.
 
 ## Links bookmarks
 
