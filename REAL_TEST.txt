@@ -1,124 +1,128 @@
-Cerebro Links L3/L4 final release candidate
-=========================================
+Cerebro Graph relationship types candidate
+==========================================
 
-Bundle: cerebro-0.4.14-links-l3-l4-bundle-20261123-01
-Source commit: f5b300c2d908f22c771f93beb30ddda15453648c (feature/links-l3-l4)
-Engine: 0.4.14
-Links: 1.2.0
-Links SQLite schema: 3
-Assets: 1.2.1
+Bundle: cerebro-0.4.15-graph-types-bundle-20261123-01
+Source commit: a01c886b4404c142880d79726ecaef172d4fc914 (feature/graph-relationship-type-descriptions)
+Engine: 0.4.15
 Graph Protocol: 1.0.0 (frozen)
-Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
-Wheel SHA-256: 03f6613afd3bbe69548c467f290f83f5670d260ceff61dc9fcb865dbceeafee4
+Graph SQLite schema: 4
+Assets: 1.2.1
+Links: 1.2.0
+Application wheel: cerebro_engine-0.4.15-py3-none-any.whl
+Wheel SHA-256: 9ff6025fb6267be4b5c876010996ffc2d924bf375bffc4056ce0b9476e331ff2
 
 Scope
 -----
 
-A bookmark with local UUID LINK_UUID resolves through Graph as
-links:link:LINK_UUID. Graph stores identity, lifecycle timestamps and
-relationships. Links owns bookmark fields and observation histories in
-.cerebro/links/links.sqlite3. Observations have no Graph nodes or delivery events.
+The existing workspace-local Graph registry now accepts an optional description
+on type registration and supports direct lookup by symbolic name. Relationships
+still require explicit type registration. Only a Type response has the new
+description field. Older and built-in types have a null description. The existing
+registry and lifecycle rules apply. Workspace selection scopes storage and
+provides no authentication boundary between agents who share a Unix UID.
 
-Schema v3 adds a revision outbox and two bookmark triggers. The v1 and v2
-upgrades preserve existing tables and data and register both active and deleted
-bookmarks. Source saves and their pending revisions commit together. Graph commits
-before Links acknowledges the captured revisions. graph_sync_pending gives the
-committed bookmark id and committed=true. Run cerebro graph sync to replay a
-pending write. Retry the same module install if Graph delivery was interrupted
-during installation. Repeated delivery preserves Graph node UIDs and relationships.
-
-Graph relationship usability checks authoritative source lifecycle. Direct node
-listings can show the last delivered snapshot while synchronization is pending.
-Use graph sync to drain the Links outbox. The optional graph repair --apply path
-leaves Links outbox entries pending because Links has no source-backup hook.
-Workspace selection scopes CLI commands and provides no authentication boundary
-between agents who share a Unix UID.
+Schema 4 adds a nullable column to the Graph type registry. Run graph sync
+with the candidate to migrate an existing workspace explicitly. Installing
+or reinstalling a Graph-participating module can also apply the migration.
+After migration, Engine 0.4.14 rejects the newer Graph schema. Restore a
+pre-migration workspace backup to use that workspace with the older engine.
 
 Local evidence
 --------------
 
-- PASS: full regression ran in 658.39 seconds. 1,680 passed, 0 failed and
-  3 skipped. Passing tests include 49 Links, 399 Contacts, 174 Learning,
-  205 Bills, 52 Assets, 182 Graph Core and 48 frozen Graph Protocol cases,
-  plus Engine, module lifecycle, CLI, transfer stubs and packaging.
-- PASS: 49 Links behavior cases, including L1 and L2, migration rollback,
-  committed-write errors, Graph transaction rollback, process interruption before
-  acknowledgement, pending recovery, and idempotent reinstall and sync.
-- PASS: independent qa_links_final review found no blocking findings. It
-  exercised simultaneous upgrades using both historical wheel artifacts in
-  disposable workspaces, preserving pre-existing cross-module Graph edges.
-- PASS: Graph resolution and Link–Asset, Link–Learning and Link–Link
-  relationships. Soft delete hides relationships while preserving their UUIDs.
-  Restore and reinstall reuse the same nodes. Observations stay local.
-- PASS: 76 installed CLI calls and one injected delivery failure from
-  offline hash-checked wheels outside the checkout. Authentic L1/v1 and
-  L2/v2 upgrades retained original bookmark and observation rows, Trash,
-  profile identity, and public JSON responses.
-- PASS: Ruff, Git whitespace checks, shell syntax and frozen Graph protocol
-  and Graph Core diff. Verified the wheel contents against the source commit,
-  five installer/helper files and all ten pinned wheel hashes. An offline
-  rebuild matched the final bundle byte for byte, including tester context.
-- PASS: copy_to_vm.sh --print selects this bundle. Transfer was not run.
-- SKIPPED: successful local shell installation. The sandbox's unmapped /home
-  owner caused install.sh to stop before writing the destination. The full suite
-  also skips real installer cases for the unmapped /tmp owner.
-- NOT VERIFIED: VM installation and final independent Hermes USER AI acceptance.
-  The project owner reported independent acceptance of L1 and L2. The separate
-  Engine 0.4.14 uninstall incident involving untracked CPython 3.14 caches is
-  outside this candidate's scope and was not reproduced here.
+- PASS: full regression using .venv/bin/python -m pytest -q -ra. 1,682 passed,
+  0 failed and 3 skipped in 649.82 seconds. It covered Engine, Graph, Protocol
+  v1, Contacts, Learning, Bills, Assets, Links, module lifecycle, CLI and
+  packaging. Three real installer cases skipped because the sandbox maps
+  the /tmp owner to an unmapped UID.
+- PASS: 75 focused Graph and Protocol v1 tests. Focused independent QA reported
+  no blocking findings. It tested migration rollback, repeat sync, concurrent
+  registration, Unicode descriptions, immutable type rows, and public help.
+- PASS: 46 installed CLI calls outside the checkout using offline hash-pinned
+  wheels. An authentic Engine 0.4.14 workspace upgraded to 0.4.15 and Graph
+  schema 4. Contacts, Learning, Bills, Assets and Links remained readable.
+  Active and soft-deleted relationships and their original UUIDs were preserved.
+  Restoring a relationship reused its UUID. Repeat sync preserved stored data.
+- PASS: Ruff, Git whitespace and shell syntax checks. The candidate wheel
+  matches the source commit. Pinned wheel hashes, bundled installer/helper files,
+  tester context and copy_to_vm.sh --print selection were checked locally.
+- BLOCKED: local shell installation stopped before writes because the sandbox
+  maps the /home owner to an unmapped UID. Direct wheel installation succeeded.
+- PENDING: actual VM installation and independent USER AI acceptance.
 
 Operator procedure
 ------------------
 
-After owner authorization, run ./copy_to_vm.sh on the development computer.
-The script selects the sole current bundle and refuses to overwrite an existing
-VM destination. On the VM, use fresh disposable install paths. Engine 0.4.14
-can already exist with a different wheel fingerprint.
+Use ./copy_to_vm.sh from the development computer after owner authorization.
+The script selects the current bundle and refuses an existing destination.
+On the VM, use fresh disposable installation paths and verify the wheel hash.
 
     cd /path/to/transferred/bundle
-    sha256sum wheels/cerebro_engine-0.4.14-py3-none-any.whl
-    sh install.sh --prefix /path/to/fresh-links-final-engine --bin-dir /path/to/fresh-links-final-bin
-    /path/to/fresh-links-final-bin/cerebro --version
+    sha256sum wheels/cerebro_engine-0.4.15-py3-none-any.whl
+    sh install.sh --prefix /path/to/fresh-graph-engine --bin-dir /path/to/fresh-graph-bin
+    CEREBRO_CANDIDATE=/path/to/fresh-graph-bin/cerebro
+    "$CEREBRO_CANDIDATE" --version
 
-Compare the hash above. Use the absolute candidate launcher throughout the
-acceptance run. Use only disposable workspaces and installations. Verify legacy
-upgrades with separately installed historical L1 and L2 wheels if available.
-In each legacy workspace, save an active and a deleted bookmark with tags and
-record their get output, using --include-deleted for the second. In L2, add an
-active and a deleted observation with known timestamps. Upgrade each workspace
-with the candidate's modules install links -d LEGACY. Compare the records and
-verify schema_version=3, stable Graph IDs after repeat install and graph sync,
-and registration of both lifecycle states.
+Optional legacy acceptance uses a separate 0.4.14 executable and a disposable
+workspace created with it. Install Contacts and create two contacts. Register
+a name with types create LEGACY_TYPE and create a directed relationship with
+that type. Record both node UIDs, the relationship UID and timestamps, and
+repeat with a second relationship in Trash. With the 0.4.15 executable, Graph
+reads before explicit sync should return graph_upgrade_required. Run graph sync
+twice. Verify schema_version=4, existing Type with description=null, original
+node and relationship JSON, soft-deleted status and identical UIDs after restore.
+Use --include-inactive to inspect the retained row.
 
 USER AI acceptance
 ------------------
 
-Use README.md, cerebro links --help, cerebro links observations --help and
-cerebro links skill. Replace each UUID placeholder with the corresponding
-data.id. Record commands and results with PASS, FAIL or BLOCKED.
+Run only against the candidate and use disposable workspaces. Commands return
+JSON. Check failures on stderr and successful data on stdout. Supply explicit
+approval for module installation in these scratch workspaces.
 
-1. In a fresh disposable workspace, try modules install links at stdin EOF,
-   then with --yes. Confirm confirmation_required before registration, then
-   schema_version=3 and Links 1.2.0 in the inventory on success.
-2. Save ESP32, Raspberry Pi and Docker documentation bookmarks. Edit metadata
-   and tags, test duplicate URL handling and confirm stable bookmark UUIDs.
-   Add multiline and explicitly timestamped observations. Check find, timezone
-   normalization, and rejected invalid updates without partial writes.
-3. Resolve links:link:LINK_UUID and verify its entity_uid, local_id and stable
-   node_uid. Try an observation UUID as a Link and verify no node exists.
-4. Install Assets and Learning in the same disposable workspace. Create an
-   Asset and a Learning concept. Use README.md's Links in Graph commands to
-   link bookmarks to these entities and to another bookmark. Record returned
-   relationship UUIDs and confirm graph relations list shows them.
-5. Update a related bookmark and resolve the same node. Delete it with --yes.
-   Verify it is hidden from the active node list and its relationships are
-   hidden from normal listings. Inspect history with the node UID and
-   --include-inactive. Restore the bookmark and confirm the same relationships
-   and previously active observations are visible. Individually deleted
-   observations stay in Trash until their own restore.
-6. Run graph sync twice and repeat Links installation. Verify the existing node
-   and relationship IDs remain stable. Install Links in a second workspace and
-   confirm resolving the first workspace's reference fails there.
+    GRAPH_TEST_A=$(mktemp -d)
+    GRAPH_TEST_B=$(mktemp -d)
+    "$CEREBRO_CANDIDATE" modules install contacts -d "$GRAPH_TEST_A" --yes
+    "$CEREBRO_CANDIDATE" modules install contacts -d "$GRAPH_TEST_B" --yes
+    "$CEREBRO_CANDIDATE" contacts -d "$GRAPH_TEST_A" create --name Marko
+    "$CEREBRO_CANDIDATE" contacts -d "$GRAPH_TEST_A" create --name Ana
 
-Owner authorization remains required for VM transfer, installation, final USER AI
-acceptance, merge, push, publication or deployment.
+Use the returned contact IDs in place of 1 and 2 if they differ.
+
+    graph_a() { "$CEREBRO_CANDIDATE" graph -d "$GRAPH_TEST_A" "$@"; }
+    graph_b() { "$CEREBRO_CANDIDATE" graph -d "$GRAPH_TEST_B" "$@"; }
+
+    graph_a types --help
+    graph_a types list
+    graph_a types get OWNS
+    graph_a relate create --from contacts:contact:1 --to contacts:contact:2 --type RECOMMENDED
+    graph_a types create RECOMMENDED --description "The source recommended the target as a mentor."
+    graph_a types get RECOMMENDED
+    graph_a types create RECOMMENDED
+    graph_a types create RECOMMENDED --description "Conflicting meaning."
+    graph_a types create recommended
+    graph_b types get RECOMMENDED
+
+The first relationship attempt returns relationship_type_not_found and gives
+the registration command. Verify directed=true, builtin=false, created_at and
+the original description on create, get and repeat. Verify builtin=true and
+description=null for OWNS. The conflicting definition returns
+relationship_type_conflict, lowercase returns invalid_relationship_type, and
+the other workspace returns relationship_type_not_found.
+
+    graph_a relate create --from contacts:contact:1 --to contacts:contact:2 --type RECOMMENDED
+    graph_a relations list --type RECOMMENDED
+    graph_a context --node contacts:contact:1 --direction out --type RECOMMENDED
+    graph_a context --node contacts:contact:1 --direction in --type RECOMMENDED
+    graph_a check
+
+Verify a single directed relationship, with Marko as source and Ana as target.
+Only the outgoing context from Marko contains it. Record the relationship UID.
+Run graph_a relations delete RELATIONSHIP_UID and confirm with yes. Verify
+that the filtered active list is empty and --include-inactive retains its UID.
+Run graph_a relations restore RELATIONSHIP_UID and verify the same UID is active.
+Run graph_a sync again and confirm that the description and relationship persist.
+
+Report the executable version, wheel hash, commands, exit codes, and PASS,
+FAIL or BLOCKED with evidence. Keep operator migration and installation
+results separate from the USER AI CLI workflow results.
