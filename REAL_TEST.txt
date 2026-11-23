@@ -1,4 +1,51 @@
-Cerebro B5 final candidate — B5.4, B5.5 and B5.6
+Cerebro Assets A1 release candidate — Engine 0.4.14
+
+Bundle: cerebro-0.4.14-assets-a1-bundle-20261123-01
+Engine: 0.4.14
+Assets: 1.0.0, SQLite schema 1
+Graph Protocol: 1.0.0 remains frozen; Assets A1 has no Graph integration
+Source commit: d2eed28 (feature/assets-a1)
+Application wheel: cerebro_engine-0.4.14-py3-none-any.whl
+Wheel SHA-256: bd4f95c45f07d33115ea6f5e882d1f69424098c52513e9725c2f15e6f63f68dd
+
+Local verification
+------------------
+
+- Assets A1, module inventory/lifecycle, registration and Protocol v1: 161 passed.
+- Contacts, Learning, Bills CLI and packaging regression: 275 passed, 1 skipped.
+- Full Ruff and Git whitespace checks passed.
+- The candidate wheel was installed in a disposable venv. Installed Assets help,
+  authorized module installation in a disposable workspace and type creation passed.
+- The shell installer could not be verified here: the sandbox maps /tmp to an
+  owner other than the current user or root, which its destination safety check
+  correctly rejects. No profile or system installation was touched.
+- VM acceptance has not been run. The tester should use a new disposable workspace:
+
+  ```sh
+  cerebro --version
+  cerebro modules install assets -d /path/to/assets-a1-test --yes
+  cerebro assets -d /path/to/assets-a1-test types create "Server"
+  cerebro assets -d /path/to/assets-a1-test create "Raspberry Pi 5" --type Server --location Office
+  cerebro assets -d /path/to/assets-a1-test find --name Raspberry --type Server
+  cerebro assets -d /path/to/assets-a1-test update ASSET_UUID --location Shelf
+  cerebro assets -d /path/to/assets-a1-test delete ASSET_UUID --yes
+  cerebro assets -d /path/to/assets-a1-test get ASSET_UUID --include-deleted
+  cerebro assets -d /path/to/assets-a1-test restore ASSET_UUID
+  ```
+
+  Replace `ASSET_UUID` with the UUID returned by the create command. Confirm
+  deleted records are excluded from ordinary `list` output and restored records
+  retain the same UUID. Do not reuse a workspace containing user data.
+
+Architectural note
+------------------
+
+A1 stores stable type and asset identities with explicit columns. A2 can add
+type-scoped property definitions and values keyed by asset/type/property without
+turning A1 into a generic schema engine. No custom-property columns or values
+are present in this candidate.
+
+Previous candidate — B5 final, B5.4, B5.5 and B5.6
 
 Bundle: cerebro-0.4.14-b5-final-bundle-20261123-02
 Engine: 0.4.14
