@@ -1,128 +1,172 @@
-Cerebro Graph relationship types candidate
-==========================================
+Cerebro Companies C1–C3 candidate
+=================================
 
-Bundle: cerebro-0.4.15-graph-types-bundle-20261123-01
-Source commit: a01c886b4404c142880d79726ecaef172d4fc914 (feature/graph-relationship-type-descriptions)
+Bundle: cerebro-0.4.15-companies-bundle-20261124-01
+Source commit: 9cf47a3e8aba15c266256bd4be380140076dbcdf (feature/companies)
 Engine: 0.4.15
+Companies: 1.0.0
+Companies SQLite schema: 1
 Graph Protocol: 1.0.0 (frozen)
 Graph SQLite schema: 4
 Assets: 1.2.1
 Links: 1.2.0
 Application wheel: cerebro_engine-0.4.15-py3-none-any.whl
-Wheel SHA-256: 9ff6025fb6267be4b5c876010996ffc2d924bf375bffc4056ce0b9476e331ff2
+Wheel SHA-256: 42f03fa95f4bd424d0fe7967d6e9334bb264a847f9449723ea40a213fa60c8ec
 
 Scope
 -----
 
-The existing workspace-local Graph registry now accepts an optional description
-on type registration and supports direct lookup by symbolic name. Relationships
-still require explicit type registration. Only a Type response has the new
-description field. Older and built-in types have a null description. The existing
-registry and lifecycle rules apply. Workspace selection scopes storage and
-provides no authentication boundary between agents who share a Unix UID.
+Companies stores organizations in .cerebro/companies/companies.sqlite3. The
+schema keeps company records, normalized roles/phones/emails, workspace
+metadata, and a durable Graph outbox. Types and roles are user-defined.
+Find combines filters with AND. Update replaces supplied collections and
+clears optional fields through --clear. Contact details and hours are
+user-supplied. The Companies UUID is the stable public lookup identity.
 
-Schema 4 adds a nullable column to the Graph type registry. Run graph sync
-with the candidate to migrate an existing workspace explicitly. Installing
-or reinstalling a Graph-participating module can also apply the migration.
-After migration, Engine 0.4.14 rejects the newer Graph schema. Restore a
-pre-migration workspace backup to use that workspace with the older engine.
+Graph resolves companies:company:COMPANY_UUID. Graph owns typed,
+directed or symmetric relationships. Register custom types explicitly.
+Company Trash retains the original UUID, data, node, and relationships.
+Regular company uninstall preserves its SQLite data. Workspace selection
+does not provide a security boundary between processes sharing a Unix UID.
 
 Local evidence
 --------------
 
-- PASS: full regression using .venv/bin/python -m pytest -q -ra. 1,682 passed,
-  0 failed and 3 skipped in 649.82 seconds. It covered Engine, Graph, Protocol
-  v1, Contacts, Learning, Bills, Assets, Links, module lifecycle, CLI and
-  packaging. Three real installer cases skipped because the sandbox maps
-  the /tmp owner to an unmapped UID.
-- PASS: 75 focused Graph and Protocol v1 tests. Focused independent QA reported
-  no blocking findings. It tested migration rollback, repeat sync, concurrent
-  registration, Unicode descriptions, immutable type rows, and public help.
-- PASS: 46 installed CLI calls outside the checkout using offline hash-pinned
-  wheels. An authentic Engine 0.4.14 workspace upgraded to 0.4.15 and Graph
-  schema 4. Contacts, Learning, Bills, Assets and Links remained readable.
-  Active and soft-deleted relationships and their original UUIDs were preserved.
-  Restoring a relationship reused its UUID. Repeat sync preserved stored data.
-- PASS: Ruff, Git whitespace and shell syntax checks. The candidate wheel
-  matches the source commit. Pinned wheel hashes, bundled installer/helper files,
-  tester context and copy_to_vm.sh --print selection were checked locally.
-- BLOCKED: local shell installation stopped before writes because the sandbox
-  maps the /home owner to an unmapped UID. Direct wheel installation succeeded.
-- PENDING: actual VM installation and independent USER AI acceptance.
+- PASS: full regression using .venv/bin/python -m pytest -q -ra. 1,711
+  passed, 0 failed, and 3 skipped in 671.89 seconds. This covered Engine,
+  Graph, Protocol v1, Contacts, Learning, Bills, Assets, Links, Companies,
+  lifecycle, CLI, and packaging.
+- SKIPPED: one real shell install test in tests/test_packaging.py and two
+  in tests/test_simple_install.py. The sandbox maps the /tmp owner to
+  UID 65534, which the installer rejects at preflight.
+- PASS: 11 focused Companies integration tests and local QA/Security review.
+  Coverage included the installation gate, file safety and workspace binding,
+  failure of multi-field writes, cross-module relationships, deletion,
+  restore, uninstall/reinstall, Graph repair, and replay both before Graph
+  commit and after Graph commit before outbox acknowledgement. A confirmed
+  SQLite expression-depth issue in search was fixed and tested with 1,000
+  role filters. Security retested it with 1,500 filters.
+- PASS: reproducible clean-commit build. All wheel hashes, application
+  contents, installer files, and tester documents were verified. Ruff,
+  Git whitespace, shell syntax, documentation checks, and local
+  copy_to_vm.sh --print selection passed.
+- PASS: 43 installed CLI calls from outside the checkout in isolated,
+  offline, hash-pinned wheel environments. The previous 0.4.15 wheel
+  created a workspace with Graph schema 4 and a retained relationship.
+  The Companies wheel read that workspace and added companies without a
+  Graph schema migration. The USER AI CLI instructions below also ran
+  locally with the expected results.
+- BLOCKED: a real local shell installation returned exit 1 before creating
+  its prefix because the sandbox maps the /home owner to UID 65534. Wheel
+  installation succeeded. No installer changes were made.
+- NOT VERIFIED: VM installation and independent USER AI acceptance.
 
-Operator procedure
-------------------
+Operator
+--------
 
-Use ./copy_to_vm.sh from the development computer after owner authorization.
-The script selects the current bundle and refuses an existing destination.
-On the VM, use fresh disposable installation paths and verify the wheel hash.
+On the development computer, run ./copy_to_vm.sh with owner authorization.
+Its --print mode shows the selected source. The transfer refuses an existing
+VM destination.
+
+On the VM, use a fresh disposable install prefix and command directory
+separate from shared or persistent installations. The installer rejects
+replacing a different build at the same Engine version in an existing prefix.
 
     cd /path/to/transferred/bundle
     sha256sum wheels/cerebro_engine-0.4.15-py3-none-any.whl
-    sh install.sh --prefix /path/to/fresh-graph-engine --bin-dir /path/to/fresh-graph-bin
-    CEREBRO_CANDIDATE=/path/to/fresh-graph-bin/cerebro
+    VM_CANDIDATE_ROOT=$(mktemp -d)
+    sh install.sh --prefix "$VM_CANDIDATE_ROOT/engine" --bin-dir "$VM_CANDIDATE_ROOT/bin"
+    CEREBRO_CANDIDATE="$VM_CANDIDATE_ROOT/bin/cerebro"
     "$CEREBRO_CANDIDATE" --version
-
-Optional legacy acceptance uses a separate 0.4.14 executable and a disposable
-workspace created with it. Install Contacts and create two contacts. Register
-a name with types create LEGACY_TYPE and create a directed relationship with
-that type. Record both node UIDs, the relationship UID and timestamps, and
-repeat with a second relationship in Trash. With the 0.4.15 executable, Graph
-reads before explicit sync should return graph_upgrade_required. Run graph sync
-twice. Verify schema_version=4, existing Type with description=null, original
-node and relationship JSON, soft-deleted status and identical UIDs after restore.
-Use --include-inactive to inspect the retained row.
 
 USER AI acceptance
 ------------------
 
-Run only against the candidate and use disposable workspaces. Commands return
-JSON. Check failures on stderr and successful data on stdout. Supply explicit
-approval for module installation in these scratch workspaces.
+Use two fresh disposable workspaces with the candidate. If an inherited
+HERMES_SKILLS_DIR points at a persistent workspace, unset it in this test
+shell. Inspect JSON and command exit codes. Success is on stdout, and
+operation errors are on stderr.
 
-    GRAPH_TEST_A=$(mktemp -d)
-    GRAPH_TEST_B=$(mktemp -d)
-    "$CEREBRO_CANDIDATE" modules install contacts -d "$GRAPH_TEST_A" --yes
-    "$CEREBRO_CANDIDATE" modules install contacts -d "$GRAPH_TEST_B" --yes
-    "$CEREBRO_CANDIDATE" contacts -d "$GRAPH_TEST_A" create --name Marko
-    "$CEREBRO_CANDIDATE" contacts -d "$GRAPH_TEST_A" create --name Ana
+    COMPANY_TEST_A=$(mktemp -d)
+    COMPANY_TEST_B=$(mktemp -d)
+    companies_a() { "$CEREBRO_CANDIDATE" companies -d "$COMPANY_TEST_A" "$@"; }
+    graph_a() { "$CEREBRO_CANDIDATE" graph -d "$COMPANY_TEST_A" "$@"; }
+    data_id() { python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])'; }
 
-Use the returned contact IDs in place of 1 and 2 if they differ.
+First call modules install on workspace A without --yes and with input
+redirected from /dev/null. Expect confirmation_required and no .cerebro
+directory. Then install explicitly.
 
-    graph_a() { "$CEREBRO_CANDIDATE" graph -d "$GRAPH_TEST_A" "$@"; }
-    graph_b() { "$CEREBRO_CANDIDATE" graph -d "$GRAPH_TEST_B" "$@"; }
+    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_A" </dev/null
+    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_A" --yes
+    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_B" --yes
+    companies_a --help
+    companies_a skill
+    COMPANY_RESULT=$(companies_a create --name Fenix --type Bookstore \
+        --role supplier --role customer --phone 012-123-456 --phone '+381 12 123 457' \
+        --email orders@example.org --email info@example.org --website https://example.org \
+        --address 'Požarevac, Serbia' --working-hours 'Mon-Fri 08:00-19:00')
+    COMPANY_ID=$(printf '%s\n' "$COMPANY_RESULT" | data_id)
+    COMPANY_REF="companies:company:$COMPANY_ID"
+    companies_a find --type BOOK --role SUPPLIER --role customer --phone 012 --address POŽARE
+    companies_a get "$COMPANY_ID"
+    "$CEREBRO_CANDIDATE" companies -d "$COMPANY_TEST_B" get "$COMPANY_ID"
+    companies_a update "$COMPANY_ID" --name 'Invalid update' --email 'invalid'
+    companies_a get "$COMPANY_ID"
+    companies_a update "$COMPANY_ID" --phone '+381 12 123 457' --clear working_hours
 
-    graph_a types --help
-    graph_a types list
-    graph_a types get OWNS
-    graph_a relate create --from contacts:contact:1 --to contacts:contact:2 --type RECOMMENDED
-    graph_a types create RECOMMENDED --description "The source recommended the target as a mentor."
+Confirm workspace B reports company_not_found, the invalid update reports
+invalid_email, and get still returns the prior record. Verify the successful
+update preserves the UUID and creation time, keeps both roles and emails,
+leaves one phone value, and clears working hours. Create another Fenix if
+testing duplicate names and verify it receives a different UUID.
+
+    "$CEREBRO_CANDIDATE" modules install contacts -d "$COMPANY_TEST_A"
+    "$CEREBRO_CANDIDATE" modules install links -d "$COMPANY_TEST_A"
+    CONTACT_RESULT=$("$CEREBRO_CANDIDATE" contacts -d "$COMPANY_TEST_A" create --name Marko)
+    CONTACT_ID=$(printf '%s\n' "$CONTACT_RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["contact"]["id"])')
+    LINK_ID=$("$CEREBRO_CANDIDATE" links -d "$COMPANY_TEST_A" create \
+        --url https://example.org/catalog --title 'Fenix catalogue' | data_id)
+    graph_a nodes resolve "$COMPANY_REF"
+    graph_a relate create --from "contacts:contact:$CONTACT_ID" --to "$COMPANY_REF" --type RECOMMENDED
+    graph_a types create RECOMMENDED --description 'The source person recommended the target organization.'
+    graph_a types create OWNER_OF --description 'The source person owns the target organization.'
     graph_a types get RECOMMENDED
-    graph_a types create RECOMMENDED
-    graph_a types create RECOMMENDED --description "Conflicting meaning."
-    graph_a types create recommended
-    graph_b types get RECOMMENDED
-
-The first relationship attempt returns relationship_type_not_found and gives
-the registration command. Verify directed=true, builtin=false, created_at and
-the original description on create, get and repeat. Verify builtin=true and
-description=null for OWNS. The conflicting definition returns
-relationship_type_conflict, lowercase returns invalid_relationship_type, and
-the other workspace returns relationship_type_not_found.
-
-    graph_a relate create --from contacts:contact:1 --to contacts:contact:2 --type RECOMMENDED
+    graph_a relate create --from "contacts:contact:$CONTACT_ID" --to "$COMPANY_REF" --type RECOMMENDED
+    graph_a relate create --from "$COMPANY_REF" --to "links:link:$LINK_ID" --type RELATED_TO
     graph_a relations list --type RECOMMENDED
-    graph_a context --node contacts:contact:1 --direction out --type RECOMMENDED
-    graph_a context --node contacts:contact:1 --direction in --type RECOMMENDED
+    graph_a relations list --type OWNER_OF
+    graph_a relations list --node "$COMPANY_REF"
+
+Verify the first RECOMMENDED attempt returns relationship_type_not_found.
+After explicit registration, verify the direction from Marko to Fenix, one
+RECOMMENDED edge, and no OWNER_OF edges. Record the Graph node UID and both
+relationship UIDs.
+
+    companies_a delete "$COMPANY_ID" --yes
+    companies_a list --status soft_deleted
+    companies_a get "$COMPANY_ID" --include-deleted
+    graph_a relations list --node "$COMPANY_REF"
+    graph_a relations list --node "$COMPANY_REF" --include-inactive
+    companies_a restore "$COMPANY_ID"
+    graph_a sync
+    graph_a sync
+    graph_a nodes resolve "$COMPANY_REF"
+    graph_a relations list --node "$COMPANY_REF"
     graph_a check
+    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_A"
 
-Verify a single directed relationship, with Marko as source and Ana as target.
-Only the outgoing context from Marko contains it. Record the relationship UID.
-Run graph_a relations delete RELATIONSHIP_UID and confirm with yes. Verify
-that the filtered active list is empty and --include-inactive retains its UID.
-Run graph_a relations restore RELATIONSHIP_UID and verify the same UID is active.
-Run graph_a sync again and confirm that the description and relationship persist.
+Confirm the links disappear from active results in Trash, remain in history,
+and return with the original relationship UIDs. Verify the same node UID,
+no duplicate edges after sync, Graph schema 4, Graph integrity ok, and
+already_installed on repeated module install.
 
-Report the executable version, wheel hash, commands, exit codes, and PASS,
-FAIL or BLOCKED with evidence. Keep operator migration and installation
-results separate from the USER AI CLI workflow results.
+If a write reports graph_sync_pending with committed: true, record its id,
+run graph sync in that workspace, then check the record and resolve the node.
+Repeating a create would generate a separate company. Graph node listings
+can show the last delivered state until sync succeeds. Fault-injected recovery
+was covered locally. Normal VM acceptance uses the installed public CLI.
+
+Report executable version, wheel hash, command exit codes, and PASS, FAIL,
+SKIPPED, or NOT VERIFIED with concise evidence. Keep operator installation
+results separate from independent USER AI acceptance.
