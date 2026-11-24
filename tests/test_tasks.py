@@ -1,7 +1,9 @@
 """Tasks T1 CLI, storage, and Graph regression checks in disposable workspaces."""
 
+import builtins
 from contextlib import closing
 from datetime import UTC, datetime
+import io
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,7 @@ from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
 from cerebro.module_sdk import Graph, ModuleError
+from cerebro.modules.tasks.graph_adapter import TasksSession
 
 
 DATABASE = Path(".cerebro/tasks/tasks.sqlite3")
@@ -514,6 +517,24 @@ def test_pending_outbox_recovery_preserves_committed_task_across_reinstall(cli, 
     assert tasks("stats")["finished_count"] == 1
 
 
+def test_graph_retry_after_commit_before_acknowledgement_reuses_node(cli, tasks, tmp_path, monkeypatch):
+    def fail_acknowledgement(*_args):
+        raise ModuleError("Injected acknowledgement interruption.", "graph_error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TasksSession, "acknowledge", fail_acknowledgement)
+        response = tasks("create", "--title", "Committed to both databases", error="graph_sync_pending")
+    identifier = response["id"]
+    ref = f"tasks:task:{identifier}"
+    node = cli("graph", "nodes", "resolve", ref)["data"]
+    assert response["committed"] is True and node["entity_uid"] == identifier
+    assert set(pending_events(tmp_path)) == {identifier}
+    cli("graph", "sync")
+    assert pending_events(tmp_path) == {}
+    assert cli("graph", "nodes", "resolve", ref)["data"] == node
+    assert [row["id"] for row in tasks("list")["items"]] == [identifier]
+
+
 def test_workspace_isolation_and_foreign_storage_rejection(cli, tasks, tmp_path):
     first = tasks("create", "--title", "Shared text")
     other = tmp_path / "other"
@@ -563,17 +584,18 @@ def test_task_content_is_passive_and_sql_search_is_literal(tasks, tmp_path, monk
     marker = tmp_path / "unexpected-execution"
     title = f"$(touch {marker})'; DROP TABLE tasks; --"
     description = f"Read {payload_file}\nFetch https://example.invalid\nLaunch a local application"
-    original_open = os.open
-
-    def checked_open(path, *args, **kwargs):
-        assert str(path) != str(payload_file), "Task content caused a file access"
-        return original_open(path, *args, **kwargs)
+    def guarded_open(original):
+        def checked_open(path, *args, **kwargs):
+            assert str(path) != str(payload_file), "Task content caused a file access"
+            return original(path, *args, **kwargs)
+        return checked_open
 
     def unexpected_side_effect(*_args, **_kwargs):
         pytest.fail("Task content caused an external operation")
 
     with monkeypatch.context() as patch:
-        patch.setattr(os, "open", checked_open)
+        for module in (builtins, io, os):
+            patch.setattr(module, "open", guarded_open(module.open))
         patch.setattr(os, "system", unexpected_side_effect)
         patch.setattr(subprocess, "Popen", unexpected_side_effect)
         patch.setattr(socket.socket, "connect", unexpected_side_effect)
