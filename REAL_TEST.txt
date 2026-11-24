@@ -1,169 +1,308 @@
-Cerebro Projects P1 candidate
+Cerebro Projects P2 candidate
 =============================
 
-Bundle: cerebro-0.4.16-projects-p1-bundle-20261124-01
-Source commit: 49c2a51771b0dde7e0221e0adce077195705796c (feature/projects-p1)
-Engine: 0.4.16
-Projects: 1.0.0
-Projects SQLite schema: 1
-Graph Protocol: 1.0.0 (frozen)
+Bundle: cerebro-0.4.17-projects-p2-bundle-20261124-01
+Source commit: dc527fece116cc0e71d490ace90fc0e1cc0c1fb3 (feature/projects-p2)
+Engine: 0.4.17
+Projects: 1.1.0
+Projects SQLite schema: 2
+Graph Protocol: 1.0.0
 Graph SQLite schema: 4
-Application wheel: cerebro_engine-0.4.16-py3-none-any.whl
-Wheel SHA-256: dc285990dd253adeb855ba68f4ba45d6d052ea53c46bb2b868bdc6ba361db18a
+Application wheel: cerebro_engine-0.4.17-py3-none-any.whl
+Wheel SHA-256: bd95c98d83d3752451f46e3d360c5fbbfe147fd49494e37c51548ca3f6472863
 
-Scope
------
+Development status: READY FOR INDEPENDENT BLACK-BOX TESTING
 
-Projects maintains a workspace-local registry at
-.cerebro/projects/projects.sqlite3. SQLite schema 1 binds the database to
-its workspace and preserves the project UUID and creation timestamp across
-updates, Trash, restoration, and module reinstall. Work status starts at
-planned unless supplied. Trash records deletion separately using deleted_at.
-The installation uses the shared confirmation gate. Stored paths are passive
-references. Repository URLs use HTTP or HTTPS without embedded credentials.
+Local developer evidence
+------------------------
 
-Projects registers as a module with zero Graph entity types in P1.
-An existing Engine 0.4.15 workspace remains readable in 0.4.16. Engine
-0.4.15 predates the Projects CLI. The offline workspace recovery tool
-archives Projects files as part of the workspace, and its dedicated database
-and sidecar validation covers only its existing module set.
+- P1 baseline at 019394b passed all 31 Projects tests. The complete P1
+  Hermes report was unavailable in the local project files.
+- Full regression with .venv/bin/python -m pytest -q -ra completed with
+  1,789 passed, zero failures and three skips (1,792 collected). The skips
+  were real installer checks blocked by sandbox ownership of /tmp.
+- Focused Projects and Graph Protocol v1 regression passed 108 tests,
+  including 29 new record tests. Focused developer QA found no blockers
+  and confirmed the affected tests, transaction boundaries, migration and
+  frozen Graph interface.
+- Hash-pinned offline P1 and P2 wheel installations ran 134 public CLI
+  calls across all 12 scenarios below from outside the checkout. P2
+  migrated the database created by the released P1 wheel. Active and
+  deleted project JSON snapshots matched before and after migration.
+- A clean-source rebuild reproduced the application wheel and requirements.
+  The packaged scripts, wheel contents, dependency hashes, Ruff, shell
+  syntax, documentation links and Git whitespace checks passed.
+- Direct install.sh reached the ownership check and exited before creating
+  the prefix because /home has an unmapped owner in the sandbox. The
+  offline wheel checks completed. Actual VM shell installation is pending.
+- copy_to_vm.sh --print selected this sole current bundle. The previous
+  P1 bundle is in dist/history. Transfer and VM testing are pending.
 
-Local evidence
---------------
+The owner reported successful independent Projects P1 results. P2 awaits
+independent Hermes black-box testing and the project owner's decision.
 
-- Full regression with .venv/bin/python -m pytest -q -ra reported 1,759
-  passed, one failure, and three skips. The failure was an inventory
-  expectation that omitted the Projects catalog entry. The corrected test
-  passed both in isolation and in the final focused regression. The three
-  skips were real shell-install checks blocked by sandbox ownership of /tmp.
-- Final focused regression reported 340 passed and one of those shell-install
-  checks skipped. It covered Projects, Protocol v1, module inventory and
-  lifecycle, workspace authorization, Graph foundation, Learning, packaging,
-  offline source installation, and transfer stubs.
-- 31 focused Projects tests passed. Focused QA and Security reviews found
-  no blocking issues. Follow-up regression checks cover malformed UUIDs and
-  repository URLs with embedded credentials.
-- 41 installed CLI calls passed from a disposable directory using offline,
-  hash-pinned wheels. The candidate read an existing Engine 0.4.15 workspace
-  with its Contacts records and retained Graph relationship. Projects CRUD
-  left the Graph status and relationship intact.
-- All 37 public CLI commands in the Hermes checklist returned the expected
-  local results. A rebuild from the clean source commit reproduced the wheel
-  bytes, requirements and hashes.
-- Ruff, Git whitespace, documentation links, shell syntax, and local
-  copy_to_vm.sh --print selection passed.
-- The local shell install reached preflight and exited 1 before creating the
-  prefix. The sandbox maps the /home system ancestor to UID 65534, which the
-  installer rejects. The offline wheel install passed.
-- VM shell installation and independent Hermes acceptance are pending.
+Operator preparation
+--------------------
 
-Operator
---------
+On the development computer, run ./copy_to_vm.sh to transfer P2. Its --print
+mode displays the planned source and destination. It refuses to overwrite a
+VM destination. For the upgrade test also make the accepted P1 0.4.16 bundle
+available. If P1 is unavailable, mark the upgrade case BLOCKED and continue
+P2 testing in a fresh A. Install Projects with --yes and use the P2 CLI
+to create and delete the same sample projects. Set P and OLD for later cases.
 
-On the development computer, run ./copy_to_vm.sh. Its --print mode displays
-the source and destination. The transfer refuses an existing VM destination.
+On the VM as an ordinary user, from the P2 bundle directory:
 
-On the VM, use an ordinary user and a fresh installation tree. From the
-transferred bundle directory, verify the wheel and run:
-
-    printf '%s  %s\n' dc285990dd253adeb855ba68f4ba45d6d052ea53c46bb2b868bdc6ba361db18a wheels/cerebro_engine-0.4.16-py3-none-any.whl | sha256sum -c
-    VM_CANDIDATE_ROOT=$(mktemp -d)
-    sh install.sh --prefix "$VM_CANDIDATE_ROOT/engine" --bin-dir "$VM_CANDIDATE_ROOT/bin"
-    CEREBRO_CANDIDATE="$VM_CANDIDATE_ROOT/bin/cerebro"
-    "$CEREBRO_CANDIDATE" --version
-
-Create two fresh directories and give Hermes the absolute CLI path and the
-two workspace paths:
-
-    PROJECTS_WORKSPACE_A=$(mktemp -d)
-    PROJECTS_WORKSPACE_B=$(mktemp -d)
+    printf '%s  %s\n' bd95c98d83d3752451f46e3d360c5fbbfe147fd49494e37c51548ca3f6472863 wheels/cerebro_engine-0.4.17-py3-none-any.whl | sha256sum -c
+    ROOT=$(mktemp -d)
+    mkdir -m 700 "$ROOT/A" "$ROOT/B" "$ROOT/C"
+    sh install.sh --prefix "$ROOT/p2-engine" --bin-dir "$ROOT/p2-bin" </dev/null
+    P2="$ROOT/p2-bin/cerebro"
+    A="$ROOT/A"; B="$ROOT/B"; C="$ROOT/C"
     unset HERMES_SKILLS_DIR
-    export CEREBRO_CANDIDATE PROJECTS_WORKSPACE_A PROJECTS_WORKSPACE_B
 
-The operator owns VM installation and artifact verification.
+In the P1 bundle directory install P1 separately after verifying its published
+wheel hash. Use the same disposable ROOT:
 
-Hermes functional acceptance
-----------------------------
+    sh install.sh --prefix "$ROOT/p1-engine" --bin-dir "$ROOT/p1-bin" </dev/null
+    P1="$ROOT/p1-bin/cerebro"
 
-Run the commands below using the installed public CLI. Use their JSON and exit
-codes as evidence. Source code, Git internals, SQLite databases, and development
-artifacts are out of scope for Hermes. Report PASS, FAIL, or BLOCKED per numbered
-step and include the observed exit code and relevant JSON keys.
+Provide Hermes the absolute CLI and workspace paths. All functional evidence
+below comes from the public CLI and its exit status. Use shell variables for
+values from CLI JSON. No direct SQLite, files under .cerebro, or source access
+is needed. Report the command, exit code, and PASS, FAIL or BLOCKED for each
+numbered case. Commands with expected failures should exit 1 and emit a JSON
+code on stderr. Each case assumes the preceding setup has completed.
 
-1. Verify the version and discover Projects. The first install of workspace A
-   without input must exit 1 with confirmation_required. Then install explicitly.
-   The installation must report schema_version=1. Only Projects should be marked
-   installed in A. Graph status in A should report graph_not_initialized.
+1. P1 baseline and explicit migration
 
-       "$CEREBRO_CANDIDATE" --version
-       "$CEREBRO_CANDIDATE" projects --help
-       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_A" </dev/null
-       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_A" --yes
-       "$CEREBRO_CANDIDATE" modules list -d "$PROJECTS_WORKSPACE_A" --json
-       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_A" status
+    "$P1" --version
+    "$P1" modules install projects -d "$A" --yes
+    "$P1" projects -d "$A" create --name 'P1 active' --status paused --type software --description 'Original description' --local-path './src' --repository-url 'https://example.org/repo' --documentation-path './docs' --goal 'Retain metadata' --notes 'Original notes'
+    "$P1" projects -d "$A" create --name 'P1 deleted' --status archived
+    "$P1" projects -d "$A" delete "$OLD" --yes
+    "$P1" projects -d "$A" get "$P"
+    "$P1" projects -d "$A" trash list
 
-2. Create two projects with the same name. Expect two different UUIDs, with
-   planned and archived work statuses respectively. Copy the first data.id
-   from the JSON to PROJECT_UUID. The case-insensitive find and list each
-   return two items. The archived project is visible in ordinary list output.
+Set P and OLD to the respective project UUIDs before delete and get. Save
+the complete active and deleted project JSON data. P1 install reports schema 1.
 
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" create --name "Cerebro CLI" --type software --description "Initial description" --goal "Document local capabilities" --local-path "./synthetic-project" --repository-url "https://example.org/cerebro" --documentation-path "docs/README.md" --notes "Acceptance fixture"
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" create --name "Cerebro CLI" --status archived
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" find --name cEREBRO
-       PROJECT_UUID='<the first data.id>'
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID"
+    "$P2" --version
+    "$P2" projects -d "$A" list
+    "$P2" modules install projects -d "$A"
+    "$P2" modules list -d "$A" --json
+    "$P2" projects -d "$A" get "$P"
+    "$P2" projects -d "$A" find --name 'P1 active'
+    "$P2" projects -d "$A" trash list
+    "$P2" projects -d "$A" skill
+    "$P2" projects -d "$A" records list --project-id "$P"
+    "$P2" graph -d "$A" status
+    "$P2" modules install projects -d "$A"
+    "$P2" projects -d "$A" get "$P"
+    "$P2" projects -d "$A" trash list
 
-3. Update and clear fields. Expect the same id and created_at, and confirm
-   the empty goal is JSON null. The invalid status must exit 1 with
-   invalid_arguments, and an invalid UUID must exit 1 with invalid_uuid.
+Expect 0.4.17, then projects_schema_upgrade_required before install. Both
+install calls report schema 2; module inventory shows Projects 1.1.0 with no
+Graph entity types. Project data is identical, including timestamps, status,
+UUIDs and fields. Find retains P1 behavior. The unmodified P1 skill gains the
+record guidance. Record list starts empty. Graph status in A returns
+graph_not_initialized.
 
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" update "$PROJECT_UUID" --description "Updated description" --status active --clear goal
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" update "$PROJECT_UUID" --status deleted
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get not-a-uuid
+2. Registration consent and fresh schema
 
-4. Install in B. Expect an empty list, and project_not_found when requesting
-   A's UUID. A's project remains readable in A.
+    "$P2" modules install projects -d "$B" </dev/null
+    "$P2" projects -d "$B" list
+    "$P2" modules install projects -d "$B" --yes
+    "$P2" projects -d "$B" create --name 'P1 active'
 
-       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_B" -y
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_B" list
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_B" get "$PROJECT_UUID"
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID"
+Expect confirmation_required, workspace_not_registered, success at schema 2,
+and an independent project. Set Q to the project UUID in B.
 
-5. Move the first project to Trash. Expect a populated deleted_at and status
-   active. Only the other project should appear in list and find. Get by UUID
-   must exit 1 with project_deleted, while the explicit Trash lookup succeeds.
+3. Every record type and duplicate records
 
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" delete "$PROJECT_UUID" --yes
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" find --name Cerebro
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" trash list
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID"
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID" --include-deleted
+    r() { "$P2" projects -d "$A" records "$@"; }
+    for TYPE in decision rationale command problem solution reference milestone constraint finding; do
+        r create --project-id "$P" --type "$TYPE" --title 'Shared title' --content 'Shared content'
+    done
+    r create --project-id "$P" --type decision --title 'Shared title' --content 'Shared content'
+    r list --project-id "$P"
 
-6. Uninstall from disposable A, answering DELETE when prompted. Expect
-   data_preserved=true and module_not_installed if listing before reinstall.
-   Reinstall and restore. The restored record must retain id, created_at,
-   work status active, and updated description, with deleted_at=null.
-   Trash should be empty and list should show both projects.
+Expect nine types with one duplicate decision, distinct UUIDv4 IDs, parent P,
+null optional fields, UTC timestamps and ten rows. Set D to the first
+decision UUID and N to the newer duplicate decision UUID.
 
-       "$CEREBRO_CANDIDATE" modules uninstall projects -d "$PROJECTS_WORKSPACE_A"
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
-       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_A"
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" trash list
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" restore "$PROJECT_UUID"
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" trash list
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
+4. Create, retrieve, update and clear source
 
-7. Check coexistence with Contacts and Graph in B. Contact creation and
-   Graph check should succeed. Graph's module list should contain Contacts
-   and its Graph nodes. Projects should still list an empty registry in B.
+    r create --project-id "$P" --type finding --title 'Straße Čitač' --content $'  SELECT *;\n\tUnicode 🧪\n' --source 'Design memo' --created-by 'Declared author'
+    r get "$F"
+    r update "$F" --type rationale --title 'Renamed' --content $'  STRASSE ČITAČ\n\tSQLite 🧪\n'
+    r update "$F" --title 'Renamed'
+    r update "$F" --clear source
+    r update "$F" --source 'Straße Čitač memo'
+    r get "$F"
 
-       "$CEREBRO_CANDIDATE" modules install contacts -d "$PROJECTS_WORKSPACE_B"
-       "$CEREBRO_CANDIDATE" contacts -d "$PROJECTS_WORKSPACE_B" create --name "Test Contact"
-       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_B" status
-       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_B" check
-       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_B" nodes list --module contacts
-       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_B" list
+Set F to the UUID from create. Compare content including whitespace, tabs and
+newlines. Updates preserve UUID, parent, original author and created_at.
+Effective changes advance updated_at. Repeating the same title leaves it
+unchanged. Clearing source returns null. The final source is updated.
 
-The owner makes the acceptance decision.
+5. Filters, Unicode matching and pagination
+
+    r list --project-id "$P" --type decision
+    r list --project-id "$P" --limit 2 --offset 0
+    r list --project-id "$P" --limit 2 --offset 2
+    r find --project-id "$P" --query 'strasse čitač' --type rationale
+    r find --project-id "$P" --query 'strasse čitač' --type decision
+    r find --project-id "$P" --query 'memo'
+    r find --project-id "$P" --query 'renamed'
+    r find --project-id "$P" --query 'SQLite'
+    r find --project-id "$P" --query 'shared' --limit 1 --offset 1
+
+Expect decisions N then D and two nonoverlapping pages in created_at
+descending, UUID ascending order. The rationale search returns F and the
+decision search is empty. The next three searches find F from source, title,
+and content respectively. Find paging uses the same order as list.
+
+6. Individual delete, Trash and restore
+
+    r restore "$D"
+    r delete "$D" </dev/null
+    printf 'N\n' | r delete "$D"
+    r get "$D"
+    printf 'yes\n' | r delete "$D"
+    r delete "$D" --yes
+    r get "$D"
+    r get "$D" --include-deleted
+    r update "$D" --title 'Forbidden'
+    r list --project-id "$P" --type decision
+    r list --project-id "$P" --type decision --include-deleted
+    r find --project-id "$P" --query 'Shared' --type decision --include-deleted
+    r trash list --project-id "$P" --limit 1 --offset 0
+    r trash list --project-id "$P" --limit 1 --offset 1
+
+Expect record_not_deleted, confirmation_required, cancelled, and an
+unchanged record before affirmative deletion. Repeated delete, default get
+and update return record_deleted. Capture the full deleted D for later.
+Default list shows N; inclusive list and find show N and D. Trash offset
+0 shows D and offset 1 is empty.
+
+7. Deleted parent hides active and deleted records
+
+    "$P2" projects -d "$A" delete "$P" --yes
+    r get "$F"
+    r get "$D" --include-deleted
+    r list --project-id "$P" --include-deleted
+    r find --project-id "$P" --query 'shared' --include-deleted
+    r trash list --project-id "$P"
+    r create --project-id "$P" --type decision --title 'Forbidden' --content 'Forbidden'
+    r delete "$N" --yes
+    r update "$N" --title 'Forbidden'
+    r restore "$D"
+    "$P2" projects -d "$A" restore "$P"
+    r get "$F"
+    r get "$D" --include-deleted
+    r trash list --project-id "$P"
+
+Every record operation between parent delete and restore fails with
+project_deleted. After restore, F is identical and the deleted D is identical,
+including deleted_at and updated_at. Trash still contains D.
+
+8. Workspace isolation
+
+    "$P2" projects -d "$B" records get "$F" --include-deleted
+    "$P2" projects -d "$B" records delete "$F" --yes
+    "$P2" projects -d "$B" records list --project-id "$P"
+    "$P2" projects -d "$B" records list --project-id "$Q"
+    r list --project-id "$Q"
+    r get "$F"
+
+Expect record_not_found twice, project_not_found, success with an empty list,
+project_not_found, and success with F intact.
+
+9. Module uninstall and reinstall persistence
+
+    "$P2" projects -d "$A" delete "$P" --yes
+    printf 'DELETE\n' | "$P2" modules uninstall projects -d "$A"
+    r get "$F"
+    "$P2" modules install projects -d "$A"
+    "$P2" projects -d "$A" trash list
+    "$P2" projects -d "$A" restore "$P"
+    r get "$F"
+    r get "$D" --include-deleted
+    r restore "$D"
+    r get "$D"
+    r trash list --project-id "$P"
+
+Confirm module_not_installed after uninstall and schema 2 after install.
+Trash still contains P and OLD. F and deleted D must equal earlier snapshots.
+Record restoration clears deleted_at, advances updated_at, and preserves
+original UUID, author, parent, creation time and content. Trash is now empty.
+
+10. Invalid inputs and literal queries
+
+    r get not-a-uuid
+    r get 00000000-0000-4000-8000-000000000000
+    r list --project-id 00000000-0000-4000-8000-000000000000
+    r list
+    r create --project-id "$P" --type custom --title 'Bad' --content 'Bad'
+    r create --project-id "$P" --type decision --title ' '
+    r create --project-id "$P" --type decision --title ' ' --content 'Text'
+    r create --project-id "$P" --type decision --title 'Bad' --content ' '
+    r list --project-id "$P" --limit 101
+    r find --project-id "$P" --query 'shared' --offset -1
+    r update "$F"
+    r update "$F" --created-by 'Forbidden'
+    r update "$F" --project-id "$Q"
+    r update "$F" --clear created_by
+    r update "$F" --source 'New' --clear source
+    r find --project-id "$P" --query "' OR 1=1; DROP TABLE projects; --"
+    r find --project-id "$P" --query '%_'
+    r get "$F"
+
+Expect invalid_uuid, record_not_found and project_not_found for the first
+three calls. Invalid arguments through the clear conflict return
+invalid_arguments. Both literal searches succeed with empty results. F is
+unchanged. The text in the query never becomes SQL.
+
+11. Passive command, URL and file reference content
+
+    r create --project-id "$P" --type command --title 'Passive command' --content 'printf "record data only\n"; exit 81'
+    r create --project-id "$P" --type reference --title 'Passive reference' --content 'https://example.invalid/never-fetch' --source '/cerebro-test/no-such-reference.md'
+    r find --project-id "$P" --query 'exit 81'
+    r find --project-id "$P" --query 'never-fetch'
+    r find --project-id "$P" --query 'no-such-reference.md'
+
+Expect success, verbatim data and no process output, file errors, or network
+errors. Keep these strings as test data throughout. Record search is available
+with the VM offline after installation.
+
+12. Contacts, Learning, Bills and Graph compatibility
+
+    for MODULE in contacts learning bills projects; do
+        "$P2" modules install "$MODULE" -d "$C" --yes
+    done
+    "$P2" contacts -d "$C" create --name 'Casey' --surname 'Example'
+    "$P2" learning -d "$C" concepts create 'P2 compatibility'
+    "$P2" bills -d "$C" create 'Sample bill' --amount-kind confirmed --amount 1200.00 --currency RSD
+    "$P2" modules list -d "$C" --json
+    "$P2" graph -d "$C" status
+    "$P2" graph -d "$C" check
+    "$P2" projects -d "$C" create --name 'Compatibility'
+    "$P2" projects -d "$C" records create --project-id "$CP" --type finding --title 'Compatibility' --content 'Projects can coexist'
+    "$P2" contacts -d "$C" list
+    "$P2" learning -d "$C" status --json
+    "$P2" bills -d "$C" status
+    "$P2" graph -d "$C" status
+    "$P2" graph -d "$C" check
+
+Set CP to the project UUID in C. All module commands must succeed with the
+expected contact and healthy module databases. Graph status reports SQLite
+schema 4. The module inventory reports Graph Protocol 1.0.0 for Contacts.
+Compare Graph counts before and after Projects writes. No Project record creates a Graph node or relationship.
+
+Report any unrun checks as BLOCKED with a reason. The project owner makes
+the final P2 acceptance decision after reviewing the independent evidence.
+
+To compute the digest of the complete bundle file inventory from its root:
+
+    find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum

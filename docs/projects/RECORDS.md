@@ -21,8 +21,8 @@ workspace requires explicit consent (`--yes` or a manual affirmative reply).
 | `list` | `--project-id UUID [--type TYPE] [--include-deleted] [--limit N] [--offset N]` |
 | `get` | `RECORD_UUID [--include-deleted]` |
 | `find` | `--project-id UUID --query TEXT [--type TYPE] [--include-deleted] [--limit N] [--offset N]` |
-| `update` | `RECORD_UUID [--type TYPE] [--title TEXT] [--content TEXT] [--source TEXT | --clear source]` |
-| `delete` | `RECORD_UUID [--yes | -y]` |
+| `update` | `RECORD_UUID [--type TYPE] [--title TEXT] [--content TEXT] [--source TEXT \| --clear source]` |
+| `delete` | `RECORD_UUID [--yes \| -y]` |
 | `restore` | `RECORD_UUID` |
 | `trash list` | `--project-id UUID [--limit N] [--offset N]` |
 
@@ -42,8 +42,8 @@ Trash selects only individually deleted records.
 
 Find matches a literal substring within title, content, or source. It applies
 Python Unicode case folding followed by NFC normalization to the query and each
-field. For example, `Straße` matches `STRASSE`, and composed or decomposed
-accented characters match. Accent distinctions are preserved. SQL wildcard
+field. For example, `Straße` matches `STRASSE`, and `Č` matches `C` followed
+by a combining caron. Accent distinctions are preserved. SQL wildcard
 characters match literally. Parent, type, lifecycle and query criteria combine
 with AND. Matching scans candidate text in the selected project.
 
@@ -84,6 +84,8 @@ rejects control characters and surrogate code points. Tab, newline, and
 carriage return are allowed in content, source, and query. Whitespace within
 and around valid text is preserved. Updates require at least one editable
 field. Setting and clearing source in the same update returns an error.
+The OS limit for a single CLI argument can be lower than the content limit
+when text uses multiple UTF-8 bytes per code point.
 
 ## Lifecycle, security and scope
 

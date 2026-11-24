@@ -605,9 +605,9 @@ cerebro projects -d WORKSPACE skill
 
 Names can be shared. Find matches a literal, case-insensitive substring. List
 and find sort by creation time, newest first, and exclude Trash. Trash sorts by
-deletion time, newest first. Successful record commands return the project in
-`data`. Lists and search return `data.items`. Errors return a JSON `code` and
-`message` on stderr with exit code 1.
+deletion time, newest first. Successful single-project commands return the
+project in `data`. Lists and search return `data.items`. Errors return a JSON
+`code` and `message` on stderr with exit code 1.
 
 Work statuses are `planned` (default), `active`, `paused`, `completed`, and
 `archived`. The optional types are `software`, `hardware`, `automation`,
