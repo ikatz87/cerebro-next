@@ -1,8 +1,7 @@
 # Cerebro
 
-Projects P1 (Engine 0.4.16) adds a workspace-local project registry with UUID
-lookup, name search, and recoverable deletion. See [Projects usage](#projects) and
-the [current candidate report](REAL_TEST.txt).
+Projects P2 (Engine 0.4.17) adds structured, workspace-local project memory.
+See [Projects usage](#projects) and the [current candidate report](REAL_TEST.txt).
 
 Companies stores organizations, roles, and contact details offline and connects
 them through Graph. See [Companies usage](#companies).
@@ -625,7 +624,25 @@ Delete asks for confirmation unless supplied with `--yes` or `-y`. Trash keeps
 all project fields and marks the record with `deleted_at`. Restore clears that
 timestamp and preserves the UUID, creation time, and work status. Module
 uninstall preserves `.cerebro/projects/projects.sqlite3`, so a later reinstall
-recovers active and deleted records.
+recovers active and deleted projects and records.
+
+### Structured project records
+
+```bash
+cerebro projects -d WORKSPACE records create --project-id PROJECT_UUID --type decision --title "Database choice" --content "Use SQLite"
+cerebro projects -d WORKSPACE records list --project-id PROJECT_UUID --type decision --limit 20 --offset 0
+cerebro projects -d WORKSPACE records find --project-id PROJECT_UUID --query SQLite
+cerebro projects -d WORKSPACE records get RECORD_UUID --include-deleted
+cerebro projects -d WORKSPACE records update RECORD_UUID --content "Use workspace-local SQLite"
+cerebro projects -d WORKSPACE records update RECORD_UUID --clear source
+cerebro projects -d WORKSPACE records delete RECORD_UUID --yes
+cerebro projects -d WORKSPACE records trash list --project-id PROJECT_UUID
+cerebro projects -d WORKSPACE records restore RECORD_UUID
+```
+
+Run `cerebro modules install projects -d WORKSPACE` to upgrade an existing
+P1 database. Restore a project from Trash before accessing its records. See the
+[record CLI contract, validation and migration](docs/projects/RECORDS.md).
 
 ## Companies
 

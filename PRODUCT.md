@@ -83,14 +83,14 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Projects
 
-Projects 1.0.0 provides a workspace-local registry for software, hardware,
-automation, research, personal, and other projects. SQLite schema 1 stores
-project metadata and workspace binding in `.cerebro/projects/projects.sqlite3`.
-An immutable UUID identifies each project. Work status and recoverable
-deletion are independent, and module uninstallation preserves the database.
-Paths are passive references. The module is independently installable
-and declares zero Graph entity types in P1. Stable identities can support
-future typed records and Graph references. See [Projects usage](README.md#projects).
+Projects 1.1.0 provides a workspace-local project registry and structured
+project memory. SQLite schema 2 preserves the original project metadata and
+workspace binding in `.cerebro/projects/projects.sqlite3` and adds records
+with immutable UUIDs. Each record stores one of nine types, passive text and
+optional declared provenance. Parent and record Trash state are independent.
+Module uninstall preserves both. Projects declares zero Graph entity types
+and works without Graph, network access, or an AI provider. See the
+[Projects P2 record contract](docs/projects/RECORDS.md).
 
 ## Companies
 

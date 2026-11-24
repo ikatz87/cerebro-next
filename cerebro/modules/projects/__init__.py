@@ -1,3 +1,3 @@
-"""Workspace-local project registry."""
+"""Workspace-local project registry and structured memory."""
 
-MODULE_VERSION = "1.0.0"
+MODULE_VERSION = "1.1.0"

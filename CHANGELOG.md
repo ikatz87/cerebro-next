@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.17 — Projects P2 candidate
+
+- Add Projects 1.1.0 with nine structured record types, literal Unicode
+  search, pagination, and recoverable deletion independent of project Trash.
+- Upgrade Projects databases from SQLite schema 1 to 2 through module
+  installation. Retain project metadata and refresh the shipped Projects skill.
+- Preserve Graph Protocol 1.0.0 and workspace-local operation.
+
 ## 0.4.14 — B5 final candidate
 
 - Bound workspace lock waits and report contention with retry guidance.

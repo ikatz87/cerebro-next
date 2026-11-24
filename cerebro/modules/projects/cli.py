@@ -9,11 +9,13 @@ from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, mod
 
 from . import service, storage
 from .fields import OptionalField, ProjectStatus, ProjectType
+from .records_cli import app as records_app
 
 
 app = typer.Typer(cls=JsonGroup, help="Register and manage projects in the selected workspace.")
 trash = typer.Typer(cls=JsonGroup, help="Inspect recoverably deleted projects.")
 app.add_typer(trash, name="trash")
+app.add_typer(records_app, name="records")
 
 ProjectID = Annotated[str, typer.Argument(help="Project UUID.")]
 Name = Annotated[str, typer.Option(help="Project name. Multiple projects may share a name.")]

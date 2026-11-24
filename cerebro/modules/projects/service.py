@@ -17,15 +17,15 @@ def _timestamp(previous=None):
     return now.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def _identifier(value):
+def _identifier(value, label="Project"):
     try:
         identifier = UUID(value)
         canonical = str(identifier)
         if value.lower() in (canonical, identifier.hex):
             return canonical
     except (AttributeError, TypeError, ValueError) as exc:
-        raise ModuleError("A valid Project UUID is required.", "invalid_uuid") from exc
-    raise ModuleError("A valid Project UUID is required.", "invalid_uuid")
+        raise ModuleError(f"A valid {label} UUID is required.", "invalid_uuid") from exc
+    raise ModuleError(f"A valid {label} UUID is required.", "invalid_uuid")
 
 
 def _get(db, identifier, *, include_deleted=False):

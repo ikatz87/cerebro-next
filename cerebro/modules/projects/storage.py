@@ -6,16 +6,16 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
-from cerebro.core.modules import _child, _package_file, _publish_file, _read_file, ensure_module_enabled
+from cerebro.core.modules import _child, _package_file, _publish_file, _read_file, _replace_file, ensure_module_enabled
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
 
-from .fields import ProjectStatus, ProjectType
+from .fields import ProjectStatus, ProjectType, RecordType
 
 
 FILENAME = "projects.sqlite3"
-SCHEMA_VERSION = 1
-SCHEMA = {
+SCHEMA_VERSION = 2
+_SCHEMA_V1 = {
     "projects_metadata": "CREATE TABLE projects_metadata ("
                          "singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                          "profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
@@ -32,6 +32,32 @@ SCHEMA = {
     "projects_prevent_purge": "CREATE TRIGGER projects_prevent_purge BEFORE DELETE ON projects "
                               "BEGIN SELECT RAISE(ABORT, 'Use recoverable Project deletion'); END",
 }
+_RECORD_SCHEMA = {
+    "project_records": "CREATE TABLE project_records (id TEXT PRIMARY KEY NOT NULL, "
+                       "project_id TEXT NOT NULL REFERENCES projects(id), "
+                       f"record_type TEXT NOT NULL CHECK (record_type IN ({', '.join(repr(value.value) for value in RecordType)})), "
+                       "title TEXT NOT NULL CHECK (title <> ''), content TEXT NOT NULL CHECK (content <> ''), "
+                       "source TEXT, created_by TEXT, "
+                       "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)",
+    "project_records_order_idx": "CREATE INDEX project_records_order_idx "
+                                 "ON project_records(project_id, created_at DESC, id ASC)",
+    "project_records_type_idx": "CREATE INDEX project_records_type_idx "
+                                "ON project_records(project_id, record_type, created_at DESC, id ASC)",
+    "project_records_active_idx": "CREATE INDEX project_records_active_idx "
+                                  "ON project_records(project_id, created_at DESC, id ASC) WHERE deleted_at IS NULL",
+    "project_records_trash_idx": "CREATE INDEX project_records_trash_idx "
+                                 "ON project_records(project_id, created_at DESC, id ASC) WHERE deleted_at IS NOT NULL",
+    "project_records_identity_immutable": "CREATE TRIGGER project_records_identity_immutable "
+                                          "BEFORE UPDATE OF id, project_id, created_at, created_by ON project_records "
+                                          "WHEN NEW.id IS NOT OLD.id OR NEW.project_id IS NOT OLD.project_id "
+                                          "OR NEW.created_at IS NOT OLD.created_at OR NEW.created_by IS NOT OLD.created_by "
+                                          "BEGIN SELECT RAISE(ABORT, 'Project record identity is immutable'); END",
+    "project_records_prevent_purge": "CREATE TRIGGER project_records_prevent_purge BEFORE DELETE ON project_records "
+                                     "BEGIN SELECT RAISE(ABORT, 'Use recoverable record deletion'); END",
+}
+SCHEMA = {**_SCHEMA_V1, **_RECORD_SCHEMA}
+_SCHEMAS = {1: _SCHEMA_V1, 2: SCHEMA}
+_P1_SKILL_HASH = "4b8443e7570d28c18df8f09351560f9baa7fc5689a260c6c6a25bfb0bd0da077"
 
 
 def _initialize(db, binding):
@@ -46,11 +72,18 @@ def _validate(db, binding):
     if version > SCHEMA_VERSION:
         raise ModuleError("Projects database requires a newer Projects module.", "projects_schema_unsupported")
     objects = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"))
-    if version != SCHEMA_VERSION or objects != SCHEMA:
+    if objects != _SCHEMAS.get(version):
         raise ModuleError("Projects database schema is incompatible.", "invalid_projects_schema")
     stored_binding = db.execute("SELECT profile_id, workspace_root, owner_uid FROM projects_metadata").fetchall()
     if stored_binding != [binding]:
         raise ModuleError("Projects database belongs to another workspace or owner.", "projects_profile_mismatch")
+    return version
+
+
+def _migrate_v1(db):
+    for statement in _RECORD_SCHEMA.values():
+        db.execute(statement)
+    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 @contextmanager
@@ -101,6 +134,7 @@ def _connect(directory_fd, filename, *, write, created):
                 raise ModuleError("Projects database changed while opening. Retry the operation.", "unsafe_database")
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA recursive_triggers=ON")
+            db.execute("PRAGMA foreign_keys=ON")
             if write:
                 db.execute("PRAGMA synchronous=FULL")
             yield db
@@ -126,8 +160,17 @@ def transaction(root, *, write=False, install=False, preflight=False):
                         binding = (registration["profile_id"], str(canonical), os.getuid())
                         if created:
                             _initialize(db, binding)
-                        _validate(db, binding)
-                        if (install or preflight) and db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                        version = _validate(db, binding)
+                        if version == 1 and install:
+                            _migrate_v1(db)
+                            _validate(db, binding)
+                        elif version == 1 and not preflight:
+                            raise ModuleError("Run cerebro modules install projects to upgrade the Projects database.",
+                                              "projects_schema_upgrade_required")
+                        if (install or preflight) and (
+                            db.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+                            or db.execute("PRAGMA foreign_key_check").fetchone() is not None
+                        ):
                             raise ModuleError("Projects database failed its integrity check.", "projects_database_error")
                         db.row_factory = sqlite3.Row
                         yield db
@@ -139,8 +182,8 @@ def transaction(root, *, write=False, install=False, preflight=False):
 def preflight_install(root):
     """Check preserved data before changing installation metadata."""
     try:
-        with transaction(root, preflight=True):
-            return True
+        with transaction(root, preflight=True) as db:
+            return db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     except ModuleError as exc:
         if exc.code == "module_not_installed":
             return True
@@ -158,8 +201,11 @@ def seed_skill(root, _legacy_skills):
     catalog = Path(__file__).resolve().parents[1] / "catalog/projects/SKILL.md"
     with _workspace_directory(root) as (_, workspace_fd):
         with _child(workspace_fd, "projects") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
-            if _read_file(skill_fd, "skill.md", missing=True) is None:
+            record = _read_file(skill_fd, "skill.md", missing=True)
+            if record is None:
                 _publish_file(skill_fd, "skill.md", _package_file(catalog))
+            elif record[1][2] == _P1_SKILL_HASH:
+                _replace_file(skill_fd, "skill.md", _package_file(catalog))
 
 
 def read_skill(root):

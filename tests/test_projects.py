@@ -59,7 +59,7 @@ def test_install_schema_discovery_and_instruction_preservation(cli, tmp_path):
     entry = next(row for row in cli("modules", "list", "--json")["modules"] if row["name"] == "projects")
     assert entry["status"] == "available"
     assert entry["integration"] == {
-        "module_key": "projects", "module_version": "1.0.0", "graph_protocol": None,
+        "module_key": "projects", "module_version": "1.1.0", "graph_protocol": None,
         "entity_types": [], "capabilities": [], "compatibility": "not_applicable",
     }
     cli("projects", "list", error="workspace_not_registered")
@@ -67,15 +67,15 @@ def test_install_schema_discovery_and_instruction_preservation(cli, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
     installed = cli("modules", "install", "projects", input="Y\n")
-    assert installed["schema_version"] == 1 and installed["installation"] == "installed"
+    assert installed["schema_version"] == 2 and installed["installation"] == "installed"
     assert cli("modules", "projects", "list") == {"status": "success", "operation": "list", "data": {"items": []}}
     database = tmp_path / DATABASE
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        assert tables == {"projects", "projects_metadata"}
+        assert tables == {"projects", "projects_metadata", "project_records"}
     assert not (tmp_path / ".cerebro/graph.sqlite3").exists()
     assert [row["name"] for row in cli("modules", "list", "--json")["modules"]
             if row["status"] == "installed"] == ["projects"]
@@ -248,7 +248,7 @@ def test_unsafe_or_incompatible_storage_is_preserved(cli, projects, tmp_path, da
         path.with_suffix(".sqlite3-journal").symlink_to(path)
     else:
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute("PRAGMA user_version=2" if damage == "newer_schema" else "CREATE TABLE unexpected (id INTEGER)")
+            db.execute("PRAGMA user_version=3" if damage == "newer_schema" else "CREATE TABLE unexpected (id INTEGER)")
     original = path.read_bytes()
     receipt = (tmp_path / ".cerebro/modules/projects/module.json").read_bytes()
     projects("list", error=error)
