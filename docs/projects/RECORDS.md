@@ -36,9 +36,50 @@ workspace requires explicit consent (`--yes` or a manual affirmative reply).
 Success writes JSON to stdout with `status: "success"`, the command's
 `operation` (including `"list"` for Trash), and the record in `data` or
 the result array in `data.items`. The `id` in the persisted record is the
-record UUID. Delete and rollback execution require explicit consent, with a declined prompt returning
-`status: "cancelled"` and exit code 0. Other errors write structured JSON to
-stderr with exit code 1.
+record UUID. Errors write structured JSON to stderr with exit code 1.
+
+### Confirmation and non-interactive use
+
+All commands below use the `cerebro` prefix. Direct execution works in a
+terminal or with closed stdin. A valid mutation that requests confirmation
+accepts `y` or `yes` at the prompt. After obtaining owner authorization,
+agents can supply `--yes` or `-y` for non-interactive confirmation.
+
+| Command | Confirmation | Interactive execution | Non-interactive execution | If confirmation input is unavailable |
+| --- | --- | --- | --- | --- |
+| `projects create` | No | Runs directly | Run directly | No confirmation input needed |
+| `projects update` | No | Runs directly | Run directly | No confirmation input needed |
+| `projects delete` | Yes | Answer the prompt | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
+| `projects restore` | No | Runs directly | Run directly | No confirmation input needed |
+| `projects records create` | No | Runs directly | Run directly | No confirmation input needed |
+| `projects records update` | No | Runs directly | Run directly | No confirmation input needed |
+| `projects records delete` | Yes | Answer the prompt | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
+| `projects records restore` | No | Runs directly | Run directly | No confirmation input needed |
+| `projects records rollback` execution | Yes | Answer the prompt | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
+
+An unsupported argument returns `invalid_arguments` on stderr with exit
+code 1 before any mutation. This includes `--yes` and `-y` on commands
+that run directly. For a prompt, an explicit decline returns
+`{"status":"cancelled","operation":"delete"}` or the corresponding rollback
+response on stdout with exit code 0. Check the JSON status as well as the
+exit code. Missing or declined confirmation leaves data and history unchanged.
+Rollback preview with `--dry-run` runs directly and leaves the record unchanged.
+
+Both restore commands accept closed stdin. Use the UUID from Trash. When
+restoring a record based on a prior read, take `N` from the deleted
+record's `current_revision_number`:
+
+```bash
+cerebro projects -d "$WORKSPACE" restore "$PROJECT_UUID" </dev/null
+cerebro projects -d "$WORKSPACE" records restore "$RECORD_UUID" --expected-revision "$N" </dev/null
+```
+
+Restore the parent first if it is in Trash. Parent restoration preserves
+individual Trash states and appends zero record revisions. Individual
+restoration appends one `restore` revision. Content rollback has its own
+confirmation and copies historical fields into an active record.
+
+### Listing and search
 
 List, find and Trash order by `created_at DESC, id ASC`. The page size defaults
 to 50 and accepts integers from 1 through 100. Offset defaults to 0 and accepts

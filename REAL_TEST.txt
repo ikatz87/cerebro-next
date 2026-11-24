@@ -11,7 +11,7 @@ Source commit: 7c5133cf6a0c63a87fbd6bb2abd782732add2a12 (feature/projects-p4-p5)
 Wheel SHA-256: 1a987eac8da1e05387b89aacee3c59e1fdc07d03d71d60102fa0115a1ba9868c
 Requirements SHA-256: 69a885e5054c9cae0ab625e006465d6b6bfe44007ec40e474bffaef066855043
 
-Development status: READY FOR INDEPENDENT BLACK-BOX TESTING
+Retest status: NO IMPLEMENTATION DEFECT CONFIRMED — FUNCTIONAL RETEST REQUIRED
 
 Local developer evidence
 ------------------------
@@ -69,182 +69,159 @@ the development host with:
 
     /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
+Local corrective investigation
+------------------------------
+
+Hermes reported REJECT after classifying both restore cases as blocked
+because --yes was unavailable. The installed help lists --yes/-y for delete
+and rollback execution. Both restore help screens document direct invocation.
+The installed skill also gives direct restore commands and shows --yes for
+delete and authorized rollback. The help and skill give the supported
+syntax. The public confirmation contract now makes the closed-stdin
+behavior explicit in
+docs/projects/RECORDS.md.
+
+The 0.4.19 application wheel installed offline with hash checks. In 56
+installed CLI calls outside the checkout, both restore commands succeeded
+with closed stdin and both rejected --yes at parsing. Python-level stdin
+observation detected no reads on either restore command and detected reads
+on delete and rollback when confirmation was unavailable. Direct restore
+commands also succeeded without observation and with only a UUID. The
+checks covered stale revision rejection, workspace isolation, individual
+Trash preservation, rollback, and uninstall/reinstall. The focused Projects
+and Graph Protocol regression passed 146 tests in 45.07 seconds. The full
+regression results above are from the existing candidate. This update
+changes the public documentation and tester context.
+
+Actual output from the installed CLI is shown below. CLI and W stand for the
+disposable installation and workspace paths used in the run. All commands
+ran with stdin set to /dev/null. Empty streams are omitted.
+
+    $ "$CLI" projects -d "$W" records restore 271b7b7c-f51e-4788-8689-dba65032082b --yes </dev/null
+    exit=1
+    stderr={"status": "error", "error": "No such option: --yes", "message": "No such option: --yes", "code": "invalid_arguments"}
+
+    $ "$CLI" projects -d "$W" records restore 271b7b7c-f51e-4788-8689-dba65032082b --expected-revision 1 </dev/null
+    exit=1
+    stderr={"record_id": "271b7b7c-f51e-4788-8689-dba65032082b", "expected_revision": 1, "actual_revision": 2, "current_revision_id": "11f4f612-0192-4b82-ba8c-64be2c88d77b", "status": "error", "error": "Project record revision changed. Read the current record and retry.", "message": "Project record revision changed. Read the current record and retry.", "code": "revision_conflict"}
+
+    $ "$CLI" projects -d "$W" records restore 271b7b7c-f51e-4788-8689-dba65032082b --expected-revision 2 </dev/null
+    exit=0
+    stdout={"status": "success", "operation": "restore", "data": {"id": "271b7b7c-f51e-4788-8689-dba65032082b", "project_id": "ec5649a8-c193-409d-af6a-2a10fc8cb8e4", "record_type": "decision", "title": "SQLite history", "content": "Original decision", "source": null, "created_by": null, "created_at": "2026-11-24T18:50:59.275016Z", "updated_at": "2026-11-24T18:51:00.624974Z", "deleted_at": null, "current_revision_id": "1fb2a059-5c65-4dda-bb1c-d27b4a74db51", "current_revision_number": 3}}
+    stdin_reads=none
+
+    $ "$CLI" projects -d "$W" restore ec5649a8-c193-409d-af6a-2a10fc8cb8e4 --yes </dev/null
+    exit=1
+    stderr={"status": "error", "error": "No such option: --yes", "message": "No such option: --yes", "code": "invalid_arguments"}
+
+    $ "$CLI" projects -d "$W" restore ec5649a8-c193-409d-af6a-2a10fc8cb8e4 </dev/null
+    exit=0
+    stdout={"status": "success", "operation": "restore", "data": {"id": "ec5649a8-c193-409d-af6a-2a10fc8cb8e4", "name": "Restore retest", "description": null, "project_type": null, "status": "planned", "local_path": null, "repository_url": null, "documentation_path": null, "goal": null, "notes": null, "created_at": "2026-11-24T18:50:59.135755Z", "updated_at": "2026-11-24T18:51:02.053085Z", "deleted_at": null}}
+    stdin_reads=none
+
 Operator setup
 --------------
 
-On the development computer, transfer the selected candidate with
-./copy_to_vm.sh. Use two disposable application installations on the VM.
-Use the retained P3 bundle to prepare a schema-2 test workspace with
-ordinary public CLI commands. Keep the fixture away from shared and
-persistent Hermes workspaces. In the following commands P3_BUNDLE is the
-absolute path to that earlier bundle on the VM. Run the commands below
-from the new P4/P5 bundle root.
+Use the installed Engine 0.4.19 candidate in a fresh, disposable registered
+workspace with Projects installed. Give Hermes the absolute CLI path
+(CLI) and workspace path (W). If the candidate is already installed, use it
+directly. A new application install or migration is unnecessary for the
+restore retest. For a fresh install, run these commands from the offline
+bundle on the VM. Use --yes for the new workspace only with owner authorization.
 
     printf '%s  %s\n' 1a987eac8da1e05387b89aacee3c59e1fdc07d03d71d60102fa0115a1ba9868c wheels/cerebro_engine-0.4.19-py3-none-any.whl | sha256sum -c
-    printf '%s  %s\n' 69a885e5054c9cae0ab625e006465d6b6bfe44007ec40e474bffaef066855043 requirements.txt | sha256sum -c
     ROOT=$(mktemp -d)
     mkdir -m 700 "$ROOT/workspace"
-    W="$ROOT/workspace"
-    P3_BUNDLE=/absolute/path/to/retained/P3/bundle
-    sh "$P3_BUNDLE/install.sh" --prefix "$ROOT/p3-engine" --bin-dir "$ROOT/p3-bin" </dev/null
-    OLD="$ROOT/p3-bin/cerebro"
-    "$OLD" --version
-    "$OLD" modules install projects -d "$W" --yes
-    "$OLD" projects -d "$W" create --name 'Offline design' --type software --status active
-    "$OLD" projects -d "$W" records create --project-id "$P" --type constraint --title 'Offline baseline' --content 'The test workspace runs offline.' --source 'P3 fixture' --created-by 'Fixture author'
-    "$OLD" projects -d "$W" records update "$B" --content 'The test workspace runs entirely offline.'
-
-After project creation, set P from data.id. After record creation, set B from
-data.id before running the update. Save the P3 update output, including its
-creation time, update time, original creator and record UUID. Install the
-candidate separately, then give Hermes the candidate CLI path, W, P, B and
-the saved output. Leave module migration in this disposable workspace for
-Hermes to perform through the new CLI.
-
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
     CLI="$ROOT/bin/cerebro"
+    W="$ROOT/workspace"
+    "$CLI" modules install projects -d "$W" --yes
+
+Hermes functional retest
+-----------------------
+
+Use only the installed application's public CLI. Run each command
+individually and save its actual exit code, stdout and stderr. For each
+step report PASS, FAIL or BLOCKED using those responses. Do not inspect
+source or SQLite, write scripts, use internal APIs or attempt repairs.
+If an unsupported argument is rejected, check the command's help and
+try the documented invocation before classifying the operation as blocked.
+Use --yes only after owner authorization for the specific mutation.
+
+1. Compare help, skill and the confirmation contract.
+
     "$CLI" --version
-
-USER AI checklist
------------------
-
-Use only individual public Cerebro CLI commands in the designated workspace.
-Use CLI help and the installed Projects skill. Keep track of IDs and revision
-numbers from JSON and substitute them in the following commands. The commands
-are examples to run individually. Do not inspect source, open SQLite, write
-test scripts, call internal APIs, analyze transactions, edit application
-files or attempt repairs. Report PASS, FAIL or BLOCKED with the command,
-exit code and relevant output. Before using a confirmation bypass, obtain
-specific owner authorization. The checklist uses interactive confirmations
-for rollback and delete. For the module uninstall check, obtain owner
-authorization and type DELETE in the test workspace.
-
-1. Discover the new commands and inspect the migrated baseline.
-
-    "$CLI" projects -d "$W" records --help
-    "$CLI" projects -d "$W" records history --help
-    "$CLI" projects -d "$W" records revisions get --help
-    "$CLI" projects -d "$W" records rollback --help
-    "$CLI" modules install projects -d "$W"
     "$CLI" projects -d "$W" skill
-    "$CLI" projects -d "$W" get "$P"
+    "$CLI" projects -d "$W" delete --help
+    "$CLI" projects -d "$W" restore --help
+    "$CLI" projects -d "$W" records delete --help
+    "$CLI" projects -d "$W" records restore --help
+    "$CLI" projects -d "$W" records rollback --help
+
+   Delete and rollback execution advertise --yes/-y. The two restore
+   commands run directly. Record restore advertises --expected-revision.
+   Identify which commands need operator confirmation before continuing.
+
+2. Create a disposable project and two records. Store the returned IDs
+   as P (project), A (restore individually) and B (keep in Trash).
+
+    "$CLI" projects -d "$W" create --name 'Restore retest'
+    "$CLI" projects -d "$W" records create --project-id "$P" --type decision --title 'SQLite history' --content 'Original decision'
+    "$CLI" projects -d "$W" records create --project-id "$P" --type finding --title 'Keep in Trash' --content 'Independently deleted'
+
+3. Verify deletion confirmation and restore record A with closed stdin.
+
+    "$CLI" projects -d "$W" records delete "$A" </dev/null
+    "$CLI" projects -d "$W" records delete "$A" --expected-revision 1 --yes </dev/null
+    "$CLI" projects -d "$W" records restore "$A" --yes </dev/null
+    "$CLI" projects -d "$W" records restore "$A" --expected-revision 1 </dev/null
+    "$CLI" projects -d "$W" records restore "$A" --expected-revision 2 </dev/null
+    "$CLI" projects -d "$W" records history "$A" --view full
+
+   Without confirmation, delete exits 1 with confirmation_required and
+   makes no change. With authorization and --yes, it creates revision 2.
+   Restore with --yes exits 1 with invalid_arguments. The stale restore
+   exits 1 with revision_conflict and actual_revision 2. The final restore
+   exits 0 with success, deleted_at null, and current_revision_number 3.
+   Save the full history and the revision UUIDs. The operations are
+   restore, delete, create in descending order.
+
+4. Move B to individual Trash, then delete and restore the project.
+
+    "$CLI" projects -d "$W" records delete "$B" --expected-revision 1 --yes </dev/null
+    "$CLI" projects -d "$W" records history "$B" --include-deleted --view full
+    "$CLI" projects -d "$W" delete "$P" --yes </dev/null
+    "$CLI" projects -d "$W" records history "$A" --include-deleted
+    "$CLI" projects -d "$W" records restore "$B" --expected-revision 2 </dev/null
+    "$CLI" projects -d "$W" restore "$P" --yes </dev/null
+    "$CLI" projects -d "$W" restore "$P" </dev/null
+
+   Save B's history before deleting the project. Inside parent Trash, the
+   record commands exit 1 with project_deleted. Parent restore with --yes
+   exits 1 with invalid_arguments. Parent restore with only the UUID exits
+   0 with success, the original project UUID and status, and deleted_at null.
+
+5. Check that parent restoration preserved both histories and B's Trash state.
+
+    "$CLI" projects -d "$W" records history "$A" --view full
     "$CLI" projects -d "$W" records get "$B"
-    "$CLI" projects -d "$W" records history "$B" --view full
+    "$CLI" projects -d "$W" records get "$B" --include-deleted
+    "$CLI" projects -d "$W" records history "$B" --include-deleted --view full
 
-   Install reports schema 3. The migrated record retains the saved
-   identity, original creator, content, source and record timestamps.
-   History has one entry at revision 1 with operation migration_baseline,
-   a migration-time created_at, and null change author and reason.
-   Save the baseline revision UUID as BV. Compare it with the current
-   revision UUID returned by get.
+   Compare the full histories, including UUIDs, with the saved responses.
+   A still has three revisions. B still has two. B's ordinary get returns
+   record_deleted. Explicit --include-deleted returns its original deletion
+   timestamp and revision 2. Parent restoration added no record revisions.
 
-2. Create a decision and make two protected updates.
+6. Continue normal work.
 
-    "$CLI" projects -d "$W" records create --project-id "$P" --type decision --title 'Storage choice' --content 'Use workspace-local SQLite.' --created-by 'Hermes tester' --change-reason 'Record the verified design.'
-    "$CLI" projects -d "$W" records update "$R" --expected-revision 1 --type finding --title 'Storage experiment' --content 'Try memory-only storage.' --source 'Experiment notes' --changed-by 'Hermes tester' --change-reason 'Record an alternative.'
-    "$CLI" projects -d "$W" records update "$R" --expected-revision 2 --content 'Measure the memory-only experiment.' --changed-by 'Hermes tester' --change-reason 'Clarify the experiment.'
+    "$CLI" projects -d "$W" records update "$A" --expected-revision 3 --content 'Revised SQLite decision' </dev/null
+    "$CLI" projects -d "$W" records find --project-id "$P" --query 'Revised SQLite'
+    "$CLI" projects -d "$W" context "$P" --query 'Revised SQLite'
 
-   Save the record UUID as R and the three distinct revision UUIDs as
-   R1, R2 and R3. Revision numbers must be 1, 2 and 3. Confirm that multiple
-   fields in one update produced one revision.
-
-3. Inspect the three history views, pagination and a previous full revision.
-
-    "$CLI" projects -d "$W" records history "$R" --view short --limit 2
-    "$CLI" projects -d "$W" records history "$R" --view short --limit 2 --offset 2
-    "$CLI" projects -d "$W" records history "$R" --view standard
-    "$CLI" projects -d "$W" records history "$R" --view full
-    "$CLI" projects -d "$W" records revisions get "$R1"
-
-   Expected order is 3, 2, 1. The first page returns two items, the second
-   returns one, and both report three total. The views expose different
-   detail. Revision 1 still has the original type, title, content and null
-   source. The most recent revision is current.
-
-4. Preview and execute an owner-authorized rollback.
-
-    "$CLI" projects -d "$W" records rollback "$R" --to-revision "$R1" --dry-run
-    "$CLI" projects -d "$W" records get "$R"
-    "$CLI" projects -d "$W" records rollback "$R" --to-revision "$R1" --expected-revision 3 --changed-by 'Hermes tester' --change-reason 'Restore the verified design.'
-    "$CLI" projects -d "$W" records get "$R"
-    "$CLI" projects -d "$W" records history "$R" --view full
-    "$CLI" projects -d "$W" records revisions get "$R2"
-    "$CLI" projects -d "$W" records revisions get "$R3"
-
-   Preview reports changes to type, title, content and source. The get
-   before execution still shows revision 3. After owner authorization,
-   answer yes at the rollback prompt. Verify that revision 4 is current
-   and cites R1 as its source. Current content is the SQLite decision
-   with null source. The record's original UUID, creator, creation time
-   and active state are preserved. Revisions 2 and 3 are still available
-   with their experiment content. Save the rollback revision UUID as R4.
-
-5. Check stale update protection and a same-content rollback preview.
-
-    "$CLI" projects -d "$W" records update "$R" --expected-revision 3 --title 'Stale edit'
-    "$CLI" projects -d "$W" records rollback "$R" --to-revision "$R1" --expected-revision 4 --dry-run
-    "$CLI" projects -d "$W" records get "$R"
-    "$CLI" projects -d "$W" records history "$R" --view short
-
-   The update exits with code 1 and revision_conflict, identifying R,
-   expected revision 3, actual revision 4 and R4. The preview reports
-   no_change. The current identity, content, timestamp and history are
-   unchanged after both commands.
-
-6. Verify P3 current-state retrieval.
-
-    "$CLI" projects -d "$W" records find --project-id "$P" --query SQLite --view full
-    "$CLI" projects -d "$W" records find --project-id "$P" --query memory-only
-    "$CLI" projects -d "$W" context "$P" --query SQLite --limit 5 --view standard --max-chars 1200
-    "$CLI" projects -d "$W" summary "$P"
-    "$CLI" projects -d "$W" stats "$P"
-    "$CLI" projects -d "$W" records recent --project-id "$P"
-    "$CLI" projects -d "$W" records list --project-id "$P" --types decision,constraint --view short
-
-   Search and context find the restored decision and omit the superseded
-   experiment. The project has two current records. The decision appears
-   once in recent, ahead of the baseline because it was updated last.
-
-7. Delete and restore the individual record.
-
-    "$CLI" projects -d "$W" records delete "$R" --expected-revision 4 --changed-by 'Hermes tester' --change-reason 'Verify recoverable record Trash.'
-    "$CLI" projects -d "$W" records history "$R"
-    "$CLI" projects -d "$W" records history "$R" --include-deleted --view short
-    "$CLI" projects -d "$W" records revisions get "$R1" --include-deleted
-    "$CLI" projects -d "$W" records restore "$R" --expected-revision 5 --changed-by 'Hermes tester'
-    "$CLI" projects -d "$W" records history "$R" --view full
-    "$CLI" projects -d "$W" records get "$R"
-
-   After owner authorization, answer yes at the delete prompt. History
-   defaults to record_deleted while the record is in Trash. Explicit
-   --include-deleted shows revision 5 with operation delete and allows
-   reading older revisions. Restore appends revision 6 with operation
-   restore. The content matches revision 4 and all six entries exist.
-   Save the current revision UUID as R6.
-
-8. Verify uninstall and reinstall in the disposable workspace.
-
-    "$CLI" modules uninstall projects -d "$W"
-    "$CLI" projects -d "$W" records history "$R"
-    "$CLI" modules install projects -d "$W"
-    "$CLI" projects -d "$W" records history "$R" --view full
-    "$CLI" projects -d "$W" records revisions get "$R4"
-    "$CLI" projects -d "$W" records revisions get "$BV"
-    "$CLI" projects -d "$W" records get "$R"
-    "$CLI" projects -d "$W" find --name 'Offline design'
-    "$CLI" projects -d "$W" records find --project-id "$P" --query SQLite
-    "$CLI" projects -d "$W" context "$P" --max-chars 1200
-
-   Type DELETE at the authorized uninstall prompt. Projects commands
-   require reinstall. After reinstall, history still contains exactly six
-   revisions, R6 is current, R4 retains its rollback provenance and the
-   migration baseline remains available at BV. Earlier Projects commands
-   continue to work.
-
-Describe whether help and the skill made it easy to discover the revision
-and rollback commands, select a historical snapshot, understand a conflict,
-authorize the change and verify the result. The owner makes the final
-acceptance decision using this independent evidence.
+   The update creates revision 4. Both retrieval commands return the
+   updated active record. Summarize how you determined which operations
+   need confirmation, using the observed help and actual responses.
 
 To compute the digest of the complete bundle file inventory from its root:
 
