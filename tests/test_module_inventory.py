@@ -34,13 +34,13 @@ def contacts_entry(entries):
 
 def test_empty_registered_profile_lists_catalog_without_creating_files(workspace):
     before = snapshot(workspace)
-    assert modules.list_modules(workspace) == [{**modules.module_info(name), "status": "available"} for name in ("assets", "bills", "companies", "contacts", "learning", "links")]
+    assert modules.list_modules(workspace) == [{**modules.module_info(name), "status": "available"} for name in ("assets", "bills", "companies", "contacts", "learning", "links", "projects")]
     assert snapshot(workspace) == before
     assert not (workspace / ".cerebro/modules").exists()
 
 
 def test_inventory_without_registration_has_no_writes(tmp_path):
-    assert modules.list_modules(tmp_path) == [{**modules.module_info(name), "status": "available"} for name in ("assets", "bills", "companies", "contacts", "learning", "links")]
+    assert modules.list_modules(tmp_path) == [{**modules.module_info(name), "status": "available"} for name in ("assets", "bills", "companies", "contacts", "learning", "links", "projects")]
     assert not (tmp_path / ".cerebro").exists()
 
 
@@ -92,6 +92,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
         {**modules.module_info("contacts"), "status": "available", "data_present": True, "legacy_database": True},
         {**modules.module_info("learning"), "status": "available"},
         {**modules.module_info("links"), "status": "available"},
+        {**modules.module_info("projects"), "status": "available"},
     ]
     assert snapshot(workspace) == before
 
@@ -217,7 +218,7 @@ def test_unknown_local_module_cannot_execute_and_does_not_hide_catalog(workspace
     (unknown / "module.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
     result = modules.list_modules(workspace)
     assert result == [{**modules.module_info(name), "status": "available"}
-                      for name in ("assets", "bills", "companies", "contacts", "learning", "links")]
+                      for name in ("assets", "bills", "companies", "contacts", "learning", "links", "projects")]
     assert not marker.exists()
 
 

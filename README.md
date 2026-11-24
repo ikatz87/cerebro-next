@@ -1,7 +1,11 @@
 # Cerebro
 
+Projects P1 (Engine 0.4.16) adds a workspace-local project registry with UUID
+lookup, name search, and recoverable deletion. See [Projects usage](#projects) and
+the [current candidate report](REAL_TEST.txt).
+
 Companies stores organizations, roles, and contact details offline and connects
-them through Graph. See [Companies usage](#companies) and [the candidate report](REAL_TEST.txt).
+them through Graph. See [Companies usage](#companies).
 
 B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
 command discovery, and verifies compatibility with historical Bills data.
@@ -40,7 +44,7 @@ direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
-Bills, Assets, Links and Companies run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Bills, Assets, Links, Companies, and Projects run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -579,6 +583,49 @@ based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
 purge. Older receipt formats without a file inventory cannot be removed by this
 uninstaller; the prior working installer/uninstaller remains independent.
+
+## Projects
+
+Install Projects in an existing workspace directory. All project commands accept
+`-d WORKSPACE` before the subcommand and otherwise use the exact current directory.
+
+```bash
+cerebro modules install projects -d WORKSPACE --yes
+cerebro projects -d WORKSPACE create --name "Cerebro CLI" --type software --goal "Document local capabilities"
+cerebro projects -d WORKSPACE list
+cerebro projects -d WORKSPACE find --name Cerebro
+cerebro projects -d WORKSPACE get PROJECT_UUID
+cerebro projects -d WORKSPACE update PROJECT_UUID --description "Project registry" --status active
+cerebro projects -d WORKSPACE update PROJECT_UUID --clear description
+cerebro projects -d WORKSPACE delete PROJECT_UUID --yes
+cerebro projects -d WORKSPACE trash list
+cerebro projects -d WORKSPACE get PROJECT_UUID --include-deleted
+cerebro projects -d WORKSPACE restore PROJECT_UUID
+cerebro projects -d WORKSPACE skill
+```
+
+Names can be shared. Find matches a literal, case-insensitive substring. List
+and find sort by creation time, newest first, and exclude Trash. Trash sorts by
+deletion time, newest first. Successful record commands return the project in
+`data`. Lists and search return `data.items`. Errors return a JSON `code` and
+`message` on stderr with exit code 1.
+
+Work statuses are `planned` (default), `active`, `paused`, `completed`, and
+`archived`. The optional types are `software`, `hardware`, `automation`,
+`research`, `personal`, and `other`. Creation and update accept `--description`,
+`--type`, `--local-path`, `--repository-url`, `--documentation-path`, `--goal`,
+and `--notes` for short project-level context. Repeat `--clear` with JSON field
+names, such as `--clear project_type --clear documentation_path`, to set optional
+fields to null. Names have a 200-character limit. Description, goal, and notes
+each have a 4,096-character limit. Repository URLs have a 2,048-character limit
+and use HTTP or HTTPS without embedded credentials. Absolute and relative paths
+are literal references up to 4,095 UTF-8 bytes and are never accessed by Projects.
+
+Delete asks for confirmation unless supplied with `--yes` or `-y`. Trash keeps
+all project fields and marks the record with `deleted_at`. Restore clears that
+timestamp and preserves the UUID, creation time, and work status. Module
+uninstall preserves `.cerebro/projects/projects.sqlite3`, so a later reinstall
+recovers active and deleted records.
 
 ## Companies
 

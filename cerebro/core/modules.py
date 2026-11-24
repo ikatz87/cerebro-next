@@ -20,6 +20,7 @@ MODULE_SOURCES = {
     "contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py",
     "learning": Path(__file__).resolve().parents[1] / "modules" / "learning" / "service.py",
     "links": Path(__file__).resolve().parents[1] / "modules" / "links" / "service.py",
+    "projects": Path(__file__).resolve().parents[1] / "modules" / "projects" / "service.py",
 }
 MAX_FILE_SIZE = 1024 * 1024
 
@@ -261,12 +262,20 @@ def _marker(modules_fd, name, root, profile, *, create=False):
     return record is not None
 
 
-def ensure_module_enabled(root, name):
-    """Reject disabled modules while retaining compatibility with legacy installations."""
-    _descriptor(name)
+def ensure_module_enabled(root, name, *, require_receipt=False):
+    """Check activation, allowing legacy modules to operate without a receipt."""
+    descriptor = _descriptor(name)
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile):
             _error(f"Module {name} is uninstalled or incomplete; run cerebro modules install {name}.", "module_not_installed")
+        if require_receipt:
+            if modules_fd is not None:
+                with _child(modules_fd, name, missing=True) as module_fd:
+                    record = _receipt(module_fd, descriptor, canonical, profile) if module_fd is not None else None
+                    if record is not None and record[0]["state"] == "installed":
+                        if _check_content(module_fd, descriptor["module_path"], record[0]["module_hash"]) is not None:
+                            return
+            _error(f"Module {name} is not installed; run cerebro modules install {name}.", "module_not_installed")
 
 
 def _check_content(directory_fd, filename, expected_hash):

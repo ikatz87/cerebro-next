@@ -81,6 +81,17 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Projects
+
+Projects 1.0.0 provides a workspace-local registry for software, hardware,
+automation, research, personal, and other projects. SQLite schema 1 stores
+project metadata and workspace binding in `.cerebro/projects/projects.sqlite3`.
+An immutable UUID identifies each project. Work status and recoverable
+deletion are independent, and module uninstallation preserves the database.
+Paths are passive references. The module is independently installable
+and declares zero Graph entity types in P1. Stable identities can support
+future typed records and Graph references. See [Projects usage](README.md#projects).
+
 ## Companies
 
 Companies stores organizations with stable UUIDs, user-defined organization

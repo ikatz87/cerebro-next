@@ -1,0 +1,6 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Register and manage projects in a workspace.",
+  "details": "Find projects by name, update them by UUID, and recover them from Trash. Use cerebro projects --help."
+}

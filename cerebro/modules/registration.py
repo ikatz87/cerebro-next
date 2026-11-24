@@ -59,6 +59,12 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.links.graph_adapter import LinksAdapter
         from cerebro.modules.links.storage import install_links, preflight_install as preflight_links, seed_skill as links_skill
 
+        from cerebro.modules.projects import MODULE_VERSION as PROJECTS_VERSION
+        from cerebro.modules.projects.sdk import ProjectsRegistrationHooks
+        from cerebro.modules.projects.storage import (
+            install_projects, preflight_install as preflight_projects, seed_skill as projects_skill,
+        )
+
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
@@ -95,6 +101,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("links", "1.2.0", GRAPH_PROTOCOL_VERSION, ("link",), REQUIRED_CAPABILITIES),
                 package / "links/service.py", package / "catalog/links",
                 install_links, links_skill, LinksAdapter(), preflight_install=preflight_links,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("projects", PROJECTS_VERSION, None, (), ()),
+                package / "projects/service.py", package / "catalog/projects",
+                install_projects, projects_skill, ProjectsRegistrationHooks(), preflight_install=preflight_projects,
             ),
         )
         for registration in registrations:

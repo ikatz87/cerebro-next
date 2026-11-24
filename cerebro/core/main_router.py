@@ -678,6 +678,7 @@ if __package__:
     from ..modules.companies.cli import app as companies_app
     from ..modules.learning.cli import app as learning_app
     from ..modules.links.cli import app as links_app
+    from ..modules.projects.cli import app as projects_app
     app.add_typer(assets_app, name="assets")
     modules_app.add_typer(assets_app, name="assets")
     app.add_typer(bills_app, name="bills")
@@ -688,6 +689,8 @@ if __package__:
     modules_app.add_typer(learning_app, name="learning")
     app.add_typer(links_app, name="links")
     modules_app.add_typer(links_app, name="links")
+    app.add_typer(projects_app, name="projects")
+    modules_app.add_typer(projects_app, name="projects")
 
 
 def print_version(value: bool) -> None:
@@ -715,7 +718,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "assets", "links", "companies", "modules", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "assets", "links", "companies", "projects", "modules", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -834,7 +837,7 @@ def main() -> None:
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
         len(sys.argv) < 2 or sys.argv[1] not in {
-            "service", "graph", "install", "contacts", "learning", "bills", "assets", "links", "companies", "modules", "register", "uninstall"
+            "service", "graph", "install", "contacts", "learning", "bills", "assets", "links", "companies", "projects", "modules", "register", "uninstall"
         }
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")

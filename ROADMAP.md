@@ -4,12 +4,20 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Projects P1 candidate
+
+Engine 0.4.16 introduces Projects 1.0.0 and Projects SQLite schema 1. P1
+covers the project registry, search, metadata updates, workspace isolation,
+and Trash. Project records, revisions, and Graph integration remain future
+work. See [Projects usage](README.md#projects) and the
+[current candidate report](REAL_TEST.txt) for local and VM acceptance status.
+
 ## Companies C1–C3 candidate
 
 Companies 1.0.0 adds an offline organization registry, SQLite schema 1, and
 durable delivery to Graph Protocol 1.0.0. Engine 0.4.15 and Graph SQLite
 schema 4 are retained. See [Companies usage](README.md#companies) and the
-[Companies candidate report](REAL_TEST.txt) for verification and VM acceptance.
+archived Companies candidate for its verification and VM acceptance procedure.
 
 ## Graph relationship type descriptions
 
