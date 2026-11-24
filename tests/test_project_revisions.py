@@ -498,6 +498,8 @@ def test_revision_database_constraints(memory, tmp_path):
         with pytest.raises(sqlite3.IntegrityError):
             insert(db, revision_id="invalid")
         with pytest.raises(sqlite3.IntegrityError):
+            insert(db, revision_id=f"{uuid4()}\x00hidden")
+        with pytest.raises(sqlite3.IntegrityError):
             insert(db, operation="fabricated")
         with pytest.raises(sqlite3.IntegrityError):
             insert(db, version=1, record_id=str(uuid4()))
