@@ -1,7 +1,7 @@
 # Cerebro
 
-Projects P4 and P5 (Engine 0.4.19) add record revision history and safe rollback.
-See [Projects usage](#projects) and the [current candidate report](REAL_TEST.txt).
+Projects 1.3.0 (Engine 0.4.19) is **STABLE / FEATURE FROZEN** following P1–P5
+acceptance. See [Projects usage](#projects) and the [acceptance record](REAL_TEST.txt).
 
 Companies stores organizations, roles, and contact details offline and connects
 them through Graph. See [Companies usage](#companies).

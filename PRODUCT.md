@@ -83,7 +83,14 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Projects
 
-Projects 1.3.0 provides a workspace-local project registry and structured
+Projects 1.3.0 is **STABLE / FEATURE FROZEN** in Engine 0.4.19, with Projects
+SQLite schema 3 and Graph Protocol 1.0.0. The P1–P5 cycle is accepted following
+the independent Hermes functional CLI retest of P4 and P5. P6 is deferred.
+Defect fixes, security fixes, and documentation improvements remain in scope.
+New functionality requires a demonstrated user or agent requirement. See the
+[acceptance record](REAL_TEST.txt).
+
+Projects provides a workspace-local project registry and structured
 project memory. Each record stores an immutable UUID, one of nine types,
 passive text and optional declared provenance. P3 retrieval uses current
 records for summary, statistics, recent records, date and type filters,
@@ -93,12 +100,15 @@ SQLite schema 3 adds append-only full snapshots to
 `.cerebro/projects/projects.sqlite3`. Each effective record mutation
 commits its snapshot in the same transaction. Existing records start
 with a migration baseline. P4 exposes paginated history and individual
-snapshots. P5 previews and restores selected historical content as a
-new current revision, with an explicit expected revision, a reason and
-confirmation. Historical snapshots remain available. Parent and record
-Trash state are independent, and module uninstall preserves both states
-and the history. Projects declares zero Graph entity types and works
-without Graph, network access or an AI provider. See the
+snapshots. P5 previews and rolls back selected historical content on an
+active record. Preview is read-only. Execution requires the current expected
+revision, a reason, and confirmation. An effective rollback adds a new current
+revision and preserves prior snapshots and Trash state. Project and record
+restore return the same UUID from Trash without confirmation. Parent restore
+preserves individual record Trash states and adds no record revisions.
+Individual record restore appends a `restore` revision. Module uninstall
+preserves both Trash states and the history. Projects declares zero Graph
+entity types and works without Graph, network access or an AI provider. See the
 [Projects CLI contract](docs/projects/RECORDS.md).
 
 ## Companies
@@ -310,14 +320,15 @@ production systemd support. Legacy service limitations are documented in README.
 The original target order was Contacts → Projects → Shopping → Bills → Shopping
 Intelligence → Inventory. Bills is available alongside Contacts and Learning.
 
-Projects v1 stores name, description, initial idea, primary objective, status,
-created/updated timestamps and append-only project events. Start with statuses
-active/paused/completed and event types IDEA, DECISION, PROGRESS, ISSUE, PLAN_CHANGE,
-MILESTONE, NOTE. An event has project ID, UTC timestamp, type, description and
+The original Projects v1 proposal described name, description, initial idea,
+primary objective, status, created/updated timestamps and append-only project
+events. It proposed statuses active/paused/completed and event types IDEA,
+DECISION, PROGRESS, ISSUE, PLAN_CHANGE, MILESTONE, NOTE. An event has project ID,
+UTC timestamp, type, description and
 optional supporting information. Decisions/problems/plan changes are event types,
 not separate redundant tables. New decisions append history rather than rewrite it.
 Proposed minimal CLI: create/list/get/status, event add/history and skill. Final
-syntax and JSON contracts will be specified before implementation. A current-state
+syntax and JSON contracts were left open in the proposal. A current-state
 view reports stored status/objective/recent events and explicitly missing information;
 it does not generate unrecorded progress. Tests cover chronology, immutable history,
 context recovery, isolation and edited Markdown. No Git integration, branching,

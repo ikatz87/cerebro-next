@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.4.19 — Projects P4 and P5 candidate
+## 0.4.19 — Projects P1–P5 accepted
+
+- The owner reported **ACCEPT** from the independent Hermes functional CLI
+  retest of Projects P4 and P5. Projects 1.3.0 is **STABLE / FEATURE FROZEN**.
+  P1–P5 are accepted and P6 is deferred. See the [acceptance record](REAL_TEST.txt).
+- The initial restore report arose from an incorrect assumption about
+  confirmation arguments. Both Trash restore commands run without confirmation.
+  Content rollback on an active record requires confirmation to execute and
+  supports a read-only preview. The retest identified no implementation defect.
 
 - Add Projects 1.3.0 with append-only record snapshots, paginated history
   and full lookup by revision UUID.

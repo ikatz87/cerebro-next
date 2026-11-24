@@ -4,17 +4,25 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Projects P4 and P5 candidate
+## Projects P1–P5 accepted — feature frozen
 
-Engine 0.4.19 includes Projects 1.3.0 and Projects SQLite schema 3.
-Graph Protocol remains at 1.0.0. The owner reported successful independent
-Hermes functional CLI testing for P3 and approved a combined P4 and P5
-cycle. P4 adds full record snapshots and paginated history. P5 adds
-a read-only rollback preview and confirmed content rollback with stale
-revision protection. Independent installed-CLI acceptance and the owner's
-decision are pending. See the
-[Projects CLI contract](docs/projects/RECORDS.md) and
-[current candidate checklist](REAL_TEST.txt).
+The owner reported **ACCEPT** from the independent Hermes functional CLI
+retest of P4 and P5 and closed the P1–P5 cycle. The accepted versions are
+Engine 0.4.19, Projects 1.3.0, Projects SQLite schema 3, and Graph Protocol 1.0.0.
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| Projects P1 | Workspace-local project registry and Trash | ACCEPTED |
+| Projects P2 | Structured project records | ACCEPTED |
+| Projects P3 | Bounded project memory retrieval | ACCEPTED |
+| Projects P4 | Record snapshots and paginated revision history | ACCEPTED |
+| Projects P5 | Read-only preview and confirmed content rollback | ACCEPTED |
+| Projects P6 | Future scope subject to demonstrated requirements | DEFERRED |
+
+Projects 1.3.0 is **STABLE / FEATURE FROZEN**. Defect fixes, security fixes,
+and documentation improvements remain in scope. New functionality requires
+a demonstrated user or agent requirement. See the [acceptance record](REAL_TEST.txt)
+and [Projects CLI contract](docs/projects/RECORDS.md).
 
 ## Companies C1–C3 candidate
 
