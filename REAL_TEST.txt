@@ -1,260 +1,153 @@
-Cerebro Projects P1–P5 final acceptance
+Cerebro Tasks T1 independent acceptance
 =======================================
 
-Bundle: cerebro-0.4.19-projects-p4-p5-bundle-20261124-01
-Engine: 0.4.19
-Projects: 1.3.0
-Projects SQLite schema: 3
+Bundle: cerebro-0.4.20-tasks-t1-bundle-20261124-01
+Engine: 0.4.20
+Tasks: 1.0.0
+Tasks SQLite schema: 1
 Graph Protocol: 1.0.0
-Application wheel: cerebro_engine-0.4.19-py3-none-any.whl
-Source commit: 7c5133cf6a0c63a87fbd6bb2abd782732add2a12 (feature/projects-p4-p5)
-Wheel SHA-256: 1a987eac8da1e05387b89aacee3c59e1fdc07d03d71d60102fa0115a1ba9868c
-Requirements SHA-256: 69a885e5054c9cae0ab625e006465d6b6bfe44007ec40e474bffaef066855043
+Branch: feature/tasks-t1
+Baseline: 8a8754d
+Application wheel: cerebro_engine-0.4.20-py3-none-any.whl
+Local verification: in progress
 
-Final status: PROJECTS P1–P5 ACCEPTED — FEATURE FROZEN
-Independent Hermes functional CLI retest (P4 + P5): ACCEPT (owner-reported)
-
-Acceptance decision
--------------------
-
-Projects P1: ACCEPTED
-Projects P2: ACCEPTED
-Projects P3: ACCEPTED
-Projects P4: ACCEPTED
-Projects P5: ACCEPTED
-Projects P6: DEFERRED
-
-Projects 1.3.0 is STABLE / FEATURE FROZEN. Defect fixes, security fixes,
-and documentation improvements remain in scope. New functionality requires
-a demonstrated user or agent requirement.
-
-The initial restore usability report resulted from an incorrect assumption
-that both restore commands required --yes. The targeted independent retest
-was accepted. No implementation defect was confirmed.
-
-Use projects restore or projects records restore to return the same UUID
-from Trash. Both commands run directly with closed stdin and reject --yes
-and -y. Project restore preserves individual record Trash states and creates
-no record revisions. Individual record restore appends a restore revision
-and accepts an optional --expected-revision guard. Use projects records
-rollback to copy historical content into an active record while preserving
-its Trash state. The --dry-run preview is read-only. Execution requires
---expected-revision, --change-reason, and confirmation via the prompt or
-authorized --yes or -y. An effective rollback appends a new revision.
-
-Candidate report commit: 14fb859
-Documentation correction commit: 7588554
-
-Local developer evidence
+Operator setup on the VM
 ------------------------
 
-Implementation commits:
-    6a0186ae077062afbc48439ba4ee75cead83501d
-    7c5133cf6a0c63a87fbd6bb2abd782732add2a12
+Run from the transferred offline bundle. Use a fresh, disposable
+installation and workspace. The operator provides the absolute installed
+CLI path, workspace path, and authorization to install modules in it.
 
-The full regression collected 1,830 tests and reported 1827 passed, 3 skipped in 797.56s (0:13:17).
-There were zero failures. The three skips were real shell installer
-checks blocked by the unmapped owner of /tmp in the sandbox.
-The independent QA run passed 146 focused Projects and Graph Protocol v1
-tests. Security review found no blocking issues. A follow-up database
-constraint test verified rejection of UUIDs with embedded NUL bytes.
-Ruff, shell syntax, local documentation links and Git whitespace checks
-passed. Graph Protocol and Graph storage files were unchanged by this work.
-
-The offline bundle contains 119 application package files and five
-installer/helper files verified against their source. Four disposable
-hash-pinned wheel installs (0.4.16 through 0.4.19) and 84 installed CLI
-calls outside the checkout passed. These covered fresh schema 3, schema 1
-and schema 2 upgrades, rejection of an older writer, shipped skill
-updates, confirmed rollback, reinstallation, and coexistence with
-Contacts, Learning, Bills and Graph.
-
-The local shell installer check refused /tmp because the sandbox maps its
-system owner to an unmapped UID. The later owner-reported Hermes result
-is recorded above. During candidate preparation the previous P3 bundle
-was archived under dist/history, and the read-only copy_to_vm.sh --print
-selected this P4/P5 bundle.
-
-Benchmarks used Linux x86_64, an Intel Core i7-14700F, Python 3.12.3
-and SQLite 3.45.1. Times are medians in milliseconds, measured in process
-with workspace and SQLite setup and synchronous writes, excluding CLI
-startup. Creation used seven fresh databases per row. Update timing
-covers all updates at that size. Reads and effective rollback used eleven
-calls per row. History retrieved ten standard entries. The records
-alternate short and multiline Unicode content after creation.
-
-Revisions   Create   Update  History  Rev get  Preview  Rollback    DB bytes      Growth
-       10    9.047    9.132    0.715    0.694    0.681     9.172      73,728      12,288
-      100    9.468    8.988    0.683    0.657    0.654     8.921     180,224     118,784
-    1,000    8.737    9.052    0.685    0.667    0.640     9.240   1,187,840   1,126,400
-
-Database size was measured before the benchmark rollbacks, including
-SQLite pages and indexes. Growth is relative to the 61,440-byte schema
-and project metadata before record creation. The measurements use no
-pass/fail timing threshold. Complete snapshots require storage proportional
-to recorded history. Earlier versions of a migrated record are unavailable
-before its initial migration baseline.
-
-The standard backup launcher could not write /home/ilija/backups/cerebro
-in the sandbox. Remote backup is unverified. Run the standard backup on
-the development host with:
-
-    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
-
-Local corrective investigation
-------------------------------
-
-Hermes reported REJECT after classifying both restore cases as blocked
-because --yes was unavailable. The installed help lists --yes/-y for delete
-and rollback execution. Both restore help screens document direct invocation.
-The installed skill also gives direct restore commands and shows --yes for
-delete and authorized rollback. The help and skill give the supported
-syntax. The public confirmation contract now makes the closed-stdin
-behavior explicit in
-docs/projects/RECORDS.md.
-
-The 0.4.19 application wheel installed offline with hash checks. In 56
-installed CLI calls outside the checkout, both restore commands succeeded
-with closed stdin and both rejected --yes at parsing. Python-level stdin
-observation detected no reads on either restore command and detected reads
-on delete and rollback when confirmation was unavailable. Direct restore
-commands also succeeded without observation and with only a UUID. The
-checks covered stale revision rejection, workspace isolation, individual
-Trash preservation, rollback, and uninstall/reinstall. The focused Projects
-and Graph Protocol regression passed 146 tests in 45.07 seconds. The full
-regression results above are from the existing candidate. This update
-changes the public documentation and tester context.
-
-Actual output from the installed CLI is shown below. CLI and W stand for the
-disposable installation and workspace paths used in the run. All commands
-ran with stdin set to /dev/null. Empty streams are omitted.
-
-    $ "$CLI" projects -d "$W" records restore 271b7b7c-f51e-4788-8689-dba65032082b --yes </dev/null
-    exit=1
-    stderr={"status": "error", "error": "No such option: --yes", "message": "No such option: --yes", "code": "invalid_arguments"}
-
-    $ "$CLI" projects -d "$W" records restore 271b7b7c-f51e-4788-8689-dba65032082b --expected-revision 1 </dev/null
-    exit=1
-    stderr={"record_id": "271b7b7c-f51e-4788-8689-dba65032082b", "expected_revision": 1, "actual_revision": 2, "current_revision_id": "11f4f612-0192-4b82-ba8c-64be2c88d77b", "status": "error", "error": "Project record revision changed. Read the current record and retry.", "message": "Project record revision changed. Read the current record and retry.", "code": "revision_conflict"}
-
-    $ "$CLI" projects -d "$W" records restore 271b7b7c-f51e-4788-8689-dba65032082b --expected-revision 2 </dev/null
-    exit=0
-    stdout={"status": "success", "operation": "restore", "data": {"id": "271b7b7c-f51e-4788-8689-dba65032082b", "project_id": "ec5649a8-c193-409d-af6a-2a10fc8cb8e4", "record_type": "decision", "title": "SQLite history", "content": "Original decision", "source": null, "created_by": null, "created_at": "2026-11-24T18:50:59.275016Z", "updated_at": "2026-11-24T18:51:00.624974Z", "deleted_at": null, "current_revision_id": "1fb2a059-5c65-4dda-bb1c-d27b4a74db51", "current_revision_number": 3}}
-    stdin_reads=none
-
-    $ "$CLI" projects -d "$W" restore ec5649a8-c193-409d-af6a-2a10fc8cb8e4 --yes </dev/null
-    exit=1
-    stderr={"status": "error", "error": "No such option: --yes", "message": "No such option: --yes", "code": "invalid_arguments"}
-
-    $ "$CLI" projects -d "$W" restore ec5649a8-c193-409d-af6a-2a10fc8cb8e4 </dev/null
-    exit=0
-    stdout={"status": "success", "operation": "restore", "data": {"id": "ec5649a8-c193-409d-af6a-2a10fc8cb8e4", "name": "Restore retest", "description": null, "project_type": null, "status": "planned", "local_path": null, "repository_url": null, "documentation_path": null, "goal": null, "notes": null, "created_at": "2026-11-24T18:50:59.135755Z", "updated_at": "2026-11-24T18:51:02.053085Z", "deleted_at": null}}
-    stdin_reads=none
-
-Historical retest setup
------------------------
-
-Use the installed Engine 0.4.19 candidate in a fresh, disposable registered
-workspace with Projects installed. Give Hermes the absolute CLI path
-(CLI) and workspace path (W). If the candidate is already installed, use it
-directly. A new application install or migration is unnecessary for the
-restore retest. For a fresh install, run these commands from the offline
-bundle on the VM. Use --yes for the new workspace only with owner authorization.
-
-    printf '%s  %s\n' 1a987eac8da1e05387b89aacee3c59e1fdc07d03d71d60102fa0115a1ba9868c wheels/cerebro_engine-0.4.19-py3-none-any.whl | sha256sum -c
     ROOT=$(mktemp -d)
     mkdir -m 700 "$ROOT/workspace"
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
     CLI="$ROOT/bin/cerebro"
     W="$ROOT/workspace"
-    "$CLI" modules install projects -d "$W" --yes
-
-Historical Hermes functional retest procedure
----------------------------------------------
-
-Use only the installed application's public CLI. Run each command
-individually and save its actual exit code, stdout and stderr. For each
-step report PASS, FAIL or BLOCKED using those responses. Do not inspect
-source or SQLite, write scripts, use internal APIs or attempt repairs.
-If an unsupported argument is rejected, check the command's help and
-try the documented invocation before classifying the operation as blocked.
-Use --yes only after owner authorization for the specific mutation.
-
-1. Compare help, skill and the confirmation contract.
-
     "$CLI" --version
-    "$CLI" projects -d "$W" skill
-    "$CLI" projects -d "$W" delete --help
-    "$CLI" projects -d "$W" restore --help
-    "$CLI" projects -d "$W" records delete --help
-    "$CLI" projects -d "$W" records restore --help
-    "$CLI" projects -d "$W" records rollback --help
 
-   Delete and rollback execution advertise --yes/-y. The two restore
-   commands run directly. Record restore advertises --expected-revision.
-   Identify which commands need operator confirmation before continuing.
+If there is no Graph-enabled fixture in the designated workspace, the
+operator may provision an Assets fixture through the public CLI:
 
-2. Create a disposable project and two records. Store the returned IDs
-   as P (project), A (restore individually) and B (keep in Trash).
+    "$CLI" modules install assets -d "$W" --yes
+    "$CLI" assets -d "$W" types create Appliance
+    "$CLI" assets -d "$W" create "Hermes fixture" --type Appliance
 
-    "$CLI" projects -d "$W" create --name 'Restore retest'
-    "$CLI" projects -d "$W" records create --project-id "$P" --type decision --title 'SQLite history' --content 'Original decision'
-    "$CLI" projects -d "$W" records create --project-id "$P" --type finding --title 'Keep in Trash' --content 'Independently deleted'
+Supply the asset UUID to Hermes. Hermes may also install Tasks in a
+disposable registered or unregistered workspace with explicit authorization.
 
-3. Verify deletion confirmation and restore record A with closed stdin.
+Hermes USER AI functional checklist
+-----------------------------------
 
-    "$CLI" projects -d "$W" records delete "$A" </dev/null
-    "$CLI" projects -d "$W" records delete "$A" --expected-revision 1 --yes </dev/null
-    "$CLI" projects -d "$W" records restore "$A" --yes </dev/null
-    "$CLI" projects -d "$W" records restore "$A" --expected-revision 1 </dev/null
-    "$CLI" projects -d "$W" records restore "$A" --expected-revision 2 </dev/null
-    "$CLI" projects -d "$W" records history "$A" --view full
+Run each line as an individual public CLI command. CLI and W are the
+operator-supplied paths. Replace A, B, C and ASSET_UUID below with actual
+UUIDs from the responses or the fixture. Run commands in sequence and
+record exit codes, relevant JSON and PASS, FAIL or BLOCKED. Use public
+help and the generated skill for syntax. Test documented options before
+classifying an unsupported optional argument as a functional defect.
 
-   Without confirmation, delete exits 1 with confirmation_required and
-   makes no change. With authorization and --yes, it creates revision 2.
-   Restore with --yes exits 1 with invalid_arguments. The stale restore
-   exits 1 with revision_conflict and actual_revision 2. The final restore
-   exits 0 with success, deleted_at null, and current_revision_number 3.
-   Save the full history and the revision UUIDs. The operations are
-   restore, delete, create in descending order.
+Use public CLI commands exclusively. Source inspection, direct SQLite
+access, internal APIs, writing test scripts and repairing defects are
+outside this acceptance role. The owner decides final acceptance.
 
-4. Move B to individual Trash, then delete and restore the project.
+1. Confirm Tasks discovery and install it with explicit authorization.
 
-    "$CLI" projects -d "$W" records delete "$B" --expected-revision 1 --yes </dev/null
-    "$CLI" projects -d "$W" records history "$B" --include-deleted --view full
-    "$CLI" projects -d "$W" delete "$P" --yes </dev/null
-    "$CLI" projects -d "$W" records history "$A" --include-deleted
-    "$CLI" projects -d "$W" records restore "$B" --expected-revision 2 </dev/null
-    "$CLI" projects -d "$W" restore "$P" --yes </dev/null
-    "$CLI" projects -d "$W" restore "$P" </dev/null
+    "$CLI" modules info tasks
+    "$CLI" modules install tasks -d "$W" --yes
+    "$CLI" modules list -d "$W" --json
+    "$CLI" tasks -d "$W" skill
 
-   Save B's history before deleting the project. Inside parent Trash, the
-   record commands exit 1 with project_deleted. Parent restore with --yes
-   exits 1 with invalid_arguments. Parent restore with only the UUID exits
-   0 with success, the original project UUID and status, and deleted_at null.
+2. Create and list active tasks. Keep the UUID of the first task as A.
 
-5. Check that parent restoration preserved both histories and B's Trash state.
+    "$CLI" tasks -d "$W" create --title "Buy yogurt" --priority high --activity-key shopping.yogurt --due-at 2026-11-18T08:00:00+01:00
+    "$CLI" tasks -d "$W" create --title "Plan the next errand"
+    "$CLI" tasks -d "$W" list
+    "$CLI" tasks -d "$W" find --query yogurt --priority high --view short
 
-    "$CLI" projects -d "$W" records history "$A" --view full
-    "$CLI" projects -d "$W" records get "$B"
-    "$CLI" projects -d "$W" records get "$B" --include-deleted
-    "$CLI" projects -d "$W" records history "$B" --include-deleted --view full
+   Expect two active tasks and one query match. The deadline is a
+   planning field. A passing deadline does not confirm completion.
 
-   Compare the full histories, including UUIDs, with the saved responses.
-   A still has three revisions. B still has two. B's ordinary get returns
-   record_deleted. Explicit --include-deleted returns its original deletion
-   timestamp and revision 2. Parent restoration added no record revisions.
+3. Start and finish A. Verify repeated operations preserve timestamps.
 
-6. Continue normal work.
+    "$CLI" tasks -d "$W" start A --started-at 2026-11-17T07:00:00+01:00
+    "$CLI" tasks -d "$W" start A --started-at 2026-11-17T07:01:00+01:00
+    "$CLI" tasks -d "$W" finish A --completed-at 2026-11-17T07:10:00+01:00
+    "$CLI" tasks -d "$W" finish A --completed-at 2026-11-17T07:20:00+01:00
 
-    "$CLI" projects -d "$W" records update "$A" --expected-revision 3 --content 'Revised SQLite decision' </dev/null
-    "$CLI" projects -d "$W" records find --project-id "$P" --query 'Revised SQLite'
-    "$CLI" projects -d "$W" context "$P" --query 'Revised SQLite'
+   Expect one finished task with a 600-second elapsed duration.
 
-   The update creates revision 4. Both retrieval commands return the
-   updated active record. Summarize how you determined which operations
-   need confirmation, using the observed help and actual responses.
+4. Enter two already completed activities. Keep their UUIDs as B and C.
 
-To compute the digest of the complete bundle file inventory from its root:
+    "$CLI" tasks -d "$W" create --title "Buy yogurt" --status finished --activity-key shopping.yogurt --completed-at 2026-11-18T08:30:00+01:00
+    "$CLI" tasks -d "$W" create --title "Buy burek" --status finished --completed-at 2026-11-18T09:00:00+01:00
+    "$CLI" tasks -d "$W" list --status finished --view full
+    "$CLI" tasks -d "$W" get B
 
-    find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+   Expect three finished records and one current active record. B and C
+   have known historical completion times and null starts. A and B share
+   a title and activity key but have distinct identities.
+
+5. Review statistics and distributions.
+
+    "$CLI" tasks -d "$W" stats
+    "$CLI" tasks -d "$W" stats --from 2026-11-17 --to 2026-11-18 --timezone Europe/Belgrade --group-by weekday
+    "$CLI" tasks -d "$W" stats --from 2026-11-17 --to 2026-11-18 --timezone Europe/Belgrade --group-by hour
+    "$CLI" tasks -d "$W" stats --activity-key shopping.yogurt --group-by activity
+
+   Expect three finished, one known duration, two unknown durations, an
+   average of 600 seconds, two shopping.yogurt and one unclassified. For
+   Belgrade the weekday counts are Tuesday = 1 and Wednesday = 2, and the
+   hour counts are 07 = 1, 08 = 1 and 09 = 1. Other buckets are zero.
+   The activity filter returns two finished records. Period boundaries and
+   active count semantics should be understandable from the JSON.
+
+6. Verify Graph connectivity and lifecycle.
+
+    "$CLI" graph -d "$W" types list
+    "$CLI" graph -d "$W" nodes resolve tasks:task:B
+    "$CLI" graph -d "$W" relate create --from tasks:task:B --to assets:asset:ASSET_UUID --type RELATED_TO
+    "$CLI" graph -d "$W" relations list --node tasks:task:B
+    "$CLI" tasks -d "$W" delete B --yes
+    "$CLI" tasks -d "$W" trash list
+    "$CLI" tasks -d "$W" get B --include-deleted
+    "$CLI" tasks -d "$W" stats
+    "$CLI" tasks -d "$W" restore B </dev/null
+    "$CLI" graph -d "$W" relations list --node tasks:task:B
+    "$CLI" tasks -d "$W" stats
+
+   Expect B to be an active Graph endpoint while finished. Deleting it
+   leaves two finished tasks in statistics. Restore returns the same
+   finished task with its original activity and creation timestamps.
+   The relationship and the third finished count return after restore.
+
+7. Reopen A and verify its former completion leaves statistics.
+
+    "$CLI" tasks -d "$W" reopen A
+    "$CLI" tasks -d "$W" get A
+    "$CLI" tasks -d "$W" stats
+
+   Expect A to retain its UUID, title, priority and creation timestamp
+   while both activity timestamps are cleared. Expect two finished
+   records with unknown duration, two active records and a null average.
+
+8. Check persisted Trash, completions and relationships across reinstall.
+
+    "$CLI" tasks -d "$W" delete C --yes
+    "$CLI" modules uninstall tasks -d "$W"
+
+   Enter DELETE at the prompt to authorize module uninstall. Then run:
+
+    "$CLI" modules install tasks -d "$W"
+    "$CLI" tasks -d "$W" list --status all
+    "$CLI" tasks -d "$W" trash list
+    "$CLI" tasks -d "$W" get B
+    "$CLI" graph -d "$W" relations list --node tasks:task:B
+    "$CLI" tasks -d "$W" restore C
+    "$CLI" tasks -d "$W" stats
+
+   Expect the same UUIDs, Trash state, completion timestamps and Graph
+   relationship. Restoring C returns its finished record to statistics.
+
+9. Evaluate usability from an AI agent perspective. Report whether the
+   CLI and skill make the planned/confirmed distinction, time and duration
+   semantics, committed results, statistics, and Graph references clear.
+   Include any confusing commands with exact outputs and exit codes.

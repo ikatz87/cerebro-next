@@ -64,6 +64,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.projects.storage import (
             install_projects, preflight_install as preflight_projects, seed_skill as projects_skill,
         )
+        from cerebro.modules.tasks import MODULE_VERSION as TASKS_VERSION
+        from cerebro.modules.tasks.graph_adapter import TasksAdapter
+        from cerebro.modules.tasks.storage import (
+            install_tasks, preflight_install as preflight_tasks, seed_skill as tasks_skill,
+        )
 
         package = Path(__file__).resolve().parent
         registrations = (
@@ -106,6 +111,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("projects", PROJECTS_VERSION, None, (), ()),
                 package / "projects/service.py", package / "catalog/projects",
                 install_projects, projects_skill, ProjectsRegistrationHooks(), preflight_install=preflight_projects,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("tasks", TASKS_VERSION, GRAPH_PROTOCOL_VERSION, ("task",), REQUIRED_CAPABILITIES),
+                package / "tasks/service.py", package / "catalog/tasks",
+                install_tasks, tasks_skill, TasksAdapter(), preflight_install=preflight_tasks,
             ),
         )
         for registration in registrations:

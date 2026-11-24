@@ -1,0 +1,6 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Manage planned and completed tasks in a workspace.",
+  "details": "Track deadlines, priorities, and confirmed activities with local storage, recoverable deletion, on-demand statistics, and Graph relationships. Use cerebro tasks --help."
+}

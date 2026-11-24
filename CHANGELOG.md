@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.20 — Tasks T1 candidate
+
+- Add Tasks 1.0.0 and SQLite schema 1 for workspace-local planning,
+  confirmed historical activities, priorities, deadlines and recoverable Trash.
+- Compute deterministic completion counts and elapsed durations on demand,
+  with activity filters, local completion dates and weekday or hour grouping.
+- Register stable task entities and durable lifecycle delivery with Graph
+  Protocol 1.0.0. Ship the Tasks CLI contract and agent skill.
+
 ## 0.4.19 — Projects P1–P5 accepted
 
 - The owner reported **ACCEPT** from the independent Hermes functional CLI

@@ -19,6 +19,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Assets | [Custom properties](../README.md#assets-custom-properties), [Graph integration](../README.md#assets-in-graph) | `modules/assets/`, `catalog/assets/`; `test_assets.py` |
 | Companies | [Usage and Graph](../README.md#companies), `cerebro companies skill` | `modules/companies/`, `catalog/companies/`; `test_companies.py` |
 | Projects | [Registry](../README.md#projects), [record CLI and migration](projects/RECORDS.md), `cerebro projects skill` | `modules/projects/`, `catalog/projects/`; `test_projects.py`, `test_project_records.py` |
+| Tasks | [CLI and counting rules](tasks/CLI.md), `cerebro tasks skill` | `modules/tasks/`, `catalog/tasks/`; `test_tasks.py` |
 | Links | [Usage](../README.md#links-bookmarks), `cerebro links skill` | `modules/links/`, `catalog/links/`; `test_links.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |
 | VM acceptance | [Current candidate](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [transfer notes](testing/kopiranje-vm.txt) | `scripts/build_bundle.py`, `copy_to_vm.sh` |

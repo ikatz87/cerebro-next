@@ -54,6 +54,8 @@ def test_bundle_matches_current_source_and_contains_agent_features(bundle):
             "cerebro/modules/catalog/links/module.json",
             "cerebro/modules/projects/cli.py", "cerebro/modules/projects/storage.py",
             "cerebro/modules/catalog/projects/SKILL.md", "cerebro/modules/catalog/projects/module.json",
+            "cerebro/modules/tasks/cli.py", "cerebro/modules/tasks/storage.py", "cerebro/modules/tasks/graph_adapter.py",
+            "cerebro/modules/catalog/tasks/SKILL.md", "cerebro/modules/catalog/tasks/module.json",
         }.issubset(names)
         router = archive.read("cerebro/core/main_router.py").decode()
         assert "cerebro/modules/contacts_groups.py" in names
@@ -126,7 +128,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
-    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.19"), (["service", "--help"], "status")):
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.20"), (["service", "--help"], "status")):
         result = subprocess.run(
             [str(commands / "cerebro"), *arguments], cwd=elsewhere,
             capture_output=True, text=True, check=False, timeout=30,

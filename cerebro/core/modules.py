@@ -21,6 +21,7 @@ MODULE_SOURCES = {
     "learning": Path(__file__).resolve().parents[1] / "modules" / "learning" / "service.py",
     "links": Path(__file__).resolve().parents[1] / "modules" / "links" / "service.py",
     "projects": Path(__file__).resolve().parents[1] / "modules" / "projects" / "service.py",
+    "tasks": Path(__file__).resolve().parents[1] / "modules" / "tasks" / "service.py",
 }
 MAX_FILE_SIZE = 1024 * 1024
 

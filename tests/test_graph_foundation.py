@@ -43,7 +43,9 @@ def test_learning_first_shared_graph_and_idempotency(root):
     ensure_graph(root, "contacts", contacts.SCHEMA_VERSION)
     assert snapshot(root) == saved
     assert graph.stat().st_mode & 0o777 == 0o600
-    assert [m["name"] for m in list_modules(root)] == ["assets", "bills", "companies", "contacts", "learning", "links", "projects"]
+    assert [m["name"] for m in list_modules(root)] == [
+        "assets", "bills", "companies", "contacts", "learning", "links", "projects", "tasks",
+    ]
     with database(root) as (db, *_):
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         with pytest.raises(sqlite3.OperationalError):

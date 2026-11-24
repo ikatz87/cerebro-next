@@ -4,6 +4,14 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Tasks T1 candidate
+
+Engine 0.4.20 ships Tasks 1.0.0 with SQLite schema 1 and Graph Protocol 1.0.0.
+T1 covers planning, confirmed completion, Trash, deterministic on-demand
+statistics, and Graph relationships. Independent public CLI testing and the
+owner's decision are pending. See [Tasks usage](docs/tasks/CLI.md) and the
+[candidate checklist](REAL_TEST.txt).
+
 ## Projects P1–P5 accepted — feature frozen
 
 The owner reported **ACCEPT** from the independent Hermes functional CLI
@@ -21,8 +29,8 @@ Engine 0.4.19, Projects 1.3.0, Projects SQLite schema 3, and Graph Protocol 1.0.
 
 Projects 1.3.0 is **STABLE / FEATURE FROZEN**. Defect fixes, security fixes,
 and documentation improvements remain in scope. New functionality requires
-a demonstrated user or agent requirement. See the [acceptance record](REAL_TEST.txt)
-and [Projects CLI contract](docs/projects/RECORDS.md).
+a demonstrated user or agent requirement. See the
+[Projects CLI contract](docs/projects/RECORDS.md).
 
 ## Companies C1–C3 candidate
 

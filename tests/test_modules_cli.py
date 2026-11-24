@@ -24,7 +24,10 @@ def test_cli_inventory_transitions_without_creating_data_during_listing(tmp_path
     available = runner.invoke(app, ['modules', 'list', '--json'])
     assert available.exit_code == 0, available.output
     assert available.stderr == ''
-    assert json.loads(available.stdout)['modules'] == [{**module_info(name), 'status': 'available'} for name in ('assets', 'bills', 'companies', 'contacts', 'learning', 'links', 'projects')]
+    assert json.loads(available.stdout)['modules'] == [
+        {**module_info(name), 'status': 'available'}
+        for name in ('assets', 'bills', 'companies', 'contacts', 'learning', 'links', 'projects', 'tasks')
+    ]
     assert sorted(path.name for path in (workspace / '.cerebro').iterdir()) == ['profile.json']
     installed = runner.invoke(app, ['modules', 'install', 'contacts', '--yes'])
     assert installed.exit_code == 0, installed.output

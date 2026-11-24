@@ -14,8 +14,8 @@ PROJECT = Path(__file__).resolve().parents[1]
 def test_checkout_prepares_an_offline_bundle_without_manual_dependencies(tmp_path):
     bundle = _prepare_source(PROJECT, tmp_path)
     application, = (bundle / "wheels").glob("cerebro_engine-*.whl")
-    assert application.name.startswith("cerebro_engine-0.4.19-")
-    assert "cerebro-engine==0.4.19 --hash=sha256:" in (bundle / "requirements.txt").read_text()
+    assert application.name.startswith("cerebro_engine-0.4.20-")
+    assert "cerebro-engine==0.4.20 --hash=sha256:" in (bundle / "requirements.txt").read_text()
     result = subprocess.run(
         [str(bundle / "install.sh"), "--help"], cwd=tmp_path,
         capture_output=True, text=True, timeout=10,

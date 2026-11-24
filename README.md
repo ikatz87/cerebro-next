@@ -1,7 +1,9 @@
 # Cerebro
 
-Projects 1.3.0 (Engine 0.4.19) is **STABLE / FEATURE FROZEN** following P1–P5
-acceptance. See [Projects usage](#projects) and the [acceptance record](REAL_TEST.txt).
+Engine 0.4.20 adds Tasks 1.0.0 for planned tasks and confirmed activities.
+See [Tasks usage](#tasks) and the [current candidate checklist](REAL_TEST.txt).
+Projects 1.3.0 is **STABLE / FEATURE FROZEN** following P1–P5
+acceptance. See [Projects usage](#projects) and the [acceptance history](ROADMAP.md).
 
 Companies stores organizations, roles, and contact details offline and connects
 them through Graph. See [Companies usage](#companies).
@@ -43,7 +45,7 @@ direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
-Bills, Assets, Links, Companies, and Projects run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Bills, Assets, Links, Companies, Projects, and Tasks run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -201,6 +203,12 @@ the selected workspace. A supported legacy override points inside that workspace
 | `assets update UUID [--property NAME=VALUE] [--clear-property NAME]` | Change supplied fields or clear optional values |
 | `assets delete UUID [--yes]` / `assets restore UUID` | Move to recoverable Trash and restore the same identity |
 | `assets skill` | Read editable Assets instructions for AI agents |
+| `modules install tasks [-d PATH] [--yes]` | Install Tasks and seed its editable skill |
+| `tasks [-d PATH] --help` | Discover task and activity commands |
+| `tasks create --title TITLE` / `tasks list` / `tasks find --query TEXT` | Plan, list, and search tasks |
+| `tasks start UUID` / `tasks finish UUID` / `tasks reopen UUID` | Record activity times or reset the current execution cycle |
+| `tasks stats [--group-by weekday\|hour\|activity]` | Query completion statistics |
+| `tasks delete UUID --yes` / `tasks restore UUID` / `tasks trash list` | Manage recoverable Trash |
 | `modules install bills [-d PATH] [--yes]` | Install Bills and seed its editable skill |
 | `bills [-d PATH] --help` | Discover bill, category, provider, recurring and payment commands |
 | `bills [-d PATH] providers --help` | Manage provider identities and recoverable deletion |
@@ -582,6 +590,28 @@ based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
 purge. Older receipt formats without a file inventory cannot be removed by this
 uninstaller; the prior working installer/uninstaller remains independent.
+
+## Tasks
+
+Install Tasks in an existing directory with owner authorization:
+
+```bash
+cerebro modules install tasks -d WORKSPACE --yes
+cerebro tasks -d WORKSPACE create --title "Buy yogurt" --activity-key shopping.yogurt
+cerebro tasks -d WORKSPACE list
+cerebro tasks -d WORKSPACE start TASK_UUID
+cerebro tasks -d WORKSPACE finish TASK_UUID
+cerebro tasks -d WORKSPACE create --title "Buy burek" --status finished --activity-key food.burek --completed-at "2026-11-24T07:00:00+01:00"
+cerebro tasks -d WORKSPACE list --status finished
+cerebro tasks -d WORKSPACE stats --from 2026-11-01 --to 2026-11-30 --timezone Europe/Belgrade --group-by weekday
+cerebro tasks -d WORKSPACE skill
+```
+
+Use the UUID returned by create for later operations. Record completion only
+when confirmed. A historical completion can be recorded directly with its known
+time. Use Graph reference `tasks:task:TASK_UUID` to connect a task to another
+entity. See the [Tasks CLI contract](docs/tasks/CLI.md) for search, updates,
+deletion, recovery, statistics and Graph synchronization.
 
 ## Projects
 

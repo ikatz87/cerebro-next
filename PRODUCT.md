@@ -81,6 +81,21 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Tasks
+
+Tasks 1.0.0 is a workspace-local To-Do list for people and AI agents.
+SQLite schema 1 stores one record per task in `.cerebro/tasks/tasks.sqlite3`.
+Completion time determines active or finished status. Trash is independent.
+Optional actual start and completion times support historical activities, and
+optional exact activity keys identify occurrences of a user-defined activity.
+Task descriptions are passive data. Completion records a confirmed outcome.
+
+Tasks computes statistics on demand from current records outside Trash, using
+completion time and explicit local calendar dates for period filtering.
+Elapsed duration requires both timestamps. Reopen resets the current execution
+cycle. Graph Protocol 1.0.0 exposes stable task UUIDs and preserves relationships
+across module reinstall and Trash transitions. See the [Tasks CLI contract](docs/tasks/CLI.md).
+
 ## Projects
 
 Projects 1.3.0 is **STABLE / FEATURE FROZEN** in Engine 0.4.19, with Projects
