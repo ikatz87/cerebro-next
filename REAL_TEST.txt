@@ -8,13 +8,42 @@ Graph Protocol: 1.0.0
 Branch: feature/calendar-c1
 Stable base: a8a89a2408a1a9870b08783eb874cd255a0f45a5
 Candidate source commit: 8b778aa6cd6d4512213dcdbd3a9327f1800785bf
+Candidate report commit: 1c3b96a8787b0186f8d07dc20edabf2d6a03e194
 Bundle: cerebro-0.4.21-calendar-c1-bundle-20261124-01
 Application wheel: cerebro_engine-0.4.21-py3-none-any.whl
 Wheel SHA-256: c5615861846eec5ed6051690f9f9704a794f71438d6269671aa951f0cca8525f
 Requirements SHA-256: b8e03b28bfe203b9a5a717cb3dfa657ec2bb1233b031c40b9894ee5a38e99ac4
-Status: READY FOR INDEPENDENT BLACK-BOX TESTING
-Independent Hermes result: PENDING
-Final acceptance: project owner
+Status: CALENDAR C1 ACCEPTED — FEATURE FROZEN
+Calendar 1.0.0: STABLE / FEATURE FROZEN
+Calendar C2: DEFERRED
+Independent Hermes targeted retest: 11 total, 11 PASS, 0 FAIL, 0 BLOCKED
+Final Hermes recommendation: ACCEPT
+Final acceptance: accepted by the project owner
+
+Acceptance findings
+-------------------
+
+The project owner accepted the existing application candidate after
+independent Hermes functional testing and targeted retesting. Acceptance
+required no corrective application changes.
+
+BUG-001 (reported duplicate event creation) was not reproduced in the
+developer investigation or the independent Hermes targeted retest. Sequential
+single-command creates increased the event count from one to two to three.
+Calendar UUIDs and Graph identities remained consistent. The cause of the
+original report remains undetermined.
+
+BUG-002 (module uninstall with --yes) was incorrect CLI usage. The documented
+DELETE confirmation worked, and uninstall and reinstall preserved existing
+event records and identities.
+
+Each successful create invocation produces one event. Separate invocations
+can intentionally store identical event content with distinct UUIDs. Calendar
+UUID and Graph node_uid are distinct identifiers for the same logical event.
+For graph_sync_pending with committed: true, use the returned UUID to check
+the existing event and run graph sync. Do not repeat create. Module uninstall
+requires DELETE through stdin and does not support --yes. Reinstall restores
+access to the preserved domain records and Graph identities.
 
 Local candidate evidence
 ------------------------
@@ -104,8 +133,8 @@ installation in both test workspaces before Hermes runs the checklist.
 Provide the absolute CLI path, both workspaces, and the numeric `contact.id`
 returned by the last command to Hermes. Use synthetic user data.
 
-Hermes USER AI functional checklist
------------------------------------
+Hermes USER AI functional checklist for future retests
+-----------------------------------------------------
 
 Use the installed application through individual public CLI commands.
 Use public help and the generated skill when you need command syntax.

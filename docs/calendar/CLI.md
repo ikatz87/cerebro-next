@@ -28,10 +28,12 @@ goes before the command. Data access and relationships are workspace-local.
 Calendar emits JSON on success and structured errors on stderr.
 
 Use `cerebro modules uninstall calendar -d WORKSPACE` and confirm with
-`DELETE`. For authorized unattended use, pass the exact response with
+`DELETE` on stdin. Module uninstall does not support `--yes`. For authorized
+unattended use, pass the exact response with
 `printf 'DELETE\n' | cerebro modules uninstall calendar -d WORKSPACE`.
 Uninstall removes Calendar access and preserves events, Trash, timestamps,
-identities and pending Graph delivery. Reinstall to regain access.
+Calendar UUIDs, Graph identities and relationships, and pending Graph delivery.
+Reinstall to regain access to the preserved records.
 
 ## Host clock and timezone
 
@@ -95,6 +97,9 @@ tasks, making payments or issuing network requests. An elapsed event records
 its scheduled time without confirming it took place.
 
 ## Create and reschedule
+
+One successful `create` invocation records one event. Separate invocations
+may intentionally create events with identical content and distinct UUIDs.
 
 ```bash
 cerebro calendar -d WORKSPACE create --title "Birthday" --type birthday --all-day --start-date 2026-12-15
@@ -204,8 +209,9 @@ cerebro graph -d WORKSPACE relations get RELATIONSHIP_UID
 
 `EVENT_UUID` is Calendar's returned local ID and is used in
 `calendar:event:EVENT_UUID`. `CONTACT_ID` is Contacts' returned local ID.
-The full references resolve to Graph endpoints. Use each resolved
-`data.node_uid` as an alternative Graph endpoint identifier.
+The full references resolve to Graph endpoints. The Calendar UUID and the
+resolved Graph `data.node_uid` are distinct identifiers for the same logical
+event. Use either the full reference or the `node_uid` as a Graph endpoint.
 `relationship_uid` identifies the edge and is returned by relationship
 creation. Calendar also connects explicitly to supported entities in Companies,
 Assets, Learning, Links and Tasks. Use `graph types list` to discover the
@@ -216,9 +222,9 @@ Ordinary relations require active available endpoints. Graph preserves the
 edge through event rescheduling, Trash and restoration.
 
 Relationships are optional. Calendar can commit domain records when Graph is
-unavailable. For `graph_sync_pending` with `committed: true`, keep the returned
-UUID, check the event and run `cerebro graph -d WORKSPACE sync` when Graph is
-available. An already committed create should not be repeated. Installation
+unavailable. For `graph_sync_pending` with `committed: true`, use the returned
+UUID with `calendar get`, then run `cerebro graph -d WORKSPACE sync` when Graph
+is available. The event is already committed. Do not retry `create`. Installation
 uses shared Graph initialization and synchronization.
 See [Graph relationships](../graph/RELATIONSHIPS.md).
 

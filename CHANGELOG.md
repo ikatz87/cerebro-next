@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.4.21 — Calendar C1 candidate
+## 0.4.21 — Calendar C1 accepted
+
+- Record owner acceptance of the existing candidate after 11 independent
+  Hermes targeted retest passes, with zero failures or blockers. The
+  reported duplicate creation was not reproduced, and the uninstall command
+  behaved as documented with the `DELETE` confirmation. The candidate was
+  accepted without corrective application changes. See [acceptance](REAL_TEST.txt).
+- Mark Calendar 1.0.0 **STABLE / FEATURE FROZEN** and Calendar C2 **DEFERRED**.
 
 - Add Calendar 1.0.0 and SQLite schema 1 for workspace-local timed and all-day
   events, rescheduling, literal search, bounded views, and recoverable Trash.

@@ -1,8 +1,9 @@
 # Cerebro
 
-Calendar C1 in Engine 0.4.21 provides the host clock and workspace-local
-scheduled events. See [Calendar usage](#calendar) and the
-[VM checklist](REAL_TEST.txt).
+Calendar C1 is **ACCEPTED** in Engine 0.4.21 after independent Hermes
+functional testing and targeted retesting. Calendar 1.0.0 is
+**STABLE / FEATURE FROZEN**. See [Calendar usage](#calendar) and the
+[acceptance record](REAL_TEST.txt).
 
 Tasks T1 is **ACCEPTED** in Engine 0.4.20. Tasks 1.0.0 is
 **STABLE / FEATURE FROZEN**. See [Tasks usage](#tasks) and the
@@ -620,9 +621,11 @@ cerebro calendar -d WORKSPACE skill
 Calendar records scheduled occurrences and reserved time. Tasks tracks actionable
 obligations and confirmed completed activities. Bills owns payment obligations
 and deadlines. A Calendar birthday is a single occurrence, and dates stay fixed
-across timezones. A timed event requires an explicit UTC offset. Installing in
-a new workspace requires authorization. See the [Calendar CLI contract](docs/calendar/CLI.md)
-for timezone rules, all-day end dates, Graph links, and Trash.
+across timezones. A timed event requires an explicit UTC offset. Each successful
+`create` invocation records one event. Separate invocations may store identical
+event content with distinct UUIDs. Installing in a new workspace requires
+authorization. For the uninstall confirmation, Graph recovery, and timezone
+rules, see the [Calendar CLI contract](docs/calendar/CLI.md).
 
 ## Tasks
 

@@ -83,6 +83,11 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Calendar
 
+Calendar C1 is **ACCEPTED** in Engine 0.4.21. Calendar 1.0.0 is
+**STABLE / FEATURE FROZEN**. The freeze permits confirmed defect fixes,
+security fixes, and documentation improvements. Future functionality requires
+a demonstrated user or agent requirement.
+
 Calendar is a personal workspace-local calendar for people and AI agents.
 `calendar now` reads the host clock and reports the effective IANA timezone.
 Calendar 1.0.0 stores one occurrence per record in
