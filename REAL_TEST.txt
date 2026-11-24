@@ -1,172 +1,169 @@
-Cerebro Companies C1–C3 candidate
-=================================
+Cerebro Projects P1 candidate
+=============================
 
-Bundle: cerebro-0.4.15-companies-bundle-20261124-01
-Source commit: 9cf47a3e8aba15c266256bd4be380140076dbcdf (feature/companies)
-Engine: 0.4.15
-Companies: 1.0.0
-Companies SQLite schema: 1
+Bundle: cerebro-0.4.16-projects-p1-bundle-20261124-01
+Source commit: 49c2a51771b0dde7e0221e0adce077195705796c (feature/projects-p1)
+Engine: 0.4.16
+Projects: 1.0.0
+Projects SQLite schema: 1
 Graph Protocol: 1.0.0 (frozen)
 Graph SQLite schema: 4
-Assets: 1.2.1
-Links: 1.2.0
-Application wheel: cerebro_engine-0.4.15-py3-none-any.whl
-Wheel SHA-256: 42f03fa95f4bd424d0fe7967d6e9334bb264a847f9449723ea40a213fa60c8ec
+Application wheel: cerebro_engine-0.4.16-py3-none-any.whl
+Wheel SHA-256: dc285990dd253adeb855ba68f4ba45d6d052ea53c46bb2b868bdc6ba361db18a
 
 Scope
 -----
 
-Companies stores organizations in .cerebro/companies/companies.sqlite3. The
-schema keeps company records, normalized roles/phones/emails, workspace
-metadata, and a durable Graph outbox. Types and roles are user-defined.
-Find combines filters with AND. Update replaces supplied collections and
-clears optional fields through --clear. Contact details and hours are
-user-supplied. The Companies UUID is the stable public lookup identity.
+Projects maintains a workspace-local registry at
+.cerebro/projects/projects.sqlite3. SQLite schema 1 binds the database to
+its workspace and preserves the project UUID and creation timestamp across
+updates, Trash, restoration, and module reinstall. Work status starts at
+planned unless supplied. Trash records deletion separately using deleted_at.
+The installation uses the shared confirmation gate. Stored paths are passive
+references. Repository URLs use HTTP or HTTPS without embedded credentials.
 
-Graph resolves companies:company:COMPANY_UUID. Graph owns typed,
-directed or symmetric relationships. Register custom types explicitly.
-Company Trash retains the original UUID, data, node, and relationships.
-Regular company uninstall preserves its SQLite data. Workspace selection
-does not provide a security boundary between processes sharing a Unix UID.
+Projects registers as a module with zero Graph entity types in P1.
+An existing Engine 0.4.15 workspace remains readable in 0.4.16. Engine
+0.4.15 predates the Projects CLI. The offline workspace recovery tool
+archives Projects files as part of the workspace, and its dedicated database
+and sidecar validation covers only its existing module set.
 
 Local evidence
 --------------
 
-- PASS: full regression using .venv/bin/python -m pytest -q -ra. 1,711
-  passed, 0 failed, and 3 skipped in 671.89 seconds. This covered Engine,
-  Graph, Protocol v1, Contacts, Learning, Bills, Assets, Links, Companies,
-  lifecycle, CLI, and packaging.
-- SKIPPED: one real shell install test in tests/test_packaging.py and two
-  in tests/test_simple_install.py. The sandbox maps the /tmp owner to
-  UID 65534, which the installer rejects at preflight.
-- PASS: 11 focused Companies integration tests and local QA/Security review.
-  Coverage included the installation gate, file safety and workspace binding,
-  failure of multi-field writes, cross-module relationships, deletion,
-  restore, uninstall/reinstall, Graph repair, and replay both before Graph
-  commit and after Graph commit before outbox acknowledgement. A confirmed
-  SQLite expression-depth issue in search was fixed and tested with 1,000
-  role filters. Security retested it with 1,500 filters.
-- PASS: reproducible clean-commit build. All wheel hashes, application
-  contents, installer files, and tester documents were verified. Ruff,
-  Git whitespace, shell syntax, documentation checks, and local
+- Full regression with .venv/bin/python -m pytest -q -ra reported 1,759
+  passed, one failure, and three skips. The failure was an inventory
+  expectation that omitted the Projects catalog entry. The corrected test
+  passed both in isolation and in the final focused regression. The three
+  skips were real shell-install checks blocked by sandbox ownership of /tmp.
+- Final focused regression reported 340 passed and one of those shell-install
+  checks skipped. It covered Projects, Protocol v1, module inventory and
+  lifecycle, workspace authorization, Graph foundation, Learning, packaging,
+  offline source installation, and transfer stubs.
+- 31 focused Projects tests passed. Focused QA and Security reviews found
+  no blocking issues. Follow-up regression checks cover malformed UUIDs and
+  repository URLs with embedded credentials.
+- 41 installed CLI calls passed from a disposable directory using offline,
+  hash-pinned wheels. The candidate read an existing Engine 0.4.15 workspace
+  with its Contacts records and retained Graph relationship. Projects CRUD
+  left the Graph status and relationship intact.
+- All 37 public CLI commands in the Hermes checklist returned the expected
+  local results. A rebuild from the clean source commit reproduced the wheel
+  bytes, requirements and hashes.
+- Ruff, Git whitespace, documentation links, shell syntax, and local
   copy_to_vm.sh --print selection passed.
-- PASS: 43 installed CLI calls from outside the checkout in isolated,
-  offline, hash-pinned wheel environments. The previous 0.4.15 wheel
-  created a workspace with Graph schema 4 and a retained relationship.
-  The Companies wheel read that workspace and added companies without a
-  Graph schema migration. The USER AI CLI instructions below also ran
-  locally with the expected results.
-- BLOCKED: a real local shell installation returned exit 1 before creating
-  its prefix because the sandbox maps the /home owner to UID 65534. Wheel
-  installation succeeded. No installer changes were made.
-- NOT VERIFIED: VM installation and independent USER AI acceptance.
+- The local shell install reached preflight and exited 1 before creating the
+  prefix. The sandbox maps the /home system ancestor to UID 65534, which the
+  installer rejects. The offline wheel install passed.
+- VM shell installation and independent Hermes acceptance are pending.
 
 Operator
 --------
 
-On the development computer, run ./copy_to_vm.sh with owner authorization.
-Its --print mode shows the selected source. The transfer refuses an existing
-VM destination.
+On the development computer, run ./copy_to_vm.sh. Its --print mode displays
+the source and destination. The transfer refuses an existing VM destination.
 
-On the VM, use a fresh disposable install prefix and command directory
-separate from shared or persistent installations. The installer rejects
-replacing a different build at the same Engine version in an existing prefix.
+On the VM, use an ordinary user and a fresh installation tree. From the
+transferred bundle directory, verify the wheel and run:
 
-    cd /path/to/transferred/bundle
-    sha256sum wheels/cerebro_engine-0.4.15-py3-none-any.whl
+    printf '%s  %s\n' dc285990dd253adeb855ba68f4ba45d6d052ea53c46bb2b868bdc6ba361db18a wheels/cerebro_engine-0.4.16-py3-none-any.whl | sha256sum -c
     VM_CANDIDATE_ROOT=$(mktemp -d)
     sh install.sh --prefix "$VM_CANDIDATE_ROOT/engine" --bin-dir "$VM_CANDIDATE_ROOT/bin"
     CEREBRO_CANDIDATE="$VM_CANDIDATE_ROOT/bin/cerebro"
     "$CEREBRO_CANDIDATE" --version
 
-USER AI acceptance
-------------------
+Create two fresh directories and give Hermes the absolute CLI path and the
+two workspace paths:
 
-Use two fresh disposable workspaces with the candidate. If an inherited
-HERMES_SKILLS_DIR points at a persistent workspace, unset it in this test
-shell. Inspect JSON and command exit codes. Success is on stdout, and
-operation errors are on stderr.
+    PROJECTS_WORKSPACE_A=$(mktemp -d)
+    PROJECTS_WORKSPACE_B=$(mktemp -d)
+    unset HERMES_SKILLS_DIR
+    export CEREBRO_CANDIDATE PROJECTS_WORKSPACE_A PROJECTS_WORKSPACE_B
 
-    COMPANY_TEST_A=$(mktemp -d)
-    COMPANY_TEST_B=$(mktemp -d)
-    companies_a() { "$CEREBRO_CANDIDATE" companies -d "$COMPANY_TEST_A" "$@"; }
-    graph_a() { "$CEREBRO_CANDIDATE" graph -d "$COMPANY_TEST_A" "$@"; }
-    data_id() { python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])'; }
+The operator owns VM installation and artifact verification.
 
-First call modules install on workspace A without --yes and with input
-redirected from /dev/null. Expect confirmation_required and no .cerebro
-directory. Then install explicitly.
+Hermes functional acceptance
+----------------------------
 
-    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_A" </dev/null
-    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_A" --yes
-    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_B" --yes
-    companies_a --help
-    companies_a skill
-    COMPANY_RESULT=$(companies_a create --name Fenix --type Bookstore \
-        --role supplier --role customer --phone 012-123-456 --phone '+381 12 123 457' \
-        --email orders@example.org --email info@example.org --website https://example.org \
-        --address 'Požarevac, Serbia' --working-hours 'Mon-Fri 08:00-19:00')
-    COMPANY_ID=$(printf '%s\n' "$COMPANY_RESULT" | data_id)
-    COMPANY_REF="companies:company:$COMPANY_ID"
-    companies_a find --type BOOK --role SUPPLIER --role customer --phone 012 --address POŽARE
-    companies_a get "$COMPANY_ID"
-    "$CEREBRO_CANDIDATE" companies -d "$COMPANY_TEST_B" get "$COMPANY_ID"
-    companies_a update "$COMPANY_ID" --name 'Invalid update' --email 'invalid'
-    companies_a get "$COMPANY_ID"
-    companies_a update "$COMPANY_ID" --phone '+381 12 123 457' --clear working_hours
+Run the commands below using the installed public CLI. Use their JSON and exit
+codes as evidence. Source code, Git internals, SQLite databases, and development
+artifacts are out of scope for Hermes. Report PASS, FAIL, or BLOCKED per numbered
+step and include the observed exit code and relevant JSON keys.
 
-Confirm workspace B reports company_not_found, the invalid update reports
-invalid_email, and get still returns the prior record. Verify the successful
-update preserves the UUID and creation time, keeps both roles and emails,
-leaves one phone value, and clears working hours. Create another Fenix if
-testing duplicate names and verify it receives a different UUID.
+1. Verify the version and discover Projects. The first install of workspace A
+   without input must exit 1 with confirmation_required. Then install explicitly.
+   The installation must report schema_version=1. Only Projects should be marked
+   installed in A. Graph status in A should report graph_not_initialized.
 
-    "$CEREBRO_CANDIDATE" modules install contacts -d "$COMPANY_TEST_A"
-    "$CEREBRO_CANDIDATE" modules install links -d "$COMPANY_TEST_A"
-    CONTACT_RESULT=$("$CEREBRO_CANDIDATE" contacts -d "$COMPANY_TEST_A" create --name Marko)
-    CONTACT_ID=$(printf '%s\n' "$CONTACT_RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["contact"]["id"])')
-    LINK_ID=$("$CEREBRO_CANDIDATE" links -d "$COMPANY_TEST_A" create \
-        --url https://example.org/catalog --title 'Fenix catalogue' | data_id)
-    graph_a nodes resolve "$COMPANY_REF"
-    graph_a relate create --from "contacts:contact:$CONTACT_ID" --to "$COMPANY_REF" --type RECOMMENDED
-    graph_a types create RECOMMENDED --description 'The source person recommended the target organization.'
-    graph_a types create OWNER_OF --description 'The source person owns the target organization.'
-    graph_a types get RECOMMENDED
-    graph_a relate create --from "contacts:contact:$CONTACT_ID" --to "$COMPANY_REF" --type RECOMMENDED
-    graph_a relate create --from "$COMPANY_REF" --to "links:link:$LINK_ID" --type RELATED_TO
-    graph_a relations list --type RECOMMENDED
-    graph_a relations list --type OWNER_OF
-    graph_a relations list --node "$COMPANY_REF"
+       "$CEREBRO_CANDIDATE" --version
+       "$CEREBRO_CANDIDATE" projects --help
+       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_A" </dev/null
+       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_A" --yes
+       "$CEREBRO_CANDIDATE" modules list -d "$PROJECTS_WORKSPACE_A" --json
+       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_A" status
 
-Verify the first RECOMMENDED attempt returns relationship_type_not_found.
-After explicit registration, verify the direction from Marko to Fenix, one
-RECOMMENDED edge, and no OWNER_OF edges. Record the Graph node UID and both
-relationship UIDs.
+2. Create two projects with the same name. Expect two different UUIDs, with
+   planned and archived work statuses respectively. Copy the first data.id
+   from the JSON to PROJECT_UUID. The case-insensitive find and list each
+   return two items. The archived project is visible in ordinary list output.
 
-    companies_a delete "$COMPANY_ID" --yes
-    companies_a list --status soft_deleted
-    companies_a get "$COMPANY_ID" --include-deleted
-    graph_a relations list --node "$COMPANY_REF"
-    graph_a relations list --node "$COMPANY_REF" --include-inactive
-    companies_a restore "$COMPANY_ID"
-    graph_a sync
-    graph_a sync
-    graph_a nodes resolve "$COMPANY_REF"
-    graph_a relations list --node "$COMPANY_REF"
-    graph_a check
-    "$CEREBRO_CANDIDATE" modules install companies -d "$COMPANY_TEST_A"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" create --name "Cerebro CLI" --type software --description "Initial description" --goal "Document local capabilities" --local-path "./synthetic-project" --repository-url "https://example.org/cerebro" --documentation-path "docs/README.md" --notes "Acceptance fixture"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" create --name "Cerebro CLI" --status archived
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" find --name cEREBRO
+       PROJECT_UUID='<the first data.id>'
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID"
 
-Confirm the links disappear from active results in Trash, remain in history,
-and return with the original relationship UIDs. Verify the same node UID,
-no duplicate edges after sync, Graph schema 4, Graph integrity ok, and
-already_installed on repeated module install.
+3. Update and clear fields. Expect the same id and created_at, and confirm
+   the empty goal is JSON null. The invalid status must exit 1 with
+   invalid_arguments, and an invalid UUID must exit 1 with invalid_uuid.
 
-If a write reports graph_sync_pending with committed: true, record its id,
-run graph sync in that workspace, then check the record and resolve the node.
-Repeating a create would generate a separate company. Graph node listings
-can show the last delivered state until sync succeeds. Fault-injected recovery
-was covered locally. Normal VM acceptance uses the installed public CLI.
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" update "$PROJECT_UUID" --description "Updated description" --status active --clear goal
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" update "$PROJECT_UUID" --status deleted
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get not-a-uuid
 
-Report executable version, wheel hash, command exit codes, and PASS, FAIL,
-SKIPPED, or NOT VERIFIED with concise evidence. Keep operator installation
-results separate from independent USER AI acceptance.
+4. Install in B. Expect an empty list, and project_not_found when requesting
+   A's UUID. A's project remains readable in A.
+
+       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_B" -y
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_B" list
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_B" get "$PROJECT_UUID"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID"
+
+5. Move the first project to Trash. Expect a populated deleted_at and status
+   active. Only the other project should appear in list and find. Get by UUID
+   must exit 1 with project_deleted, while the explicit Trash lookup succeeds.
+
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" delete "$PROJECT_UUID" --yes
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" find --name Cerebro
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" trash list
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" get "$PROJECT_UUID" --include-deleted
+
+6. Uninstall from disposable A, answering DELETE when prompted. Expect
+   data_preserved=true and module_not_installed if listing before reinstall.
+   Reinstall and restore. The restored record must retain id, created_at,
+   work status active, and updated description, with deleted_at=null.
+   Trash should be empty and list should show both projects.
+
+       "$CEREBRO_CANDIDATE" modules uninstall projects -d "$PROJECTS_WORKSPACE_A"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
+       "$CEREBRO_CANDIDATE" modules install projects -d "$PROJECTS_WORKSPACE_A"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" trash list
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" restore "$PROJECT_UUID"
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" trash list
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_A" list
+
+7. Check coexistence with Contacts and Graph in B. Contact creation and
+   Graph check should succeed. Graph's module list should contain Contacts
+   and its Graph nodes. Projects should still list an empty registry in B.
+
+       "$CEREBRO_CANDIDATE" modules install contacts -d "$PROJECTS_WORKSPACE_B"
+       "$CEREBRO_CANDIDATE" contacts -d "$PROJECTS_WORKSPACE_B" create --name "Test Contact"
+       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_B" status
+       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_B" check
+       "$CEREBRO_CANDIDATE" graph -d "$PROJECTS_WORKSPACE_B" nodes list --module contacts
+       "$CEREBRO_CANDIDATE" projects -d "$PROJECTS_WORKSPACE_B" list
+
+The owner makes the acceptance decision.
