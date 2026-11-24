@@ -1,6 +1,6 @@
 # Cerebro
 
-Projects P3 (Engine 0.4.18) adds bounded retrieval of workspace-local project memory.
+Projects P4 and P5 (Engine 0.4.19) add record revision history and safe rollback.
 See [Projects usage](#projects) and the [current candidate report](REAL_TEST.txt).
 
 Companies stores organizations, roles, and contact details offline and connects
@@ -624,7 +624,7 @@ Delete asks for confirmation unless supplied with `--yes` or `-y`. Trash keeps
 all project fields and marks the record with `deleted_at`. Restore clears that
 timestamp and preserves the UUID, creation time, and work status. Module
 uninstall preserves `.cerebro/projects/projects.sqlite3`, so a later reinstall
-recovers active and deleted projects and records.
+recovers active and deleted projects, records and revision history.
 
 ### Structured project records
 
@@ -633,16 +633,37 @@ cerebro projects -d WORKSPACE records create --project-id PROJECT_UUID --type de
 cerebro projects -d WORKSPACE records list --project-id PROJECT_UUID --type decision --limit 20 --offset 0
 cerebro projects -d WORKSPACE records find --project-id PROJECT_UUID --query SQLite
 cerebro projects -d WORKSPACE records get RECORD_UUID --include-deleted
-cerebro projects -d WORKSPACE records update RECORD_UUID --content "Use workspace-local SQLite"
-cerebro projects -d WORKSPACE records update RECORD_UUID --clear source
+cerebro projects -d WORKSPACE records update RECORD_UUID --expected-revision 1 --content "Use workspace-local SQLite"
+cerebro projects -d WORKSPACE records update RECORD_UUID --expected-revision 2 --clear source
 cerebro projects -d WORKSPACE records delete RECORD_UUID --yes
 cerebro projects -d WORKSPACE records trash list --project-id PROJECT_UUID
 cerebro projects -d WORKSPACE records restore RECORD_UUID
 ```
 
 Run `cerebro modules install projects -d WORKSPACE` to upgrade an existing
-P1 database. Restore a project from Trash before accessing its records. See the
+Projects database to schema 3 and refresh the shipped skill when its contents
+are unmodified. Each existing record starts at a migration baseline. Restore
+a project from Trash before accessing its records. See the
 [record CLI contract, validation and migration](docs/projects/RECORDS.md).
+
+### Inspect history and roll back record content
+
+```bash
+cerebro projects -d WORKSPACE records get RECORD_UUID
+cerebro projects -d WORKSPACE records history RECORD_UUID --view short --limit 10
+cerebro projects -d WORKSPACE records revisions get REVISION_UUID
+cerebro projects -d WORKSPACE records rollback RECORD_UUID --to-revision REVISION_UUID --dry-run
+cerebro projects -d WORKSPACE records rollback RECORD_UUID --to-revision REVISION_UUID --expected-revision 3 --change-reason "Restore the verified decision"
+cerebro projects -d WORKSPACE records get RECORD_UUID
+```
+
+Use the current revision number returned by the full record get whenever an
+agent changes a record based on a prior read. Rollback requires that number,
+a nonblank reason and explicit confirmation. Obtain owner authorization before
+using `--yes`. Effective rollback adds a new current revision and preserves
+the existing history and the record's identity and lifecycle. Delete and
+restore manage Trash separately. Commands, URLs and file references remain
+passive stored text. See the [history and rollback contract](docs/projects/RECORDS.md#revision-history).
 
 ### Retrieve project memory
 
@@ -654,9 +675,9 @@ cerebro projects -d WORKSPACE records list --project-id PROJECT_UUID --types dec
 cerebro projects -d WORKSPACE context PROJECT_UUID --query SQLite --limit 20 --view standard --max-chars 12000
 ```
 
-The P3 CLI reads existing schema-2 workspaces. Run
-`cerebro modules install projects -d WORKSPACE` to refresh an unmodified
-shipped Projects skill. See the [retrieval contract](docs/projects/RECORDS.md)
+Recent orders current records by timestamp. Context and other project
+retrieval commands use current record state. Use `records history` for
+actual revisions. See the [retrieval contract](docs/projects/RECORDS.md)
 for date boundaries, views and the character budget.
 
 ## Companies

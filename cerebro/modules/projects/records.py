@@ -8,6 +8,7 @@ from uuid import uuid4
 from cerebro.module_sdk import ModuleError
 
 from .fields import normalize_record_type, record_text
+from .revision_storage import append_revision, current_revision
 from .service import _fold, _get, _identifier, _timestamp
 from .storage import transaction
 
@@ -33,7 +34,7 @@ class View(StrEnum):
     FULL = "full"
 
 
-_EDITABLE_FIELDS = {"record_type", "title", "content", "source"}
+EDITABLE_FIELDS = ("record_type", "title", "content", "source")
 
 
 def _active_project(db, project_id):
@@ -49,9 +50,39 @@ def _get_record(db, identifier, *, include_deleted=False, view=View.FULL):
     if row is None:
         raise ModuleError("Project record was not found in this workspace.", "record_not_found")
     _active_project(db, row["project_id"])
-    if row["deleted_at"] is not None and not include_deleted:
+    if not include_deleted:
+        _require_active_record(row)
+    result = _project_row(row, view)
+    if View(view) is View.FULL:
+        result.update(current_revision(db, identifier))
+    return result
+
+
+def _require_active_record(record):
+    if record["deleted_at"] is not None:
         raise ModuleError("Project record is in Trash. Use --include-deleted or restore it.", "record_deleted")
-    return _project_row(row, view)
+
+
+def change_metadata(changed_by, change_reason):
+    return {field: record_text(value, field) if value is not None else None
+            for field, value in {"changed_by": changed_by, "change_reason": change_reason}.items()}
+
+
+def validate_expected_revision(expected_revision):
+    if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
+        raise ModuleError("Expected revision must be a positive integer.", "invalid_arguments")
+
+
+def check_expected_revision(record, expected_revision):
+    validate_expected_revision(expected_revision)
+    actual = record["current_revision_number"]
+    if expected_revision is not None and actual != expected_revision:
+        raise ModuleError(
+            "Project record revision changed. Read the current record and retry.",
+            "revision_conflict",
+            details={"record_id": record.get("record_id", record.get("id")), "expected_revision": expected_revision,
+                     "actual_revision": actual, "current_revision_id": record["current_revision_id"]},
+        )
 
 
 def _normalize(field, value):
@@ -62,10 +93,11 @@ def _normalize(field, value):
     return record_text(value, field)
 
 
-def create_record(root, *, project_id, record_type, title, content, source=None, created_by=None):
+def create_record(root, *, project_id, record_type, title, content, source=None, created_by=None, change_reason=None):
     project_id = _identifier(project_id)
     fields = dict(record_type=record_type, title=title, content=content, source=source, created_by=created_by)
     data = {field: _normalize(field, value) for field, value in fields.items()}
+    metadata = change_metadata(created_by, change_reason)
     identifier = str(uuid4())
     with transaction(root, write=True) as db:
         _active_project(db, project_id)
@@ -76,6 +108,7 @@ def create_record(root, *, project_id, record_type, title, content, source=None,
             "VALUES (:id, :project_id, :record_type, :title, :content, :source, :created_by, :stamp, :stamp)",
             data | {"id": identifier, "project_id": project_id, "stamp": stamp},
         )
+        append_revision(db, identifier, "create", **metadata)
         return _get_record(db, identifier)
 
 
@@ -196,35 +229,49 @@ def list_records(root, *, project_id, record_type=None, types=None, query=None, 
         return list(_select_records(db, selection, limit=limit, offset=offset, sort=sort, view=view))
 
 
-def update_record(root, identifier, **fields):
+def _apply_content(db, current, changes, operation, **revision_metadata):
+    if all(current[field] == value for field, value in changes.items()):
+        return current
+    identifier = current["id"]
+    assignments = ", ".join(f"{field}=:{field}" for field in changes)
+    db.execute(f"UPDATE project_records SET {assignments}, updated_at=:updated_at WHERE id=:id",
+               changes | {"id": identifier, "updated_at": _timestamp(current["updated_at"])})
+    append_revision(db, identifier, operation, **revision_metadata)
+    return _get_record(db, identifier)
+
+
+def update_record(root, identifier, *, expected_revision=None, changed_by=None, change_reason=None, **fields):
     identifier = _identifier(identifier, "project record")
     if not fields:
         raise ModuleError("Supply at least one record field to set or clear.", "invalid_arguments")
-    if fields.keys() - _EDITABLE_FIELDS:
+    if fields.keys() - set(EDITABLE_FIELDS):
         raise ModuleError("Only record_type, title, content, and source can be updated.", "invalid_arguments")
     changes = {field: _normalize(field, value) for field, value in fields.items()}
-    with transaction(root, write=True) as db:
-        current = _get_record(db, identifier)
-        if all(current[field] == value for field, value in changes.items()):
-            return current
-        assignments = ", ".join(f"{field}=:{field}" for field in changes)
-        db.execute(f"UPDATE project_records SET {assignments}, updated_at=:updated_at WHERE id=:id",
-                   changes | {"id": identifier, "updated_at": _timestamp(current["updated_at"])})
-        return _get_record(db, identifier)
-
-
-def delete_record(root, identifier, *, expected_updated_at=None):
-    return _set_deleted(root, identifier, deleted=True, expected_updated_at=expected_updated_at)
-
-
-def restore_record(root, identifier):
-    return _set_deleted(root, identifier, deleted=False)
-
-
-def _set_deleted(root, identifier, *, deleted, expected_updated_at=None):
-    identifier = _identifier(identifier, "project record")
+    metadata = change_metadata(changed_by, change_reason)
     with transaction(root, write=True) as db:
         current = _get_record(db, identifier, include_deleted=True)
+        check_expected_revision(current, expected_revision)
+        _require_active_record(current)
+        return _apply_content(db, current, changes, "update", **metadata)
+
+
+def delete_record(root, identifier, *, expected_updated_at=None, expected_revision=None,
+                  changed_by=None, change_reason=None):
+    return _set_deleted(root, identifier, deleted=True, expected_updated_at=expected_updated_at,
+                        expected_revision=expected_revision, changed_by=changed_by, change_reason=change_reason)
+
+
+def restore_record(root, identifier, *, expected_revision=None, changed_by=None, change_reason=None):
+    return _set_deleted(root, identifier, deleted=False, expected_revision=expected_revision,
+                        changed_by=changed_by, change_reason=change_reason)
+
+
+def _set_deleted(root, identifier, *, deleted, expected_revision, changed_by, change_reason, expected_updated_at=None):
+    identifier = _identifier(identifier, "project record")
+    metadata = change_metadata(changed_by, change_reason)
+    with transaction(root, write=True) as db:
+        current = _get_record(db, identifier, include_deleted=True)
+        check_expected_revision(current, expected_revision)
         if deleted and current["deleted_at"] is not None:
             raise ModuleError("Project record is already in Trash.", "record_deleted")
         if not deleted and current["deleted_at"] is None:
@@ -234,4 +281,5 @@ def _set_deleted(root, identifier, *, deleted, expected_updated_at=None):
         stamp = _timestamp(current["updated_at"])
         db.execute("UPDATE project_records SET deleted_at=?, updated_at=? WHERE id=?",
                    (stamp if deleted else None, stamp, identifier))
+        append_revision(db, identifier, "delete" if deleted else "restore", **metadata)
         return _get_record(db, identifier, include_deleted=True)

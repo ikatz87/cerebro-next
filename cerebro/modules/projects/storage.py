@@ -1,6 +1,7 @@
 """Private, versioned Projects storage within a registered workspace."""
 
 from contextlib import contextmanager
+from datetime import UTC, datetime
 import os
 from pathlib import Path
 import sqlite3
@@ -11,10 +12,11 @@ from cerebro.core.profiles import _check_file, _database_present, _read_registra
 from cerebro.module_sdk import ModuleError
 
 from .fields import ProjectStatus, ProjectType, RecordType
+from .revision_storage import REVISION_SCHEMA, append_revision
 
 
 FILENAME = "projects.sqlite3"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _SCHEMA_V1 = {
     "projects_metadata": "CREATE TABLE projects_metadata ("
                          "singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
@@ -55,11 +57,13 @@ _RECORD_SCHEMA = {
     "project_records_prevent_purge": "CREATE TRIGGER project_records_prevent_purge BEFORE DELETE ON project_records "
                                      "BEGIN SELECT RAISE(ABORT, 'Use recoverable record deletion'); END",
 }
-SCHEMA = {**_SCHEMA_V1, **_RECORD_SCHEMA}
-_SCHEMAS = {1: _SCHEMA_V1, 2: SCHEMA}
+_SCHEMA_V2 = {**_SCHEMA_V1, **_RECORD_SCHEMA}
+SCHEMA = {**_SCHEMA_V2, **REVISION_SCHEMA}
+_SCHEMAS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: SCHEMA}
 _RELEASED_SKILL_HASHES = {
     "4b8443e7570d28c18df8f09351560f9baa7fc5689a260c6c6a25bfb0bd0da077",  # P1
     "34300ca0d5f6a0c281332f10d496ce769d2e5220a74e7d3d35baf0ceeb0b68f5",  # P2
+    "3301cd217ae0afa36e8b7c8df703a8ee2866fc5e07600b16a3af1a79c73729d7",  # P3
 }
 
 
@@ -86,7 +90,16 @@ def _validate(db, binding):
 def _migrate_v1(db):
     for statement in _RECORD_SCHEMA.values():
         db.execute(statement)
-    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    db.execute("PRAGMA user_version=2")
+
+
+def _migrate_v2(db):
+    for statement in REVISION_SCHEMA.values():
+        db.execute(statement)
+    stamp = datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    for (record_id,) in db.execute("SELECT id FROM project_records ORDER BY id"):
+        append_revision(db, record_id, "migration_baseline", created_at=stamp)
+    db.execute("PRAGMA user_version=3")
 
 
 @contextmanager
@@ -164,10 +177,12 @@ def transaction(root, *, write=False, install=False, preflight=False):
                         if created:
                             _initialize(db, binding)
                         version = _validate(db, binding)
-                        if version == 1 and install:
-                            _migrate_v1(db)
+                        if version < SCHEMA_VERSION and install:
+                            if version == 1:
+                                _migrate_v1(db)
+                            _migrate_v2(db)
                             _validate(db, binding)
-                        elif version == 1 and not preflight:
+                        elif version < SCHEMA_VERSION and not preflight:
                             raise ModuleError("Run cerebro modules install projects to upgrade the Projects database.",
                                               "projects_schema_upgrade_required")
                         if (install or preflight) and (

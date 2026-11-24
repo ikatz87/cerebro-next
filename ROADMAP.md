@@ -4,13 +4,15 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Projects P3 candidate
+## Projects P4 and P5 candidate
 
-Engine 0.4.18 includes Projects 1.2.0, retaining Projects SQLite schema 2
-and Graph Protocol 1.0.0. P3 adds deterministic project memory retrieval with
-summary, statistics, recent records, filters, views and context budgets. The
-owner reported successful independent Hermes testing for P2 with an ACCEPT
-recommendation. P3 is prepared for separate CLI acceptance. See the
+Engine 0.4.19 includes Projects 1.3.0 and Projects SQLite schema 3.
+Graph Protocol remains at 1.0.0. The owner reported successful independent
+Hermes functional CLI testing for P3 and approved a combined P4 and P5
+cycle. P4 adds full record snapshots and paginated history. P5 adds
+a read-only rollback preview and confirmed content rollback with stale
+revision protection. Independent installed-CLI acceptance and the owner's
+decision are pending. See the
 [Projects CLI contract](docs/projects/RECORDS.md) and
 [current candidate checklist](REAL_TEST.txt).
 

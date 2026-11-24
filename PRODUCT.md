@@ -83,16 +83,22 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Projects
 
-Projects 1.2.0 provides a workspace-local project registry and structured
-project memory. SQLite schema 2 preserves the original project metadata and
-workspace binding in `.cerebro/projects/projects.sqlite3` and adds records
-with immutable UUIDs. Each record stores one of nine types, passive text and
-optional declared provenance. Parent and record Trash state are independent.
-Module uninstall preserves both. Projects declares zero Graph entity types
-and works without Graph, network access, or an AI provider. P3 adds
-read-only summary and statistics, recent records, creation/update date
-filters, multiple types, and bounded record views and context. Context
-applies explicit filters and ordering and reports omissions. See the
+Projects 1.3.0 provides a workspace-local project registry and structured
+project memory. Each record stores an immutable UUID, one of nine types,
+passive text and optional declared provenance. P3 retrieval uses current
+records for summary, statistics, recent records, date and type filters,
+and bounded context.
+
+SQLite schema 3 adds append-only full snapshots to
+`.cerebro/projects/projects.sqlite3`. Each effective record mutation
+commits its snapshot in the same transaction. Existing records start
+with a migration baseline. P4 exposes paginated history and individual
+snapshots. P5 previews and restores selected historical content as a
+new current revision, with an explicit expected revision, a reason and
+confirmation. Historical snapshots remain available. Parent and record
+Trash state are independent, and module uninstall preserves both states
+and the history. Projects declares zero Graph entity types and works
+without Graph, network access or an AI provider. See the
 [Projects CLI contract](docs/projects/RECORDS.md).
 
 ## Companies

@@ -59,7 +59,7 @@ def test_install_schema_discovery_and_instruction_preservation(cli, tmp_path):
     entry = next(row for row in cli("modules", "list", "--json")["modules"] if row["name"] == "projects")
     assert entry["status"] == "available"
     assert entry["integration"] == {
-        "module_key": "projects", "module_version": "1.2.0", "graph_protocol": None,
+        "module_key": "projects", "module_version": "1.3.0", "graph_protocol": None,
         "entity_types": [], "capabilities": [], "compatibility": "not_applicable",
     }
     cli("projects", "list", error="workspace_not_registered")
@@ -67,15 +67,15 @@ def test_install_schema_discovery_and_instruction_preservation(cli, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
     installed = cli("modules", "install", "projects", input="Y\n")
-    assert installed["schema_version"] == 2 and installed["installation"] == "installed"
+    assert installed["schema_version"] == 3 and installed["installation"] == "installed"
     assert cli("modules", "projects", "list") == {"status": "success", "operation": "list", "data": {"items": []}}
     database = tmp_path / DATABASE
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        assert tables == {"projects", "projects_metadata", "project_records"}
+        assert tables == {"projects", "projects_metadata", "project_records", "project_record_revisions"}
     assert not (tmp_path / ".cerebro/graph.sqlite3").exists()
     assert [row["name"] for row in cli("modules", "list", "--json")["modules"]
             if row["status"] == "installed"] == ["projects"]
@@ -248,7 +248,7 @@ def test_unsafe_or_incompatible_storage_is_preserved(cli, projects, tmp_path, da
         path.with_suffix(".sqlite3-journal").symlink_to(path)
     else:
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute("PRAGMA user_version=3" if damage == "newer_schema" else "CREATE TABLE unexpected (id INTEGER)")
+            db.execute("PRAGMA user_version=4" if damage == "newer_schema" else "CREATE TABLE unexpected (id INTEGER)")
     original = path.read_bytes()
     receipt = (tmp_path / ".cerebro/modules/projects/module.json").read_bytes()
     projects("list", error=error)
@@ -405,7 +405,7 @@ def test_views_and_context_content_budget(projects):
     matches = projects("records", "find", "--project-id", pid, "--query", "sqlite", "--view", "short")["data"]
     assert matches["items"] == [{key: large[key] for key in ("id", "project_id", "record_type", "title", "deleted_at")}]
     standard = projects("records", "get", large["id"], "--view", "standard")["data"]
-    assert standard == {key: value for key, value in large.items() if key != "content"} | {
+    assert standard == {key: value for key, value in large.items() if key not in {"content", "current_revision_id", "current_revision_number"}} | {
         "content_preview": preview, "content_truncated": True,
     }
     assert not projects("records", "get", small["id"], "--view", "standard")["data"]["content_truncated"]
@@ -452,7 +452,9 @@ def test_retrieval_lifecycle_workspace_isolation_and_read_only(projects, cli, tm
     cli("modules", "install", "projects", "-d", other, "--yes")
     for args in cases:
         cli("projects", "-d", other, *args, error="project_not_found")
-    assert projects("context", pid, "--view", "full")["data"]["records"] == [passive]
+    assert projects("context", pid, "--view", "full")["data"]["records"] == [
+        {key: value for key, value in passive.items() if key not in {"current_revision_id", "current_revision_number"}}
+    ]
     assert (database.read_bytes(), database.stat().st_mtime_ns) == before
     assert not marker.exists()
     assert not (tmp_path / ".cerebro/graph.sqlite3").exists()
@@ -460,7 +462,9 @@ def test_retrieval_lifecycle_workspace_isolation_and_read_only(projects, cli, tm
     for args in cases:
         projects(*args, error="project_deleted")
     projects("restore", pid)
-    assert projects("context", pid, "--view", "full")["data"]["records"] == [passive]
+    assert projects("context", pid, "--view", "full")["data"]["records"] == [
+        {key: value for key, value in passive.items() if key not in {"current_revision_id", "current_revision_number"}}
+    ]
     assert projects("summary", pid)["data"]["memory"]["deleted_records"] == 1
     projects("records", "get", deleted["id"], error="record_deleted")
 

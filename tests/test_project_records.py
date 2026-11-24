@@ -35,6 +35,10 @@ def items(run, *args):
     return run(*args)["data"]["items"]
 
 
+def record_fields(record):
+    return {key: value for key, value in record.items() if key not in {"current_revision_number", "current_revision_id"}}
+
+
 @pytest.fixture
 def p1_database(projects, tmp_path):
     active = projects("create", "--name", "Čitač", "--type", "software", "--status", "paused",
@@ -44,6 +48,7 @@ def p1_database(projects, tmp_path):
     deleted = projects("delete", deleted["id"], "--yes")["data"]
     path = tmp_path / DATABASE
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DROP TABLE project_record_revisions")
         db.execute("DROP TABLE project_records")
         db.execute("PRAGMA user_version=1")
     return path, active, deleted
@@ -55,9 +60,9 @@ def test_installed_p1_schema_migrates_without_rewriting_project_rows(cli, projec
     projects("list", error="projects_schema_upgrade_required")
     projects("records", "list", "--project-id", active["id"], error="projects_schema_upgrade_required")
     assert path.read_bytes() == original
-    assert cli("modules", "install", "projects")["schema_version"] == 2
+    assert cli("modules", "install", "projects")["schema_version"] == 3
     assert items(projects, "list") == [active]
-    assert items(projects, "trash", "list") == [deleted]
+    assert items(projects, "trash", "list") == [record_fields(deleted)]
     assert items(projects, "records", "list", "--project-id", active["id"]) == []
     created = create(lambda *args: projects("records", *args), active["id"])
     migrated = path.read_bytes()
@@ -85,7 +90,7 @@ def test_migration_rolls_back_ddl_and_version_on_failure(cli, p1_database, monke
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
         assert db.execute("SELECT name FROM sqlite_schema WHERE name LIKE 'project_records%'").fetchall() == []
-    assert cli("modules", "install", "projects")["schema_version"] == 2
+    assert cli("modules", "install", "projects")["schema_version"] == 3
     assert cli("projects", "get", active["id"])["data"] == active
 
 
@@ -109,7 +114,7 @@ def test_types_duplicates_passive_text_and_unique_ids(memory, tmp_path, monkeypa
     assert len({record["id"] for record in created}) == len(created)
     for record, kind in zip(created, (*TYPES, "decision"), strict=True):
         assert UUID(record["id"]).version == 4
-        assert record == {
+        assert record_fields(record) == {
             "id": record["id"], "project_id": project_id, "record_type": kind, "title": "Same",
             "content": content, "source": source, "created_by": "Živa",
             "created_at": record["updated_at"], "updated_at": record["updated_at"], "deleted_at": None,
@@ -124,7 +129,7 @@ def test_partial_updates_noop_and_immutable_columns(memory, tmp_path):
     first = create(run, project_id, extra=("--source", "Memo", "--created-by", "Author"))
     key = first["id"]
     updated = run("update", key, "--title", "Renamed", "--content", "New\ntext", "--type", "solution")["data"]
-    assert updated == first | {"title": "Renamed", "content": "New\ntext", "record_type": "solution",
+    assert record_fields(updated) == record_fields(first) | {"title": "Renamed", "content": "New\ntext", "record_type": "solution",
                                "updated_at": updated["updated_at"]}
     assert updated["updated_at"] > first["updated_at"]
     assert run("update", key, "--title", "Renamed")["data"] == updated
@@ -139,7 +144,7 @@ def test_partial_updates_noop_and_immutable_columns(memory, tmp_path):
         records.update_record(tmp_path, key, created_by="invalid")
     assert path.read_bytes() == before
     cleared = run("update", key, "--clear", "source")["data"]
-    assert cleared == updated | {"source": None, "updated_at": cleared["updated_at"]}
+    assert record_fields(cleared) == record_fields(updated) | {"source": None, "updated_at": cleared["updated_at"]}
     assert cleared["updated_at"] > updated["updated_at"]
     assert run("update", key, "--clear", "source")["data"] == cleared
     with storage.transaction(tmp_path, write=True) as db:
@@ -199,18 +204,18 @@ def test_search_listing_order_and_pagination(memory, projects, tmp_path, monkeyp
     other_project = projects("create", "--name", "Sibling")["data"]["id"]
     create(run, other_project, title="Straße Čitač")
     ordered = sorted([primary, same_stamp, via_source, literal], key=lambda record: record["id"])
-    assert items(run, "list", *parent) == ordered
-    assert items(run, "list", *parent, "--limit", "2", "--offset", "1") == ordered[1:3]
+    assert items(run, "list", *parent) == [record_fields(row) for row in ordered]
+    assert items(run, "list", *parent, "--limit", "2", "--offset", "1") == [record_fields(row) for row in ordered[1:3]]
     assert items(run, "list", *parent, "--offset", "1000000") == []
-    assert items(run, "list", *parent, "--type", "finding") == [same_stamp]
+    assert items(run, "list", *parent, "--type", "finding") == [record_fields(same_stamp)]
     search = ("find", *parent, "--query", "STRASSE čitač")
     expected = [record for record in ordered if record != literal]
     path = tmp_path / DATABASE
     before = path.read_bytes()
-    assert items(run, *search) == expected
-    assert items(run, *search, "--limit", "1", "--offset", "1") == expected[1:2]
-    assert items(run, *search, "--type", "finding") == [same_stamp]
-    assert items(run, "find", *parent, "--query", "%_ ' OR 1=1 --") == [literal]
+    assert items(run, *search) == [record_fields(row) for row in expected]
+    assert items(run, *search, "--limit", "1", "--offset", "1") == [record_fields(row) for row in expected[1:2]]
+    assert items(run, *search, "--type", "finding") == [record_fields(same_stamp)]
+    assert items(run, "find", *parent, "--query", "%_ ' OR 1=1 --") == [record_fields(literal)]
     assert items(run, "find", *parent, "--query", "OR 1=1; DROP TABLE project_records; --") == []
     assert run("get", primary["id"])["data"] == primary
     assert items(run, "trash", "list", *parent) == []
@@ -229,17 +234,17 @@ def test_record_and_parent_lifecycles_are_independent(memory, projects, cli, tmp
     run("delete", key, error="confirmation_required")
     assert run("get", key)["data"] == first
     deleted = run("delete", key, input="yes\n")["data"]
-    assert deleted == first | {"updated_at": deleted["deleted_at"], "deleted_at": deleted["deleted_at"]}
+    assert record_fields(deleted) == record_fields(first) | {"updated_at": deleted["deleted_at"], "deleted_at": deleted["deleted_at"]}
     run("delete", key, "--yes", error="record_deleted")
     run("get", key, error="record_deleted")
     run("update", key, "--title", "Changed", error="record_deleted")
     assert run("get", key, "--include-deleted")["data"] == deleted
-    assert items(run, "list", *parent) == [third, second]
-    assert items(run, "list", *parent, "--include-deleted") == [third, second, deleted]
+    assert items(run, "list", *parent) == [record_fields(third), record_fields(second)]
+    assert items(run, "list", *parent, "--include-deleted") == [record_fields(third), record_fields(second), record_fields(deleted)]
     deleted_third = run("delete", third["id"], "-y")["data"]
-    assert items(run, "find", *parent, "--query", "content") == [second]
-    assert items(run, "find", *parent, "--query", "content", "--include-deleted") == [deleted_third, second, deleted]
-    assert items(run, "trash", "list", *parent, "--limit", 1, "--offset", 1) == [deleted]
+    assert items(run, "find", *parent, "--query", "content") == [record_fields(second)]
+    assert items(run, "find", *parent, "--query", "content", "--include-deleted") == [record_fields(deleted_third), record_fields(second), record_fields(deleted)]
+    assert items(run, "trash", "list", *parent, "--limit", 1, "--offset", 1) == [record_fields(deleted)]
     projects("delete", project_id, "--yes")
     for args in (
         ("get", second["id"]), ("get", key, "--include-deleted"), ("list", *parent, "--include-deleted"),
@@ -253,14 +258,14 @@ def test_record_and_parent_lifecycles_are_independent(memory, projects, cli, tmp
     cli("modules", "uninstall", "projects", input="DELETE\n")
     run("get", key, error="module_not_installed")
     assert path.read_bytes() == before
-    assert cli("modules", "install", "projects")["schema_version"] == 2
+    assert cli("modules", "install", "projects")["schema_version"] == 3
     assert path.read_bytes() == before
     assert items(projects, "trash", "list")[0]["id"] == project_id
     projects("restore", project_id)
     assert run("get", second["id"])["data"] == second
-    assert items(run, "trash", "list", *parent) == [deleted_third, deleted]
+    assert items(run, "trash", "list", *parent) == [record_fields(deleted_third), record_fields(deleted)]
     restored = run("restore", key)["data"]
-    assert restored == first | {"updated_at": restored["updated_at"]}
+    assert record_fields(restored) == record_fields(first) | {"updated_at": restored["updated_at"]}
     assert restored["updated_at"] > deleted["updated_at"]
 
 

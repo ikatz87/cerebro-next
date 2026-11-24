@@ -1,21 +1,25 @@
 """Public CLI for structured project records."""
 
+from functools import partial
 from typing import Annotated
 
 import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 
-from . import records, retrieval
+from . import records, retrieval, revisions
 from .fields import RecordOptionalField, RecordType
 
 
 app = typer.Typer(cls=JsonGroup, help="Manage structured records belonging to a project.")
 trash = typer.Typer(cls=JsonGroup, help="Inspect individually deleted project records.")
+revision_commands = typer.Typer(cls=JsonGroup, help="Read immutable project record snapshots.")
 app.add_typer(trash, name="trash")
+app.add_typer(revision_commands, name="revisions")
 
 ProjectID = Annotated[str, typer.Option("--project-id", help="Parent project UUID.")]
 RecordID = Annotated[str, typer.Argument(help="Project record UUID.")]
+RevisionID = Annotated[str, typer.Argument(help="Project record revision UUID.")]
 Type = Annotated[RecordType, typer.Option("--type", help="Record type.")]
 TypeFilter = Annotated[RecordType | None, typer.Option("--type", help="Record type.")]
 TypesFilter = Annotated[str | None, typer.Option("--types", help=f"Comma-separated types: {', '.join(RecordType)}.")]
@@ -25,9 +29,15 @@ ToDate = Annotated[str | None, typer.Option("--to", help="Inclusive upper bound:
 DateField = Annotated[records.DateField, typer.Option(help="Timestamp used for date filters.")]
 Sort = Annotated[records.DateField, typer.Option(help="Timestamp to sort descending, then UUID ascending.")]
 View = Annotated[records.View, typer.Option(help="Record fields to return. Standard previews up to 512 characters.")]
+RevisionView = Annotated[records.View, typer.Option(help="Snapshot fields to return. Standard previews up to 512 characters.")]
 IncludeDeleted = Annotated[bool, typer.Option(help="Also include individually deleted records.")]
 Limit = Annotated[int, typer.Option(min=1, max=records.MAX_LIMIT, help="Maximum result count.")]
 Offset = Annotated[int, typer.Option(min=0, max=records.MAX_OFFSET, help="Number of results to skip.")]
+ChangedBy = Annotated[str | None, typer.Option(help="Declared change author (unauthenticated).")]
+ChangeReason = Annotated[str | None, typer.Option(help="Declared reason for the change.")]
+ExpectedRevision = Annotated[int | None, typer.Option(
+    min=1, metavar="REVISION_NUMBER", help="Reject the change unless this revision number is current.",
+)]
 
 
 @app.command("create", cls=JsonCommand)
@@ -38,10 +48,11 @@ def create(
     content: Annotated[str, typer.Option(help="Record content. Stored as literal text.")],
     source: Annotated[str | None, typer.Option(help="Optional source text.")] = None,
     created_by: Annotated[str | None, typer.Option(help="Original declared author.")] = None,
+    change_reason: ChangeReason = None,
 ):
     """Create a record under an active project."""
     module_result("create", records.create_record, project_id=project_id, record_type=record_type,
-                  title=title, content=content, source=source, created_by=created_by)
+                  title=title, content=content, source=source, created_by=created_by, change_reason=change_reason)
 
 
 @app.command("list", cls=JsonCommand)
@@ -103,6 +114,25 @@ def recent(
                   types=types, sort=sort, limit=limit, view=view)
 
 
+@app.command("history", cls=JsonCommand)
+def history(
+    record_id: RecordID,
+    limit: Limit = 10,
+    offset: Offset = 0,
+    view: RevisionView = records.View.STANDARD,
+    include_deleted: IncludeDeleted = False,
+):
+    """List a record's historical snapshots, newest revision first."""
+    module_result("history", revisions.history, record_id, limit=limit, offset=offset,
+                  view=view, include_deleted=include_deleted)
+
+
+@revision_commands.command("get", cls=JsonCommand)
+def get_revision(revision_id: RevisionID, view: RevisionView = records.View.FULL, include_deleted: IncludeDeleted = False):
+    """Read a historical snapshot by revision UUID."""
+    module_result("get", revisions.get_revision, revision_id, view=view, include_deleted=include_deleted)
+
+
 @app.command("update", cls=JsonCommand)
 def update(
     record_id: RecordID,
@@ -111,6 +141,9 @@ def update(
     content: Annotated[str | None, typer.Option(help="New record content.")] = None,
     source: Annotated[str | None, typer.Option(help="New source text.")] = None,
     clear: Annotated[list[RecordOptionalField] | None, typer.Option(help="Clear the optional source field.")] = None,
+    expected_revision: ExpectedRevision = None,
+    changed_by: ChangedBy = None,
+    change_reason: ChangeReason = None,
 ):
     """Set or clear supplied fields on an active record."""
     fields = dict(record_type=record_type, title=title, content=content, source=source)
@@ -119,23 +152,74 @@ def update(
         if source is not None:
             module_error("Cannot set and clear source in the same update.", "invalid_arguments")
         changes["source"] = None
-    module_result("update", records.update_record, record_id, **changes)
+    module_result("update", records.update_record, record_id, expected_revision=expected_revision,
+                  changed_by=changed_by, change_reason=change_reason, **changes)
 
 
 @app.command("delete", cls=JsonCommand)
 def delete(
     record_id: RecordID,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")] = False,
+    expected_revision: ExpectedRevision = None,
+    changed_by: ChangedBy = None,
+    change_reason: ChangeReason = None,
 ):
     """Move a project record to recoverable Trash after confirmation."""
+    def get_for_confirmation(root, identifier, *, include_deleted):
+        record = records.get_record(root, identifier, include_deleted=include_deleted)
+        records.check_expected_revision(record, expected_revision)
+        return record
+
+    delete_record = partial(records.delete_record, expected_revision=expected_revision,
+                            changed_by=changed_by, change_reason=change_reason)
     module_result("delete", confirmed_trash, record_id, yes,
-                  records.get_record, records.delete_record, "project record", "title")
+                  get_for_confirmation, delete_record, "project record", "title")
 
 
 @app.command("restore", cls=JsonCommand)
-def restore(record_id: RecordID):
+def restore(
+    record_id: RecordID,
+    expected_revision: ExpectedRevision = None,
+    changed_by: ChangedBy = None,
+    change_reason: ChangeReason = None,
+):
     """Restore a deleted record under an active project."""
-    module_result("restore", records.restore_record, record_id)
+    module_result("restore", records.restore_record, record_id, expected_revision=expected_revision,
+                  changed_by=changed_by, change_reason=change_reason)
+
+
+def _confirmed_rollback(root, record_id, *, dry_run, yes, to_revision, expected_revision, changed_by, change_reason):
+    from cerebro.core.main_router import confirm_operation
+
+    options = dict(to_revision=to_revision, expected_revision=expected_revision,
+                   changed_by=changed_by, change_reason=change_reason)
+    if dry_run:
+        return revisions.preview_rollback(root, record_id, **options)
+    revisions.validate_rollback_arguments(expected_revision, change_reason)
+    if not yes:
+        preview = revisions.preview_rollback(root, record_id, **options)
+        records.check_expected_revision(preview, expected_revision)
+        if not confirm_operation(
+            "Restore this record's historical content? [y/N]", {"y", "Y", "yes", "YES"},
+            require_input=True, nonblocking=True, preview=preview,
+        ):
+            return None
+    return revisions.rollback(root, record_id, **options)
+
+
+@app.command("rollback", cls=JsonCommand)
+def rollback(
+    record_id: RecordID,
+    to_revision: Annotated[str, typer.Option(metavar="REVISION_UUID", help="Historical snapshot to copy.")],
+    dry_run: Annotated[bool, typer.Option(help="Preview the proposed changes without writing.")] = False,
+    expected_revision: ExpectedRevision = None,
+    changed_by: ChangedBy = None,
+    change_reason: ChangeReason = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm execution and skip the prompt.")] = False,
+):
+    """Preview or restore historical content. Execution requires an expected revision, reason, and confirmation."""
+    module_result("rollback", _confirmed_rollback, record_id, dry_run=dry_run, yes=yes, to_revision=to_revision,
+                  expected_revision=expected_revision, changed_by=changed_by, change_reason=change_reason)
 
 
 @trash.command("list", cls=JsonCommand)

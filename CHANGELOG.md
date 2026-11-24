@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.19 — Projects P4 and P5 candidate
+
+- Add Projects 1.3.0 with append-only record snapshots, paginated history
+  and full lookup by revision UUID.
+- Upgrade Projects SQLite to schema 3 transactionally, assigning one
+  migration baseline to every existing record, including records in Trash.
+- Add expected-revision checks, declared change metadata and a read-only
+  rollback preview. Confirmed rollback appends a revision and preserves history.
+- Preserve current-state retrieval, independent Trash lifecycles and
+  Graph Protocol 1.0.0. Refresh the shipped Projects skill on module install.
+
 ## 0.4.18 — Projects P3 candidate
 
 - Add Projects 1.2.0 with read-only project summary and statistics, recent

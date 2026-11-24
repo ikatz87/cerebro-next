@@ -54,7 +54,10 @@ class OptionalField(StrEnum):
 
 _TEXT_LIMITS = {"name": 200, "description": 4096, "goal": 4096, "notes": 4096, "repository_url": 2048}
 _PATH_FIELDS = {"local_path", "documentation_path"}
-_RECORD_TEXT_LIMITS = {"title": 200, "content": 65536, "source": 4096, "created_by": 200, "query": 4096}
+_RECORD_TEXT_LIMITS = {
+    "title": 200, "content": 65536, "source": 4096, "created_by": 200, "query": 4096,
+    "changed_by": 200, "change_reason": 4096,
+}
 
 
 def text(value, field):
