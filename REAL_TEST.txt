@@ -1,153 +1,250 @@
-Cerebro Projects P3 candidate
-=============================
+Cerebro Projects P4 and P5 candidate
+====================================
 
-Bundle: cerebro-0.4.18-projects-p3-bundle-20261124-01
-Engine: 0.4.18
-Projects: 1.2.0
-Projects SQLite schema: 2
+Bundle: cerebro-0.4.19-projects-p4-p5-bundle-20261124-01
+Engine: 0.4.19
+Projects: 1.3.0
+Projects SQLite schema: 3
 Graph Protocol: 1.0.0
-Application wheel: cerebro_engine-0.4.18-py3-none-any.whl
-Source commit: 3a27ab8ff3e91863f6fb4948a737377f9fab93c3 (feature/projects-p3)
-Wheel SHA-256: 62ce55d7e84408ef25c130c35302b9a8f3a05131bbd41859ab772add12794f93
-Requirements SHA-256: 10155e473aafb7f23a870fb0c3f8bf84d4304283037d3cd981375bda0cd3206b
+Application wheel: cerebro_engine-0.4.19-py3-none-any.whl
+Source commit: 7c5133cf6a0c63a87fbd6bb2abd782732add2a12 (feature/projects-p4-p5)
+Wheel SHA-256: 1a987eac8da1e05387b89aacee3c59e1fdc07d03d71d60102fa0115a1ba9868c
+Requirements SHA-256: 69a885e5054c9cae0ab625e006465d6b6bfe44007ec40e474bffaef066855043
 
 Development status: READY FOR INDEPENDENT BLACK-BOX TESTING
 
 Local developer evidence
 ------------------------
 
-The complete regression collected 1,798 tests. It finished with 1,795
-passes, zero failures and three skips in 13 minutes 5.93 seconds. The skips
-were actual installer checks for unmapped system ownership of /tmp. The
-focused Projects and Graph Protocol v1 run passed all 85 tests. Ruff, shell
-syntax, local documentation links and Git whitespace checks passed.
+Implementation commits:
+    6a0186ae077062afbc48439ba4ee75cead83501d
+    7c5133cf6a0c63a87fbd6bb2abd782732add2a12
 
-The candidate was rebuilt from the implementation commit. The runtime wheels,
-hash-pinned requirements and installer files matched. Disposable offline
-wheel installations of Engines 0.4.16, 0.4.17 and 0.4.18 completed with all
-dependency hashes checked. The installed CLI passed 67 calls outside the
-checkout, including direct reads of P2 data, P2 skill refresh, P1 migration
-through explicit module install, and Contacts, Learning, Bills and Graph
-coexistence. Focused developer QA found no remaining blockers.
+The full regression collected 1,830 tests and reported 1827 passed, 3 skipped in 797.56s (0:13:17).
+There were zero failures. The three skips were real shell installer
+checks blocked by the unmapped owner of /tmp in the sandbox.
+The independent QA run passed 146 focused Projects and Graph Protocol v1
+tests. Security review found no blocking issues. A follow-up database
+constraint test verified rejection of UUIDs with embedded NUL bytes.
+Ruff, shell syntax, local documentation links and Git whitespace checks
+passed. Graph Protocol and Graph storage files were unchanged by this work.
 
-Synthetic retrieval benchmarks used Ubuntu 24.04.4 LTS x86_64, Intel
-Core i7-14700F, Python 3.12.3 and SQLite 3.45.1. Each timing is the median
-of seven warm in-process retrievals including workspace and database setup
-for the read. The fixtures span nine types, 10% individually deleted records
-and variable-length Unicode content. Result sizes measure 20 filtered items
-as UTF-8 JSON, excluding the outer CLI envelope.
+The offline bundle contains 119 application package files and five
+installer/helper files verified against their source. Four disposable
+hash-pinned wheel installs (0.4.16 through 0.4.19) and 84 installed CLI
+calls outside the checkout passed. These covered fresh schema 3, schema 1
+and schema 2 upgrades, rejection of an older writer, shipped skill
+updates, confirmed rollback, reinstallation, and coexistence with
+Contacts, Learning, Bills and Graph.
 
-Records    Summary    Stats    Filtered short/standard/full    Context
- 1,000     2.022 ms   1.859 ms     1.181 / 1.079 / 1.075 ms     7.681 ms
-10,000    11.321 ms  11.018 ms     0.965 / 1.035 / 1.011 ms    73.900 ms
+The actual shell installer refused /tmp because the sandbox maps its
+system owner to an unmapped UID. Shell installation on the VM and the
+independent Hermes run are pending. The previous P3 bundle is archived
+under dist/history. The read-only copy_to_vm.sh --print selects this
+P4/P5 bundle.
 
-Records    Short JSON    Standard JSON    Full JSON
- 1,000        3,604 B         18,464 B     56,731 B
-10,000        3,624 B         18,484 B     56,751 B
+Benchmarks used Linux x86_64, an Intel Core i7-14700F, Python 3.12.3
+and SQLite 3.45.1. Times are medians in milliseconds, measured in process
+with workspace and SQLite setup and synchronous writes, excluding CLI
+startup. Creation used seven fresh databases per row. Update timing
+covers all updates at that size. Reads and effective rollback used eleven
+calls per row. History retrieved ten standard entries. The records
+alternate short and multiline Unicode content after creation.
 
-Literal search can scan stored text. Context counts every match even when
-it returns only a bounded prefix. Benchmarks exclude CLI startup and apply
-no hardware-specific threshold.
+Revisions   Create   Update  History  Rev get  Preview  Rollback    DB bytes      Growth
+       10    9.047    9.132    0.715    0.694    0.681     9.172      73,728      12,288
+      100    9.468    8.988    0.683    0.657    0.654     8.921     180,224     118,784
+    1,000    8.737    9.052    0.685    0.667    0.640     9.240   1,187,840   1,126,400
 
-The shell installer reached its ownership check and refused the sandbox's
-unmapped /home owner. Shell installation and independent Hermes acceptance
-on the VM remain pending. The previous P2 candidate is archived under
-dist/history. The read-only copy_to_vm.sh --print selects this P3 bundle.
+Database size was measured before the benchmark rollbacks, including
+SQLite pages and indexes. Growth is relative to the 61,440-byte schema
+and project metadata before record creation. The measurements use no
+pass/fail timing threshold. Complete snapshots require storage proportional
+to recorded history. Earlier versions of a migrated record are unavailable
+before its initial migration baseline.
+
+The standard backup launcher could not write /home/ilija/backups/cerebro
+in the sandbox. Remote backup is unverified. Run the standard backup on
+the development host with:
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
 Operator setup
 --------------
 
-On the development computer, use ./copy_to_vm.sh to transfer the candidate.
-On the VM, verify the published wheel SHA-256 against the command below.
-Use a disposable installation and a dedicated test workspace.
+On the development computer, transfer the selected candidate with
+./copy_to_vm.sh. Use two disposable application installations on the VM.
+Use the retained P3 bundle to prepare a schema-2 test workspace with
+ordinary public CLI commands. Keep the fixture away from shared and
+persistent Hermes workspaces. In the following commands P3_BUNDLE is the
+absolute path to that earlier bundle on the VM. Run the commands below
+from the new P4/P5 bundle root.
 
-    printf '%s  %s\n' 62ce55d7e84408ef25c130c35302b9a8f3a05131bbd41859ab772add12794f93 wheels/cerebro_engine-0.4.18-py3-none-any.whl | sha256sum -c
+    printf '%s  %s\n' 1a987eac8da1e05387b89aacee3c59e1fdc07d03d71d60102fa0115a1ba9868c wheels/cerebro_engine-0.4.19-py3-none-any.whl | sha256sum -c
+    printf '%s  %s\n' 69a885e5054c9cae0ab625e006465d6b6bfe44007ec40e474bffaef066855043 requirements.txt | sha256sum -c
     ROOT=$(mktemp -d)
     mkdir -m 700 "$ROOT/workspace"
+    W="$ROOT/workspace"
+    P3_BUNDLE=/absolute/path/to/retained/P3/bundle
+    sh "$P3_BUNDLE/install.sh" --prefix "$ROOT/p3-engine" --bin-dir "$ROOT/p3-bin" </dev/null
+    OLD="$ROOT/p3-bin/cerebro"
+    "$OLD" --version
+    "$OLD" modules install projects -d "$W" --yes
+    "$OLD" projects -d "$W" create --name 'Offline design' --type software --status active
+    "$OLD" projects -d "$W" records create --project-id "$P" --type constraint --title 'Offline baseline' --content 'The test workspace runs offline.' --source 'P3 fixture' --created-by 'Fixture author'
+    "$OLD" projects -d "$W" records update "$B" --content 'The test workspace runs entirely offline.'
+
+After project creation, set P from data.id. After record creation, set B from
+data.id before running the update. Save the P3 update output, including its
+creation time, update time, original creator and record UUID. Install the
+candidate separately, then give Hermes the candidate CLI path, W, P, B and
+the saved output. Leave module migration in this disposable workspace for
+Hermes to perform through the new CLI.
+
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
     CLI="$ROOT/bin/cerebro"
-    W="$ROOT/workspace"
     "$CLI" --version
-    "$CLI" modules install projects -d "$W" --yes
 
-Give Hermes the installed CLI and workspace paths. Use individual public CLI
-commands for every functional check. Record PASS, FAIL or BLOCKED, the
-command and relevant output or exit code. Set P and record identifiers from
-the JSON returned by the commands. Use the UTC calendar date shown by
-created_at as DAY. If setup spans UTC midnight, use the earliest and latest
-creation dates as the lower and upper bounds.
+USER AI checklist
+-----------------
 
-1. Discover summary, stats, context, recent and retrieval flags.
+Use only individual public Cerebro CLI commands in the designated workspace.
+Use CLI help and the installed Projects skill. Keep track of IDs and revision
+numbers from JSON and substitute them in the following commands. The commands
+are examples to run individually. Do not inspect source, open SQLite, write
+test scripts, call internal APIs, analyze transactions, edit application
+files or attempt repairs. Report PASS, FAIL or BLOCKED with the command,
+exit code and relevant output. Before using a confirmation bypass, obtain
+specific owner authorization. The checklist uses interactive confirmations
+for rollback and delete. For the module uninstall check, obtain owner
+authorization and type DELETE in the test workspace.
 
-    "$CLI" projects -d "$W" --help
+1. Discover the new commands and inspect the migrated baseline.
+
     "$CLI" projects -d "$W" records --help
-    "$CLI" projects -d "$W" records list --help
-    "$CLI" projects -d "$W" context --help
+    "$CLI" projects -d "$W" records history --help
+    "$CLI" projects -d "$W" records revisions get --help
+    "$CLI" projects -d "$W" records rollback --help
+    "$CLI" modules install projects -d "$W"
     "$CLI" projects -d "$W" skill
+    "$CLI" projects -d "$W" get "$P"
+    "$CLI" projects -d "$W" records get "$B"
+    "$CLI" projects -d "$W" records history "$B" --view full
 
-2. Check empty summary and statistics, then populate test memory.
+   Install reports schema 3. The migrated record retains the saved
+   identity, original creator, content, source and record timestamps.
+   History has one entry at revision 1 with operation migration_baseline,
+   a migration-time created_at, and null change author and reason.
+   Save the baseline revision UUID as BV. Compare it with the current
+   revision UUID returned by get.
 
-    "$CLI" projects -d "$W" create --name 'Offline design' --status active
+2. Create a decision and make two protected updates.
+
+    "$CLI" projects -d "$W" records create --project-id "$P" --type decision --title 'Storage choice' --content 'Use workspace-local SQLite.' --created-by 'Hermes tester' --change-reason 'Record the verified design.'
+    "$CLI" projects -d "$W" records update "$R" --expected-revision 1 --type finding --title 'Storage experiment' --content 'Try memory-only storage.' --source 'Experiment notes' --changed-by 'Hermes tester' --change-reason 'Record an alternative.'
+    "$CLI" projects -d "$W" records update "$R" --expected-revision 2 --content 'Measure the memory-only experiment.' --changed-by 'Hermes tester' --change-reason 'Clarify the experiment.'
+
+   Save the record UUID as R and the three distinct revision UUIDs as
+   R1, R2 and R3. Revision numbers must be 1, 2 and 3. Confirm that multiple
+   fields in one update produced one revision.
+
+3. Inspect the three history views, pagination and a previous full revision.
+
+    "$CLI" projects -d "$W" records history "$R" --view short --limit 2
+    "$CLI" projects -d "$W" records history "$R" --view short --limit 2 --offset 2
+    "$CLI" projects -d "$W" records history "$R" --view standard
+    "$CLI" projects -d "$W" records history "$R" --view full
+    "$CLI" projects -d "$W" records revisions get "$R1"
+
+   Expected order is 3, 2, 1. The first page returns two items, the second
+   returns one, and both report three total. The views expose different
+   detail. Revision 1 still has the original type, title, content and null
+   source. The most recent revision is current.
+
+4. Preview and execute an owner-authorized rollback.
+
+    "$CLI" projects -d "$W" records rollback "$R" --to-revision "$R1" --dry-run
+    "$CLI" projects -d "$W" records get "$R"
+    "$CLI" projects -d "$W" records rollback "$R" --to-revision "$R1" --expected-revision 3 --changed-by 'Hermes tester' --change-reason 'Restore the verified design.'
+    "$CLI" projects -d "$W" records get "$R"
+    "$CLI" projects -d "$W" records history "$R" --view full
+    "$CLI" projects -d "$W" records revisions get "$R2"
+    "$CLI" projects -d "$W" records revisions get "$R3"
+
+   Preview reports changes to type, title, content and source. The get
+   before execution still shows revision 3. After owner authorization,
+   answer yes at the rollback prompt. Verify that revision 4 is current
+   and cites R1 as its source. Current content is the SQLite decision
+   with null source. The record's original UUID, creator, creation time
+   and active state are preserved. Revisions 2 and 3 are still available
+   with their experiment content. Save the rollback revision UUID as R4.
+
+5. Check stale update protection and a same-content rollback preview.
+
+    "$CLI" projects -d "$W" records update "$R" --expected-revision 3 --title 'Stale edit'
+    "$CLI" projects -d "$W" records rollback "$R" --to-revision "$R1" --expected-revision 4 --dry-run
+    "$CLI" projects -d "$W" records get "$R"
+    "$CLI" projects -d "$W" records history "$R" --view short
+
+   The update exits with code 1 and revision_conflict, identifying R,
+   expected revision 3, actual revision 4 and R4. The preview reports
+   no_change. The current identity, content, timestamp and history are
+   unchanged after both commands.
+
+6. Verify P3 current-state retrieval.
+
+    "$CLI" projects -d "$W" records find --project-id "$P" --query SQLite --view full
+    "$CLI" projects -d "$W" records find --project-id "$P" --query memory-only
+    "$CLI" projects -d "$W" context "$P" --query SQLite --limit 5 --view standard --max-chars 1200
     "$CLI" projects -d "$W" summary "$P"
     "$CLI" projects -d "$W" stats "$P"
-    "$CLI" projects -d "$W" records create --project-id "$P" --type decision --title 'Database choice' --content 'Use workspace-local SQLite.' --source 'Design memo' --created-by 'Hermes tester'
-    "$CLI" projects -d "$W" records create --project-id "$P" --type constraint --title 'Offline operation' --content 'SQLite memory must remain available offline.'
-    "$CLI" projects -d "$W" records create --project-id "$P" --type finding --title 'Old finding' --content 'Superseded.'
-    "$CLI" projects -d "$W" records delete "$F" --yes
-    "$CLI" projects -d "$W" records update "$D" --content 'Use a single workspace-local SQLite database.'
-    "$CLI" projects -d "$W" summary "$P"
-    "$CLI" projects -d "$W" stats "$P"
-
-   Save the decision UUID as D and the finding UUID as F. Check default
-   zero counts and null record timestamps when empty. Expect two active
-   records and one individually deleted record after setup. All nine types
-   appear. Verify the summary preserves project metadata and omits record
-   bodies. The decision has the latest active update.
-
-3. Compare update and creation order, then test filters and views.
-
     "$CLI" projects -d "$W" records recent --project-id "$P"
-    "$CLI" projects -d "$W" records recent --project-id "$P" --sort created
-    "$CLI" projects -d "$W" records list --project-id "$P" --types decision,constraint --from "$DAY" --to "$DAY" --view short
-    "$CLI" projects -d "$W" records find --project-id "$P" --types decision,constraint --query sqlite --view standard
-    "$CLI" projects -d "$W" records find --project-id "$P" --types decision,constraint --query sqlite --view full
-    "$CLI" projects -d "$W" records list --project-id "$P" --to 2000-01-01 --date-field updated
+    "$CLI" projects -d "$W" records list --project-id "$P" --types decision,constraint --view short
 
-   The updated decision is first in default recent. The newer constraint is
-   first with --sort created. Active results exclude the finding. The DAY
-   query includes both matching records and the 2000 query is empty. Compare
-   identifiers, previews, provenance and full content across the views.
+   Search and context find the restored decision and omit the superseded
+   experiment. The project has two current records. The decision appears
+   once in recent, ahead of the baseline because it was updated last.
 
-4. Check explicit omissions and follow up on an individual record.
+7. Delete and restore the individual record.
 
-    "$CLI" projects -d "$W" context "$P" --types decision,constraint --query SQLite --limit 1 --view standard
-    "$CLI" projects -d "$W" context "$P" --query SQLite --limit 20 --view standard --max-chars 1
-    "$CLI" projects -d "$W" records get "$D"
+    "$CLI" projects -d "$W" records delete "$R" --expected-revision 4 --changed-by 'Hermes tester' --change-reason 'Verify recoverable record Trash.'
+    "$CLI" projects -d "$W" records history "$R"
+    "$CLI" projects -d "$W" records history "$R" --include-deleted --view short
+    "$CLI" projects -d "$W" records revisions get "$R1" --include-deleted
+    "$CLI" projects -d "$W" records restore "$R" --expected-revision 5 --changed-by 'Hermes tester'
+    "$CLI" projects -d "$W" records history "$R" --view full
+    "$CLI" projects -d "$W" records get "$R"
 
-   The first context reports two matches, one return and one omission by
-   limit. The second reports two matches, zero returns and two omissions by
-   budget. Get returns the full decision. Repeat a context command and compare
-   its ordering and counts.
+   After owner authorization, answer yes at the delete prompt. History
+   defaults to record_deleted while the record is in Trash. Explicit
+   --include-deleted shows revision 5 with operation delete and allows
+   reading older revisions. Restore appends revision 6 with operation
+   restore. The content matches revision 4 and all six entries exist.
+   Save the current revision UUID as R6.
 
-5. Check previously available behavior and agent usability.
+8. Verify uninstall and reinstall in the disposable workspace.
 
+    "$CLI" modules uninstall projects -d "$W"
+    "$CLI" projects -d "$W" records history "$R"
+    "$CLI" modules install projects -d "$W"
+    "$CLI" projects -d "$W" records history "$R" --view full
+    "$CLI" projects -d "$W" records revisions get "$R4"
+    "$CLI" projects -d "$W" records revisions get "$BV"
+    "$CLI" projects -d "$W" records get "$R"
     "$CLI" projects -d "$W" find --name 'Offline design'
-    "$CLI" projects -d "$W" records list --project-id "$P" --type decision
-    "$CLI" projects -d "$W" records trash list --project-id "$P"
-    "$CLI" projects -d "$W" records get "$F" --include-deleted
-    "$CLI" projects -d "$W" records restore "$F"
-    "$CLI" projects -d "$W" delete "$P" --yes
-    "$CLI" projects -d "$W" context "$P"
-    "$CLI" projects -d "$W" restore "$P"
-    "$CLI" projects -d "$W" records list --project-id "$P"
+    "$CLI" projects -d "$W" records find --project-id "$P" --query SQLite
+    "$CLI" projects -d "$W" context "$P" --max-chars 1200
 
-   Check JSON responses, unchanged full default views, independent record
-   Trash and project_deleted while the parent is in Trash. After restoration,
-   all three records are available. Assess whether help and the skill made it
-   clear how to discover and retrieve only the memory needed for a task.
+   Type DELETE at the authorized uninstall prompt. Projects commands
+   require reinstall. After reinstall, history still contains exactly six
+   revisions, R6 is current, R4 retains its rollback provenance and the
+   migration baseline remains available at BV. Earlier Projects commands
+   continue to work.
 
-The project owner makes the final acceptance decision after reviewing the
-independent evidence.
+Describe whether help and the skill made it easy to discover the revision
+and rollback commands, select a historical snapshot, understand a conflict,
+authorize the change and verify the result. The owner makes the final
+acceptance decision using this independent evidence.
 
 To compute the digest of the complete bundle file inventory from its root:
 
