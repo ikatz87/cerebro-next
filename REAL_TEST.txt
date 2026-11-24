@@ -7,11 +7,76 @@ Calendar SQLite schema: 1
 Graph Protocol: 1.0.0
 Branch: feature/calendar-c1
 Stable base: a8a89a2408a1a9870b08783eb874cd255a0f45a5
+Candidate source commit: 8b778aa6cd6d4512213dcdbd3a9327f1800785bf
+Bundle: cerebro-0.4.21-calendar-c1-bundle-20261124-01
+Application wheel: cerebro_engine-0.4.21-py3-none-any.whl
+Wheel SHA-256: c5615861846eec5ed6051690f9f9704a794f71438d6269671aa951f0cca8525f
+Requirements SHA-256: b8e03b28bfe203b9a5a717cb3dfa657ec2bb1233b031c40b9894ee5a38e99ac4
+Status: READY FOR INDEPENDENT BLACK-BOX TESTING
 Independent Hermes result: PENDING
 Final acceptance: project owner
 
 Local candidate evidence
 ------------------------
+
+The offline build used the committed source and the local wheelhouse. The
+candidate's 135 packaged files and five installer/helper files matched source.
+All 10 wheels matched pinned hashes. A fresh venv installed the bundle with
+`--no-index --require-hashes`, passed `pip check`, and passed 54 public CLI
+calls outside the checkout. The unmodified shell installer reached its
+ownership check and refused an unmapped system owner at /home in this
+sandbox. The normal shell installation remains part of VM operator setup.
+
+All 44 focused Calendar functional and storage checks passed. The two
+scale checks also passed. The security review found no high or critical
+issues in workspace storage, shared authorization, passive content, or
+post-commit Graph delivery. Graph Core, Graph Protocol, Tasks and Projects
+implementations were unchanged.
+
+The complete regression inventory consisted of 1,951 distinct cases.
+The standard run and five disjoint follow-up shards cover the inventory
+with 1,948 passed, three skipped, and zero remaining failures. The skipped
+tests are the real installer checks in test_packaging.py and
+test_simple_install.py, where unmapped /tmp ownership prevents the
+production installer from proceeding. The standard temporary directory
+replaced an initial custom base under a group-writable checkout ancestor.
+Ruff, shell syntax, changed documentation links, and Git whitespace checks
+passed.
+
+Performance observations
+------------------------
+
+Linux x86_64, Intel Core i7-14700F, Python 3.12.3, SQLite 3.45.1.
+The test used mixed timed intervals, point occurrences, and all-day dates
+spread across a year. Each domain metric is the median and p95 of 30
+samples in milliseconds. Timings exclude process startup. Create and
+update include committed SQLite writes and outbox enqueue with Graph
+delivery deferred. Graph rows are separate single-run timings. Other
+checks ran in parallel.
+
+Metric                                    1,000 events    10,000 events
+Create, median/p95                         20.00/38.06        9.67/17.91
+Update, median/p95                          9.26/25.47        8.91/19.03
+Today, median/p95                           1.00/1.05         4.43/4.63
+Week, median/p95                            1.05/1.07         4.59/4.70
+Month, median/p95                           1.10/1.12         5.10/5.39
+Date range, median/p95                      1.19/1.20         5.73/6.04
+Text search, median/p95                     2.24/2.27        17.57/18.07
+Graph initial synchronization                   54.79            169.34
+Graph sync with one pending revision            29.18            150.08
+
+Reproduce with `.venv/bin/python -m pytest -q -s tests/test_calendar_performance.py`.
+Graph synchronization uses the established authoritative snapshot and
+its cost grows with the number of Calendar events, including when only
+one change is pending.
+
+Backup
+------
+
+The on-demand backup failed locally because /home/ilija/backups/cerebro
+was read-only in the sandbox. No archive was published. To repeat the
+configured backup outside the sandbox, run
+`/home/ilija/codex/projects/codex-cli/scripts/cerebro-backup`.
 
 Operator setup on the VM
 ------------------------
@@ -36,7 +101,7 @@ installation in both test workspaces before Hermes runs the checklist.
     "$CLI" modules install contacts -d "$W" --yes
     "$CLI" contacts -d "$W" create --name "Calendar Hermes Fixture"
 
-Provide the absolute CLI path, both workspaces, and the actual contact ID
+Provide the absolute CLI path, both workspaces, and the numeric `contact.id`
 returned by the last command to Hermes. Use synthetic user data.
 
 Hermes USER AI functional checklist

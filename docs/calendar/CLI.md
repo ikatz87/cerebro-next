@@ -150,9 +150,10 @@ Timed intervals overlap a period when they start before its exclusive end
 and end after its inclusive start. A point matches when it is on or after
 the period start and before its end. Day-based boundaries follow local
 calendar transitions, including daylight saving changes. All-day events
-match by overlap with calendar dates covered by the period. The end date
-of an instant period contributes a date only if the period reaches into
-that date after midnight.
+match by overlap with the returned date bounds. For `upcoming` and `past`,
+the lower date is the local date of the start instant, and the exclusive
+upper date is the date following the last included local instant. A period
+ending exactly at midnight therefore normally excludes the new date.
 
 When an offset rollback crosses midnight and produces disjoint ranges for
 a date-based query, `period.start` and `period.end` give the outer bounds.
