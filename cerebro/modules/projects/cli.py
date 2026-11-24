@@ -7,8 +7,9 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 
-from . import service, storage
+from . import records, retrieval, service, storage
 from .fields import OptionalField, ProjectStatus, ProjectType
+from .records_cli import DateField, FromDate, Limit, QueryFilter, Sort, ToDate, TypeFilter, TypesFilter, View
 from .records_cli import app as records_app
 
 
@@ -73,6 +74,40 @@ def get(
 def find(name: Annotated[str, typer.Option(help="Case-insensitive project name substring.")]):
     """Find projects outside Trash by name."""
     module_result("find", service.list_projects, items=True, name=name)
+
+
+@app.command("summary", cls=JsonCommand)
+def summary(project_id: ProjectID):
+    """Show project metadata and compact counts of active and deleted records."""
+    module_result("summary", retrieval.summary, project_id)
+
+
+@app.command("stats", cls=JsonCommand)
+def stats(project_id: ProjectID):
+    """Count project records by type and Trash state and report timestamp ranges."""
+    module_result("stats", retrieval.stats, project_id)
+
+
+@app.command("context", cls=JsonCommand)
+def context(
+    project_id: ProjectID,
+    record_type: TypeFilter = None,
+    types: TypesFilter = None,
+    query: QueryFilter = None,
+    from_date: FromDate = None,
+    to_date: ToDate = None,
+    date_field: DateField = records.DateField.CREATED,
+    sort: Sort = records.DateField.UPDATED,
+    limit: Limit = retrieval.CONTEXT_LIMIT,
+    view: View = records.View.STANDARD,
+    max_chars: Annotated[int, typer.Option(
+        min=1, max=retrieval.MAX_CHARS, help="Maximum Unicode characters across returned record text fields.",
+    )] = retrieval.DEFAULT_MAX_CHARS,
+):
+    """Return project metadata and a bounded package of matching active records."""
+    module_result("context", retrieval.context, project_id, record_type=record_type, types=types, query=query,
+                  from_date=from_date, to_date=to_date, date_field=date_field, sort=sort, limit=limit,
+                  view=view, max_chars=max_chars)
 
 
 @app.command("update", cls=JsonCommand)

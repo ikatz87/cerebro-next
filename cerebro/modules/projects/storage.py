@@ -57,7 +57,10 @@ _RECORD_SCHEMA = {
 }
 SCHEMA = {**_SCHEMA_V1, **_RECORD_SCHEMA}
 _SCHEMAS = {1: _SCHEMA_V1, 2: SCHEMA}
-_P1_SKILL_HASH = "4b8443e7570d28c18df8f09351560f9baa7fc5689a260c6c6a25bfb0bd0da077"
+_RELEASED_SKILL_HASHES = {
+    "4b8443e7570d28c18df8f09351560f9baa7fc5689a260c6c6a25bfb0bd0da077",  # P1
+    "34300ca0d5f6a0c281332f10d496ce769d2e5220a74e7d3d35baf0ceeb0b68f5",  # P2
+}
 
 
 def _initialize(db, binding):
@@ -204,7 +207,7 @@ def seed_skill(root, _legacy_skills):
             record = _read_file(skill_fd, "skill.md", missing=True)
             if record is None:
                 _publish_file(skill_fd, "skill.md", _package_file(catalog))
-            elif record[1][2] == _P1_SKILL_HASH:
+            elif record[1][2] in _RELEASED_SKILL_HASHES:
                 _replace_file(skill_fd, "skill.md", _package_file(catalog))
 
 

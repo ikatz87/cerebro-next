@@ -1,5 +1,8 @@
 """Structured, passive project memory and its independent Trash lifecycle."""
 
+from datetime import date, datetime, time
+from enum import StrEnum
+import re
 from uuid import uuid4
 
 from cerebro.module_sdk import ModuleError
@@ -12,6 +15,24 @@ from .storage import transaction
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 MAX_OFFSET = 1_000_000
+PREVIEW_LENGTH = 512
+
+
+class DateField(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+
+    @property
+    def column(self):
+        return f"{self.value}_at"
+
+
+class View(StrEnum):
+    SHORT = "short"
+    STANDARD = "standard"
+    FULL = "full"
+
+
 _EDITABLE_FIELDS = {"record_type", "title", "content", "source"}
 
 
@@ -21,14 +42,16 @@ def _active_project(db, project_id):
         raise ModuleError("Parent project is in Trash. Restore it before accessing its records.", "project_deleted")
 
 
-def _get_record(db, identifier, *, include_deleted=False):
-    row = db.execute("SELECT * FROM project_records WHERE id=?", (identifier,)).fetchone()
+def _get_record(db, identifier, *, include_deleted=False, view=View.FULL):
+    row = db.execute(
+        f"SELECT {_projection(view)} FROM project_records WHERE id=?", (identifier,),
+    ).fetchone()
     if row is None:
         raise ModuleError("Project record was not found in this workspace.", "record_not_found")
     _active_project(db, row["project_id"])
     if row["deleted_at"] is not None and not include_deleted:
         raise ModuleError("Project record is in Trash. Use --include-deleted or restore it.", "record_deleted")
-    return dict(row)
+    return _project_row(row, view)
 
 
 def _normalize(field, value):
@@ -56,42 +79,121 @@ def create_record(root, *, project_id, record_type, title, content, source=None,
         return _get_record(db, identifier)
 
 
-def get_record(root, identifier, *, include_deleted=False):
+def get_record(root, identifier, *, include_deleted=False, view=View.FULL):
     identifier = _identifier(identifier, "project record")
     with transaction(root) as db:
-        return _get_record(db, identifier, include_deleted=include_deleted)
+        return _get_record(db, identifier, include_deleted=include_deleted, view=view)
 
 
-def list_records(root, *, project_id, record_type=None, query=None, include_deleted=False, trash=False,
-                 limit=DEFAULT_LIMIT, offset=0):
-    project_id = _identifier(project_id)
-    if type(limit) is not int or type(offset) is not int or not 1 <= limit <= MAX_LIMIT or not 0 <= offset <= MAX_OFFSET:
-        raise ModuleError(f"Limit must be 1–{MAX_LIMIT} and offset must be 0–{MAX_OFFSET}.", "invalid_arguments")
+def _boundary(value, *, upper=False):
+    if value is None:
+        return None
+    try:
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            stamp = datetime.combine(date.fromisoformat(value), time.max if upper else time.min)
+        elif re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|\+00:00)", value,
+        ):
+            stamp = datetime.fromisoformat(value).replace(tzinfo=None)
+        else:
+            raise ValueError(value)
+    except (TypeError, ValueError) as exc:
+        raise ModuleError("Use YYYY-MM-DD or a UTC timestamp YYYY-MM-DDTHH:MM:SS[.ffffff]Z.",
+                          "invalid_arguments") from exc
+    return stamp.isoformat(timespec="microseconds") + "Z"
+
+
+def _filters(*, record_type=None, types=None, query=None, from_date=None, to_date=None,
+             date_field=DateField.CREATED):
+    if record_type is not None and types is not None:
+        raise ModuleError("Use either --type or --types.", "invalid_arguments")
+    if types is not None:
+        record_types = list(dict.fromkeys(normalize_record_type(value.strip()) for value in types.split(",")))
+    else:
+        record_types = [] if record_type is None else [normalize_record_type(record_type)]
+    lower = _boundary(from_date)
+    upper = _boundary(to_date, upper=True)
+    if lower is not None and upper is not None and lower > upper:
+        raise ModuleError("--from must be at or before --to.", "invalid_arguments")
+    return {
+        "types": record_types, "query": None if query is None else record_text(query, "query"),
+        "from": lower, "to": upper, "date_field": DateField(date_field).value,
+    }
+
+
+def _selection(db, project_id, filters, *, include_deleted=False, trash=False):
     conditions = ["project_id = ?"]
     parameters = [project_id]
     if trash:
         conditions.append("deleted_at IS NOT NULL")
     elif not include_deleted:
         conditions.append("deleted_at IS NULL")
-    if record_type is not None:
-        conditions.append("record_type = ?")
-        parameters.append(normalize_record_type(record_type))
-    if query is not None:
+    if types := filters["types"]:
+        placeholders = ", ".join("?" for _ in types)
+        conditions.append(f"record_type IN ({placeholders})")
+        parameters.extend(types)
+    if filters["query"] is not None:
+        db.create_function("fold", 1, _fold, deterministic=True)
         conditions.append("(instr(fold(title), ?) > 0 OR instr(fold(content), ?) > 0 "
                           "OR instr(fold(COALESCE(source, '')), ?) > 0)")
-        folded_query = _fold(record_text(query, "query"))
-        parameters.extend([folded_query] * 3)
-    where = " AND ".join(conditions)
+        parameters.extend([_fold(filters["query"])] * 3)
+    column = DateField(filters["date_field"]).column
+    for boundary, operator in (("from", ">="), ("to", "<=")):
+        if filters[boundary] is not None:
+            conditions.append(f"{column} {operator} ?")
+            parameters.append(filters[boundary])
+    return " AND ".join(conditions), parameters
+
+
+def _projection(view):
+    view = View(view)
+    if view is View.FULL:
+        return "project_records.*"
+    short = "project_records.id, project_id, record_type, title, deleted_at"
+    if view is View.SHORT:
+        return short
+    return (f"{short}, substr(content, 1, {PREVIEW_LENGTH}) AS content_preview, "
+            f"length(content) > {PREVIEW_LENGTH} AS content_truncated, "
+            "source, created_by, created_at, updated_at")
+
+
+def _project_row(row, view):
+    result = dict(row)
+    if View(view) is View.STANDARD:
+        result["content_truncated"] = bool(result["content_truncated"])
+    return result
+
+
+def _select_records(db, selection, *, limit, offset=0, sort=DateField.CREATED, view=View.FULL):
+    where, parameters = selection
+    column = DateField(sort).column
+    # Select the ordered page using timestamps and IDs before projecting record text.
+    rows = db.execute(
+        f"WITH page AS (SELECT id, {column} AS stamp FROM project_records WHERE {where} "
+        f"ORDER BY {column} DESC, id ASC LIMIT ? OFFSET ?) "
+        f"SELECT {_projection(view)} FROM page JOIN project_records ON project_records.id = page.id "
+        f"ORDER BY page.stamp DESC, page.id ASC",
+        (*parameters, limit, offset),
+    )
+    return (_project_row(row, view) for row in rows)
+
+
+def _validate_page(limit, offset=0):
+    if type(limit) is not int or type(offset) is not int or not 1 <= limit <= MAX_LIMIT or not 0 <= offset <= MAX_OFFSET:
+        raise ModuleError(f"Limit must be 1–{MAX_LIMIT} and offset must be 0–{MAX_OFFSET}.", "invalid_arguments")
+
+
+def list_records(root, *, project_id, record_type=None, types=None, query=None, include_deleted=False,
+                 trash=False, limit=DEFAULT_LIMIT, offset=0, from_date=None, to_date=None,
+                 date_field=DateField.CREATED, sort=DateField.CREATED, view=View.FULL):
+    project_id = _identifier(project_id)
+    _validate_page(limit, offset)
+    filters = _filters(record_type=record_type, types=types, query=query, from_date=from_date,
+                       to_date=to_date, date_field=date_field)
     with transaction(root) as db:
         _active_project(db, project_id)
-        if query is not None:
-            db.create_function("fold", 1, _fold, deterministic=True)
-        return [
-            dict(row) for row in db.execute(
-                f"SELECT * FROM project_records WHERE {where} ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?",
-                (*parameters, limit, offset),
-            )
-        ]
+        selection = _selection(db, project_id, filters, include_deleted=include_deleted, trash=trash)
+        return list(_select_records(db, selection, limit=limit, offset=offset, sort=sort, view=view))
 
 
 def update_record(root, identifier, **fields):

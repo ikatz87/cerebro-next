@@ -2,5 +2,5 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Manage a workspace project registry and structured project memory.",
-  "details": "Find projects by name, manage their records, and recover projects and records from Trash. Use cerebro projects --help."
+  "details": "Find projects, manage records, and retrieve bounded project context. Use cerebro projects --help."
 }

@@ -1,6 +1,6 @@
-# Projects P2 structured memory
+# Projects structured memory and retrieval
 
-Projects 1.1.0 stores project memory in the workspace's existing
+Projects 1.2.0 stores project memory in the workspace's existing
 `.cerebro/projects/projects.sqlite3`. Humans and agents can use records to
 keep decisions, findings, and other structured context across sessions.
 Projects identifies the work and owns its memory. Tasks describe work to do.
@@ -18,13 +18,14 @@ workspace requires explicit consent (`--yes` or a manual affirmative reply).
 | Command | Arguments and options |
 | --- | --- |
 | `create` | `--project-id UUID --type TYPE --title TEXT --content TEXT [--source TEXT] [--created-by TEXT]` |
-| `list` | `--project-id UUID [--type TYPE] [--include-deleted] [--limit N] [--offset N]` |
-| `get` | `RECORD_UUID [--include-deleted]` |
-| `find` | `--project-id UUID --query TEXT [--type TYPE] [--include-deleted] [--limit N] [--offset N]` |
+| `list` | `--project-id UUID [TYPE_FILTER] [DATE_FILTER] [--view VIEW] [--include-deleted] [--limit N] [--offset N]` |
+| `get` | `RECORD_UUID [--include-deleted] [--view VIEW]` |
+| `find` | `--project-id UUID --query TEXT [TYPE_FILTER] [DATE_FILTER] [--view VIEW] [--include-deleted] [--limit N] [--offset N]` |
+| `recent` | `--project-id UUID [TYPE_FILTER] [--sort created\|updated] [--limit N] [--view VIEW]` |
 | `update` | `RECORD_UUID [--type TYPE] [--title TEXT] [--content TEXT] [--source TEXT \| --clear source]` |
 | `delete` | `RECORD_UUID [--yes \| -y]` |
 | `restore` | `RECORD_UUID` |
-| `trash list` | `--project-id UUID [--limit N] [--offset N]` |
+| `trash list` | `--project-id UUID [--limit N] [--offset N] [--view VIEW]` |
 
 Success writes JSON to stdout with `status: "success"`, the command's
 `operation` (including `"list"` for Trash), and the record in `data` or
@@ -46,6 +47,90 @@ field. For example, `Straße` matches `STRASSE`, and `Č` matches `C` followed
 by a combining caron. Accent distinctions are preserved. SQL wildcard
 characters match literally. Parent, type, lifecycle and query criteria combine
 with AND. Matching scans candidate text in the selected project.
+
+## Retrieval filters and views
+
+`TYPE_FILTER` means either `--type TYPE` or `--types TYPE,TYPE,...`. The
+comma-separated values are trimmed and deduplicated in input order. Every
+value must be valid. A record can match any selected type. Type, date, query,
+parent and lifecycle filters must all match before ordering and pagination.
+
+`DATE_FILTER` means `[--from DATE] [--to DATE] [--date-field created|updated]`.
+The date field defaults to `created`. Each boundary is independently optional
+and inclusive. `YYYY-MM-DD` starts at 00:00:00 UTC for `--from` and ends at
+23:59:59.999999 UTC for `--to`. An exact boundary uses
+`YYYY-MM-DDTHH:MM:SS[.ffffff]Z` or the equivalent `+00:00` suffix. Fractional
+seconds are optional and accept one through six digits. Invalid dates,
+non-UTC offsets, missing zones on timestamps and reversed ranges are errors.
+Date filtering leaves the command's sort order unchanged.
+
+The `recent` command returns current active records once each. It defaults to
+`--sort updated --limit 10 --view standard`. `--sort created` uses the creation
+timestamp. Both orders are descending by the chosen timestamp and ascending
+by UUID for ties. Recent has no revision history or activity log. Effective
+edits and record restoration can advance the current record's `updated_at`.
+
+- `short` returns `id`, `project_id`, `record_type`, `title` and `deleted_at`.
+  Null `deleted_at` identifies an active record.
+- `standard` adds `content_preview`, `content_truncated`, `source`, `created_by`,
+  `created_at` and `updated_at`. The preview is the first 512 Unicode code
+  points. `content_truncated` is true if the stored content is longer.
+- `full` retains the entire P2 record payload, including `content`. It
+  remains the default for list, find, get and Trash. Find searches complete
+  stored text with every view.
+
+## Project summary, statistics and context
+
+Use these commands directly under `cerebro projects [-d WORKSPACE]`:
+
+```bash
+cerebro projects summary PROJECT_UUID
+cerebro projects stats PROJECT_UUID
+cerebro projects context PROJECT_UUID --types decision,constraint --query SQLite --max-chars 12000
+```
+
+`summary` returns `data.project` with existing metadata and timestamps and
+`data.memory` with the overall active and individually deleted counts, active
+counts by type and latest active creation and update timestamps. The project's
+`updated_at` belongs to its metadata and lifecycle. Record changes leave it
+unchanged. Status comes from the persisted project. Record bodies are excluded.
+
+`stats` returns `data.project_id`, `total_records`, `active_records`,
+`deleted_records`, `counts_by_type`, the timestamp range and
+`active_type_distribution`. Total counts include active and individually
+deleted rows. Active means `deleted_at` is null. Each type's counts contain
+`total`, `active` and `deleted`. Earliest/latest creation and latest update
+use all records, including individually deleted records. The latest active
+timestamps use active rows only. Each distribution value is a fraction
+(active count for the type divided by total active count), or zero when
+there are no active records. Both commands include all nine types, use zero
+for absent counts and use null when no timestamp qualifies. They require an
+active parent project.
+
+`context` adds `data.records`, `filters`, `matching_count`, `returned_count`,
+`used_chars` and `truncation` to the same `project` and `memory` fields.
+Memory counts describe the whole project. Record filters accept
+`TYPE_FILTER`, `DATE_FILTER` and the same `--query` as find. Defaults are
+active records of all types, `--sort updated --limit 20 --view standard
+--max-chars 12000`. The maximum limit is 100 records. The character budget
+accepts integers from 1 through 1,000,000.
+
+The budget counts Unicode code points in every returned record's `title`,
+`content` or `content_preview`, `source` and `created_by` when present and
+non-null. UUIDs, fixed enums, timestamps, flags, JSON syntax, filters and
+project metadata are outside that count. Project metadata retains its
+existing field validation limits. The budget is a count of record text
+characters. Model token use depends on the tokenizer and serialized payload.
+
+Context takes at most the first `limit` matches in sort order. It stops at the
+first record whose projected text would exceed the remaining budget and
+returns the prefix already accepted. It neither shortens individual fields
+further nor skips ahead. `truncation.omitted_count` is the difference between
+matching and returned records. `omitted_by_limit` counts records beyond the
+selected page and `omitted_by_budget` counts omitted records within that
+page. `previews_truncated` counts returned standard previews that represent
+longer stored content. All reads are deterministic over a stable snapshot.
+Context orders explicit matches and generates no reasoning or relevance score.
 
 ## Record types
 
@@ -105,12 +190,12 @@ access or background work in response to stored content.
 Records work offline without Graph initialization. Projects declares zero
 Graph entity types. Graph Protocol 1.0.0 and the Graph schema retain their
 existing versions. Record history, rollback, relationships, custom types,
-semantic search, context assembly, import/export, attachments and permanent
-deletion remain outside P2.
+semantic search, import/export, attachments and permanent deletion remain
+outside P3.
 
 ## Upgrade from Projects P1
 
-From Engine 0.4.17 run `cerebro modules install projects -d WORKSPACE` for each
+From Engine 0.4.17 or newer, run `cerebro modules install projects -d WORKSPACE` for each
 P1 workspace. The existing Core installation lifecycle validates the P1 schema,
 workspace binding and integrity before it changes installation metadata.
 Within a SQLite write transaction, Projects adds the record table, indexes
@@ -120,9 +205,13 @@ the migration. A new workspace starts at schema 2. Repeated installs retain
 existing data. Before reinstall, existing schema-1 workspaces report
 `projects_schema_upgrade_required`. A P1 engine cannot open schema 2.
 
-The installer replaces the shipped P1 skill when it has its original bytes.
-Customized workspace skills are preserved. The bundled default P2 skill is
-available in the application package.
+## Upgrade from Projects P2
+
+The P3 CLI reads an installed P2 workspace at schema 2 directly. Run
+`cerebro modules install projects -d WORKSPACE` to refresh the workspace skill
+if it still has the original shipped P1 or P2 bytes. Customized workspace
+skills are preserved. Retrieval operations leave storage and timestamps
+unchanged.
 
 ## Error codes
 

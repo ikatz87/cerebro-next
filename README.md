@@ -1,6 +1,6 @@
 # Cerebro
 
-Projects P2 (Engine 0.4.17) adds structured, workspace-local project memory.
+Projects P3 (Engine 0.4.18) adds bounded retrieval of workspace-local project memory.
 See [Projects usage](#projects) and the [current candidate report](REAL_TEST.txt).
 
 Companies stores organizations, roles, and contact details offline and connects
@@ -643,6 +643,21 @@ cerebro projects -d WORKSPACE records restore RECORD_UUID
 Run `cerebro modules install projects -d WORKSPACE` to upgrade an existing
 P1 database. Restore a project from Trash before accessing its records. See the
 [record CLI contract, validation and migration](docs/projects/RECORDS.md).
+
+### Retrieve project memory
+
+```bash
+cerebro projects -d WORKSPACE summary PROJECT_UUID
+cerebro projects -d WORKSPACE stats PROJECT_UUID
+cerebro projects -d WORKSPACE records recent --project-id PROJECT_UUID --limit 10
+cerebro projects -d WORKSPACE records list --project-id PROJECT_UUID --types decision,constraint --from 2026-11-01 --view short
+cerebro projects -d WORKSPACE context PROJECT_UUID --query SQLite --limit 20 --view standard --max-chars 12000
+```
+
+The P3 CLI reads existing schema-2 workspaces. Run
+`cerebro modules install projects -d WORKSPACE` to refresh an unmodified
+shipped Projects skill. See the [retrieval contract](docs/projects/RECORDS.md)
+for date boundaries, views and the character budget.
 
 ## Companies
 

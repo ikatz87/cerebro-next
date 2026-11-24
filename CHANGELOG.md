@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.18 — Projects P3 candidate
+
+- Add Projects 1.2.0 with read-only project summary and statistics, recent
+  records and context packages with explicit record and character limits.
+- Add multi-type and UTC date filters to record list and find while retaining
+  the existing default record payload and ordering. Add short and standard
+  record views alongside full output.
+- Keep Projects SQLite schema 2 and Graph Protocol 1.0.0.
+
 ## 0.4.17 — Projects P2 candidate
 
 - Add Projects 1.1.0 with nine structured record types, literal Unicode

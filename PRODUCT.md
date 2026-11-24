@@ -83,14 +83,17 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Projects
 
-Projects 1.1.0 provides a workspace-local project registry and structured
+Projects 1.2.0 provides a workspace-local project registry and structured
 project memory. SQLite schema 2 preserves the original project metadata and
 workspace binding in `.cerebro/projects/projects.sqlite3` and adds records
 with immutable UUIDs. Each record stores one of nine types, passive text and
 optional declared provenance. Parent and record Trash state are independent.
 Module uninstall preserves both. Projects declares zero Graph entity types
-and works without Graph, network access, or an AI provider. See the
-[Projects P2 record contract](docs/projects/RECORDS.md).
+and works without Graph, network access, or an AI provider. P3 adds
+read-only summary and statistics, recent records, creation/update date
+filters, multiple types, and bounded record views and context. Context
+applies explicit filters and ordering and reports omissions. See the
+[Projects CLI contract](docs/projects/RECORDS.md).
 
 ## Companies
 

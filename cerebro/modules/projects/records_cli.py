@@ -6,7 +6,7 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 
-from . import records
+from . import records, retrieval
 from .fields import RecordOptionalField, RecordType
 
 
@@ -18,6 +18,13 @@ ProjectID = Annotated[str, typer.Option("--project-id", help="Parent project UUI
 RecordID = Annotated[str, typer.Argument(help="Project record UUID.")]
 Type = Annotated[RecordType, typer.Option("--type", help="Record type.")]
 TypeFilter = Annotated[RecordType | None, typer.Option("--type", help="Record type.")]
+TypesFilter = Annotated[str | None, typer.Option("--types", help=f"Comma-separated types: {', '.join(RecordType)}.")]
+QueryFilter = Annotated[str | None, typer.Option(help="Literal case-insensitive substring in title, content, or source.")]
+FromDate = Annotated[str | None, typer.Option("--from", help="Inclusive lower bound: YYYY-MM-DD or ISO UTC timestamp.")]
+ToDate = Annotated[str | None, typer.Option("--to", help="Inclusive upper bound: UTC calendar day or ISO UTC timestamp.")]
+DateField = Annotated[records.DateField, typer.Option(help="Timestamp used for date filters.")]
+Sort = Annotated[records.DateField, typer.Option(help="Timestamp to sort descending, then UUID ascending.")]
+View = Annotated[records.View, typer.Option(help="Record fields to return. Standard previews up to 512 characters.")]
 IncludeDeleted = Annotated[bool, typer.Option(help="Also include individually deleted records.")]
 Limit = Annotated[int, typer.Option(min=1, max=records.MAX_LIMIT, help="Maximum result count.")]
 Offset = Annotated[int, typer.Option(min=0, max=records.MAX_OFFSET, help="Number of results to skip.")]
@@ -44,16 +51,22 @@ def list_records(
     include_deleted: IncludeDeleted = False,
     limit: Limit = records.DEFAULT_LIMIT,
     offset: Offset = 0,
+    types: TypesFilter = None,
+    from_date: FromDate = None,
+    to_date: ToDate = None,
+    date_field: DateField = records.DateField.CREATED,
+    view: View = records.View.FULL,
 ):
     """List project records by creation time, newest first."""
     module_result("list", records.list_records, items=True, project_id=project_id, record_type=record_type,
-                  include_deleted=include_deleted, limit=limit, offset=offset)
+                  include_deleted=include_deleted, limit=limit, offset=offset, types=types,
+                  from_date=from_date, to_date=to_date, date_field=date_field, view=view)
 
 
 @app.command("get", cls=JsonCommand)
-def get(record_id: RecordID, include_deleted: IncludeDeleted = False):
+def get(record_id: RecordID, include_deleted: IncludeDeleted = False, view: View = records.View.FULL):
     """Read a project record by UUID."""
-    module_result("get", records.get_record, record_id, include_deleted=include_deleted)
+    module_result("get", records.get_record, record_id, include_deleted=include_deleted, view=view)
 
 
 @app.command("find", cls=JsonCommand)
@@ -64,10 +77,30 @@ def find(
     include_deleted: IncludeDeleted = False,
     limit: Limit = records.DEFAULT_LIMIT,
     offset: Offset = 0,
+    types: TypesFilter = None,
+    from_date: FromDate = None,
+    to_date: ToDate = None,
+    date_field: DateField = records.DateField.CREATED,
+    view: View = records.View.FULL,
 ):
     """Find matching project records by creation time, newest first."""
     module_result("find", records.list_records, items=True, project_id=project_id, query=query, record_type=record_type,
-                  include_deleted=include_deleted, limit=limit, offset=offset)
+                  include_deleted=include_deleted, limit=limit, offset=offset, types=types,
+                  from_date=from_date, to_date=to_date, date_field=date_field, view=view)
+
+
+@app.command("recent", cls=JsonCommand)
+def recent(
+    project_id: ProjectID,
+    record_type: TypeFilter = None,
+    types: TypesFilter = None,
+    sort: Sort = records.DateField.UPDATED,
+    limit: Limit = retrieval.RECENT_LIMIT,
+    view: View = records.View.STANDARD,
+):
+    """Return current active records ordered by a persisted timestamp."""
+    module_result("recent", records.list_records, items=True, project_id=project_id, record_type=record_type,
+                  types=types, sort=sort, limit=limit, view=view)
 
 
 @app.command("update", cls=JsonCommand)
@@ -106,7 +139,8 @@ def restore(record_id: RecordID):
 
 
 @trash.command("list", cls=JsonCommand)
-def list_trash(project_id: ProjectID, limit: Limit = records.DEFAULT_LIMIT, offset: Offset = 0):
+def list_trash(project_id: ProjectID, limit: Limit = records.DEFAULT_LIMIT, offset: Offset = 0,
+               view: View = records.View.FULL):
     """List individually deleted records by creation time, newest first."""
     module_result("list", records.list_records, items=True, project_id=project_id, trash=True,
-                  limit=limit, offset=offset)
+                  limit=limit, offset=offset, view=view)

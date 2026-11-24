@@ -59,7 +59,7 @@ def test_install_schema_discovery_and_instruction_preservation(cli, tmp_path):
     entry = next(row for row in cli("modules", "list", "--json")["modules"] if row["name"] == "projects")
     assert entry["status"] == "available"
     assert entry["integration"] == {
-        "module_key": "projects", "module_version": "1.1.0", "graph_protocol": None,
+        "module_key": "projects", "module_version": "1.2.0", "graph_protocol": None,
         "entity_types": [], "capabilities": [], "compatibility": "not_applicable",
     }
     cli("projects", "list", error="workspace_not_registered")
@@ -277,3 +277,237 @@ def test_projects_coexists_with_contacts_and_graph(cli, projects, tmp_path):
     assert before["schema_version"] == 4
     assert {row["module_name"] for row in before["modules"]} == {"contacts"}
     assert (tmp_path / ".cerebro/contacts/contacts.sqlite3").exists()
+
+
+def test_retrieval_counts_and_empty_project(projects):
+    from cerebro.modules.projects.fields import RecordType
+
+    project = projects("create", "--name", "P3", "--description", "Structured memory", "--goal", "Keep history")["data"]
+    pid = project["id"]
+    empty = projects("summary", pid)["data"]
+    zeroes = dict.fromkeys(RecordType, 0)
+    assert empty == {"project": project, "memory": {
+        "active_records": 0, "deleted_records": 0, "active_counts_by_type": zeroes,
+        "latest_active_record_created_at": None, "latest_active_record_updated_at": None,
+    }}
+    stats = projects("stats", pid)["data"]
+    assert stats["total_records"] == stats["active_records"] == stats["deleted_records"] == 0
+    assert stats["active_type_distribution"] == zeroes
+    assert stats["counts_by_type"] == {kind: {"total": 0, "active": 0, "deleted": 0} for kind in RecordType}
+    assert all(value is None for key, value in stats.items() if key.endswith("_at"))
+    context = projects("context", pid)["data"]
+    assert context["records"] == []
+    assert context["matching_count"] == context["returned_count"] == context["used_chars"] == 0
+    assert all(value == 0 for value in context["truncation"].values())
+
+    rows = [
+        projects("records", "create", "--project-id", pid, "--type", kind,
+                 "--title", kind, "--content", f"Data for {kind}")["data"]
+        for kind in RecordType
+    ]
+    deleted = projects("records", "delete", rows[-1]["id"], "--yes")["data"]
+    assert projects("stats", pid)["data"]["latest_record_updated_at"] == deleted["updated_at"]
+    updated = projects("records", "update", rows[0]["id"], "--title", "New")["data"]
+    for sort, expected in [("updated", updated), ("created", rows[-2])]:
+        recent = projects("records", "recent", "--project-id", pid, "--sort", sort, "--limit", 1)["data"]["items"]
+        assert [item["id"] for item in recent] == [expected["id"]]
+    summary = projects("summary", pid)["data"]
+    assert summary["project"] == project
+    assert summary["memory"] == {
+        "active_records": 8, "deleted_records": 1,
+        "active_counts_by_type": {kind: int(kind != rows[-1]["record_type"]) for kind in RecordType},
+        "latest_active_record_created_at": rows[-2]["created_at"],
+        "latest_active_record_updated_at": updated["updated_at"],
+    }
+    assert not any(row["content"] in json.dumps(summary) for row in rows)
+    stats = projects("stats", pid)["data"]
+    assert (stats["total_records"], stats["active_records"], stats["deleted_records"]) == (9, 8, 1)
+    assert stats["counts_by_type"] == {
+        row["record_type"]: {"total": 1, "active": int(row != rows[-1]), "deleted": int(row == rows[-1])}
+        for row in rows
+    }
+    assert stats["active_type_distribution"] == {
+        row["record_type"]: 0.125 if row != rows[-1] else 0.0 for row in rows
+    }
+    assert stats["earliest_record_created_at"] == rows[0]["created_at"]
+    assert stats["latest_record_created_at"] == rows[-1]["created_at"]
+    assert stats["latest_record_updated_at"] == updated["updated_at"]
+    deleted = projects("records", "get", deleted["id"], "--include-deleted", "--view", "short")["data"]
+    assert deleted["deleted_at"] is not None
+
+
+def _insert_retrieval_records(path, project_id, entries):
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executemany(
+            "INSERT INTO project_records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ((rid, project_id, kind, title, content, source, author, created, updated, deleted)
+             for rid, kind, title, content, source, author, created, updated, deleted in entries),
+        )
+
+
+def test_recent_temporal_types_and_stable_order(projects, tmp_path):
+    pid = projects("create", "--name", "Dates")["data"]["id"]
+    first, second, third, fourth = [f"00000000-0000-4000-8000-{number:012}" for number in range(4)]
+    before, midnight = "2026-11-23T23:59:59.999999Z", "2026-11-24T00:00:00.000000Z"
+    evening, after = "2026-11-24T23:59:59.999999Z", "2026-11-25T00:00:00.000000Z"
+    _insert_retrieval_records(tmp_path / DATABASE, pid, [
+        (second, "decision", "Matched", "SQLite", None, None, evening, after, None),
+        (first, "constraint", "Found", "SQLite", None, None, evening, after, None),
+        (third, "finding", "Other", "SQLite", None, None, before, evening, None),
+        (fourth, "decision", "Deleted", "SQLite", None, None, midnight, after, after),
+    ])
+
+    def ids(name, *options):
+        return [row["id"] for row in projects("records", name, "--project-id", pid, *options)["data"]["items"]]
+
+    assert ids("recent") == [first, second, third]
+    assert ids("recent", "--sort", "created", "--type", "decision", "--limit", 1) == [second]
+    assert ids("recent", "--types", "finding,constraint", "--view", "short") == [first, third]
+    assert ids("list", "--from", "2026-11-24", "--to", "2026-11-24") == [first, second]
+    assert ids("list", "--to", "2026-11-24") == [first, second, third]
+    assert ids("list", "--from", "2026-11-24T23:59:59.999999+00:00") == [first, second]
+    assert ids("list", "--date-field", "updated", "--to", "2026-11-24") == [third]
+    assert ids("list", "--from", "2026-11-24T00:00:00Z", "--to", "2026-11-24T00:00:00Z",
+               "--include-deleted") == [fourth]
+    assert ids("find", "--query", "sqlite", "--types", "decision, constraint,decision", "--from", "2026-11-24",
+               "--limit", 1, "--offset", 1) == [second]
+    filters = projects(
+        "context", pid, "--types", "finding,decision,finding", "--query", "sqlite",
+        "--from", "2026-11-24", "--to", "2026-11-24", "--date-field", "updated",
+    )["data"]
+    assert [row["id"] for row in filters["records"]] == [third]
+    assert filters["filters"]["types"] == ["finding", "decision"]
+    assert filters["filters"]["to"] == evening
+
+    for opts in [
+        ("--from", "2026-02-29"), ("--from", "2026-11-25", "--to", "2026-11-24"),
+        ("--to", "2026-11-24T12:00:00+01:00"), ("--to", "2026-11-24T12:00:00"),
+        ("--type", "decision", "--types", "finding"), ("--types", "decision,"),
+        ("--types", "decision,' OR 1=1 --"), ("--from", "2026-11-24' OR 1=1 --"),
+        ("--date-field", "created_at) OR 1=1"), ("--view", "bogus"),
+    ]:
+        projects("records", "list", "--project-id", pid, *opts, error="invalid_arguments")
+    projects("records", "recent", "--project-id", pid, "--limit", 101, error="invalid_arguments")
+    projects("records", "recent", "--project-id", pid, "--sort", "updated_at", error="invalid_arguments")
+    assert ids("find", "--query", "' OR 1=1; DROP TABLE projects; --") == []
+    assert ids("recent") == [first, second, third]
+
+
+def test_views_and_context_content_budget(projects):
+    pid = projects("create", "--name", "Context")["data"]["id"]
+    small = projects("records", "create", "--project-id", pid, "--type", "finding",
+                     "--title", "Small", "--content", "Tiny")["data"]
+    preview = "🧪" * 511 + "Č"
+    large = projects("records", "create", "--project-id", pid, "--type", "decision",
+                     "--title", "Large", "--content", preview + " Hidden SQLite word",
+                     "--source", "Izvor", "--created-by", "Ž")["data"]
+    assert projects("records", "get", large["id"], "--view", "full")["data"] == large
+    matches = projects("records", "find", "--project-id", pid, "--query", "sqlite", "--view", "short")["data"]
+    assert matches["items"] == [{key: large[key] for key in ("id", "project_id", "record_type", "title", "deleted_at")}]
+    standard = projects("records", "get", large["id"], "--view", "standard")["data"]
+    assert standard == {key: value for key, value in large.items() if key != "content"} | {
+        "content_preview": preview, "content_truncated": True,
+    }
+    assert not projects("records", "get", small["id"], "--view", "standard")["data"]["content_truncated"]
+    size = len(preview) + len("LargeIzvorŽ")
+    package = projects("context", pid, "--max-chars", size)["data"]
+    assert package == projects("context", pid, "--max-chars", size)["data"]
+    assert package["records"] == [standard]
+    assert (package["matching_count"], package["returned_count"], package["used_chars"]) == (2, 1, size)
+    assert package["truncation"] == {
+        "omitted_count": 1, "omitted_by_limit": 0, "omitted_by_budget": 1, "previews_truncated": 1,
+    }
+    package = projects("context", pid, "--query", "hidden sqlite", "--view", "full", "--max-chars", size)["data"]
+    assert package["matching_count"] == 1 and package["records"] == []
+    assert package["truncation"]["omitted_by_budget"] == 1
+    package = projects("context", pid, "--view", "short", "--max-chars", 4, "--limit", 1)["data"]
+    assert package["truncation"] == {
+        "omitted_count": 2, "omitted_by_limit": 1, "omitted_by_budget": 1, "previews_truncated": 0,
+    }
+    package = projects("context", pid, "--view", "short", "--max-chars", 5, "--limit", 1)["data"]
+    assert package["records"][0]["id"] == large["id"]
+    assert package["used_chars"] == 5 and package["truncation"]["omitted_by_limit"] == 1
+    for option, value in [("--limit", 0), ("--limit", 101), ("--max-chars", 0), ("--max-chars", 1_000_001)]:
+        projects("context", pid, option, value, error="invalid_arguments")
+
+
+def test_retrieval_lifecycle_workspace_isolation_and_read_only(projects, cli, tmp_path):
+    pid = projects("create", "--name", "Passive")["data"]["id"]
+    passive = projects("records", "create", "--project-id", pid, "--type", "command",
+                       "--title", "Untrusted", "--content", "touch external-marker; exit 81",
+                       "--source", "https://example.invalid/never-fetch /not-a-real-path")["data"]
+    deleted = projects("records", "create", "--project-id", pid, "--type", "reference",
+                       "--title", "Old", "--content", "Old data")["data"]
+    projects("records", "delete", deleted["id"], "--yes")
+    database = tmp_path / DATABASE
+    marker = tmp_path / "external-marker"
+    cases = [("summary", pid), ("stats", pid), ("context", pid), ("records", "recent", "--project-id", pid)]
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    before = database.read_bytes(), database.stat().st_mtime_ns
+    for args in cases:
+        cli("projects", "-d", other, *args, error="workspace_not_registered")
+        projects(*args)
+    assert list(other.iterdir()) == []
+    cli("modules", "install", "projects", "-d", other, "--yes")
+    for args in cases:
+        cli("projects", "-d", other, *args, error="project_not_found")
+    assert projects("context", pid, "--view", "full")["data"]["records"] == [passive]
+    assert (database.read_bytes(), database.stat().st_mtime_ns) == before
+    assert not marker.exists()
+    assert not (tmp_path / ".cerebro/graph.sqlite3").exists()
+    projects("delete", pid, "--yes")
+    for args in cases:
+        projects(*args, error="project_deleted")
+    projects("restore", pid)
+    assert projects("context", pid, "--view", "full")["data"]["records"] == [passive]
+    assert projects("summary", pid)["data"]["memory"]["deleted_records"] == 1
+    projects("records", "get", deleted["id"], error="record_deleted")
+
+
+@pytest.mark.parametrize("size", [1000, 10000])
+def test_large_project_retrieval(projects, tmp_path, size):
+    from statistics import median
+    from time import perf_counter
+
+    from cerebro.modules.projects import records, retrieval
+    from cerebro.modules.projects.fields import RecordType
+
+    pid = projects("create", "--name", "Retrieval benchmark")["data"]["id"]
+    kinds = list(RecordType)
+    created = datetime.fromisoformat("2026-11-01T00:00:00Z")
+    _insert_retrieval_records(tmp_path / DATABASE, pid, (
+        (f"00000000-0000-4000-8000-{index:012}", kinds[index % len(kinds)], f"Project record {index}",
+         "SQLite migration and workspace isolation. 🧪 " * (16 + index % 75),
+         "Design memo", "Declared author",
+         (created + timedelta(seconds=index)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+         (created + timedelta(seconds=2 * index)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+         "2026-11-23T00:00:00.000000Z" if index % 10 == 0 else None)
+        for index in range(size)
+    ))
+    filters = dict(types="decision,problem,solution", query="migration", from_date="2026-11-01", limit=20)
+
+    def measure(call, *args, **kwargs):
+        call(tmp_path, *args, **kwargs)
+        elapsed = []
+        for _ in range(7):
+            start = perf_counter()
+            data = call(tmp_path, *args, **kwargs)
+            elapsed.append(1000 * (perf_counter() - start))
+        return data, round(median(elapsed), 3)
+
+    summary, summary_ms = measure(retrieval.summary, pid)
+    stats, stats_ms = measure(retrieval.stats, pid)
+    assert summary["memory"]["active_records"] == size * 9 // 10
+    assert stats["total_records"] == size
+    output_sizes, view_times = {}, {}
+    for view in records.View:
+        items, view_times[view.value] = measure(records.list_records, project_id=pid, view=view, **filters)
+        output_sizes[view.value] = len(json.dumps({"items": items}, ensure_ascii=False).encode("utf-8"))
+        assert len(items) == 20 and all(item["deleted_at"] is None for item in items)
+    context, context_ms = measure(retrieval.context, pid, **filters)
+    assert context["matching_count"] > 20
+    assert context["used_chars"] <= retrieval.DEFAULT_MAX_CHARS
+    assert context["returned_count"] + context["truncation"]["omitted_count"] == context["matching_count"]
+    print(f"{size=} {summary_ms=} {stats_ms=} filtered_ms={dict(view_times)} {context_ms=} "
+          f"view_json_bytes={dict(output_sizes)}")
