@@ -1,8 +1,12 @@
 # Cerebro
 
+Calendar C1 in Engine 0.4.21 provides the host clock and workspace-local
+scheduled events. See [Calendar usage](#calendar) and the
+[VM checklist](REAL_TEST.txt).
+
 Tasks T1 is **ACCEPTED** in Engine 0.4.20. Tasks 1.0.0 is
 **STABLE / FEATURE FROZEN**. See [Tasks usage](#tasks) and the
-[acceptance record](REAL_TEST.txt).
+[acceptance record](ROADMAP.md#tasks-t1-accepted-and-feature-frozen).
 Projects 1.3.0 is **STABLE / FEATURE FROZEN** following P1–P5
 acceptance. See [Projects usage](#projects) and the [acceptance history](ROADMAP.md).
 
@@ -11,7 +15,7 @@ them through Graph. See [Companies usage](#companies).
 
 B5 final candidate (Engine 0.4.14) bounds workspace lock waits, improves
 command discovery, and verifies compatibility with historical Bills data.
-See [the candidate report](REAL_TEST.txt) for verification and acceptance status.
+See [the Bills B5 status](ROADMAP.md#b5-final-stabilization--engine-0414).
 
 B5.3 (Engine 0.4.13) adds staged, atomic application upgrades and application
 rollback. See [installation and recovery](docs/testing/INSTALLATION.md).
@@ -46,7 +50,7 @@ direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
-Bills, Assets, Links, Companies, Projects, and Tasks run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Bills, Assets, Links, Companies, Projects, Tasks, and Calendar run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -208,6 +212,11 @@ the selected workspace. A supported legacy override points inside that workspace
 | `assets update UUID [--property NAME=VALUE] [--clear-property NAME]` | Change supplied fields or clear optional values |
 | `assets delete UUID [--yes]` / `assets restore UUID` | Move to recoverable Trash and restore the same identity |
 | `assets skill` | Read editable Assets instructions for AI agents |
+| `calendar now [--timezone ZONE]` | Read the host clock with no workspace or Calendar requirement |
+| `modules install calendar [-d PATH] [--yes]` | Install Calendar and seed its editable skill |
+| `calendar today` / `tomorrow` / `week` / `month` / `upcoming` / `past` | Retrieve events overlapping a calendar period |
+| `calendar create --title TITLE` / `list` / `find --query TEXT` | Store or search scheduled events |
+| `calendar delete UUID --yes` / `restore UUID` / `trash list` | Manage recoverable events |
 | `modules install tasks [-d PATH] [--yes]` | Install Tasks and seed its editable skill |
 | `tasks [-d PATH] --help` | Discover task and activity commands |
 | `tasks create --title TITLE` / `tasks list` / `tasks find --query TEXT` | Plan, list, and search tasks |
@@ -595,6 +604,25 @@ based removal avoids symlink targets. Tree removal precedes launcher removal;
 failures may leave a partial application and require inspection. There is no data
 purge. Older receipt formats without a file inventory cannot be removed by this
 uninstaller; the prior working installer/uninstaller remains independent.
+
+## Calendar
+
+```bash
+cerebro calendar now --timezone Europe/Belgrade
+cerebro modules install calendar -d WORKSPACE --yes
+cerebro calendar -d WORKSPACE create --title "Birthday" --type birthday --all-day --start-date 2026-12-15
+cerebro calendar -d WORKSPACE create --title "Dentist" --type appointment --start-at 2026-11-27T10:00:00+01:00 --end-at 2026-11-27T10:30:00+01:00 --timezone Europe/Belgrade
+cerebro calendar -d WORKSPACE today
+cerebro calendar -d WORKSPACE upcoming --days 7
+cerebro calendar -d WORKSPACE skill
+```
+
+Calendar records scheduled occurrences and reserved time. Tasks tracks actionable
+obligations and confirmed completed activities. Bills owns payment obligations
+and deadlines. A Calendar birthday is a single occurrence, and dates stay fixed
+across timezones. A timed event requires an explicit UTC offset. Installing in
+a new workspace requires authorization. See the [Calendar CLI contract](docs/calendar/CLI.md)
+for timezone rules, all-day end dates, Graph links, and Trash.
 
 ## Tasks
 

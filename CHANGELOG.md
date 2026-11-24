@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.21 — Calendar C1 candidate
+
+- Add Calendar 1.0.0 and SQLite schema 1 for workspace-local timed and all-day
+  events, rescheduling, literal search, bounded views, and recoverable Trash.
+- Add the workspace-independent `calendar now` command and timezone-aware
+  today, tomorrow, week, month, upcoming, and past queries.
+- Register `calendar:event:EVENT_UUID` under Graph Protocol 1.0.0 with
+  durable synchronization and preserved relationships through Trash and
+  reinstall. Ship the [Calendar CLI contract](docs/calendar/CLI.md) and skill.
+
 ## 0.4.20 — Tasks T1 accepted
 
 - Record the owner's acceptance following independent Hermes functional CLI

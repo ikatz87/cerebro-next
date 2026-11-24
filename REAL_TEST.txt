@@ -1,263 +1,197 @@
-Cerebro Tasks T1 independent acceptance
-=======================================
+Cerebro Calendar C1 independent functional acceptance
+====================================================
 
-Bundle: cerebro-0.4.20-tasks-t1-bundle-20261124-02
-Engine: 0.4.20
-Tasks: 1.0.0
-Tasks SQLite schema: 1
+Engine: 0.4.21
+Calendar: 1.0.0
+Calendar SQLite schema: 1
 Graph Protocol: 1.0.0
-Projects: 1.3.0 (STABLE / FEATURE FROZEN)
-Branch: feature/tasks-t1
-Baseline: 8a8754d
-Application wheel: cerebro_engine-0.4.20-py3-none-any.whl
-Implementation commit: 9090e5232b0bd205f76459067853e800abf1d5ae
-Candidate source commit: 48fceac1a470b2443b1263d86188c726dc671cdd
-Candidate report commit: 569c8d7
-Additional Graph acknowledgement regression: b7800e4f0aebef41aad35b54ea183bc3a1eb3a2c
-Wheel SHA-256: 097f71227b037f22b624d0697d2798867ec07e3afd780507a07c95a12047bdb2
-Requirements SHA-256: fd8b53070b4b8cd35e39aebba57322778995cc5d7190a1f0842a1bff60b1ae61
-Final status: TASKS T1 ACCEPTED — FEATURE FROZEN
-Independent Hermes functional CLI recommendation: ACCEPT (owner-reported)
-Tasks T1: ACCEPTED
-Tasks 1.0.0: STABLE / FEATURE FROZEN
-Tasks T2: DEFERRED
+Branch: feature/calendar-c1
+Stable base: a8a89a2408a1a9870b08783eb874cd255a0f45a5
+Independent Hermes result: PENDING
+Final acceptance: project owner
 
-Acceptance decision
--------------------
-
-The owner accepted the existing candidate following the independent Hermes
-functional CLI testing and targeted retest. Investigation confirmed no
-implementation defects. Acceptance required no corrective application changes.
-Defect fixes, security fixes, and documentation improvements remain in scope.
-Future functionality requires a demonstrated user or agent requirement.
-
-The targeted retest confirmed workspace installation, Graph endpoint
-resolution by node UID and by entity reference, directed endpoint ordering,
-and canonical ordering of symmetric endpoints. It also confirmed the Tasks
-lifecycle and statistics, and preservation of Graph identity and retained
-relationships through completion, Trash, and restoration.
-
-Use an existing workspace owned by the current user with group and other
-write permissions disabled. Modes 0700 and 0755 satisfy the workspace mode
-check. The user-owned .cerebro directory must have no group or other
-permissions and is created with mode 0700.
-
-Either endpoint of graph relate create accepts a standalone node_uid from
-graph nodes resolve or a full entity reference. contacts:contact:CONTACT_ID
-uses the positive integer returned by Contacts. DEPENDS_ON preserves --from
-and --to as source and target. RELATED_TO is symmetric and returns endpoints
-in lexical node-UID order. Inspect direction with graph context --direction
-out or in. See docs/tasks/CLI.md for commands and identifier examples.
-
-Local developer evidence
+Local candidate evidence
 ------------------------
-
-The candidate was built from committed source and the local wheelhouse.
-All 127 application package files and five installer/helper files matched
-their sources. Every wheel matched its pinned hash. A fresh venv installed
-the wheels offline with --no-index and --require-hashes. All 49 installed
-CLI calls outside the checkout passed, covering the functional workflows
-below as well as the no-write registration gate and exact module versions.
-
-The standalone shell installer reached its ownership check and refused an
-unmapped system owner under /home in this sandbox. The hash-pinned wheel
-install exercised the application offline. The VM operator runs install.sh
-against the VM's ordinary filesystem ownership.
-
-Independent Tasks QA passed 39 cases. Specialist security review found no
-high or critical issues and passed eight focused checks. The implementation
-also passed the Graph repair smoke, including source backup, recovery of a
-pending revision, restored relationships and stable identities on reinstall.
-Graph Core, Graph Protocol 1.0.0 and Projects implementation are unchanged.
-
-The complete regression covered 1,887 distinct cases with 1,884 passed,
-3 skipped and zero remaining failures. The regression ran in shards.
-Three uninstall checks rejected the /tmp checkout ancestry and passed
-when their full shard was rerun in the project workspace. The two
-original B5.2 installer transition checks passed after the historical
-bundle was made available to the test checkout. The three remaining
-skips were real installer checks blocked by sandbox ownership of /tmp.
-The final 39-case Tasks run includes the extra acknowledgement recovery
-test and the packaged skill wording. Ruff, shell syntax, documentation
-links and Git whitespace checks passed.
-
-Performance observations
-------------------------
-
-Linux x86_64, Intel Core i7-14700F, Python 3.12.3, SQLite 3.45.1.
-Each disposable workspace contained 40% active and 60% finished tasks,
-with known durations for half of the finished tasks. Domain timings
-include real SQLite commits and outbox writes with immediate Graph
-delivery deferred for the measurement. Reads use the median of 15 warm
-calls. The one-pending Graph column uses the median of five calls.
-Process startup is excluded and other checks ran in parallel.
-
-Metric (milliseconds unless marked)                      1,000       10,000
-Create, mean per task                                    22.764       15.579
-Create, total seconds                                    22.764      155.789
-Finish, mean per finished task                           13.545       24.691
-Finish 60%, total seconds                                 8.127      148.148
-Active retrieval, first 50                               0.689        0.678
-Finished retrieval, first 50                             0.685        0.678
-Statistics, overall                                     0.945        4.215
-Statistics, activity and month filters with hour grouping 0.768        1.412
-Statistics, unfiltered local hour grouping                1.325        7.603
-Graph, all pending revisions                            45          168
-Graph, one pending revision                             38.062      129.789
-
-The existing Graph delivery scans the full module snapshot even when
-one revision is pending. Normal changing CLI calls also pay the
-applicable Graph delivery cost. These timings describe local observations.
-
-Candidate preparation backup
-----------------------------
-
-The standard backup launcher stopped with a read-only filesystem error
-at /home/ilija/backups/cerebro. No local archive or remote publication was
-verified. Run the same command on the development host.
-
-    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
 Operator setup on the VM
 ------------------------
 
-Run from the transferred offline bundle. Use a fresh, disposable
-installation and workspace. The operator provides the absolute installed
-CLI path, workspace path, and authorization to install modules in it.
+Use the transferred offline bundle in a disposable test location. Verify
+the application wheel and requirements file against the local candidate
+SHA-256 values above. Run the following setup as the normal VM user from
+the bundle directory.
 
-    printf '%s  %s\n' 097f71227b037f22b624d0697d2798867ec07e3afd780507a07c95a12047bdb2 wheels/cerebro_engine-0.4.20-py3-none-any.whl | sha256sum -c
-    printf '%s  %s\n' fd8b53070b4b8cd35e39aebba57322778995cc5d7190a1f0842a1bff60b1ae61 requirements.txt | sha256sum -c
     ROOT=$(mktemp -d)
-    mkdir -m 700 "$ROOT/workspace"
+    mkdir -m 700 "$ROOT/calendar-a" "$ROOT/calendar-b"
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
     CLI="$ROOT/bin/cerebro"
-    W="$ROOT/workspace"
+    W="$ROOT/calendar-a"
+    W2="$ROOT/calendar-b"
     "$CLI" --version
 
-If there is no Graph-enabled fixture in the designated workspace, the
-operator may provision an Assets fixture through the public CLI.
+Provision an existing Graph-supported contact in the first designated
+workspace. The operator explicitly authorizes registration and module
+installation in both test workspaces before Hermes runs the checklist.
 
-    "$CLI" modules install assets -d "$W" --yes
-    "$CLI" assets -d "$W" types create Appliance
-    "$CLI" assets -d "$W" create "Hermes fixture" --type Appliance
+    "$CLI" modules install contacts -d "$W" --yes
+    "$CLI" contacts -d "$W" create --name "Calendar Hermes Fixture"
 
-Supply the asset UUID to Hermes. Hermes may also install Tasks in a
-disposable registered or unregistered workspace with explicit authorization.
+Provide the absolute CLI path, both workspaces, and the actual contact ID
+returned by the last command to Hermes. Use synthetic user data.
 
-Historical Hermes USER AI functional checklist
----------------------------------------------
+Hermes USER AI functional checklist
+-----------------------------------
 
-Run each line as an individual public CLI command. CLI and W are the
-operator-supplied paths. Replace A, B, C and ASSET_UUID below with actual
-UUIDs from the responses or the fixture. Run commands in sequence and
-record exit codes, relevant JSON and PASS, FAIL or BLOCKED. Use public
-help and the generated skill for syntax. Test documented options before
-classifying an unsupported optional argument as a functional defect.
+Use the installed application through individual public CLI commands.
+Use public help and the generated skill when you need command syntax.
+Record actual commands, exit codes, relevant responses and PASS, FAIL or
+BLOCKED. Attempt the documented operation before classifying an unsupported
+optional argument as a defect. Leave source, SQLite, internal APIs, test
+scripts, and repairs to Codex. The owner makes the final acceptance decision.
 
-Use public CLI commands exclusively. Source inspection, direct SQLite
-access, internal APIs, writing test scripts and repairing defects are
-outside this acceptance role. The owner decides final acceptance.
+1. From the unregistered second workspace, retrieve the current time and
+   inspect the source. Repeat with an explicit timezone.
 
-1. Confirm Tasks discovery and install it with explicit authorization.
+    cd "$W2"
+    "$CLI" calendar now
+    "$CLI" calendar now --timezone Europe/Belgrade
+    "$CLI" calendar now --timezone UTC
+    "$CLI" calendar now --timezone Invalid/Calendar
+    "$CLI" modules info calendar
 
-    "$CLI" modules info tasks
-    "$CLI" modules install tasks -d "$W" --yes
-    "$CLI" modules list -d "$W" --json
-    "$CLI" tasks -d "$W" skill
+   Expect a local date, time, offset-aware datetime, UTC datetime, timezone
+   and source, and weekday/week/year fields. Compare the effective zone in
+   each response. The last now call should yield invalid_timezone. Using
+   W2, confirm that closed stdin still requires authorization to register it.
 
-2. Create and list active tasks. Keep the UUID of the first task as A.
+    "$CLI" modules install calendar -d "$W2" </dev/null
 
-    "$CLI" tasks -d "$W" create --title "Buy yogurt" --priority high --activity-key shopping.yogurt --due-at 2026-11-18T08:00:00+01:00
-    "$CLI" tasks -d "$W" create --title "Plan the next errand"
-    "$CLI" tasks -d "$W" list
-    "$CLI" tasks -d "$W" find --query yogurt --priority high --view short
+   Expect confirmation_required. W2 will be installed explicitly in step 9.
 
-   Expect two active tasks and one query match. The deadline is a
-   planning field. A passing deadline does not confirm completion.
+2. Install Calendar in the first workspace and inspect its help and skill.
 
-3. Start and finish A. Verify repeated operations preserve timestamps.
+    "$CLI" modules install calendar -d "$W" --yes
+    "$CLI" calendar --help
+    "$CLI" calendar -d "$W" skill
 
-    "$CLI" tasks -d "$W" start A --started-at 2026-11-17T07:00:00+01:00
-    "$CLI" tasks -d "$W" start A --started-at 2026-11-17T07:01:00+01:00
-    "$CLI" tasks -d "$W" finish A --completed-at 2026-11-17T07:10:00+01:00
-    "$CLI" tasks -d "$W" finish A --completed-at 2026-11-17T07:20:00+01:00
+3. Prepare date substitutions by reading the latest UTC now response.
+   In the commands below replace D0 with the UTC date returned by now,
+   D1 with its next calendar date, D2 with two dates later, D4 with four
+   dates later, and Dm1 with the preceding date. Enter actual ISO dates
+   and timestamps in each command. Example for a UTC now date of
+   2026-11-24: use 2026-11-24 for D0 and 2026-11-25 for D1. If testing
+   crosses UTC midnight, use fresh dates for new period fixtures or
+   evaluate membership against the returned query boundaries.
 
-   Expect one finished task with a 600-second elapsed duration.
+    "$CLI" calendar -d "$W" create --title "Calendar fixture birthday" --type birthday --all-day --start-date D0
+    "$CLI" calendar -d "$W" create --title "Calendar fixture appointment" --type appointment --start-at D1T10:00:00Z --end-at D1T10:30:00Z --timezone UTC --location "Calendar clinic"
+    "$CLI" calendar -d "$W" create --title "Calendar fixture meeting" --type meeting --start-at Dm1T15:00:00Z
+    "$CLI" calendar -d "$W" create --title "Calendar fixture vacation" --type vacation --all-day --start-date D1 --end-date D4
+    "$CLI" calendar -d "$W" create --title "Calendar fixture night shift" --type work_shift --start-at D0T22:00:00Z --end-at D1T06:00:00Z --timezone UTC
 
-4. Enter two already completed activities. Keep their UUIDs as B and C.
+   Save the returned UUIDs for the birthday (B), appointment (A),
+   meeting (M), vacation (V), and shift (S). Use actual UUIDs in place
+   of these letters below. Verify that B ends on D1, M has no end, V
+   covers D1 through D3 inclusive, and S crosses midnight.
 
-    "$CLI" tasks -d "$W" create --title "Buy yogurt" --status finished --activity-key shopping.yogurt --completed-at 2026-11-18T08:30:00+01:00
-    "$CLI" tasks -d "$W" create --title "Buy burek" --status finished --completed-at 2026-11-18T09:00:00+01:00
-    "$CLI" tasks -d "$W" list --status finished --view full
-    "$CLI" tasks -d "$W" get B
+4. Explore the current calendar periods. Use the response's captured
+   reference date and period to evaluate each result.
 
-   Expect three finished records and one current active record. B and C
-   have known historical completion times and null starts. A and B share
-   a title and activity key but have distinct identities.
+    "$CLI" calendar -d "$W" today --timezone UTC
+    "$CLI" calendar -d "$W" tomorrow --timezone UTC
+    "$CLI" calendar -d "$W" week --timezone UTC
+    "$CLI" calendar -d "$W" month --timezone UTC
+    "$CLI" calendar -d "$W" upcoming --days 7 --timezone UTC
+    "$CLI" calendar -d "$W" past --days 30 --timezone UTC
 
-5. Review statistics and distributions.
+   On D0, today includes B and S. Tomorrow includes S, A and V. Week
+   and month include each overlapping event, based on their actual
+   bounds. Upcoming includes A and V and the part of S in its period.
+   Past includes M. An elapsed schedule does not confirm completion.
 
-    "$CLI" tasks -d "$W" stats
-    "$CLI" tasks -d "$W" stats --from 2026-11-17 --to 2026-11-18 --timezone Europe/Belgrade --group-by weekday
-    "$CLI" tasks -d "$W" stats --from 2026-11-17 --to 2026-11-18 --timezone Europe/Belgrade --group-by hour
-    "$CLI" tasks -d "$W" stats --activity-key shopping.yogurt --group-by activity
+5. Search, filter and retrieve.
 
-   Expect three finished, one known duration, two unknown durations, an
-   average of 600 seconds, two shopping.yogurt and one unclassified. For
-   Belgrade the weekday counts are Tuesday = 1 and Wednesday = 2, and the
-   hour counts are 07 = 1, 08 = 1 and 09 = 1. Other buckets are zero.
-   The activity filter returns two finished records. Period boundaries and
-   active count semantics should be understandable from the JSON.
+    "$CLI" calendar -d "$W" find --query clinic --type appointment --timed
+    "$CLI" calendar -d "$W" list --all-day --from D0 --to D1 --timezone UTC --limit 1 --view short
+    "$CLI" calendar -d "$W" list --all-day --from D0 --to D1 --timezone UTC --limit 1 --offset 1 --view short
+    "$CLI" calendar -d "$W" list --type vacation --from D4 --to D4 --timezone UTC
+    "$CLI" calendar -d "$W" get A --view full
 
-6. Verify Graph connectivity and lifecycle.
+   Expect the clinic search to return A and the two date pages to give
+   B and V in start order. V ends at the start of D4 and is absent from
+   the D4-only results. Save A's full response for later comparison.
 
-    "$CLI" graph -d "$W" types list
-    "$CLI" graph -d "$W" nodes resolve tasks:task:B
-    "$CLI" graph -d "$W" relate create --from tasks:task:B --to assets:asset:ASSET_UUID --type RELATED_TO
-    "$CLI" graph -d "$W" relations list --node tasks:task:B
-    "$CLI" tasks -d "$W" delete B --yes
-    "$CLI" tasks -d "$W" trash list
-    "$CLI" tasks -d "$W" get B --include-deleted
-    "$CLI" tasks -d "$W" stats
-    "$CLI" tasks -d "$W" restore B </dev/null
-    "$CLI" graph -d "$W" relations list --node tasks:task:B
-    "$CLI" tasks -d "$W" stats
+6. Create an optional relationship with the supplied existing contact,
+   then reschedule A. Replace CONTACT_ID and RELATIONSHIP_UID with
+   actual returned values.
 
-   Expect B to be an active Graph endpoint while finished. Deleting it
-   leaves two finished tasks in statistics. Restore returns the same
-   finished task with its original activity and creation timestamps.
-   The relationship and the third finished count return after restore.
+    "$CLI" graph -d "$W" nodes resolve contacts:contact:CONTACT_ID
+    "$CLI" graph -d "$W" nodes resolve calendar:event:A
+    "$CLI" graph -d "$W" relate create --from calendar:event:A --to contacts:contact:CONTACT_ID --type RELATED_TO
+    "$CLI" graph -d "$W" relations get RELATIONSHIP_UID
+    "$CLI" calendar -d "$W" update A --start-at D2T11:00:00Z --end-at D2T11:30:00Z
+    "$CLI" calendar -d "$W" get A
+    "$CLI" graph -d "$W" nodes resolve calendar:event:A
+    "$CLI" graph -d "$W" relations list --node calendar:event:A
 
-7. Reopen A and verify its former completion leaves statistics.
+   Confirm the new start and end, unchanged UUID and creation timestamp,
+   unchanged node UID, and the same relationship. RELATED_TO is symmetric,
+   so the response may order endpoints differently from the command.
 
-    "$CLI" tasks -d "$W" reopen A
-    "$CLI" tasks -d "$W" get A
-    "$CLI" tasks -d "$W" stats
+7. With authorization, move A to Trash and restore it.
 
-   Expect A to retain its UUID, title, priority and creation timestamp
-   while both activity timestamps are cleared. Expect two finished
-   records with unknown duration, two active records and a null average.
+    "$CLI" calendar -d "$W" delete A --yes
+    "$CLI" calendar -d "$W" find --query clinic
+    "$CLI" calendar -d "$W" trash list
+    "$CLI" calendar -d "$W" get A --include-deleted
+    "$CLI" calendar -d "$W" restore A </dev/null
+    "$CLI" calendar -d "$W" get A
+    "$CLI" graph -d "$W" relations list --node calendar:event:A
 
-8. Check persisted Trash, completions and relationships across reinstall.
+   A stops appearing in normal search and remains recoverable in Trash.
+   Restore accepts closed stdin and returns the same occurrence and Graph
+   relationship. Compare A with its rescheduled record from step 6.
 
-    "$CLI" tasks -d "$W" delete C --yes
-    "$CLI" modules uninstall tasks -d "$W"
+8. Check preservation across uninstall and reinstall. With explicit
+   authorization, enter DELETE at the uninstall prompt.
 
-   Enter DELETE at the prompt to authorize module uninstall, then run the
-   reinstall and persistence checks.
+    "$CLI" calendar -d "$W" delete V --yes
+    "$CLI" modules uninstall calendar -d "$W"
+
+   Confirm the module is unavailable, then reinstall in the same workspace.
+
+    "$CLI" calendar -d "$W" get A
+    "$CLI" modules install calendar -d "$W"
+    "$CLI" calendar -d "$W" get A
+    "$CLI" calendar -d "$W" trash list
+    "$CLI" graph -d "$W" relations list --node calendar:event:A
+    "$CLI" calendar -d "$W" restore V
+
+   Compare persistent IDs, original creation times, values, Trash and
+   Graph relationship with the responses from the preceding steps.
+
+9. Check that another workspace starts empty. With authorization, install
+   Calendar in the second workspace.
+
+    "$CLI" modules install calendar -d "$W2" --yes
+    "$CLI" calendar -d "$W2" list
+    "$CLI" calendar -d "$W2" get A
+    "$CLI" calendar -d "$W" get A
+
+   Expect empty results and an unknown UUID in W2 while W retains A.
+
+10. Evaluate domain routing from the public Calendar and Tasks skill text.
 
     "$CLI" modules install tasks -d "$W"
-    "$CLI" tasks -d "$W" list --status all
-    "$CLI" tasks -d "$W" trash list
-    "$CLI" tasks -d "$W" get B
-    "$CLI" graph -d "$W" relations list --node tasks:task:B
-    "$CLI" tasks -d "$W" restore C
-    "$CLI" tasks -d "$W" stats
+    "$CLI" tasks -d "$W" skill
+    "$CLI" calendar -d "$W" skill
 
-   Expect the same UUIDs, Trash state, completion timestamps and Graph
-   relationship. Restoring C returns its finished record to statistics.
+   Explain where you would record a scheduled dental appointment, an
+   obligation to call the dentist by Friday, a confirmed finished phone
+   call, and the dentist's payment deadline. Report whether Calendar's
+   chronological queries, Tasks' completion semantics and Bills' payment
+   obligations can be distinguished without duplicating records.
 
-9. Evaluate usability from an AI agent perspective. Report whether the
-   CLI and skill make the planned/confirmed distinction, time and duration
-   semantics, committed results, statistics, and Graph references clear.
-   Include any confusing commands with exact outputs and exit codes.
+Use docs/calendar/CLI.md for the documented Calendar contract and README.md
+for command discovery. Offer an evidence-based acceptance recommendation
+after executing the checklist, with any remaining functional blockers.

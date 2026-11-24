@@ -4,6 +4,17 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Calendar C1 candidate
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| Calendar C1 | Host clock, timed and all-day events, period queries, Trash, and optional Graph relationships | INDEPENDENT ACCEPTANCE PENDING |
+| Calendar C2 | Future work subject to a separate request | DEFERRED |
+
+The candidate targets Engine 0.4.21, Calendar 1.0.0, Calendar SQLite schema 1,
+and Graph Protocol 1.0.0. See the [Calendar CLI contract](docs/calendar/CLI.md)
+and [current VM checklist](REAL_TEST.txt).
+
 ## Tasks T1 accepted and feature frozen
 
 The owner accepted Tasks T1 after the independent Hermes functional CLI
@@ -17,7 +28,7 @@ Tasks 1.0.0, Tasks SQLite schema 1, and Graph Protocol 1.0.0.
 
 Tasks 1.0.0 is **STABLE / FEATURE FROZEN**. Defect fixes, security fixes, and
 documentation improvements remain in scope. See [Tasks usage](docs/tasks/CLI.md)
-and the [acceptance record](REAL_TEST.txt).
+and [release history](CHANGELOG.md#0420--tasks-t1-accepted).
 
 ## Projects P1–P5 accepted — feature frozen
 

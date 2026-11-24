@@ -1,0 +1,6 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Read the current time and manage scheduled calendar events in a workspace.",
+  "details": "Use timed and all-day events, date-based retrieval, recoverable deletion, and optional Graph relationships. Use cerebro calendar --help."
+}

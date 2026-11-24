@@ -16,6 +16,7 @@ CATALOG = Path(__file__).resolve().parents[1] / "modules" / "catalog"
 MODULE_SOURCES = {
     "assets": Path(__file__).resolve().parents[1] / "modules" / "assets" / "service.py",
     "bills": Path(__file__).resolve().parents[1] / "modules" / "bills" / "service.py",
+    "calendar": Path(__file__).resolve().parents[1] / "modules" / "calendar" / "service.py",
     "companies": Path(__file__).resolve().parents[1] / "modules" / "companies" / "service.py",
     "contacts": Path(__file__).resolve().parents[1] / "modules" / "contacts.py",
     "learning": Path(__file__).resolve().parents[1] / "modules" / "learning" / "service.py",

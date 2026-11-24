@@ -11,7 +11,7 @@ from cerebro.core.profiles import ProfileError, register_profile
 from cerebro.modules.contacts import get_contact, install_contacts
 
 
-AVAILABLE_NAMES = ("assets", "bills", "companies", "contacts", "learning", "links", "projects", "tasks")
+AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "projects", "tasks")
 
 
 @pytest.fixture
@@ -95,6 +95,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
     assert modules.list_modules(workspace) == [
         {**modules.module_info("assets"), "status": "available"},
         {**modules.module_info("bills"), "status": "available"},
+        {**modules.module_info("calendar"), "status": "available"},
         {**modules.module_info("companies"), "status": "available"},
         {**modules.module_info("contacts"), "status": "available", "data_present": True, "legacy_database": True},
         {**modules.module_info("learning"), "status": "available"},

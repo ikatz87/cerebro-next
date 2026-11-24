@@ -81,6 +81,25 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Calendar
+
+Calendar is a personal workspace-local calendar for people and AI agents.
+`calendar now` reads the host clock and reports the effective IANA timezone.
+Calendar 1.0.0 stores one occurrence per record in
+`.cerebro/calendar/calendar.sqlite3` (schema 1). A timed occurrence uses a UTC
+start and optional UTC end. All-day occurrences use calendar dates and an
+exclusive end. Relative queries use local calendar boundaries and return
+bounded, deterministic pages. Content is passive, and elapsed events carry no
+completion state.
+
+Calendar owns scheduled occurrences and reserved time. Tasks owns actionable
+obligations and confirmed completions, Bills owns financial obligations and
+payments, and Contacts owns personal contact data. Optional Graph Protocol 1.0.0
+relationships link independently useful records and survive rescheduling,
+Trash, and reinstall. C1 covers one occurrence per record and has no recurring
+events, reminders, or external synchronization. See the
+[Calendar CLI contract](docs/calendar/CLI.md).
+
 ## Tasks
 
 Tasks T1 is **ACCEPTED** in Engine 0.4.20 and Tasks 1.0.0 is

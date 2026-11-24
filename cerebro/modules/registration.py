@@ -48,6 +48,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
     if not _BUILTINS_READY:
         from cerebro.modules.bills.sdk import BillsRegistrationHooks
         from cerebro.modules.bills.storage import install_storage as install_bills, preflight_install as preflight_bills, seed_skill as bills_skill
+        from cerebro.modules.calendar import MODULE_VERSION as CALENDAR_VERSION
+        from cerebro.modules.calendar.graph_adapter import CalendarAdapter
+        from cerebro.modules.calendar.storage import (
+            install_calendar, preflight_install as preflight_calendar, seed_skill as calendar_skill,
+        )
         from cerebro.modules.assets.graph_adapter import AssetsAdapter
         from cerebro.modules.assets.storage import install_assets, preflight_install as preflight_assets
         from cerebro.modules.companies.graph_adapter import CompaniesAdapter
@@ -82,6 +87,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),
                 package / "bills/service.py", package / "catalog/bills",
                 install_bills, bills_skill, BillsRegistrationHooks(), preflight_install=preflight_bills,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("calendar", CALENDAR_VERSION, GRAPH_PROTOCOL_VERSION, ("event",), REQUIRED_CAPABILITIES),
+                package / "calendar/service.py", package / "catalog/calendar",
+                install_calendar, calendar_skill, CalendarAdapter(), preflight_install=preflight_calendar,
             ),
             ModuleRegistration(
                 ModuleDeclaration("companies", "1.0.0", GRAPH_PROTOCOL_VERSION,

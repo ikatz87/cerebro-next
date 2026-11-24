@@ -32,9 +32,10 @@ def module_error(message: str, code: str = "operation_failed", *, details: dict 
     raise typer.Exit(code=1)
 
 
-def module_result(operation, action, *args, items=False, **kwargs):
+def module_result(operation, action, *args, items=False, workspace_required=True, **kwargs):
     try:
-        data = action(resolve_workspace(), *args, **kwargs)
+        action_args = (resolve_workspace(), *args) if workspace_required else args
+        data = action(*action_args, **kwargs)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
     if data is None:
