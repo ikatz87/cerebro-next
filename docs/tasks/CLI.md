@@ -1,7 +1,18 @@
 # Tasks T1 CLI contract
 
-Tasks 1.0.0 uses SQLite schema 1 and Graph Protocol 1.0.0. Install with
-`cerebro modules install tasks -d WORKSPACE --yes` when explicitly authorized.
+Tasks 1.0.0 is **STABLE / FEATURE FROZEN**. It uses SQLite schema 1 and Graph
+Protocol 1.0.0.
+
+## Workspace installation
+
+Select an existing canonical directory owned by the current user, outside the
+Engine installation and under trusted parent directories. The workspace must
+deny write access to the group and other users. Both `0700` and `0755` satisfy
+the workspace mode check. The `.cerebro` directory must be user-owned with no
+group or other permissions. Registration creates it with mode `0700`.
+
+Install with `cerebro modules install tasks -d WORKSPACE --yes` when explicitly
+authorized. Without `-d`, the exact current directory is selected.
 For an unregistered directory, use `--yes` or enter `Y` or `yes` at the
 confirmation prompt. Closed stdin without a confirmation returns
 `confirmation_required` without initializing the workspace.
@@ -110,11 +121,29 @@ active Graph entities while outside Trash. Existing links are preserved when a
 task moves to Trash or Tasks is uninstalled. A link is available in ordinary
 Graph results when the link and both endpoints are active and available.
 
+`graph relate create` accepts a full entity reference or a standalone Graph
+`node_uid` for each endpoint. Resolve a reference with `graph nodes resolve`
+and read `data.node_uid`. The local part of `contacts:contact:CONTACT_ID`
+is a positive integer returned by Contacts. A task reference uses the UUID
+returned by Tasks. A Graph node UID identifies an endpoint. Use the
+`relationship_uid` returned by creation to inspect the edge.
+
 ```bash
 cerebro graph -d WORKSPACE nodes resolve tasks:task:TASK_UUID
+cerebro graph -d WORKSPACE nodes resolve contacts:contact:CONTACT_ID
+cerebro graph -d WORKSPACE relate create --from TASK_NODE_UID --to CONTACT_NODE_UID --type DEPENDS_ON
+cerebro graph -d WORKSPACE relations get RELATIONSHIP_UID
 cerebro graph -d WORKSPACE relate create --from tasks:task:TASK_UUID --to assets:asset:ASSET_UUID --type RELATED_TO
 cerebro graph -d WORKSPACE relations list --node tasks:task:TASK_UUID
 ```
+
+Directed types such as `DEPENDS_ON` retain `--from` as the source and `--to`
+as the target. Use `graph context --node NODE_UID --direction out|in` to
+inspect one traversal direction. For symmetric types such as `RELATED_TO`,
+the stored and returned endpoint order is lexical by node UID. Either input
+order addresses the same edge, and traversal works in both directions.
+Use `graph types get TYPE` to check the type. See the
+[Graph relationship guide](../graph/RELATIONSHIPS.md).
 
 An ordinary task requires no relationships. Module installation uses the shared
 Graph initialization and synchronization procedure. Once installed, Tasks can

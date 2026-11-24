@@ -1,7 +1,8 @@
 # Cerebro
 
-Engine 0.4.20 adds Tasks 1.0.0 for planned tasks and confirmed activities.
-See [Tasks usage](#tasks) and the [current candidate checklist](REAL_TEST.txt).
+Tasks T1 is **ACCEPTED** in Engine 0.4.20. Tasks 1.0.0 is
+**STABLE / FEATURE FROZEN**. See [Tasks usage](#tasks) and the
+[acceptance record](REAL_TEST.txt).
 Projects 1.3.0 is **STABLE / FEATURE FROZEN** following P1–P5
 acceptance. See [Projects usage](#projects) and the [acceptance history](ROADMAP.md).
 
@@ -141,7 +142,11 @@ fallback. Explicit selection never registers a workspace during reads. For examp
 `cerebro modules install contacts -d /absolute/path` or
 `cerebro contacts -d /absolute/path list`. Direct and legacy group syntax support
 this selection. Use an existing path without symbolic links or `..` components
-and place workspaces under trusted parents.
+and place workspaces under trusted parents. The workspace must be owned by
+the current user and must deny write access to the group and other users.
+Both `0700` and `0755` satisfy that mode requirement. Registration creates
+`.cerebro` with mode `0700`. It must be user-owned with no group or other
+permissions.
 
 On first installation Cerebro displays the module and selected workspace and asks
 whether to register and install. `y`/`Y`/`yes`/`YES` confirms, `n`/`N`/`no`/`NO`
@@ -593,7 +598,8 @@ uninstaller; the prior working installer/uninstaller remains independent.
 
 ## Tasks
 
-Use an existing directory and install Tasks with owner authorization.
+Use an existing workspace that meets the ownership and permission
+requirements above. Install Tasks with owner authorization.
 
 ```bash
 cerebro modules install tasks -d WORKSPACE --yes

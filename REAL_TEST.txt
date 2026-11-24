@@ -6,16 +6,48 @@ Engine: 0.4.20
 Tasks: 1.0.0
 Tasks SQLite schema: 1
 Graph Protocol: 1.0.0
+Projects: 1.3.0 (STABLE / FEATURE FROZEN)
 Branch: feature/tasks-t1
 Baseline: 8a8754d
 Application wheel: cerebro_engine-0.4.20-py3-none-any.whl
 Implementation commit: 9090e5232b0bd205f76459067853e800abf1d5ae
 Candidate source commit: 48fceac1a470b2443b1263d86188c726dc671cdd
+Candidate report commit: 569c8d7
 Additional Graph acknowledgement regression: b7800e4f0aebef41aad35b54ea183bc3a1eb3a2c
 Wheel SHA-256: 097f71227b037f22b624d0697d2798867ec07e3afd780507a07c95a12047bdb2
 Requirements SHA-256: fd8b53070b4b8cd35e39aebba57322778995cc5d7190a1f0842a1bff60b1ae61
-Final status: READY FOR INDEPENDENT BLACK-BOX TESTING
-Hermes result and owner acceptance: pending
+Final status: TASKS T1 ACCEPTED — FEATURE FROZEN
+Independent Hermes functional CLI recommendation: ACCEPT (owner-reported)
+Tasks T1: ACCEPTED
+Tasks 1.0.0: STABLE / FEATURE FROZEN
+Tasks T2: DEFERRED
+
+Acceptance decision
+-------------------
+
+The owner accepted the existing candidate following the independent Hermes
+functional CLI testing and targeted retest. Investigation confirmed no
+implementation defects. Acceptance required no corrective application changes.
+Defect fixes, security fixes, and documentation improvements remain in scope.
+Future functionality requires a demonstrated user or agent requirement.
+
+The targeted retest confirmed workspace installation, Graph endpoint
+resolution by node UID and by entity reference, directed endpoint ordering,
+and canonical ordering of symmetric endpoints. It also confirmed the Tasks
+lifecycle and statistics, and preservation of Graph identity and retained
+relationships through completion, Trash, and restoration.
+
+Use an existing workspace owned by the current user with group and other
+write permissions disabled. Modes 0700 and 0755 satisfy the workspace mode
+check. The user-owned .cerebro directory must have no group or other
+permissions and is created with mode 0700.
+
+Either endpoint of graph relate create accepts a standalone node_uid from
+graph nodes resolve or a full entity reference. contacts:contact:CONTACT_ID
+uses the positive integer returned by Contacts. DEPENDS_ON preserves --from
+and --to as source and target. RELATED_TO is symmetric and returns endpoints
+in lexical node-UID order. Inspect direction with graph context --direction
+out or in. See docs/tasks/CLI.md for commands and identifier examples.
 
 Local developer evidence
 ------------------------
@@ -77,8 +109,8 @@ The existing Graph delivery scans the full module snapshot even when
 one revision is pending. Normal changing CLI calls also pay the
 applicable Graph delivery cost. These timings describe local observations.
 
-Repository backup
------------------
+Candidate preparation backup
+----------------------------
 
 The standard backup launcher stopped with a read-only filesystem error
 at /home/ilija/backups/cerebro. No local archive or remote publication was
@@ -112,8 +144,8 @@ operator may provision an Assets fixture through the public CLI.
 Supply the asset UUID to Hermes. Hermes may also install Tasks in a
 disposable registered or unregistered workspace with explicit authorization.
 
-Hermes USER AI functional checklist
------------------------------------
+Historical Hermes USER AI functional checklist
+---------------------------------------------
 
 Run each line as an individual public CLI command. CLI and W are the
 operator-supplied paths. Replace A, B, C and ASSET_UUID below with actual

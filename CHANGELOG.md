@@ -1,7 +1,14 @@
 # Changelog
 
-## 0.4.20 — Tasks T1 candidate
+## 0.4.20 — Tasks T1 accepted
 
+- Record the owner's acceptance following independent Hermes functional CLI
+  testing and targeted retesting. The retest verified the existing
+  implementation without corrective application changes.
+- Mark Tasks 1.0.0 **STABLE / FEATURE FROZEN** and Tasks T2 **DEFERRED**.
+- Clarify workspace permissions, Graph endpoint identifiers, and directed
+  and symmetric relationship ordering. See the [Tasks CLI contract](docs/tasks/CLI.md)
+  and [acceptance record](REAL_TEST.txt).
 - Add Tasks 1.0.0 and SQLite schema 1 for workspace-local planning,
   confirmed historical activities, priorities, deadlines and recoverable Trash.
 - Compute deterministic completion counts and elapsed durations on demand,
@@ -13,7 +20,7 @@
 
 - The owner reported **ACCEPT** from the independent Hermes functional CLI
   retest of Projects P4 and P5. Projects 1.3.0 is **STABLE / FEATURE FROZEN**.
-  P1–P5 are accepted and P6 is deferred. See the [acceptance record](REAL_TEST.txt).
+  P1–P5 are accepted and P6 is deferred. See the [Projects acceptance history](ROADMAP.md).
 - The initial restore report arose from an incorrect assumption about
   confirmation arguments. Both Trash restore commands run without confirmation.
   Content rollback on an active record requires confirmation to execute and

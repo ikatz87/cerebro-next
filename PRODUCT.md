@@ -83,7 +83,12 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Tasks
 
-Tasks 1.0.0 is a workspace-local To-Do list for people and AI agents.
+Tasks T1 is **ACCEPTED** in Engine 0.4.20 and Tasks 1.0.0 is
+**STABLE / FEATURE FROZEN**. Tasks T2 is **DEFERRED**. Defect fixes, security
+fixes, and documentation improvements remain in scope. New functionality
+requires a demonstrated user or agent requirement.
+
+Tasks is a workspace-local To-Do list for people and AI agents.
 SQLite schema 1 stores one record per task in `.cerebro/tasks/tasks.sqlite3`.
 Completion time determines active or finished status. Trash is independent.
 Optional actual start and completion times support historical activities, and
@@ -103,7 +108,7 @@ SQLite schema 3 and Graph Protocol 1.0.0. The P1–P5 cycle is accepted followin
 the independent Hermes functional CLI retest of P4 and P5. P6 is deferred.
 Defect fixes, security fixes, and documentation improvements remain in scope.
 New functionality requires a demonstrated user or agent requirement. See the
-[acceptance record](REAL_TEST.txt).
+[Projects acceptance history](ROADMAP.md).
 
 Projects provides a workspace-local project registry and structured
 project memory. Each record stores an immutable UUID, one of nine types,
