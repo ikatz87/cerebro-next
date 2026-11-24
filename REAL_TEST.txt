@@ -1,7 +1,7 @@
 Cerebro Tasks T1 independent acceptance
 =======================================
 
-Bundle: cerebro-0.4.20-tasks-t1-bundle-20261124-01
+Bundle: cerebro-0.4.20-tasks-t1-bundle-20261124-02
 Engine: 0.4.20
 Tasks: 1.0.0
 Tasks SQLite schema: 1
@@ -9,7 +9,82 @@ Graph Protocol: 1.0.0
 Branch: feature/tasks-t1
 Baseline: 8a8754d
 Application wheel: cerebro_engine-0.4.20-py3-none-any.whl
-Local verification: in progress
+Implementation commit: 9090e5232b0bd205f76459067853e800abf1d5ae
+Candidate source commit: 48fceac1a470b2443b1263d86188c726dc671cdd
+Additional Graph acknowledgement regression: b7800e4f0aebef41aad35b54ea183bc3a1eb3a2c
+Wheel SHA-256: 097f71227b037f22b624d0697d2798867ec07e3afd780507a07c95a12047bdb2
+Requirements SHA-256: fd8b53070b4b8cd35e39aebba57322778995cc5d7190a1f0842a1bff60b1ae61
+Final status: READY FOR INDEPENDENT BLACK-BOX TESTING
+Hermes result and owner acceptance: pending
+
+Local developer evidence
+------------------------
+
+The candidate was built from committed source and the local wheelhouse.
+All 127 application package files and five installer/helper files matched
+their sources. Every wheel matched its pinned hash. A fresh venv installed
+the wheels offline with --no-index and --require-hashes. All 49 installed
+CLI calls outside the checkout passed, covering the functional workflows
+below as well as the no-write registration gate and exact module versions.
+
+The standalone shell installer reached its ownership check and refused an
+unmapped system owner under /home in this sandbox. The hash-pinned wheel
+install exercised the application offline. The VM operator runs install.sh
+against the VM's ordinary filesystem ownership.
+
+Independent Tasks QA passed 39 cases. Specialist security review found no
+high or critical issues and passed eight focused checks. The implementation
+also passed the Graph repair smoke, including source backup, recovery of a
+pending revision, restored relationships and stable identities on reinstall.
+Graph Core, Graph Protocol 1.0.0 and Projects implementation are unchanged.
+
+The complete regression covered 1,887 distinct cases with 1,884 passed,
+3 skipped and zero remaining failures. The regression ran in shards.
+Three uninstall checks rejected the /tmp checkout ancestry and passed
+when their full shard was rerun in the project workspace. The two
+original B5.2 installer transition checks passed after the historical
+bundle was made available to the test checkout. The three remaining
+skips were real installer checks blocked by sandbox ownership of /tmp.
+The final 39-case Tasks run includes the extra acknowledgement recovery
+test and the packaged skill wording. Ruff, shell syntax, documentation
+links and Git whitespace checks passed.
+
+Performance observations
+------------------------
+
+Linux x86_64, Intel Core i7-14700F, Python 3.12.3, SQLite 3.45.1.
+Each disposable workspace contained 40% active and 60% finished tasks,
+with known durations for half of the finished tasks. Domain timings
+include real SQLite commits and outbox writes with immediate Graph
+delivery deferred for the measurement. Reads use the median of 15 warm
+calls. The one-pending Graph column uses the median of five calls.
+Process startup is excluded and other checks ran in parallel.
+
+Metric (milliseconds unless marked)                      1,000       10,000
+Create, mean per task                                    22.764       15.579
+Create, total seconds                                    22.764      155.789
+Finish, mean per finished task                           13.545       24.691
+Finish 60%, total seconds                                 8.127      148.148
+Active retrieval, first 50                               0.689        0.678
+Finished retrieval, first 50                             0.685        0.678
+Statistics, overall                                     0.945        4.215
+Statistics, activity and month filters with hour grouping 0.768        1.412
+Statistics, unfiltered local hour grouping                1.325        7.603
+Graph, all pending revisions                            45          168
+Graph, one pending revision                             38.062      129.789
+
+The existing Graph delivery scans the full module snapshot even when
+one revision is pending. Normal changing CLI calls also pay the
+applicable Graph delivery cost. These timings describe local observations.
+
+Repository backup
+-----------------
+
+The standard backup launcher stopped with a read-only filesystem error
+at /home/ilija/backups/cerebro. No local archive or remote publication was
+verified. Run the same command on the development host.
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
 Operator setup on the VM
 ------------------------
@@ -18,6 +93,8 @@ Run from the transferred offline bundle. Use a fresh, disposable
 installation and workspace. The operator provides the absolute installed
 CLI path, workspace path, and authorization to install modules in it.
 
+    printf '%s  %s\n' 097f71227b037f22b624d0697d2798867ec07e3afd780507a07c95a12047bdb2 wheels/cerebro_engine-0.4.20-py3-none-any.whl | sha256sum -c
+    printf '%s  %s\n' fd8b53070b4b8cd35e39aebba57322778995cc5d7190a1f0842a1bff60b1ae61 requirements.txt | sha256sum -c
     ROOT=$(mktemp -d)
     mkdir -m 700 "$ROOT/workspace"
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
@@ -26,7 +103,7 @@ CLI path, workspace path, and authorization to install modules in it.
     "$CLI" --version
 
 If there is no Graph-enabled fixture in the designated workspace, the
-operator may provision an Assets fixture through the public CLI:
+operator may provision an Assets fixture through the public CLI.
 
     "$CLI" modules install assets -d "$W" --yes
     "$CLI" assets -d "$W" types create Appliance
@@ -134,7 +211,8 @@ outside this acceptance role. The owner decides final acceptance.
     "$CLI" tasks -d "$W" delete C --yes
     "$CLI" modules uninstall tasks -d "$W"
 
-   Enter DELETE at the prompt to authorize module uninstall. Then run:
+   Enter DELETE at the prompt to authorize module uninstall, then run the
+   reinstall and persistence checks.
 
     "$CLI" modules install tasks -d "$W"
     "$CLI" tasks -d "$W" list --status all
