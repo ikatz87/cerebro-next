@@ -79,7 +79,7 @@ cerebro tasks -d WORKSPACE stats --activity-key shopping.yogurt \
 
 The calculation uses current records outside Trash. Finished tasks are counted
 by completion time. `--from` and `--to` are inclusive local calendar dates
-(`YYYY-MM-DD`); each bound is optional. Cerebro reports UTC search bounds with
+(`YYYY-MM-DD`). Each bound is optional. Cerebro reports UTC search bounds with
 an inclusive start and exclusive end. In zones where a clock change crosses
 midnight in reverse, the exact local completion date determines membership.
 Use an IANA timezone name. The default is UTC. The active count is current and
@@ -100,8 +100,8 @@ zero-count buckets. A repeated local hour during a daylight-saving transition
 counts both occurrences in that hour bucket. A skipped local hour has no
 completions for that transition date. Durations use UTC elapsed time.
 Statistics are computed from authoritative records on demand. Confirmed
-completion and restoration of finished records add eligible completions;
-reopening and moving to Trash remove them.
+completion and restoration of finished records add eligible completions.
+Reopening and moving to Trash remove completions from the calculation.
 
 ## Graph and recovery
 

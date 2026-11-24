@@ -593,7 +593,7 @@ uninstaller; the prior working installer/uninstaller remains independent.
 
 ## Tasks
 
-Install Tasks in an existing directory with owner authorization:
+Use an existing directory and install Tasks with owner authorization.
 
 ```bash
 cerebro modules install tasks -d WORKSPACE --yes
