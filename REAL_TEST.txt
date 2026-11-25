@@ -18,7 +18,35 @@ The 0.4.27 candidate is for local verification and independent VM testing.
 Artifact integrity and local verification
 -----------------------------------------
 
-Local verification report pending completion.
+Application implementation 68d7bb1
+Wheel SHA-256 4a2dbd3c871d70ed1721c2cbfcd96d78d6427c98feb4d4cdd13e438e9e7a8a2c
+Requirements SHA-256 50146e4f4edab5c5c0bf22a15bfbb7cb17e90a30d1758ebf49641cca62fc33fe
+
+The full regression run collected 2,082 cases: 2,067 passed, 3 shell
+installer cases were skipped, and 12 needed follow-up. The omitted-query
+Learning error was corrected to preserve its existing code. Eleven help
+assertions were updated to expect the two new global commands and still
+verify workspace-based visibility and read-only behavior. All twelve
+cases passed on rerun. The 90 passing targeted cases include workspace
+help, Learning queries, AI-G, AI-H and Graph Protocol 1.0.0. Ruff,
+shell syntax, relative documentation links and Git whitespace checks passed.
+
+The hash-checked wheel was installed offline in a disposable virtual
+environment and run outside the checkout. For AI-G, the CLI resolved owner
+IDs, non-Graph records and existing references. For AI-H, regression checks
+covered all eleven bundled modules, structured Projects records, repeatable
+and deterministic search, filter combinations, truncation and provider
+failure isolation. Specialized search accepted both existing inputs and
+the preferred --query syntax.
+
+The final 0.4.27 wheel read a disposable workspace created by the original
+0.4.26 wheel. References, Projects revision history, Graph identities and
+relationships matched the baseline. Search excluded the retained Trash
+record, and the workspace file fingerprints were identical after the reads.
+All 164 packaged source and asset files, five installer/helper files and
+ten wheel pins matched. The final standalone shell installation was blocked
+by the sandbox's unmapped /home owner. Independent VM and Hermes acceptance
+remain pending for both candidates.
 
 VM acceptance for 0.4.27
 ------------------------

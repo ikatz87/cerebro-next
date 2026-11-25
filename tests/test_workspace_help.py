@@ -13,7 +13,7 @@ from cerebro.core.profiles import register_profile
 from cerebro.modules.registration import get_module_registrations
 
 
-GLOBAL = {"modules", "uninstall", "ps", "service", "skill", "capabilities"}
+GLOBAL = {"modules", "uninstall", "ps", "service", "skill", "capabilities", "entity", "search"}
 
 
 @pytest.fixture
