@@ -4,6 +4,12 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Workspace-aware root help
+
+Engine 0.4.22 shows active module installations and initialized Graph
+infrastructure in root help. Independent black-box acceptance is pending.
+See [the current checklist](REAL_TEST.txt).
+
 ## Calendar C1 accepted and feature frozen
 
 | Phase | Scope | Status |
@@ -16,7 +22,8 @@ Independent Hermes targeted retesting returned ACCEPT (11 PASS, 0 FAIL,
 Calendar 1.0.0, Calendar SQLite schema 1, and Graph Protocol 1.0.0.
 Calendar 1.0.0 is **STABLE / FEATURE FROZEN**. Confirmed defect fixes, security
 fixes, and documentation improvements remain in scope. See the
-[Calendar CLI contract](docs/calendar/CLI.md) and [acceptance record](REAL_TEST.txt).
+[Calendar CLI contract](docs/calendar/CLI.md) and `REAL_TEST.txt` at commit
+`770c505b505786becad380a6e810b6e40d6c3c51`.
 
 ## Next planned module
 

@@ -3,7 +3,9 @@
 Calendar C1 is **ACCEPTED** in Engine 0.4.21 after independent Hermes
 functional testing and targeted retesting. Calendar 1.0.0 is
 **STABLE / FEATURE FROZEN**. See [Calendar usage](#calendar) and the
-[acceptance record](REAL_TEST.txt).
+acceptance record in `REAL_TEST.txt` at commit
+`770c505b505786becad380a6e810b6e40d6c3c51`. The
+[current independent test checklist](REAL_TEST.txt) covers Engine 0.4.22.
 
 Tasks T1 is **ACCEPTED** in Engine 0.4.20. Tasks 1.0.0 is
 **STABLE / FEATURE FROZEN**. See [Tasks usage](#tasks) and the
@@ -265,10 +267,20 @@ the selected workspace. A supported legacy override points inside that workspace
 | `service start/stop/enable/disable/status/uninstall` | Legacy service operations |
 | `ps` | Legacy engine status shortcut |
 
-`cerebro --help` and `cerebro COMMAND --help` show supported syntax even
-before installation. Run `cerebro modules list` to check the selected workspace.
-`available` means supported by the application, while `installed` means the
-workspace has that module. Use `cerebro MODULE skill` for local module guidance.
+`cerebro --help` shows Engine commands and the functionality available in the
+exact current directory. Use `cerebro -d PATH --help` to select a different
+workspace. A nested directory has its own registration. Root help shows
+Graph when the selected workspace has initialized, readable Graph
+infrastructure and shows domain commands with an active installation.
+Global module management and Engine administration remain visible in every
+directory. Use `cerebro calendar now` to read the clock without registration
+or Calendar installation.
+
+Agents should use `cerebro modules list` to discover supported modules and
+workspace installation status. An `available` module can be installed with
+`cerebro modules install MODULE` after the required authorization.
+`cerebro MODULE --help` documents syntax even before installation. Use
+`cerebro MODULE skill` for local guidance once the module is installed.
 
 In `contacts get ID`, `resolved_relations` includes only Contacts-native
 relationships whose target contacts are active. Use the Graph CLI to list

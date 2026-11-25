@@ -207,6 +207,12 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
 
 ## Profiles and module lifecycle
 
+- Root CLI help shows global Engine commands, active module installations and
+  initialized Graph infrastructure in the selected workspace. Use
+  `cerebro -d PATH --help` for an explicit selection, `cerebro modules list`
+  for the full catalog and workspace status, and `cerebro MODULE --help` for
+  syntax before installation. Help never provisions a workspace.
+  `cerebro calendar now` remains workspace-independent.
 - The selected workspace is exactly CWD or the explicit `-d` directory. Never
   search ancestors, children, siblings, HOME, other profiles or previous workspaces.
   Children are independent and do not inherit registration. Unregistered module

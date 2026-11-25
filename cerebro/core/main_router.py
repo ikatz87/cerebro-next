@@ -1,5 +1,6 @@
 """Cerebro CLI; lifecycle commands never discover or execute skills."""
 
+from copy import copy
 import importlib.util
 from enum import Enum
 from importlib.metadata import PackageNotFoundError, version as package_version
@@ -57,7 +58,7 @@ contacts_app = typer.Typer(help="Manage personal knowledge in the current worksp
 
 
 class EngineGroup(TyperGroup):
-    """Expose the same module implementation at the public top level."""
+    """Keep command dispatch intact while showing workspace availability in help."""
 
     def get_command(self, ctx, cmd_name):
         if cmd_name not in self.commands:
@@ -65,10 +66,23 @@ class EngineGroup(TyperGroup):
                          "unknown_command")
         return super().get_command(ctx, cmd_name)
 
+    def format_help(self, ctx, formatter):
+        if not __package__:
+            return super().format_help(ctx, formatter)
+
+        from .cli_help import workspace_help
+
+        hidden, note = workspace_help(ctx.params.get("directory"))
+        view = copy(self)
+        view.commands = {name: command for name, command in self.commands.items() if name not in hidden}
+        view.epilog = note
+        return TyperGroup.format_help(view, ctx, formatter)
+
 
 app = typer.Typer(
     help="Cerebro — CLI engine for AI agents. Local-first personal and household assistant. "
-         "Help lists supported commands. Run cerebro modules list for installation status in the selected workspace.",
+         "Help shows commands available in the selected workspace. Run cerebro modules list "
+         "for supported modules and installation status.",
     add_completion=False, cls=EngineGroup,
 )
 
@@ -189,7 +203,7 @@ def confirm_operation(message: str, expected: set[str], *, require_input: bool =
     return answer.removesuffix("\n").removesuffix("\r") in expected
 
 
-@app.command("uninstall", cls=JsonCommand)
+@app.command("uninstall", cls=JsonCommand, rich_help_panel="Engine administration")
 def uninstall_cli(
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate and return targets without deleting.")] = False,
 ) -> None:
@@ -716,6 +730,9 @@ def cli_options(
         bool,
         typer.Option("--version", callback=print_version, is_eager=True, help="Show the application version."),
     ] = False,
+    directory: Annotated[Path | None, typer.Option(
+        "--directory", "-d", is_eager=True, help="Select the exact workspace. Place before --help.",
+    )] = None,
 ) -> None:
     """Run Cerebro commands."""
 
@@ -826,10 +843,10 @@ if __package__:
     app.add_typer(graph_app, name="graph")
 
 
-app.add_typer(service_app, name="service")
+app.add_typer(service_app, name="service", rich_help_panel="Engine administration")
 
 
-@app.command("ps")
+@app.command("ps", rich_help_panel="Engine administration")
 def ps() -> None:
     """Quick service status check."""
     status = sm.get_status()
@@ -842,7 +859,7 @@ def main() -> None:
     # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
-        len(sys.argv) < 2 or sys.argv[1] not in {
+        len(sys.argv) > 1 and not sys.argv[1].startswith("-") and sys.argv[1] not in {
             "service", "graph", "install", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "projects", "tasks", "modules", "register", "uninstall"
         }
     ):

@@ -20,8 +20,10 @@ After the operator makes the candidate available, run the USER AI checklist in
 REAL_TEST.txt through the public CLI in the designated disposable workspace.
 Use command help and the examples in README.md. Report the version, commands,
 exit codes, and PASS, FAIL or BLOCKED with concise evidence. The operator owns
-application installation, engine upgrades and engine rollback. Run the
-workspace migration checks assigned in the checklist through the public CLI.
+application installation, engine upgrades and engine rollback. Use root help
+for the selected workspace's available commands, `cerebro modules list` for
+supported modules and installation status, and module-specific help for syntax.
+Run the assigned checks as individual public CLI invocations.
 
 The project context is bundled in README.md, PRODUCT.md, ROADMAP.md,
 WORKFLOW.md and docs/. On the development computer, copy_to_vm.sh refreshes

@@ -1,12 +1,20 @@
 # Changelog
 
+## 0.4.22 — Workspace-aware root help
+
+- Show active workspace modules and initialized Graph infrastructure in root
+  help. Accept explicit workspace selection with `cerebro -d PATH --help`.
+- Keep module discovery in `cerebro modules list` and document the
+  workspace-independent `cerebro calendar now` command in root help.
+
 ## 0.4.21 — Calendar C1 accepted
 
 - Record owner acceptance of the existing candidate after 11 independent
   Hermes targeted retest passes, with zero failures or blockers. The
   reported duplicate creation was not reproduced, and the uninstall command
   behaved as documented with the `DELETE` confirmation. The candidate was
-  accepted without corrective application changes. See [acceptance](REAL_TEST.txt).
+  accepted without corrective application changes. See `REAL_TEST.txt` at
+  commit `770c505b505786becad380a6e810b6e40d6c3c51`.
 - Mark Calendar 1.0.0 **STABLE / FEATURE FROZEN** and Calendar C2 **DEFERRED**.
 
 - Add Calendar 1.0.0 and SQLite schema 1 for workspace-local timed and all-day
