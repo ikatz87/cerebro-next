@@ -223,4 +223,76 @@ Explicit directory selection shows Shopping again.
 Developer verification
 ----------------------
 
-Pending completion of the local regression and offline build.
+Application source d74bbec6224e3bef6b18d635591f71a2bbde98aa
+Catalog test correction 2d7eaaa6cb50f6462a713a9f65eb1ab851c216fc
+Application wheel cerebro_engine-0.4.25-py3-none-any.whl
+Wheel SHA-256 c4fac05d2f027c54ab2c2b105ae502e7ef2a90185c827d725b324f7c224d52da
+Requirements SHA-256 1a5ff90143a55e17883aacb4257aed51397d4b9c24705ea70017b229d5032388
+Status READY FOR INDEPENDENT BLACK-BOX TESTING
+
+Regression: 2,070 passed, three skipped, zero failed (2,073 cases), across
+ten groups. All 27 Shopping tests passed. The three skips were the real-shell
+installation cases in test_packaging.py and test_simple_install.py for the
+unmapped /tmp owner. The first full run found one stale expected catalog
+entry in a legacy Contacts test. The expectation was corrected and 118 focused
+catalog/registration cases passed before the complete rerun.
+Ruff, shell syntax and Git whitespace checks passed. Security tests exercised
+workspace isolation, denied symlink/hard-link/foreign/widely readable databases,
+the shared install gate, offline URL validation and inert multiline text.
+Graph tests exercised interruption before delivery and after Graph commit,
+verified repair backup and replay, and stable identities and relationships.
+
+All 10 pinned wheel hashes, 157 packaged application files and 5 installer or
+helper files matched the local source and requirements. Installation into a
+disposable venv outside the checkout used --no-index and --require-hashes.
+Pip check passed. The installed CLI ran the 15-scenario checklist (85 shell
+command lines, 8 expected errors checked). The accepted 0.4.24 wheel created
+a disposable Notes workspace that retained its exact Notes database and skill,
+records, Trash, Graph nodes and relationship across reuse by 0.4.25 and after
+Shopping installation. The real shell installer rejected the sandbox's
+unmapped system owner for /home. Shell installation and independent Hermes
+acceptance remain open for the VM.
+
+The previous 0.4.24 candidate is retained under dist/history. On the development
+computer, bash copy_to_vm.sh --print selects the 0.4.25 Shopping bundle.
+
+Representative Shopping measurements
+------------------------------------
+
+Ten lists, approximately 25% previously purchased items, Unicode multiline
+notes, and page limit 20. Domain timings include SQLite commits and durable
+outbox enqueues, excluding Graph delivery. Measurements are milliseconds,
+median/p95 from 20 samples, except initial Graph delivery (one sample) and
+single-revision Graph delivery (10 samples).
+
+Operation                         1,000 items      10,000 items
+Add                                 11.12/20.53        9.34/13.65
+Edit                                 9.66/14.25        9.36/15.36
+Buy                                  9.62/13.65        9.05/13.71
+List discovery                       0.69/0.72         0.68/0.72
+Get short                            0.83/0.88         1.39/1.72
+Find by text and category            2.79/2.88        22.07/22.93
+History by text                      2.16/2.20        21.07/22.20
+Initial Graph delivery              43.55            171.66
+Graph delivery of one revision      33.28/39.91      133.50/138.35
+
+UTF-8 serialized data page bytes, short/full
+
+List discovery                        787/2,477         787/2,477
+Get                                 2,346/16,695      2,368/16,717
+Find                                3,823/18,003      3,845/18,025
+History                             5,785/18,605      5,786/18,606
+
+Reproduce with .venv/bin/python -m pytest -q -s tests/test_shopping_performance.py.
+Graph delivery uses the existing full-snapshot protocol. Timings are local
+observations. Search uses literal Unicode matching.
+
+Backup
+------
+
+The on-demand backup was attempted. The sandbox blocked temporary archive
+creation in /home/ilija/backups/cerebro because that filesystem is read-only.
+No local archive or remote SHA-256 publication was verified. To run the
+backup outside this sandbox, use
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
