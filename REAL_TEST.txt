@@ -6,15 +6,84 @@ Notes 1.0.1, Notes SQLite schema 1, Graph Protocol 1.0.0
 Branch feature/notes-n1
 Previous candidate source 1ed4421453294bf4e71d3065cbf1df412a5cf022
 Previous verification report becde774da5f3a586064ff2490e5a6df7d85bdcc
+Candidate application source 0f3c50c3bd2ea0f0d300c0168959149ac26a3cea
 Bundle cerebro-0.4.24-notes-n1-refinement-bundle-20261125-01
 Application wheel cerebro_engine-0.4.24-py3-none-any.whl
+Wheel SHA-256 e773fa4b580af1bcff581827bdc3c6325263883b662ef9d8e3e38c57ef30b570
+Requirements SHA-256 de078948664f3dae73c6bdbd59b3ea1134f360316e4948e2aecf53ad86db130e
+Status READY FOR INDEPENDENT BLACK-BOX TESTING
 
 Local candidate evidence
 ------------------------
 
-Local verification, comparison measurements and artifact hashes are pending.
+An offline wheel build used the committed source and local wheelhouse. All
+146 application files and five installer/helper files matched the source.
+All ten wheels matched the requirements SHA-256 pins. An outside-checkout
+venv installed with --no-index and --require-hashes and passed pip check.
+All 70 documented candidate CLI calls passed, including nine expected
+errors, actual quoted heredocs and comparison with a workspace created
+using the installed 0.4.23 candidate. The full records and Trash, Graph
+node and relationship, Notes database bytes and editable skill survived
+installing Notes under 0.4.24.
+
+The standard shell installer rejected an unmapped system owner for /tmp in
+the sandbox. Perform standard installation on the VM. Ruff, shell syntax,
+Git whitespace checks, and the focused protocol and transfer run passed
+(56 tests in that run). Full regression finished with 2,025 passed, three
+skipped, and zero failed, out of 2,028 cases. All 47 Notes cases passed.
+The environment skips were in test_packaging.py and test_simple_install.py
+for the same unmapped system ownership. The 0.4.23 bundle was archived under
+dist/history. copy_to_vm.sh --print selects the 0.4.24 candidate.
+
+Issue investigation
+-------------------
+
+BUG-001 was reproduced on installed 0.4.23. Both category-only and tag-only
+find triggered a missing --query error. In 0.4.24, a meaningful metadata filter
+can satisfy find without a query, using list order and pagination.
+
+USABILITY-001 was reproduced as normal shell expansion. Double-quoted
+command substitution was expanded before Cerebro received the argument.
+Quoted heredocs preserved Unicode, Markdown, quotes, backticks, dollar signs
+and literal shell expressions. Create, update and append already supported
+--content-stdin, with invalid_arguments for conflicting inputs.
+
+USABILITY-002 follows the shared permission contract. Installed 0.4.23 and
+0.4.24 accepted user-owned 0700 and 0755 workspace directories and created
+private 0700 .cerebro. They rejected group- or other-writable workspaces with
+unsafe_permissions and a missing path with unsafe_path. Rejected workspaces
+were left unchanged. Workspace, private storage and Engine prefix are separate.
+
+Serialized CLI response measurements
+------------------------------------
+
+Both installed builds read the same workspaces and pages. Each cell reports
+serialized UTF-8 JSON bytes including the envelope and newline, bytes per
+returned note, and median elapsed milliseconds over seven fresh CLI processes.
+Byte counts are a measure of output size, not token counts.
+
+Notes  0.4.23 default        0.4.24 default        0.4.24 standard       0.4.24 full          Default reduction
+5      3069 / 613.8 / 138.67   757 / 151.4 / 140.80   3069 / 613.8 / 141.17   4628 / 925.6 / 141.26  75.33%
+20    11790 / 589.5 / 139.80  2541 / 127.0 / 139.21  11790 / 589.5 / 140.44  18026 / 901.3 / 141.27  78.45%
+100   58310 / 583.1 / 139.39 12065 / 120.7 / 143.91  58310 / 583.1 / 141.87  89490 / 894.9 / 140.81  79.31%
+
+Explicit standard matched the 0.4.23 default byte for byte on all pages.
+Explicit full also matched across versions. Use --view standard if an
+existing caller reads metadata or a preview from the previous default.
+The same option supplies category and pin if a caller used the old short view.
+Get still defaults to full and pagination uses the same envelope.
+
 The owner reports a Hermes ACCEPT with usability observations for 0.4.23.
 Independent retest and the owner's final Notes decision are pending for 0.4.24.
+
+Backup
+------
+
+The configured backup stopped before remote transfer. The sandbox could
+not create the local temporary archive in /home/ilija/backups/cerebro.
+Run the configured command outside the sandbox.
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
 Operator preparation on the VM
 ------------------------------
