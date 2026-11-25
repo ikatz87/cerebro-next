@@ -4,6 +4,12 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## AI-Native Architecture roadmap
+
+[AI-G and AI-H](docs/AI_NATIVE_ARCHITECTURE.md) specify unified entity retrieval,
+followed by deterministic cross-module search and the AI-D syntax follow-up.
+The Engine 0.4.26 acceptance checkpoint precedes release of either phase.
+
 ## Engine 0.4.26 AI discoverability candidate
 
 The application and Graph skills ship with the CLI. The capabilities command

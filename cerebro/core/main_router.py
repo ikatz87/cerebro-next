@@ -858,7 +858,9 @@ if __package__:
     app.add_typer(graph_app, name="graph")
 
     from .discovery import register_discovery
+    from .entity import register_entity
     register_discovery(app)
+    register_entity(app)
 
 
 app.add_typer(service_app, name="service", rich_help_panel="Engine administration")

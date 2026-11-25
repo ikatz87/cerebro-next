@@ -31,6 +31,11 @@
         "recurring list"
       ]
     },
+    "retrieval": {
+      "bill": {"command": "get", "argument": "bill_id", "type": "uuid", "deleted_flag": "--include-deleted"},
+      "provider": {"command": "providers get", "argument": "provider_id", "type": "uuid", "includes_deleted": true},
+      "recurring_template": {"command": "recurring get", "argument": "template_id", "type": "uuid", "deleted_flag": "--include-deleted"}
+    },
     "preferred_parameters": {
       "create": [
         "--name"

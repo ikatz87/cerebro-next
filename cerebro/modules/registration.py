@@ -1,5 +1,6 @@
 """Reviewed, explicit module composition; never load Python from a workspace."""
 
+from functools import partial
 from pathlib import Path
 
 from cerebro.module_sdk import (
@@ -85,6 +86,19 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
             install_tasks, preflight_install as preflight_tasks, seed_skill as tasks_skill,
         )
 
+        from cerebro.modules.assets import service as asset_records
+        from cerebro.modules.bills import providers, recurring, service as bill_records
+        from cerebro.modules.calendar.service import get_event
+        from cerebro.modules.companies.service import get_company
+        from cerebro.modules.contacts import get_contact
+        from cerebro.modules.learning import areas, concepts, evidence, sessions
+        from cerebro.modules.links.observations import get_observation
+        from cerebro.modules.links.service import get_link
+        from cerebro.modules.notes.queries import get_note
+        from cerebro.modules.projects import records, revisions, service as project_records
+        from cerebro.modules.shopping.queries import get_item, get_list
+        from cerebro.modules.tasks.service import get_task
+
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
@@ -92,28 +106,34 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                                   ("asset",), REQUIRED_CAPABILITIES),
                 package / "assets/service.py", package / "catalog/assets",
                 install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,
+                readers={"asset": asset_records.get_asset, "asset_type": asset_records.get_type},
             ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),
                 package / "bills/service.py", package / "catalog/bills",
                 install_bills, bills_skill, BillsRegistrationHooks(), preflight_install=preflight_bills,
+                readers={"bill": bill_records.get_bill, "provider": providers.get_provider,
+                         "recurring_template": recurring.get_template},
             ),
             ModuleRegistration(
                 ModuleDeclaration("calendar", CALENDAR_VERSION, GRAPH_PROTOCOL_VERSION, ("event",), REQUIRED_CAPABILITIES),
                 package / "calendar/service.py", package / "catalog/calendar",
                 install_calendar, calendar_skill, CalendarAdapter(), preflight_install=preflight_calendar,
+                readers={"event": get_event},
             ),
             ModuleRegistration(
                 ModuleDeclaration("companies", "1.0.0", GRAPH_PROTOCOL_VERSION,
                                   ("company",), REQUIRED_CAPABILITIES),
                 package / "companies/service.py", package / "catalog/companies",
                 install_companies, companies_skill, CompaniesAdapter(), preflight_install=preflight_companies,
+                readers={"company": get_company},
             ),
             ModuleRegistration(
                 ModuleDeclaration("contacts", "1.0.0", GRAPH_PROTOCOL_VERSION,
                                   ("contact",), REQUIRED_CAPABILITIES),
                 package / "contacts.py", package / "catalog/contacts",
                 _install_contacts, _contacts_skill, ContactsAdapter(),
+                readers={"contact": partial(get_contact, readonly=True)},
             ),
             ModuleRegistration(
                 ModuleDeclaration("learning", "1.0.0", GRAPH_PROTOCOL_VERSION,
@@ -121,33 +141,41 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "learning/service.py", package / "catalog/learning",
                 _install_learning, _learning_skill, LearningAdapter(),
                 preflight_install=_preflight_learning_install,
+                readers={"concept": concepts.show_concept, "area": areas.show_area,
+                         "session": sessions.show_session, "evidence": evidence.show_evidence},
             ),
             ModuleRegistration(
                 ModuleDeclaration("links", "1.2.0", GRAPH_PROTOCOL_VERSION, ("link",), REQUIRED_CAPABILITIES),
                 package / "links/service.py", package / "catalog/links",
                 install_links, links_skill, LinksAdapter(), preflight_install=preflight_links,
+                readers={"link": get_link, "observation": get_observation},
             ),
             ModuleRegistration(
                 ModuleDeclaration("notes", NOTES_VERSION, GRAPH_PROTOCOL_VERSION, ("note",), REQUIRED_CAPABILITIES),
                 package / "notes/service.py", package / "catalog/notes",
                 install_notes, notes_skill, NotesAdapter(), preflight_install=preflight_notes,
+                readers={"note": get_note},
             ),
             ModuleRegistration(
                 ModuleDeclaration("projects", PROJECTS_VERSION, GRAPH_PROTOCOL_VERSION,
                                   ("project",), REQUIRED_CAPABILITIES),
                 package / "projects/service.py", package / "catalog/projects",
                 install_projects, projects_skill, ProjectsAdapter(), preflight_install=preflight_projects,
+                readers={"project": project_records.get_project, "project_record": records.get_record,
+                         "revision": revisions.get_revision},
             ),
             ModuleRegistration(
                 ModuleDeclaration("shopping", SHOPPING_VERSION, GRAPH_PROTOCOL_VERSION,
                                   ("list", "item"), REQUIRED_CAPABILITIES),
                 package / "shopping/service.py", package / "catalog/shopping",
                 install_shopping, shopping_skill, ShoppingAdapter(), preflight_install=preflight_shopping,
+                readers={"list": get_list, "item": get_item},
             ),
             ModuleRegistration(
                 ModuleDeclaration("tasks", TASKS_VERSION, GRAPH_PROTOCOL_VERSION, ("task",), REQUIRED_CAPABILITIES),
                 package / "tasks/service.py", package / "catalog/tasks",
                 install_tasks, tasks_skill, TasksAdapter(), preflight_install=preflight_tasks,
+                readers={"task": get_task},
             ),
         )
         for registration in registrations:

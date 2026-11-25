@@ -618,24 +618,37 @@ def list_contacts(root):
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
-def get_contact(root, contact_id, *, include_deleted=False):
-    """Razrešava relacije prema tekućim imenima kontakata bez čuvanja dupliranih imena."""
-    _identifier(contact_id)
-    with _database(root) as connection:
+@contextmanager
+def _read_database(root):
+    from cerebro.core.modules import ensure_module_enabled
+
+    ensure_module_enabled(root, "contacts")
+    with contacts_database(root, readonly=True) as (connection, canonical, _):
         with connection:
             connection.execute("BEGIN")
-            contact = _contact(_row(connection, contact_id, include_deleted=include_deleted), connection)
-            resolved = []
-            for relation in contact["relations"]:
-                target = connection.execute(
-                    "SELECT * FROM contacts WHERE id = ? AND deleted_at IS NULL", (relation["target_id"],)
-                ).fetchone()
-                if target is None:
-                    continue
-                target_name = " ".join(part for part in (target["name"], target["surname"]) if part)
-                resolved.append({**relation, "target_name": target_name,
-                                 "display": f"{relation['type']}: {target_name} (ID: {target['id']})"})
-            return {**contact, "resolved_relations": resolved}
+            _validate_profile(connection, canonical, SCHEMA, SCHEMA_VERSION)
+            yield connection
+
+
+def get_contact(root, contact_id, *, include_deleted=False, readonly=False):
+    """Razrešava relacije prema tekućim imenima kontakata bez čuvanja dupliranih imena."""
+    _identifier(contact_id)
+    access = _read_database if readonly else _database
+    with access(root) as connection, connection:
+        if not readonly:
+            connection.execute("BEGIN")
+        contact = _contact(_row(connection, contact_id, include_deleted=include_deleted), connection)
+        resolved = []
+        for relation in contact["relations"]:
+            target = connection.execute(
+                "SELECT * FROM contacts WHERE id = ? AND deleted_at IS NULL", (relation["target_id"],)
+            ).fetchone()
+            if target is None:
+                continue
+            target_name = " ".join(part for part in (target["name"], target["surname"]) if part)
+            resolved.append({**relation, "target_name": target_name,
+                             "display": f"{relation['type']}: {target_name} (ID: {target['id']})"})
+        return {**contact, "resolved_relations": resolved}
 
 
 def update_contact(root, contact_id, **fields):

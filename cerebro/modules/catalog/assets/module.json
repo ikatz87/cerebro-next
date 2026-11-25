@@ -28,7 +28,8 @@
         "argument": "asset_id",
         "type": "uuid",
         "deleted_flag": "--include-deleted"
-      }
+      },
+      "asset_type": {"command": "types get", "argument": "type_id", "type": "uuid"}
     },
     "preferred_parameters": {
       "create": [

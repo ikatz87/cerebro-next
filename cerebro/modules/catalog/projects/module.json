@@ -29,7 +29,9 @@
         "argument": "project_id",
         "type": "uuid",
         "deleted_flag": "--include-deleted"
-      }
+      },
+      "project_record": {"command": "records get", "argument": "record_id", "type": "uuid", "deleted_flag": "--include-deleted"},
+      "revision": {"command": "records revisions get", "argument": "revision_id", "type": "uuid", "deleted_flag": "--include-deleted"}
     },
     "prerequisites": {
       "records create": [

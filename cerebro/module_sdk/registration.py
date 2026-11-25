@@ -1,7 +1,7 @@
 """Explicit registration of trusted packaged code; metadata is never executed."""
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .declaration import ModuleDeclaration, ModuleError, validate_declaration
@@ -20,6 +20,7 @@ class ModuleRegistration:
     adapter: ModuleAdapter
     # False defers validation to the installer before any activation writes.
     preflight_install: Callable[[Path], bool] | None = None
+    readers: Mapping[str, Callable[..., dict]] = field(default_factory=dict)
 
 
 _REGISTRATIONS: dict[str, ModuleRegistration] = {}
@@ -38,6 +39,9 @@ def validate_registration(registration: ModuleRegistration) -> None:
             or not isinstance(registration.catalog, Path) or not registration.catalog.is_absolute()
             or not callable(registration.install) or not callable(registration.seed_skill)
             or (registration.preflight_install is not None and not callable(registration.preflight_install))
+            or not isinstance(registration.readers, Mapping)
+            or any(not isinstance(kind, str) or not callable(reader)
+                   for kind, reader in registration.readers.items())
             or getattr(adapter, "module_key", None) != registration.declaration.module_key
             or getattr(adapter, "entity_types", None) != registration.declaration.entity_types
             or type(getattr(adapter, "schema_version", None)) is not int or adapter.schema_version < 1

@@ -33,11 +33,10 @@
       ]
     },
     "retrieval": {
-      "concept": {
-        "command": "concepts show",
-        "argument": "concept_id",
-        "type": "uuid"
-      }
+      "concept": {"command": "concepts show", "argument": "concept_id", "type": "uuid", "includes_deleted": true},
+      "area": {"command": "areas show", "argument": "area_id", "type": "uuid", "includes_deleted": true},
+      "session": {"command": "sessions show", "argument": "session_id", "type": "uuid", "includes_deleted": true},
+      "evidence": {"command": "evidence show", "argument": "evidence_id", "type": "uuid", "includes_deleted": true}
     },
     "preferred_parameters": {
       "concepts create": [
