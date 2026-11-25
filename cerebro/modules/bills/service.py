@@ -187,7 +187,7 @@ def _fold(value):
 
 
 def list_bills(root, *, status="active", category_id=None, provider_id=None, due_date=None, due_from=None, due_to=None,
-               amount_kind=None, name=None):
+               amount_kind=None, name=None, limit=-1):
     filters = _lifecycle_filter(status)
     if due_date is not None and (due_from is not None or due_to is not None):
         raise ModuleError("Choose an exact due date or a date range.", "invalid_filter")
@@ -214,7 +214,7 @@ def list_bills(root, *, status="active", category_id=None, provider_id=None, due
             filters.append("instr(fold(bills.name), ?) > 0")
             params.append(_fold(validate.text_value(name, "name", 200)))
         where = " WHERE " + " AND ".join(filters) if filters else ""
-        rows = db.execute(_BILL_SELECT + where + " ORDER BY due_date IS NULL, due_date, id", params)
+        rows = db.execute(_BILL_SELECT + where + " ORDER BY due_date IS NULL, due_date, id LIMIT ?", (*params, limit))
         return {"items": [_bill(dict(row)) for row in rows]}
 
 

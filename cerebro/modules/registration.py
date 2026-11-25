@@ -88,16 +88,18 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
 
         from cerebro.modules.assets import service as asset_records
         from cerebro.modules.bills import providers, recurring, service as bill_records
-        from cerebro.modules.calendar.service import get_event
-        from cerebro.modules.companies.service import get_company
-        from cerebro.modules.contacts import get_contact
-        from cerebro.modules.learning import areas, concepts, evidence, sessions
+        from cerebro.modules.calendar.service import get_event, list_events
+        from cerebro.modules.companies.service import get_company, list_companies
+        from cerebro.modules.contacts import find_contacts, get_contact
+        from cerebro.modules.learning import areas, concepts, evidence, queries as learning_queries, sessions
         from cerebro.modules.links.observations import get_observation
-        from cerebro.modules.links.service import get_link
-        from cerebro.modules.notes.queries import get_note
+        from cerebro.modules.links.service import get_link, list_links
+        from cerebro.modules.notes.queries import get_note, list_notes
         from cerebro.modules.projects import records, revisions, service as project_records
-        from cerebro.modules.shopping.queries import get_item, get_list
-        from cerebro.modules.tasks.service import get_task
+        from cerebro.modules.shopping import queries as shopping_queries
+        from cerebro.modules.tasks.service import get_task, list_tasks
+
+        from cerebro.modules.search import name_search, search_provider
 
         package = Path(__file__).resolve().parent
         registrations = (
@@ -107,6 +109,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "assets/service.py", package / "catalog/assets",
                 install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,
                 readers={"asset": asset_records.get_asset, "asset_type": asset_records.get_type},
+                searchers={"asset": name_search(asset_records.list_assets, preview=("description", "model", "type_name"))},
             ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),
@@ -114,12 +117,14 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 install_bills, bills_skill, BillsRegistrationHooks(), preflight_install=preflight_bills,
                 readers={"bill": bill_records.get_bill, "provider": providers.get_provider,
                          "recurring_template": recurring.get_template},
+                searchers={"bill": name_search(bill_records.list_bills, preview=("notes", "due_date"))},
             ),
             ModuleRegistration(
                 ModuleDeclaration("calendar", CALENDAR_VERSION, GRAPH_PROTOCOL_VERSION, ("event",), REQUIRED_CAPABILITIES),
                 package / "calendar/service.py", package / "catalog/calendar",
                 install_calendar, calendar_skill, CalendarAdapter(), preflight_install=preflight_calendar,
                 readers={"event": get_event},
+                searchers={"event": search_provider(list_events, preview=("description_preview", "location"), kind="find")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("companies", "1.0.0", GRAPH_PROTOCOL_VERSION,
@@ -127,6 +132,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "companies/service.py", package / "catalog/companies",
                 install_companies, companies_skill, CompaniesAdapter(), preflight_install=preflight_companies,
                 readers={"company": get_company},
+                searchers={"company": name_search(list_companies, preview=("organization_type", "website"))},
             ),
             ModuleRegistration(
                 ModuleDeclaration("contacts", "1.0.0", GRAPH_PROTOCOL_VERSION,
@@ -134,6 +140,8 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "contacts.py", package / "catalog/contacts",
                 _install_contacts, _contacts_skill, ContactsAdapter(),
                 readers={"contact": partial(get_contact, readonly=True)},
+                searchers={"contact": search_provider(find_contacts, title=("name", "surname"), preview=("company", "city"),
+                                                     readonly=True)},
             ),
             ModuleRegistration(
                 ModuleDeclaration("learning", "1.0.0", GRAPH_PROTOCOL_VERSION,
@@ -143,18 +151,22 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 preflight_install=_preflight_learning_install,
                 readers={"concept": concepts.show_concept, "area": areas.show_area,
                          "session": sessions.show_session, "evidence": evidence.show_evidence},
+                searchers={"concept": search_provider(learning_queries.search_concepts, title="name",
+                                                     preview="description_preview")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("links", "1.2.0", GRAPH_PROTOCOL_VERSION, ("link",), REQUIRED_CAPABILITIES),
                 package / "links/service.py", package / "catalog/links",
                 install_links, links_skill, LinksAdapter(), preflight_install=preflight_links,
                 readers={"link": get_link, "observation": get_observation},
+                searchers={"link": search_provider(list_links, preview=("description", "url"), query_parameter="title")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("notes", NOTES_VERSION, GRAPH_PROTOCOL_VERSION, ("note",), REQUIRED_CAPABILITIES),
                 package / "notes/service.py", package / "catalog/notes",
                 install_notes, notes_skill, NotesAdapter(), preflight_install=preflight_notes,
                 readers={"note": get_note},
+                searchers={"note": search_provider(list_notes, preview="content_preview", view="standard")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("projects", PROJECTS_VERSION, GRAPH_PROTOCOL_VERSION,
@@ -163,19 +175,26 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 install_projects, projects_skill, ProjectsAdapter(), preflight_install=preflight_projects,
                 readers={"project": project_records.get_project, "project_record": records.get_record,
                          "revision": revisions.get_revision},
+                searchers={"project": name_search(project_records.list_projects, preview=("description", "goal")),
+                           "project_record": search_provider(records.search_records, preview="content_preview")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("shopping", SHOPPING_VERSION, GRAPH_PROTOCOL_VERSION,
                                   ("list", "item"), REQUIRED_CAPABILITIES),
                 package / "shopping/service.py", package / "catalog/shopping",
                 install_shopping, shopping_skill, ShoppingAdapter(), preflight_install=preflight_shopping,
-                readers={"list": get_list, "item": get_item},
+                readers={"list": shopping_queries.get_list, "item": shopping_queries.get_item},
+                searchers={"item": search_provider(shopping_queries.items, title="name", preview=("note", "brand"),
+                                                  mode="find", status="all", view="standard"),
+                           "list": search_provider(shopping_queries.lists, title="name", preview="category",
+                                                  view="standard")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("tasks", TASKS_VERSION, GRAPH_PROTOCOL_VERSION, ("task",), REQUIRED_CAPABILITIES),
                 package / "tasks/service.py", package / "catalog/tasks",
                 install_tasks, tasks_skill, TasksAdapter(), preflight_install=preflight_tasks,
                 readers={"task": get_task},
+                searchers={"task": search_provider(list_tasks, preview="description_preview", status="all")},
             ),
         )
         for registration in registrations:

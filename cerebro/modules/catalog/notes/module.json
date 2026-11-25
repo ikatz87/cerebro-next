@@ -21,9 +21,7 @@
       }
     },
     "preferred_parameters": {
-      "search": [
-        "--query"
-      ]
+      "search": ["--query"]
     }
   }
 }

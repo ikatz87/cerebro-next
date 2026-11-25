@@ -39,6 +39,33 @@ and the AI-G reference, and returns per-module outcomes and truncation metadata.
 Filters select modules and entity types before searches execute. The Projects
 provider includes structured records from visible projects.
 
+- `--module` and `--entity-type` are repeatable. Search matches any value
+  within each filter and applies both filters together. See
+  `capabilities` for `searchable_entity_types`. Queries accept 1–200
+  printable characters after trimming.
+- The default result limit is 10 and the maximum is 50. Each provider returns
+  at most `limit + 1` candidates in its existing stable order. The engine
+  interleaves those pages in module and type order, taking one candidate from
+  each page per pass. Titles and previews are capped at 120 and 160 characters.
+- Each `data.items` entry includes `module`, `entity_type`, `title`,
+  `preview`, and `reference`. `data.truncation.has_more` and
+  `omitted_at_least` describe results available from successfully searched
+  providers. The latter is a lower bound. Review `data.modules` for
+  `searched`, `skipped` with a reason, and `failed` with an error code.
+  A failed module contributes no results. Successful modules remain usable.
+- All eleven bundled modules have providers. Projects search project names and
+  structured record titles, content and source. Shopping searches list names
+  and both pending and purchased items. Tasks includes finished records.
+  Other modules reuse their existing search match fields and ranking.
+- Module CLI search accepts `--query`. Where the original input was
+  positional or used `--name` or `--title`, use one spelling for the text.
+  Existing domain filters and `find` commands remain available.
+- The module registration defines trusted reader and search callables.
+  Retrieval also uses bundled CLI metadata for owner ID conversion and Trash
+  behavior. The routing layer reads the existing workspace inventory and
+  holds the workspace lock during dispatch. Each module queries its own
+  storage. Entity references identify records only within the selected workspace.
+
 Acceptance checks:
 
 - Seed at least two installed modules and a structured project record with

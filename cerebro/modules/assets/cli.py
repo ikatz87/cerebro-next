@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name, select_query
 from cerebro.module_sdk import ModuleError
 
 from . import service
@@ -156,7 +156,9 @@ def asset_list(
         "--property", metavar="NAME=VALUE", help="Match a custom property exactly. Repeated filters use AND.",
     )] = None,
     status: Annotated[Lifecycle, typer.Option(help="Select active items, Trash, or both.")] = Lifecycle.ACTIVE,
+    query: Annotated[str | None, typer.Option(help="Search text for the record name.")] = None,
 ):
+    name = select_query(query, name, "--name")
     _result(context.info_name, service.list_assets, items=True, name=name, asset_type=asset_type,
             manufacturer=manufacturer, model=model, location=location, status=status.value,
             property_options=property_filters or ())

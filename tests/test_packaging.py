@@ -12,6 +12,8 @@ import zipfile
 
 import pytest
 
+from cerebro import __version__
+
 from scripts.build_bundle import TESTING_FILES, build_bundle, copy_testing_materials
 from scripts.install_cli import install, validate_path
 
@@ -104,6 +106,35 @@ def test_bundle_contains_standalone_pull_helper(bundle, tmp_path):
     assert "--remote-dir" in result.stdout
 
 
+def test_hash_checked_wheel_search_and_retrieval_outside_checkout(bundle, tmp_path):
+    environment = {**os.environ, "PIP_CONFIG_FILE": os.devnull}
+    subprocess.run([sys.executable, "-I", "-m", "venv", str(tmp_path / "runtime")],
+                   cwd=tmp_path, check=True, capture_output=True, timeout=45)
+    runtime = tmp_path / "runtime/bin/python"
+    subprocess.run(
+        [str(runtime), "-I", "-m", "pip", "--isolated", "install", "--no-index", "--require-hashes",
+         "--find-links", str(bundle / "wheels"), "-r", str(bundle / "requirements.txt")],
+        cwd=tmp_path, env=environment, check=True, capture_output=True, timeout=45,
+    )
+
+    def invoke(*args):
+        return subprocess.run([str(runtime), "-I", "-m", "cerebro", *args], cwd=tmp_path,
+                              check=True, capture_output=True, text=True, timeout=15).stdout
+
+    assert invoke("--version").strip() == f"Cerebro {__version__}"
+    assert "cerebro entity get REFERENCE" in invoke("skill")
+    invoke("modules", "install", "projects", "-y")
+    project = json.loads(invoke("projects", "create", "--name", "Pilot"))["data"]
+    record = json.loads(invoke(
+        "projects", "records", "create", "--project-id", project["id"], "--type", "decision",
+        "--title", "Use an offline wheel", "--content", "Build with pinned dependencies.",
+    ))["data"]
+    page = json.loads(invoke("search", "--query", "pinned", "--module", "projects"))["data"]
+    hit, = page["items"]
+    assert hit["reference"] == f"projects:project_record:{record['id']}"
+    assert json.loads(invoke("entity", "get", hit["reference"]))["data"]["record"] == record
+
+
 def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
     bundle, tmp_path, monkeypatch, installer_path_rejection,
 ):
@@ -135,7 +166,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
-    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.26"), (["service", "--help"], "status")):
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], __version__), (["service", "--help"], "status")):
         result = subprocess.run(
             [str(commands / "cerebro"), *arguments], cwd=elsewhere,
             capture_output=True, text=True, check=False, timeout=30,

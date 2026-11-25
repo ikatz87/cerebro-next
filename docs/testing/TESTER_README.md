@@ -20,8 +20,10 @@ After the operator makes the candidate available, run the USER AI checklist in
 REAL_TEST.txt through the public CLI in the designated disposable workspace.
 Start by running `cerebro skill` in an unregistered disposable workspace.
 The bundle also carries the same Application Skill and the Graph Skill under
-`docs/skills/`. For the discoverability candidate, follow the independent
-plan at `docs/testing/HERMES_DISCOVERABILITY.md`. Use
+`docs/skills/`. Follow the independent plan named in REAL_TEST.txt.
+The plans for 0.4.26 discoverability and AI-G/AI-H are
+`docs/testing/HERMES_DISCOVERABILITY.md` and
+`docs/testing/HERMES_ENTITY_DISCOVERY.md`. Use
 command help and the examples in README.md. Report the version, commands,
 exit codes, and PASS, FAIL or BLOCKED with concise evidence. The operator owns
 application installation, engine upgrades and engine rollback. Use root help

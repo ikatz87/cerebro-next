@@ -5,7 +5,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
+from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
 from . import records, retrieval, service, storage
 from .fields import OptionalField, ProjectStatus, ProjectType
@@ -72,8 +72,14 @@ def get(
 
 @app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand)
-def find(name: Annotated[str, typer.Option(help="Case-insensitive project name substring.")]):
+def find(
+    name: Annotated[str | None, typer.Option(help="Legacy project name substring.")] = None,
+    query: Annotated[str | None, typer.Option(help="Case-insensitive project name substring.")] = None,
+):
     """Find projects outside Trash by name."""
+    name = select_query(query, name, "--name")
+    if name is None:
+        module_error("Supply --query TEXT or --name NAME.", "invalid_arguments")
     module_result("find", service.list_projects, items=True, name=name)
 
 

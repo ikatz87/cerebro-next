@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.27 — AI-G and AI-H candidate
+
+- Add read-only `entity get REFERENCE` for registered owner readers.
+- Add deterministic `search --query TEXT` with module and entity-type filters,
+  bounded results and per-module coverage. Include structured Projects records.
+- Prefer `MODULE search --query TEXT` and preserve existing search syntax.
+- Update the Application Skill and document independent phase acceptance.
+  Release is pending the 0.4.26 checkpoint and candidate acceptance.
+
 ## 0.4.25 — Stable, Shopping S1 accepted
 
 - Record independent Hermes acceptance with 12 PASS, 0 FAIL, 0 BLOCKED,

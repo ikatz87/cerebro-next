@@ -81,6 +81,7 @@ def register_discovery(app):
                     skill["error"] = getattr(exc, "code", "unsafe_path")
             entry = {"name": name, "status": status.get("status", "unknown"), "skill": skill,
                      "graph_entity_types": list(graph.entity_types)}
+            entry["searchable_entity_types"] = sorted(registrations[name].searchers)
             if "code" in status:
                 entry["installation_error"] = status["code"]
             if module:

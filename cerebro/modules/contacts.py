@@ -692,7 +692,7 @@ def _search_score(query, texts):
 def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                   first_name=None, surname=None, email=None, phone=None, company=None,
                   group=None, country=None, category=None, favorite=None,
-                  relation=None, relation_type=None):
+                  relation=None, relation_type=None, readonly=False):
     """Čuva približnu pretragu ili spaja doslovne filtere bez razlikovanja veličine slova."""
     filtered = any(value is not None for value in (
         name, city, tag, first_name, surname, email, phone, company, group, country, category, favorite,
@@ -727,8 +727,10 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                                "invalid_contact")
         phone = re.sub(r"[^0-9]", "", phone)
     _limit(limit)
-    with _database(root) as connection, connection:
-        connection.execute("BEGIN")
+    access = _read_database if readonly else _database
+    with access(root) as connection, connection:
+        if not readonly:
+            connection.execute("BEGIN")
         related_names = {row["id"]: " ".join(part for part in (row["name"], row["surname"]) if part).casefold()
                          for row in connection.execute(
                              "SELECT id, name, surname FROM contacts WHERE deleted_at IS NULL")}

@@ -28,9 +28,7 @@
       "observation": {"command": "observations get", "argument": "observation_id", "type": "uuid", "deleted_flag": "--include-deleted"}
     },
     "preferred_parameters": {
-      "search": [
-        "--title"
-      ]
+      "search": ["--query"]
     },
     "prerequisites": {
       "observations create": [

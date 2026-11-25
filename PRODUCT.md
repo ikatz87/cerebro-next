@@ -23,6 +23,15 @@ Current implementation and acceptance status belong in ROADMAP.md; command and
 configuration reference belongs in README.md. The reminder-first proposal and
 HERMES_HOME-only profile targeting were superseded.
 
+## AI-Native record discovery
+
+Universal search queries installed modules for compact, deterministic matches.
+Each hit carries an owning record reference for universal retrieval. Modules
+declare search and reader hooks independently of Graph participation. The
+selected workspace and owner lifecycle rules govern access. Graph context
+provides recorded associations for supported identities. See the
+[architecture and acceptance criteria](docs/AI_NATIVE_ARCHITECTURE.md).
+
 ## Universal Module Protocol (0.4.5)
 
 Graph Protocol 1.0.0 versions the public integration contract independently of

@@ -94,6 +94,13 @@ def select_name(positional: str | None, named: str | None) -> str:
     return named if named is not None else positional
 
 
+def select_query(query: str | None, legacy: str | None, legacy_label: str) -> str | None:
+    """Add a preferred search option while preserving the legacy input."""
+    if query is not None and legacy is not None:
+        module_error(f"Supply either --query or {legacy_label}.", "invalid_arguments")
+    return query if query is not None else legacy
+
+
 def module_result(operation, action, *args, items=False, workspace_required=True, **kwargs):
     try:
         action_args = (resolve_workspace(), *args) if workspace_required else args

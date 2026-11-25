@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
+from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
 from . import observations, service, storage
 
@@ -80,7 +80,9 @@ def link_list(
     category: Annotated[str | None, typer.Option(help="Exact category, ignoring case.")] = None,
     tag: Annotated[list[str] | None, typer.Option(help="Exact normalized tag. Repeat to require all tags.")] = None,
     status: Annotated[Lifecycle, typer.Option(help="Select active Links, Trash, or both.")] = Lifecycle.ACTIVE,
+    query: Annotated[str | None, typer.Option(help="Search text for the record title.")] = None,
 ):
+    title = select_query(query, title, "--title")
     module_result(context.info_name, service.list_links, items=True, url=url, title=title, description=description,
             category=category, tags=tag, status=status.value)
 

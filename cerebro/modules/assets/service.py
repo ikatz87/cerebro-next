@@ -1,5 +1,6 @@
 """Asset operations backed by the workspace-local Assets database."""
 
+from itertools import islice
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import unicodedata
@@ -161,7 +162,7 @@ def get_asset(root, asset_id, include_deleted=False):
 
 
 def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=None, location=None, status="active",
-                property_options=()):
+                property_options=(), limit=None):
     if status not in {"active", "soft_deleted", "all"}:
         raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_arguments")
     fields = {"name": name, "manufacturer": manufacturer, "model": model, "location": location}
@@ -189,12 +190,12 @@ def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=No
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY a.created_at,a.id"
-        records = [dict(row) for row in db.execute(sql, params)]
-        return [
-            {**record, "properties": properties.read_values(db, record["id"])}
-            for record in records
-            if all(term in (record[field] or "").casefold() for field, term in text_filters.items())
-        ]
+        matching = (
+            row for row in db.execute(sql, params)
+            if all(term in (row[field] or "").casefold() for field, term in text_filters.items())
+        )
+        return [{**dict(row), "properties": properties.read_values(db, row["id"])}
+                for row in islice(matching, limit)]
 
 
 def update_asset(root, asset_id, *, property_options=(), clear_properties=(), **changes):

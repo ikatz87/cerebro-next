@@ -17,7 +17,7 @@ from rich.console import Console
 from rich.table import Table
 
 if __package__:
-    from .cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace
+    from .cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace, select_query
     from .cli_uninstall import (
         CliUninstallError, build_plan as build_cli_plan,
         execute_plan as execute_cli_plan,
@@ -35,7 +35,7 @@ if __package__:
     from .service_manager import ServiceManager, ServiceStatus
     from .uninstall import UninstallError, build_plan, execute_plan
 else:
-    from cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace
+    from cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace, select_query
     from profiles import ProfileError
     from service_manager import ServiceManager, ServiceStatus
     from uninstall import UninstallError, build_plan, execute_plan
@@ -490,8 +490,10 @@ def contacts_find(
     favorite: Annotated[bool | None, typer.Option("--favorite/--no-favorite", help="Filter favorites or non-favorites; omit for both.")] = None,
     relation: Annotated[int | None, typer.Option("--relation", min=1, help="Find contacts connected to this active contact ID in either direction.")] = None,
     relation_type: Annotated[str | None, typer.Option("--relation-type", help="Match an exact relation type, case-insensitively; same edge as --relation.")] = None,
+    named_query: Annotated[str | None, typer.Option("--query", help="Search text.")] = None,
 ) -> None:
     """Pretražuje kontakte i vraća JSON sa ograničenim brojem rezultata."""
+    query = select_query(named_query, query, "positional QUERY")
     try:
         contacts = find_contacts(
             resolve_workspace(), query, limit=limit, name=name, city=city, tag=tag,
@@ -859,8 +861,10 @@ if __package__:
 
     from .discovery import register_discovery
     from .entity import register_entity
+    from .search import register_search
     register_discovery(app)
     register_entity(app)
+    register_search(app)
 
 
 app.add_typer(service_app, name="service", rich_help_panel="Engine administration")

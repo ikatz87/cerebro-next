@@ -40,9 +40,7 @@
       "create": [
         "--name"
       ],
-      "search": [
-        "--name"
-      ]
+      "search": ["--query"]
     },
     "prerequisites": {
       "create": [

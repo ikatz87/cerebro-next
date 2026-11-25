@@ -36,9 +36,7 @@
         "--name",
         "--type"
       ],
-      "search": [
-        "--name"
-      ]
+      "search": ["--query"]
     },
     "prerequisites": {
       "create": [

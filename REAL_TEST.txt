@@ -1,3 +1,48 @@
+Cerebro AI-G / AI-H local VM candidate
+======================================
+
+Engine 0.4.27, Projects 1.4.0 (SQLite schema 4), Graph Protocol 1.0.0
+Candidate cerebro-0.4.27-ai-entity-search-bundle-20261125-01
+Branch feature/ai-entity-retrieval-search
+
+Release gate
+------------
+
+Complete independent VM and Hermes acceptance of Engine 0.4.26 using the
+checkpoint below and record the owner decision before releasing 0.4.27.
+The preserved 0.4.26 artifact is
+cerebro-0.4.26-ai-discoverability-bundle-20261125-02 under dist/history/
+on the development computer. Use its bundled REAL_TEST.txt and documentation.
+The 0.4.27 candidate is for local verification and independent VM testing.
+
+Artifact integrity and local verification
+-----------------------------------------
+
+Local verification report pending completion.
+
+VM acceptance for 0.4.27
+------------------------
+
+Use the transferred candidate and an ordinary user. Select disposable paths.
+
+    BUNDLE=$(pwd -P)
+    sha256sum "$BUNDLE"/wheels/cerebro_engine-0.4.27-py3-none-any.whl "$BUNDLE/requirements.txt"
+    TEST_ROOT=$(mktemp -d)
+    bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
+    CLI="$TEST_ROOT/bin/cerebro"
+    "$CLI" --version
+    WORKSPACE="$TEST_ROOT/workspace"
+    mkdir -m 700 "$WORKSPACE"
+
+Follow docs/testing/HERMES_ENTITY_DISCOVERY.md. Record AI-G and AI-H outcomes
+independently. Run the AI-D compatibility cases with their legacy input and
+--query form. For the upgrade cases use a disposable 0.4.26 workspace snapshot.
+The model uses the installed CLI and the selected workspace. The operator
+retains seed IDs and captured evidence for comparison.
+
+Engine 0.4.26 acceptance checkpoint
+----------------------------------
+
 Cerebro AI Discoverability VM candidate
 =======================================
 

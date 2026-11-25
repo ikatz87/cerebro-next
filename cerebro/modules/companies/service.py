@@ -163,7 +163,7 @@ def get_company(root, identifier, *, include_deleted=False):
 
 
 def list_companies(root, *, status="active", name=None, organization_type=None, roles=None,
-                   phone=None, email=None, website=None, address=None):
+                   phone=None, email=None, website=None, address=None, limit=-1):
     conditions = []
     parameters = []
     if status == "active":
@@ -195,7 +195,7 @@ def list_companies(root, *, status="active", name=None, organization_type=None, 
         query += " WHERE " + " AND ".join(conditions)
     with transaction(root) as db:
         db.create_function("fold", 1, lambda value: None if value is None else _fold(value), deterministic=True)
-        return [_record(row) for row in db.execute(query + " ORDER BY c.created_at DESC, c.id", parameters)]
+        return [_record(row) for row in db.execute(query + " ORDER BY c.created_at DESC, c.id LIMIT ?", (*parameters, limit))]
 
 
 def update_company(root, identifier, **changes):

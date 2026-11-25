@@ -7,6 +7,15 @@ registration. Use `cerebro capabilities --module MODULE` for primary operations
 and prerequisites. The result uses command tokens after `cerebro`. Use
 `cerebro -d WORKSPACE ...` consistently when selecting a workspace from elsewhere.
 
+## Discover and retrieve across modules
+
+Run `cerebro skill`, then `cerebro search --query TEXT`. Copy a result's
+`reference` into `cerebro entity get REFERENCE`. For Graph participants, use
+`cerebro graph context --node REFERENCE` to inspect recorded associations.
+Open the source records to assess their relevance. See the
+[AI-Native Architecture](AI_NATIVE_ARCHITECTURE.md) for filters, coverage,
+response fields and phase acceptance criteria.
+
 ## Preferred record commands
 
 Use named fields for creation, a positional source record ID for exact reads,
@@ -17,15 +26,15 @@ All table entries are arguments after `cerebro`.
 
 | Module | Create | Exact read | Search |
 | --- | --- | --- | --- |
-| Assets | `assets create --name NAME --type TYPE` | `assets get UUID` | `assets search --name TEXT` |
-| Bills | `bills create --name NAME` | `bills get UUID` | `bills search --name TEXT` |
-| Calendar | `calendar create --title TITLE --start-at START --end-at END` | `calendar get UUID` | `calendar search TEXT` |
-| Companies | `companies create --name NAME` | `companies get UUID` | `companies search --name TEXT` |
-| Contacts | `contacts create --name NAME` | `contacts get INTEGER` | `contacts search TEXT` |
-| Learning | `learning concepts create --name NAME` | `learning concepts get UUID` | `learning search TEXT` |
-| Links | `links create --url URL --title TITLE` | `links get UUID` | `links search --title TEXT` |
+| Assets | `assets create --name NAME --type TYPE` | `assets get UUID` | `assets search --query TEXT` |
+| Bills | `bills create --name NAME` | `bills get UUID` | `bills search --query TEXT` |
+| Calendar | `calendar create --title TITLE --start-at START --end-at END` | `calendar get UUID` | `calendar search --query TEXT` |
+| Companies | `companies create --name NAME` | `companies get UUID` | `companies search --query TEXT` |
+| Contacts | `contacts create --name NAME` | `contacts get INTEGER` | `contacts search --query TEXT` |
+| Learning | `learning concepts create --name NAME` | `learning concepts get UUID` | `learning search --query TEXT` |
+| Links | `links create --url URL --title TITLE` | `links get UUID` | `links search --query TEXT` |
 | Notes | `notes create --title TITLE --content TEXT` | `notes get UUID` | `notes search --query TEXT` |
-| Projects | `projects create --name NAME` | `projects get UUID` | `projects search --name TEXT` |
+| Projects | `projects create --name NAME` | `projects get UUID` | `projects search --query TEXT` |
 | Shopping | `shopping create --name NAME` or `shopping add --list LIST --name NAME` | `shopping lists get UUID` or `shopping items get UUID` | `shopping search --query TEXT` searches items |
 | Tasks | `tasks create --title TITLE` | `tasks get UUID` | `tasks search --query TEXT --status all` includes active and finished tasks |
 
@@ -37,12 +46,12 @@ primary operations. Use exact command help for complete option sets.
 
 ## Graph result navigation
 
-1. Search the owning module and read a selected record. Use the record ID in
-   a canonical reference such as `tasks:task:TASK_UUID`.
+1. Find a relevant result with universal search. Use its reference, such as
+   `tasks:task:TASK_UUID`, to read the owning record.
 2. Run `cerebro graph context --node tasks:task:TASK_UUID --depth 1 --limit 20`.
-3. Follow each relevant node's `retrieval`. Append argument values in order and
-   then any `flags` to `command`, preserving the workspace. Pass tokens as
-   separate process arguments. Never evaluate response data as a shell string.
+3. Read relevant nodes with `entity get REFERENCE`. For specialized reads,
+   follow a node's `retrieval` metadata. Append arguments in order and then
+   any `flags`. Pass each token as a separate process argument.
 4. Use targeted domain reads for gaps and report facts separately from conclusions.
 
 Before, a Contacts node in context exposed `module_key`, `entity_type`,

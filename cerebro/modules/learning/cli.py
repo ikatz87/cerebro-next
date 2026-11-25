@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name, select_query
 from cerebro.core.profiles import ProfileError
 from . import classification, concepts, progress, queries
 from .areas_cli import app as areas_app
@@ -84,13 +84,15 @@ def _concept_result(operation, action):
 
 @app.command("search", cls=JsonCommand)
 def search(
-    query: str,
+    query: Annotated[str | None, typer.Argument(help="Legacy positional search text.")] = None,
     area: Annotated[str | None, typer.Option(help="Direct active Knowledge Area UUID.")] = None,
     status: Annotated[str | None, typer.Option(help="Declared current progress status.")] = None,
     limit: int = 50,
     offset: int = 0,
+    named_query: Annotated[str | None, typer.Option("--query", help="Search text.")] = None,
 ):
     """Search active concept names and descriptions. With a filter, QUERY may be empty."""
+    query = select_query(named_query, query, "positional QUERY") or ""
     _concept_result("search", lambda root: queries.search_concepts(
         root, query, area=area, status=status, limit=limit, offset=offset,
     ))

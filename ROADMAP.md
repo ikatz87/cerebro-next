@@ -8,7 +8,9 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
 [AI-G and AI-H](docs/AI_NATIVE_ARCHITECTURE.md) specify unified entity retrieval,
 followed by deterministic cross-module search and the AI-D syntax follow-up.
-The Engine 0.4.26 acceptance checkpoint precedes release of either phase.
+Engine 0.4.27 is a local implementation candidate for both phases. Release
+requires the Engine 0.4.26 acceptance checkpoint and independent approval
+of the new candidate. See [the independent AI-G/AI-H scenarios](docs/testing/HERMES_ENTITY_DISCOVERY.md).
 
 ## Engine 0.4.26 AI discoverability candidate
 

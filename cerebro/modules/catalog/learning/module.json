@@ -39,6 +39,7 @@
       "evidence": {"command": "evidence show", "argument": "evidence_id", "type": "uuid", "includes_deleted": true}
     },
     "preferred_parameters": {
+      "search": ["--query"],
       "concepts create": [
         "--name"
       ]

@@ -77,7 +77,7 @@ def _fold(value):
     return unicodedata.normalize("NFC", value.casefold())
 
 
-def list_projects(root, *, name=None, trash=False):
+def list_projects(root, *, name=None, trash=False, limit=-1):
     condition = "deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"
     parameters = ()
     if name is not None:
@@ -87,7 +87,7 @@ def list_projects(root, *, name=None, trash=False):
         if name is not None:
             db.create_function("fold", 1, _fold, deterministic=True)
         order = "deleted_at DESC, id" if trash else "created_at DESC, id"
-        return [dict(row) for row in db.execute(f"SELECT * FROM projects WHERE {condition} ORDER BY {order}", parameters)]
+        return [dict(row) for row in db.execute(f"SELECT * FROM projects WHERE {condition} ORDER BY {order} LIMIT ?", (*parameters, limit))]
 
 
 def update_project(root, identifier, **fields):

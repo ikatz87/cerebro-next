@@ -80,6 +80,7 @@ def get(record_id: RecordID, include_deleted: IncludeDeleted = False, view: View
     module_result("get", records.get_record, record_id, include_deleted=include_deleted, view=view)
 
 
+@app.command("search", cls=JsonCommand)
 @app.command("find", cls=JsonCommand)
 def find(
     project_id: ProjectID,

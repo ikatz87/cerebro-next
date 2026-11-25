@@ -155,8 +155,12 @@ def _filters(*, record_type=None, types=None, query=None, from_date=None, to_dat
 
 
 def _selection(db, project_id, filters, *, include_deleted=False, trash=False):
-    conditions = ["project_id = ?"]
-    parameters = [project_id]
+    if project_id is None:
+        conditions = ["project_id IN (SELECT id FROM projects WHERE deleted_at IS NULL)"]
+        parameters = []
+    else:
+        conditions = ["project_id = ?"]
+        parameters = [project_id]
     if trash:
         conditions.append("deleted_at IS NOT NULL")
     elif not include_deleted:
@@ -227,6 +231,15 @@ def list_records(root, *, project_id, record_type=None, types=None, query=None, 
         _active_project(db, project_id)
         selection = _selection(db, project_id, filters, include_deleted=include_deleted, trash=trash)
         return list(_select_records(db, selection, limit=limit, offset=offset, sort=sort, view=view))
+
+
+def search_records(root, query, *, limit):
+    """Search structured memory across active projects in this workspace."""
+    _validate_page(limit)
+    filters = _filters(query=query)
+    with transaction(root) as db:
+        selection = _selection(db, None, filters)
+        return list(_select_records(db, selection, limit=limit, view=View.STANDARD))
 
 
 def _apply_content(db, current, changes, operation, **revision_metadata):

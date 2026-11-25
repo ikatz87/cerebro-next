@@ -137,7 +137,7 @@ def get_link(root, link_id, *, include_deleted=False):
         return _get(db, link_id, include_deleted=include_deleted)
 
 
-def list_links(root, *, url=None, title=None, description=None, category=None, tags=None, status="active"):
+def list_links(root, *, url=None, title=None, description=None, category=None, tags=None, status="active", limit=-1):
     clauses = []
     parameters = []
     if status == "active":
@@ -165,7 +165,7 @@ def list_links(root, *, url=None, title=None, description=None, category=None, t
     with transaction(root) as db:
         db.create_function("fold", 1, lambda text: _fold(text) if text is not None else None, deterministic=True)
         return [_record(row) for row in db.execute(
-            _LINKS + where + " ORDER BY created_at DESC, id ASC", parameters,
+            _LINKS + where + " ORDER BY created_at DESC, id ASC LIMIT ?", (*parameters, limit),
         )]
 
 

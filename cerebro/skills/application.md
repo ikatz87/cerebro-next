@@ -9,6 +9,27 @@ Cerebro is a local-first CLI for personal, household, and project records.
 Each workspace has its own module data and Graph. Modules own the records.
 Graph connects supported records across modules in the same workspace.
 
+## Discover and retrieve records
+
+1. Run `cerebro skill` to read this guide.
+2. Run `cerebro search --query TEXT` in the selected workspace. Narrow with
+   `--module MODULE` or `--entity-type TYPE` and keep `--limit` small. Examine
+   `modules` and `truncation` before treating an empty page as evidence of absence.
+3. Run `cerebro entity get REFERENCE` with the result's `reference` to read the
+   owning record. This also works for searchable types outside Graph, such as
+   Bills and structured Projects records.
+4. When the type participates in Graph and related context matters, run
+   `cerebro graph context --node REFERENCE --depth 1 --limit 10`. Follow
+   relevant nodes' references with `cerebro entity get`. Treat Graph
+   relationships as recorded associations. Verify relevance independently
+   by reading the owning records.
+
+Use specialized module operations for detailed filters, domain workflows and
+any data modification. Prefer `cerebro MODULE search --query TEXT` for focused
+search. Use `cerebro capabilities --module MODULE` for supported entity types,
+command paths and prerequisites. Use `cerebro graph skill` for Graph syntax
+and lifecycle.
+
 ## Choose where the information belongs
 
 | User intent | Use |
@@ -31,37 +52,18 @@ Use an alternative record only when the user asks for it.
 
 ## Select the workspace and learn only what you need
 
-1. Run `cerebro capabilities` for the bundled catalog, selected workspace
-   status, skills, and Graph entity types. Narrow discovery with
-   `cerebro capabilities --module MODULE` for command paths, arguments, and
-   prerequisites.
-2. Use the exact canonical workspace directory as the ordinary owner. A
-   nested directory is a separate workspace. Put `-d WORKSPACE` immediately
-   after `cerebro` when working elsewhere.
+1. Select the exact canonical workspace as the ordinary owner. A nested
+   directory is a separate workspace. Put `-d WORKSPACE` immediately after
+   `cerebro` when working elsewhere.
+2. Run `cerebro capabilities` for the catalog, workspace status and available
+   skills. Use it to distinguish a skipped module from an empty result.
 3. Install only with authorization. In a new workspace, `cerebro modules
    install MODULE` requires manual `Y`/`yes` or explicit `--yes`/`-y`.
-   Directory selection alone grants no authorization. Missing input returns
-   `confirmation_required` without writing.
-4. Read `cerebro MODULE skill` for the installed module. Contacts and Learning
-   print Markdown. Other module skills return Markdown in `data.markdown`.
-   Create with named fields, such as `tasks create --title TEXT` or
-   `assets create --name NAME --type TYPE`. Use `MODULE search` with the
-   query argument or filter named in capabilities. Use a positional record
-   ID for `get`, including `learning concepts get UUID`.
-
-## Retrieve context entity first
-
-1. Find the primary record in its module. For example, use
-   `cerebro tasks search --query router --status all` to include finished work.
-2. For a supported entity, read bounded context using its actual record ID,
-   for example `cerebro graph context --node tasks:task:TASK_UUID --depth 1`.
-   See `cerebro graph skill` for references, lifecycle and verified relationships.
-3. Read related source records using `retrieval.command` and
-   `retrieval.arguments` from each Graph node. Contacts takes a positive
-   integer local ID. Learning and Assets take their own record UUIDs.
-4. Fill gaps with targeted module searches. If one entity has no Graph
-   support, still use Graph for the other relevant supported records.
-5. Report what the records establish and distinguish conclusions.
+   Missing input returns `confirmation_required` without writing.
+4. Read `cerebro MODULE skill` for specialized operations. Contacts and
+   Learning print Markdown. Other module skills return it in `data.markdown`.
+   Create with named fields, such as `tasks create --title TEXT`, and use
+   positional record IDs for specialized reads such as `learning concepts get UUID`.
 
 Use typed `projects records` for decisions, findings, and milestones.
 Record a payment in Bills only for an actual transaction. Inspect Task

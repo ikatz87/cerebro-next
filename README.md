@@ -298,11 +298,17 @@ Global module management and Engine administration remain visible in every
 directory. Use `cerebro calendar now` to read the clock without registration
 or Calendar installation.
 
-Run `cerebro skill` for the [Cerebro Application Skill](docs/skills/cerebro-application/SKILL.md)
-and `cerebro capabilities` for the JSON catalog. Both work before workspace
-registration. Use `cerebro capabilities --module MODULE` to inspect a specific
-module and `cerebro graph skill` for entity-first navigation. See the
-[preferred syntax and retrieval metadata](docs/CLI_DISCOVERY.md).
+Read the [Cerebro Application Skill](docs/skills/cerebro-application/SKILL.md)
+with `cerebro skill`. Search the selected workspace with
+`cerebro search --query TEXT`, adding `--module MODULE`, `--entity-type TYPE`,
+or `--limit N` as needed. Read a result with `cerebro entity get REFERENCE`.
+Use `cerebro graph context --node REFERENCE` for recorded associations when
+the type participates in Graph. Verify relevance by reading source records.
+
+`cerebro capabilities` and `cerebro skill` work before registration. Use
+`cerebro capabilities --module MODULE` to inspect supported operations and
+prefer `cerebro MODULE search --query TEXT` for domain-specific filters.
+See [preferred syntax and retrieval metadata](docs/CLI_DISCOVERY.md).
 Use `cerebro modules list` to discover supported modules and workspace
 installation status. An `available` module can be installed with
 `cerebro modules install MODULE` after the required authorization.

@@ -53,7 +53,7 @@ def _metadata_filters(db, conditions, filters, parameters, *, category, category
         conditions.append("l.type=:type")
 
 
-def lists(root, *, category=None, list_type=None, limit=None, offset=None, last=None, view="short", trash=False):
+def lists(root, *, query=None, category=None, list_type=None, limit=None, offset=None, last=None, view="short", trash=False):
     limit, offset = _page(limit, offset, last, view)
     conditions = ["l.deleted_at IS NOT NULL" if trash else "l.deleted_at IS NULL"]
     filters, parameters = {}, {}
@@ -71,6 +71,10 @@ def lists(root, *, category=None, list_type=None, limit=None, offset=None, last=
     with database(root) as db:
         _metadata_filters(db, conditions, filters, parameters, category=category, category_column="l.category",
                           list_type=list_type)
+        if query is not None:
+            filters["query"] = text(query, "Query", 256, multiline=True).strip()
+            parameters["term"] = valid.fold(filters["query"])
+            conditions.append("instr(l.name_key, :term)>0")
         rows, count = _fetch_page(db, columns, "lists l", conditions, parameters, "l.updated_at DESC, l.id",
                                   limit, offset)
     return _summary([dict(row) for row in rows], count, limit, offset, filters)

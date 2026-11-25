@@ -20,6 +20,7 @@
         "deleted_flag": "--include-deleted"
       }
     },
+    "preferred_parameters": {"search": ["--query"]},
     "prerequisites": {
       "create": [
         "Timed events require --start-at and --end-at. All-day events use --all-day, --start-date and --end-date."

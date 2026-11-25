@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
+from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
 from . import service, storage
 
@@ -92,7 +92,9 @@ def search(
     website: Annotated[str | None, typer.Option(help="Website substring.")] = None,
     address: Annotated[str | None, typer.Option(help="Address substring.")] = None,
     status: Annotated[Lifecycle, typer.Option(help="Select active companies, Trash, or both.")] = Lifecycle.ACTIVE,
+    query: Annotated[str | None, typer.Option(help="Search text for the record name.")] = None,
 ):
+    name = select_query(query, name, "--name")
     module_result(context.info_name, service.list_companies, items=True, name=name,
                   organization_type=organization_type, roles=roles, phone=phone, email=email,
                   website=website, address=address, status=status.value)

@@ -8,7 +8,7 @@ from typing import Annotated
 from click.core import ParameterSource
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name, select_query
 from cerebro.module_sdk import ModuleError
 
 from . import comparison, payments, providers, recurring, service, statistics
@@ -214,8 +214,10 @@ def bills_list(
     amount_kind: str | None = None,
     status: Lifecycle = Lifecycle.ACTIVE,
     name: Annotated[str | None, typer.Option(help="Case-insensitive bill name substring.")] = None,
+    query: Annotated[str | None, typer.Option(help="Search text for the record name.")] = None,
 ):
     """List bills by due date, with undated bills last."""
+    name = select_query(query, name, "--name")
     _result("list", service.list_bills, category_id=category, provider_id=provider, due_date=due_date, due_from=due_from,
             due_to=due_to, amount_kind=amount_kind, status=status, name=name)
 
