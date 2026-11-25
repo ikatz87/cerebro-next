@@ -2,7 +2,7 @@ Cerebro AI-G / AI-H local VM candidate
 ======================================
 
 Engine 0.4.27, Projects 1.4.0 (SQLite schema 4), Graph Protocol 1.0.0
-Candidate cerebro-0.4.27-ai-entity-search-bundle-20261125-01
+Candidate cerebro-0.4.27-ai-entity-search-bundle-20261125-02
 Branch feature/ai-entity-retrieval-search
 
 Release gate

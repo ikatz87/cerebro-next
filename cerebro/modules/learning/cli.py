@@ -92,7 +92,9 @@ def search(
     named_query: Annotated[str | None, typer.Option("--query", help="Search text.")] = None,
 ):
     """Search active concept names and descriptions. With a filter, QUERY may be empty."""
-    query = select_query(named_query, query, "positional QUERY") or ""
+    query = select_query(named_query, query, "positional QUERY")
+    if query is None:
+        module_error("Supply --query TEXT or positional QUERY.", "invalid_arguments")
     _concept_result("search", lambda root: queries.search_concepts(
         root, query, area=area, status=status, limit=limit, offset=offset,
     ))
