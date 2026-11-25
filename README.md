@@ -298,7 +298,11 @@ Global module management and Engine administration remain visible in every
 directory. Use `cerebro calendar now` to read the clock without registration
 or Calendar installation.
 
-For agent workflows, start with the [Cerebro Application Skill](docs/skills/cerebro-application/SKILL.md).
+Run `cerebro skill` for the [Cerebro Application Skill](docs/skills/cerebro-application/SKILL.md)
+and `cerebro capabilities` for the JSON catalog. Both work before workspace
+registration. Use `cerebro capabilities --module MODULE` to inspect a specific
+module and `cerebro graph skill` for entity-first navigation. See the
+[preferred syntax and retrieval metadata](docs/CLI_DISCOVERY.md).
 Use `cerebro modules list` to discover supported modules and workspace
 installation status. An `available` module can be installed with
 `cerebro modules install MODULE` after the required authorization.

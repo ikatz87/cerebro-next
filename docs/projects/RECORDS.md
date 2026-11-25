@@ -1,6 +1,6 @@
 # Projects structured memory, retrieval and revisions
 
-Projects 1.3.0 stores project memory in the workspace's existing
+Projects stores project memory in the workspace's existing
 `.cerebro/projects/projects.sqlite3`. Humans and agents can use records to
 keep decisions, findings, and other structured context across sessions.
 Projects identifies the work and owns its memory. Tasks describe work to do.
@@ -367,12 +367,11 @@ Projects keeps full snapshots, so database size grows with the amount of
 record history. The public CLI exposes read-only access to prior snapshots.
 Direct filesystem and database access is outside that protection boundary.
 
-## Upgrade to schema 3
+## Schema 3 revision migration (historical)
 
 From Engine 0.4.19, run `cerebro modules install projects -d WORKSPACE`
 for each existing workspace. Schema 1 passes through schema 2 in the same
-transaction. Schema 2 upgrades directly to schema 3. New workspaces start
-at schema 3. Install validates the workspace binding and database schema
+transaction. Schema 2 upgrades directly to schema 3. Install validates the workspace binding and database schema
 before migration. Failure rolls back the migration.
 
 Every existing record, including individually deleted records and records
@@ -408,3 +407,14 @@ and preserves customized skills.
 | `projects_schema_upgrade_required` / `projects_schema_unsupported` | The schema requires a module reinstall or newer software, respectively. |
 | `invalid_projects_schema` | The database structure or journal format fails Projects validation. |
 | `projects_database_error` | SQLite could not complete an operation, integrity check, or migration. |
+
+
+## Schema 4 and Graph
+
+Engine 0.4.26 adds `projects:project:UUID` to the existing Graph. Domain
+reads continue on schema 3 until backfill. Run `cerebro modules install
+projects` to backfill in any existing workspace. When Graph is already
+initialized, `cerebro graph sync` also backfills. The migration adds delivery
+metadata and preserves project UUIDs, structured records, revisions and Trash.
+Use `projects context UUID` for project memory and `graph context --node
+projects:project:UUID` for links to independently owned records.

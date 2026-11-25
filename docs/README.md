@@ -7,6 +7,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
+| Public CLI navigation | [Discovery and preferred syntax](CLI_DISCOVERY.md), [Graph skill](skills/GRAPH.md) | Capabilities, retrieval hints, error recovery and migration |
 | Agent workflows across Cerebro | [Cerebro Application Skill](skills/cerebro-application/SKILL.md) | Workspace selection, module routing, prerequisites, Graph, and result verification |
 | Graph integrity / recovery | [Integrity](graph/INTEGRITY.md), [Recovery](graph/RECOVERY.md) | `core/graph/integrity.py`, `reconcile.py`, `repair.py`; focused maintenance tests |
 | Future permanent deletion (design only) | [Purge proposal](graph/PURGE_DESIGN.md) | No executable purge command in 0.4.4 |

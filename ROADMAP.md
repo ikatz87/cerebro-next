@@ -4,6 +4,19 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Engine 0.4.26 AI discoverability candidate
+
+The application and Graph skills ship with the CLI. The capabilities command
+lists modules and gives a compact view of primary operations, prerequisites
+and workspace availability. Graph CLI context and targeted node reads link
+back to owning records. Projects 1.4.0 (SQLite schema 4) adds project registry
+entities using Graph Protocol 1.0.0. Existing UUIDs and structured record
+history carry forward. See [CLI discovery](docs/CLI_DISCOVERY.md) and
+[the independent acceptance plan](docs/testing/HERMES_DISCOVERABILITY.md).
+Local regression covered 2,074 passing cases and three shell-installer
+environment skips. Offline wheel execution and both 0.4.25 upgrade paths passed.
+VM installation and Hermes acceptance are pending.
+
 ## Engine 0.4.25 stable and Shopping S1 accepted
 
 | Scope | Status |

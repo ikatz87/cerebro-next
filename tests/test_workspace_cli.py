@@ -159,7 +159,7 @@ def test_discovery_and_help_without_registration(workspace):
     root_help = help_result.stdout
     assert "CLI engine for AI agents" in root_help
     assert "No workspace is registered" in root_help
-    assert "cerebro modules list" in root_help
+    assert "cerebro skill" in root_help and "capabilities" in root_help
     for module in ("contacts", "learning", "bills", "graph"):
         assert f"│ {module} " not in root_help
         assert runner.invoke(app, [module, "--help"]).exit_code == 0

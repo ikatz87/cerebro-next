@@ -247,8 +247,9 @@ def test_backup_rejects_world_writable_parent(workspace):
     shared = workspace.parent / "shared"
     shared.mkdir()
     shared.chmod(0o777)
-    with pytest.raises(recovery.profiles.ProfileError, match="not writable by others"):
+    with pytest.raises(recovery.profiles.ProfileError) as failure:
         recovery.backup(workspace, shared / "backup", offline=True)
+    assert failure.value.code == "unsafe_permissions"
 
 
 def test_backup_rejects_invalid_installed_skills_directory(workspace):

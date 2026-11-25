@@ -43,7 +43,11 @@ def test_person_alias_resolves_existing_contact_without_writes(root):
     assert person["node_uid"] == get_node(root, person["node_uid"])["node_uid"]
     result = CliRunner().invoke(app, ["graph", "-d", str(root), "nodes", "resolve", "contacts:person:1"])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["data"] == person
+    assert json.loads(result.stdout)["data"] == {
+        **person, "reference": "contacts:contact:1",
+        "retrieval": {"command": ["contacts", "get"],
+                      "arguments": [{"name": "contact_id", "type": "positive_integer", "value": 1}]},
+    }
     result = CliRunner().invoke(app, ["graph", "-d", str(root), "nodes", "get", person["node_uid"]])
     assert result.exit_code == 0
     result = CliRunner().invoke(app, ["graph", "-d", str(root), "nodes", "get", "1"])

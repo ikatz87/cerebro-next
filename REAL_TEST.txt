@@ -1,40 +1,46 @@
-Cerebro Application Skill VM candidate
-=====================================
+Cerebro AI Discoverability VM candidate
+=======================================
 
-Engine 0.4.25, application source unchanged
-Candidate cerebro-0.4.25-application-skill-bundle-20261125-01
-Branch docs/cerebro-application-skill
-Skill docs/skills/cerebro-application/SKILL.md
-Wheel SHA-256 5318fc27cef64e5dbd1d29ce71a3007d9b399bbaf5b280efdb55a44ae170cf07
-Requirements SHA-256 0118e9361690172d85d0ddd6fb96fc57451f387a309c47fe1247e2cb5b2726e0
+Engine 0.4.26, Projects 1.4.0 (SQLite schema 4), Graph Protocol 1.0.0
+Candidate cerebro-0.4.26-ai-discoverability-bundle-20261125-02
+Branch feature/ai-discoverability
+Implementation bded95b
+Wheel SHA-256 57477a5251a59219e0fb66ced1ec3395ecf337bdf63a32cf5ef41d8a0d87100a
+Requirements SHA-256 8c4f6a8213381ca121bc25c6446f5822cf0daa80bd6e4024663e3ea6f8d45047
 
-Local checks
-------------
+Local verification
+------------------
 
-The skill format and documentation links passed. Public CLI scenarios passed
-from source and from the hash-checked wheel installed in a disposable offline
-venv outside the checkout. They covered read-only discovery, installation
-authorization and isolation, unsafe permissions, output from all 11 module
-skills, argument shape, Asset Type and property prerequisites, finished task
-lookup, payment verification and idempotent retry, and Graph resolution, linking
-and bounded context. All 157 wheel application files matched both current
-source and the previous candidate. Wheel metadata reflects the current README.
-Five installer/helper files and ten wheel hashes matched.
-Focused tests passed 384 cases, with one shell-installation test skipped
-after the installer rejected an unmapped system ancestor.
+Regression covered all 2,077 collected cases across five groups. The 14
+cases with stale assertions about the extended CLI output passed after the
+test expectations were updated. Final coverage was 2,074 passing and three
+real shell-installer cases skipped because sandbox ancestor ownership was
+unmapped. The focused Graph Protocol 1.0.0 checks passed.
 
-The shell installer rejected the sandbox's unmapped owner for /home before
-creating the requested installation or launcher directories. A normal shell
-installation and independent small-model acceptance remain open on the VM.
+The hash-checked wheel was installed offline and run outside the checkout.
+The installed Application Skill could still be read from an unregistered
+workspace after removal of the temporary installation media.
+Two real 0.4.25 workspaces were upgraded, one with Projects alone and one with
+an existing Graph. The checks preserved project UUIDs, structured record
+revisions, Trash and established Graph relationships. They verified discovery
+before registration, Graph context for finished Tasks, and Contacts, Learning,
+Assets, Projects and Links retrieval using the returned argument metadata.
+
+All 161 packaged source files, five installer/helper files and ten pinned
+wheel hashes matched. Ruff and shell syntax checks passed. The QA and Security
+reviews found no outstanding blocking issues within their reviewed scope.
+The separate disposable shell installation attempt stopped at the sandbox's
+unmapped /home owner check.
+The disposable wheel checks passed. VM installation and independent Hermes
+acceptance are pending.
 
 VM acceptance
 -------------
 
-From the transferred bundle, verify the two hashes and run as an ordinary user
-in fresh disposable destinations. Keep this shell for the check.
+From the transferred bundle, use an ordinary user and a disposable directory.
 
     BUNDLE=$(pwd -P)
-    sha256sum "$BUNDLE"/wheels/cerebro_engine-0.4.25-py3-none-any.whl "$BUNDLE/requirements.txt"
+    sha256sum "$BUNDLE"/wheels/cerebro_engine-0.4.26-py3-none-any.whl "$BUNDLE/requirements.txt"
     TEST_ROOT=$(mktemp -d)
     bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
     CLI="$TEST_ROOT/bin/cerebro"
@@ -42,25 +48,10 @@ in fresh disposable destinations. Keep this shell for the check.
     WORKSPACE="$TEST_ROOT/workspace"
     mkdir -m 700 "$WORKSPACE"
 
-Give the model the bundled Application Skill, the CLI path, and WORKSPACE.
-Have the model use toy records and the public CLI. Authorize module
-installation and registration explicitly when the scenario calls for them.
-
-1. Discover the catalog in the unregistered workspace. Verify that directory
-   selection alone grants no authorization. Then authorize setup in WORKSPACE.
-2. Ask the model to save a router with a hostname, an electricity obligation
-   for 1200 RSD with a confirmed payment of 500 RSD, and a completed task.
-   Verify the Asset Type and property, one Bills payment with 700 RSD remaining,
-   and the task in finished history. Repeat the same payment request to check
-   that the existing payment is reused.
-3. Ask the model to connect the task and router and retrieve related context.
-   Verify the Graph relationship and the two source records.
-4. Ask the model to explain an invalid option and a wrong workspace selection.
-   Check that it reports the actual cause and avoids redundant lookups,
-   duplicate writes, or fallback records in Tasks and Notes.
-
-Report commands, exit codes, and PASS, FAIL or BLOCKED for each scenario.
-Record the model and any repeated discovery or incorrect module choices.
+Follow docs/testing/HERMES_DISCOVERABILITY.md. In the first scenario, give the
+model only CLI and WORKSPACE, with no preloaded Cerebro skill. Verify that it
+discovers the skill in an unregistered workspace. For upgrade scenarios use a
+separate snapshot of a disposable workspace created by 0.4.25.
 
 Historical acceptance record
 ----------------------------

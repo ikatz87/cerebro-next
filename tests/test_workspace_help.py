@@ -13,7 +13,7 @@ from cerebro.core.profiles import register_profile
 from cerebro.modules.registration import get_module_registrations
 
 
-GLOBAL = {"modules", "uninstall", "ps", "service"}
+GLOBAL = {"modules", "uninstall", "ps", "service", "skill", "capabilities"}
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_unregistered_help_shows_global_commands_and_discovery(workspace):
     output = success("--help")
     assert command_rows(output) == GLOBAL
     for item in ("No workspace is registered", "--version", "--help", "Engine administration",
-                 "cerebro modules list", "cerebro calendar now"):
+                 "cerebro skill", "cerebro capabilities", "cerebro calendar now"):
         assert item in output
     assert inventory() == dict.fromkeys(get_module_registrations(), "available")
     assert {"list", "install", "uninstall", "info"} <= command_rows(success("modules", "--help"))
@@ -89,15 +89,16 @@ def test_visibility_tracks_install_uninstall_and_reinstall(workspace):
 
 
 def test_graph_visibility_depends_on_graph_storage(workspace):
-    success("modules", "install", "projects", "--yes")
-    assert command_rows(success("--help")) == GLOBAL | {"projects"}
-    success("modules", "install", "contacts")
-    success("modules", "uninstall", "contacts", input="DELETE\n")
-    assert command_rows(success("--help")) == GLOBAL | {"graph", "projects"}
+    success("modules", "install", "bills", "--yes")
+    assert command_rows(success("--help")) == GLOBAL | {"bills"}
+    success("modules", "install", "projects")
+    assert command_rows(success("--help")) == GLOBAL | {"bills", "graph", "projects"}
+    success("modules", "uninstall", "projects", input="DELETE\n")
+    assert command_rows(success("--help")) == GLOBAL | {"graph", "bills"}
     assert json.loads(success("graph", "status"))["data"]["available"] is True
     (workspace / ".cerebro/graph.sqlite3").chmod(0o644)
     output = success("--help")
-    assert command_rows(output) == GLOBAL | {"projects"}
+    assert command_rows(output) == GLOBAL | {"bills"}
     assert "Graph availability could not be verified" in output
 
 

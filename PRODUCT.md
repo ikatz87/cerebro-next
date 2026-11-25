@@ -206,9 +206,11 @@ revision and preserves prior snapshots and Trash state. Project and record
 restore return the same UUID from Trash without confirmation. Parent restore
 preserves individual record Trash states and adds no record revisions.
 Individual record restore appends a `restore` revision. Module uninstall
-preserves both Trash states and the history. Projects declares zero Graph
-entity types and works without Graph, network access or an AI provider. See the
-[Projects CLI contract](docs/projects/RECORDS.md).
+preserves both Trash states and the history. SQLite schema 4 adds Projects
+Graph delivery. Projects use their existing UUIDs and only registry entries
+participate as `projects:project:UUID`. Structured memory and its history stay
+in Projects. See the [Projects CLI contract](docs/projects/RECORDS.md) and
+[CLI discovery and migration](docs/CLI_DISCOVERY.md).
 
 ## Companies
 
