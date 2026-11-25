@@ -298,8 +298,9 @@ Global module management and Engine administration remain visible in every
 directory. Use `cerebro calendar now` to read the clock without registration
 or Calendar installation.
 
-Agents should use `cerebro modules list` to discover supported modules and
-workspace installation status. An `available` module can be installed with
+For agent workflows, start with the [Cerebro Application Skill](docs/skills/cerebro-application/SKILL.md).
+Use `cerebro modules list` to discover supported modules and workspace
+installation status. An `available` module can be installed with
 `cerebro modules install MODULE` after the required authorization.
 `cerebro MODULE --help` documents syntax even before installation. Use
 `cerebro MODULE skill` for local guidance once the module is installed.
@@ -373,8 +374,10 @@ Contacts; Learning foundation remains discoverable in help before installation.
 `modules list` shows the bundled catalog. Planned Learning domain features are not advertised as commands.
 
 Operation results use JSON stdout, errors JSON stderr and exit 1. Group usage
-errors may use Click text and exit 2. Help and cancelled operations exit 0. Skill
-prints Markdown. Discovery is readable text; `modules list --json` returns inventory.
+errors may use Click text and exit 2. Help and cancelled operations exit 0.
+Contacts and Learning print skill Markdown directly. Other module skills
+return it in `data.markdown`. Discovery is readable text.
+Use `modules list --json` for machine-readable inventory.
 
 ### New in 0.3.0: Learning foundation
 

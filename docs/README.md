@@ -7,6 +7,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
+| Agent workflows across Cerebro | [Cerebro Application Skill](skills/cerebro-application/SKILL.md) | Workspace selection, module routing, prerequisites, Graph, and result verification |
 | Graph integrity / recovery | [Integrity](graph/INTEGRITY.md), [Recovery](graph/RECOVERY.md) | `core/graph/integrity.py`, `reconcile.py`, `repair.py`; focused maintenance tests |
 | Future permanent deletion (design only) | [Purge proposal](graph/PURGE_DESIGN.md) | No executable purge command in 0.4.4 |
 | Graph context and BFS | [Traversal](graph/TRAVERSAL.md) | `core/graph/traversal.py`, `cli_context.py`; `test_graph_traversal*.py`, `test_graph_context_cli.py` |
