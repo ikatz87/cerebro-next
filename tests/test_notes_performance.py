@@ -109,7 +109,7 @@ def test_notes_scale(tmp_path, monkeypatch, size):
                 continue
             assert page["matching_count"] > 0
             assert page["returned_count"] == min(page["limit"], page["matching_count"])
-            assert all("content" not in item and len(item["content_preview"]) <= 240 for item in page["items"])
+            assert all(set(item) == {"id", "title"} for item in page["items"])
         page_bytes[name] = len(json.dumps(page, ensure_ascii=False).encode())
     full = queries.list_notes(tmp_path, view="full")
     full_bytes = len(json.dumps(full, ensure_ascii=False).encode())

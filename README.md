@@ -1,6 +1,6 @@
 # Cerebro
 
-Engine 0.4.23 is the **Notes N1 candidate** with Notes 1.0.0.
+Engine 0.4.24 is the **Notes N1 refinement candidate** with Notes 1.0.1.
 See [Notes usage](#notes) and the [current acceptance checklist](REAL_TEST.txt).
 
 Engine 0.4.22 is the accepted **STABLE** baseline. Workspace-aware root help is
@@ -229,7 +229,7 @@ the selected workspace. A supported legacy override points inside that workspace
 | `calendar delete UUID --yes` / `restore UUID` / `trash list` | Manage recoverable events |
 | `modules install notes [-d PATH] [--yes]` | Install Notes and seed its editable skill |
 | `notes create --title TITLE --content TEXT` / `notes get UUID` | Save and read unstructured personal information |
-| `notes list` / `notes find --query TEXT` / `notes recent` | Retrieve bounded previews, with filters on list and find |
+| `notes list --last N` / `notes find --tags TAG` / `notes recent` | Discover notes by ID and title, with optional detailed views |
 | `notes append UUID --content TEXT` / `notes update UUID --content TEXT` | Append literal text or replace selected fields |
 | `notes pin UUID` / `notes unpin UUID` / `notes stats` | Organize and count active notes |
 | `notes delete UUID --yes` / `notes restore UUID` / `notes trash list` | Manage recoverable Notes Trash |
@@ -667,13 +667,22 @@ pin. Each create returns a new UUID. Use the exact workspace CWD or pass `-d`.
 ```bash
 cerebro modules install notes -d "$WORKSPACE" --yes
 cerebro -d "$WORKSPACE" notes create --title "Server setup" --content "Runs Debian 12." --tags linux,server
+cerebro -d "$WORKSPACE" notes list --last 5
+cerebro -d "$WORKSPACE" notes find --tags linux
 cerebro -d "$WORKSPACE" notes find --query "Debian" --tags linux --limit 10
 cerebro -d "$WORKSPACE" notes append "$NOTE_UUID" --content "Added a 1 TB SSD."
 cerebro -d "$WORKSPACE" notes get "$NOTE_UUID"
 ```
 
-Find returns bounded previews and get returns complete content by default.
-Append retains existing text, and update with `--content` replaces it. Use
+List, find and recent return IDs and titles by default. Use a specific,
+searchable title to make selection easy, then use get for the relevant UUIDs.
+Add `--view standard` for metadata and previews. Reserve bulk `--view full`
+for tasks that need complete matching notes. `list --last N` means most
+recently updated and cannot be combined with `--limit` or `--offset`.
+
+Append retains existing text, and update with `--content` replaces it. For
+multiline text, Markdown and literal shell expressions, use `--content-stdin`
+with a quoted heredoc. Use
 `notes:note:UUID` for optional Graph relationships. See the
 [Notes CLI contract](docs/notes/CLI.md) for search, views, confirmations,
 workspace lifecycle and Graph recovery.

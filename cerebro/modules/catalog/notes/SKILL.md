@@ -12,17 +12,24 @@ Bills, and bookmarks to Links. Save information once in the appropriate module.
 - Use the exact workspace CWD or `cerebro -d WORKSPACE notes …`. Discover
   installation with `cerebro modules list -d WORKSPACE`. Use
   `cerebro modules install notes -d WORKSPACE --yes` when registration is authorized.
-- Save one note with `cerebro notes create --title "Server setup" --content "Runs Debian."`.
-  Supply a title and literal content. Optional `--category technology`,
-  `--tags server,linux`, and `--pinned` help retrieval. Each create saves a new UUID.
-- Find with `cerebro notes find --query Debian --category technology --limit 10`.
-  Matches are literal, case-insensitive and accent-sensitive. Combine filters with
-  AND. Use `list --pinned`, `recent --limit 10`, or `stats` to inspect the workspace.
-  Read pages using `next_offset`. Search defaults to previews. Use
-  `cerebro notes get UUID` for complete content, or `--view short` for identity.
+- Save a required title and literal body with `cerebro notes create --title "Home server — Debian 12 and 1 TB SSD configuration" --content "Runs Debian 12."`.
+  Use concise, searchable titles that name the subject and distinguish its key
+  detail. Use "Raspberry Pi 5 — 5V 5A USB-C power requirements" instead of
+  "Note 1", and "ESP32 soil moisture sensor using MQTT" instead of "Idea".
+  Reconsider the title when an append or update changes the subject.
+  Optional `--category technology`, `--tags server,linux` and `--pinned` aid retrieval.
+- Start with `cerebro notes list --last 10`, `cerebro notes find --tags esp32`,
+  or `cerebro notes find --query MQTT --category technology`.
+  List, find and recent return IDs and titles by default. Inspect titles,
+  choose relevant UUIDs and run `cerebro notes get UUID` for complete content.
+  Use `--view standard` for metadata and previews. Reserve bulk
+  `--view full` for tasks that need all selected bodies. Read further pages
+  with `--limit` and `--offset` from `next_offset`.
 - `cerebro notes append UUID --content "Added a drive."` adds two newlines and
-  literal text. Each invocation appends again. `update UUID --content "New text"`
-  replaces content. `--content-stdin` reads UTF-8 for create, update or append.
+  literal text every time. `update UUID --content "New text"` replaces the body.
+  Use `--content-stdin` with a quoted heredoc such as `<<'EOF'` for multiline
+  UTF-8, Markdown, code, backticks, quotes and expressions like `$(date)`.
+  The calling shell controls expansion. Choose one content input per command.
   Use `update UUID --clear category --clear tags` to clear metadata.
   `pin UUID` and `unpin UUID` are idempotent.
 - With deletion authorization, use `cerebro notes delete UUID --yes`.

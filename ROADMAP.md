@@ -6,10 +6,11 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
 ## Notes N1 candidate
 
-Engine 0.4.23 packages Notes 1.0.0 with SQLite schema 1 and Graph Protocol
-1.0.0. N1 covers literal note storage, bounded retrieval and search, atomic
-append, optional metadata and Graph relationships, and recoverable Trash.
-Independent functional acceptance and the owner decision are pending.
+Engine 0.4.24 packages Notes 1.0.1 with SQLite schema 1 and Graph Protocol
+1.0.0. The owner reports Hermes returned ACCEPT with usability observations for
+the 0.4.23 candidate. Final owner acceptance follows independent targeted checks
+of compact default views, updated-time last-N retrieval, filter-only find,
+literal stdin input and documented workspace permissions.
 See the [Notes CLI contract](docs/notes/CLI.md) and [current VM checklist](REAL_TEST.txt).
 
 ## Engine 0.4.22 stable

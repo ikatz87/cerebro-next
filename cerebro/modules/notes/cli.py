@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_result
+from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 from cerebro.module_sdk import ModuleError
 
 from . import queries, service, storage, validation
@@ -110,21 +110,26 @@ def list_command(
     created_to: CreatedTo = None,
     updated_from: UpdatedFrom = None,
     updated_to: UpdatedTo = None,
-    limit: Limit = queries.DEFAULT_LIMIT,
-    offset: Offset = 0,
-    view: ViewOption = View.STANDARD,
+    limit: Annotated[int | None, typer.Option(min=1, max=queries.MAX_LIMIT, help="Maximum items (default 20).")] = None,
+    offset: Annotated[int | None, typer.Option(min=0, max=queries.MAX_OFFSET, help="Matching notes to skip (default 0).")] = None,
+    last: Annotated[int | None, typer.Option(min=1, max=queries.MAX_LIMIT, help="Return N most recently updated notes.")] = None,
+    view: ViewOption = View.SHORT,
 ):
-    """Page through active notes in most recently updated order."""
+    """Page through active notes in most recently updated order. Use --last by itself for the first N."""
+    if last is not None and (limit is not None or offset is not None):
+        module_error("--last cannot be combined with --limit or --offset.", "invalid_arguments")
+    page_size = last if last is not None else limit
     module_result(
         "list", queries.list_notes, category=category, tags=_tag_values(tags), pinned=pinned,
         created_from=created_from, created_to=created_to, updated_from=updated_from, updated_to=updated_to,
-        limit=limit, offset=offset, view=view,
+        limit=queries.DEFAULT_LIMIT if page_size is None else page_size,
+        offset=0 if offset is None else offset, view=view,
     )
 
 
 @app.command("find", cls=JsonCommand)
 def find(
-    query: Annotated[str, typer.Option(help="Literal Unicode substring in titles, content, categories, or tags.")],
+    query: Annotated[str | None, typer.Option(help="Literal Unicode substring in titles, content, categories, or tags.")] = None,
     category: Category = None,
     tags: Tags = None,
     pinned: Pinned = None,
@@ -134,18 +139,18 @@ def find(
     updated_to: UpdatedTo = None,
     limit: Limit = queries.DEFAULT_LIMIT,
     offset: Offset = 0,
-    view: ViewOption = View.STANDARD,
+    view: ViewOption = View.SHORT,
 ):
-    """Find active notes by literal text, ranked by the strongest matching field."""
+    """Find active notes using literal text, metadata filters, or both."""
     module_result(
         "find", queries.list_notes, query=query, category=category, tags=_tag_values(tags), pinned=pinned,
         created_from=created_from, created_to=created_to, updated_from=updated_from, updated_to=updated_to,
-        limit=limit, offset=offset, view=view,
+        limit=limit, offset=offset, view=view, require_filter=True,
     )
 
 
 @app.command("recent", cls=JsonCommand)
-def recent(limit: Limit = 10, view: ViewOption = View.STANDARD):
+def recent(limit: Limit = 10, view: ViewOption = View.SHORT):
     """Read recently updated active notes."""
     module_result("recent", queries.list_notes, limit=limit, view=view)
 

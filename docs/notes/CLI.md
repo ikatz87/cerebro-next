@@ -1,6 +1,6 @@
 # Notes N1 CLI contract
 
-Notes 1.0.0 uses SQLite schema 1 and Graph Protocol 1.0.0 in Engine 0.4.23.
+Notes 1.0.1 uses SQLite schema 1 and Graph Protocol 1.0.0 in Engine 0.4.24.
 Use Notes for unstructured personal information, such as observations, preferences,
 ideas, thoughts, technical findings and informal reference material. Use Tasks
 for obligations, Calendar for scheduled events, Contacts for people, Learning
@@ -21,11 +21,19 @@ cerebro modules install notes -d "$WORKSPACE"
 ```
 
 Use the exact registered CWD or select a directory with `-d`. The directory must
-already exist. A new workspace requires `--yes`/`-y` or explicit `Y`/`yes`. EOF
+already exist, be owned by the invoking user and deny group and other writes.
+Both `0700` and `0755` are accepted. Modes such as `0775` and `0757` are
+rejected, and a nonexistent directory must be created by the operator first.
+Registration creates the private, user-owned `.cerebro` directory at `0700`.
+The Engine installation directory is a separate path governed by the
+[installer rules](../testing/INSTALLATION.md). The CLI leaves existing workspace
+permissions as supplied.
+
+A new workspace requires `--yes`/`-y` or explicit `Y`/`yes`. EOF
 returns `confirmation_required` without registration or installation writes.
 Module uninstall requires the case-sensitive response `DELETE`. The private
 `.cerebro/notes/notes.sqlite3` retains all data, Trash and pending Graph revisions.
-Reinstall reactivates them in the same workspace. Root help is read-only and
+Reinstall reactivates them in the same workspace and preserves the workspace's editable skill. Root help is read-only and
 shows Notes when the selected workspace has it installed. Direct module help is
 available before installation. In a registered workspace, a Notes operation with
 valid arguments requires an active installation and otherwise reports
@@ -60,6 +68,19 @@ sorted. The body retains its exact UTF-8 text, including whitespace, Markdown,
 indentation, tabs, line breaks and CRLF. Whitespace-only titles and bodies,
 surrogates and unsupported control characters are rejected.
 
+Choose a concise, searchable title that names the main subject and key detail
+and distinguishes the note from others. Prefer specific terms.
+
+| Generic title | Descriptive title |
+| --- | --- |
+| Note 1 | Raspberry Pi 5 — 5V 5A USB-C power requirements |
+| Server | Home server — Debian 12 and 1 TB SSD configuration |
+| Idea | ESP32 soil moisture sensor using MQTT |
+
+After content changes the subject, reconsider the title and use
+`notes update UUID --title "Descriptive title"` if appropriate. Cerebro accepts
+any title that passes the existing text validation.
+
 | Field | Limit and behavior |
 | --- | --- |
 | `id` | Immutable UUIDv4 |
@@ -73,8 +94,27 @@ surrogates and unsupported control characters are rejected.
 | `deleted_at` | UTC soft-deletion timestamp, or null |
 
 Use `--content-stdin` instead of `--content` on create, update and append to
-read UTF-8 from a pipe or redirection, especially when OS argument size limits
-apply. Leading and trailing body whitespace is preserved. Update accepts a partial
+read UTF-8 from a pipe or redirection. Choose one content input per invocation.
+A quoted heredoc delimiter keeps Markdown backticks, dollar signs, command
+substitution expressions, quotes, Unicode, technical identifiers and source
+code literal. The same form works with `notes update UUID --content-stdin` and
+`notes append UUID --content-stdin`.
+
+```bash
+cerebro notes create --title "Linux command reference" --content-stdin <<'EOF'
+The command `ls -la` lists files.
+The expression $(date) is shell command substitution syntax.
+The text "$HOME" and the identifier ESP32/MQTT are literal.
+Čačak and Ђорђе are UTF-8 text.
+EOF
+```
+
+The shell processes its own syntax before Cerebro receives the input. For
+example, double-quoted arguments and unquoted heredoc delimiters can expand
+shell expressions. Cerebro stores the text it receives as passive data,
+including leading and trailing whitespace.
+
+Update accepts a partial
 set of fields, with `--content` replacing the whole body, `--tags` replacing all
 tags, `--pinned`/`--unpinned` setting the pin and repeatable `--clear` clearing
 category or tags. An empty update is invalid. Append locks the workspace and
@@ -93,12 +133,19 @@ automatic expiration.
 ## Retrieve, search and count
 
 ```bash
+cerebro notes list --last 2
+cerebro notes list --last 5 --view standard
+cerebro notes list --last 5 --view full
+cerebro notes list --limit 10
 cerebro notes list --pinned --category technology --tags linux,server
 cerebro notes list --created-from 2026-11-01 --updated-to 2026-11-30 --view short
+cerebro notes find --category technology
+cerebro notes find --tags esp32,mqtt
+cerebro notes find --query "MQTT" --category technology
 cerebro notes find --query "Ollama" --tags llm --limit 10
 cerebro notes find --query "Ollama" --tags llm --limit 10 --offset 10
 cerebro notes get "$NOTE_UUID" --view standard
-cerebro notes recent --limit 10 --view short
+cerebro notes recent --limit 10
 cerebro notes stats --limit 20
 ```
 
@@ -111,9 +158,20 @@ and `filters`. Default page size is 20 (10 for `recent`), with a maximum of 100
 and offset up to 1,000,000. Repeat the same filters and use `next_offset` while
 it is non-null. Concurrent edits can change later offset pages. Default ordering
 is latest `updated_at` first, with UUID ascending as the tie-breaker. Pins are
-visible and filterable.
+filterable and visible in standard and full views.
 
-`find` reads titles, whole bodies, categories and individual tags. It takes a
+`list --last N` selects the first page of 1–100 notes by most recent update,
+including changes to older notes. It accepts filters and view options. It
+cannot be combined with `--limit` or any explicit `--offset`, including zero.
+For later pages use `--limit N --offset OFFSET` with the prior `next_offset`,
+the same filters and the same view. List has a fixed update order.
+
+`find` requires a valid `--query` or at least one valid supported metadata
+filter. Pagination and view options alone return `invalid_arguments`. An
+explicit blank query also returns `invalid_arguments`. Filter-only results
+follow the same latest-update and UUID ordering as list.
+
+With a query, `find` reads titles, whole bodies, categories and individual tags. It takes a
 single literal substring of up to 256 input characters. Outer whitespace is
 removed for matching. Case is ignored. Accents remain significant, and
 canonically equivalent spellings compare equally. Punctuation, technical
@@ -130,13 +188,21 @@ Search performs no stemming, semantic matching or interpretation of stored text.
 
 | View | Output |
 | --- | --- |
-| `short` | ID, title, nullable category and pinned state |
-| `standard` | Short fields, tags, all three timestamps, and `content_preview` of up to 240 characters with `content_truncated` |
+| `short` | Exactly `id` and `title` |
+| `standard` | ID, title, category, pin, tags, all three timestamps, and `content_preview` of up to 240 characters with `content_truncated` |
 | `full` | Complete record, including the entire body as `content` |
 
-List, find, recent and Trash default to standard. Search uses a body-match
-excerpt when available, and other previews start at the beginning. Get defaults
-to full. Successful writes return standard fields with the committed UUID.
+List, find and recent default to short. Inspect the titles, select relevant
+UUIDs and use `notes get UUID` for their complete content. Request
+`--view standard` for metadata and bounded previews. Use bulk full views only
+when the complete contents of multiple notes are needed. Standard find uses a
+body-match excerpt when available. Other previews start at the beginning.
+Get defaults to full. Trash and successful writes default to standard fields.
+
+Callers upgrading from Notes 1.0.0 can request `--view standard` to recover the
+previous default item fields for list, find and recent. Callers that used the
+previous short-view category or pin fields can request standard or full.
+The JSON response envelope, pagination fields and full get contract are stable.
 Update, append, pin, unpin, delete and restore also report `changed`.
 
 `stats` counts active, pinned, unpinned and uncategorized notes. The category and

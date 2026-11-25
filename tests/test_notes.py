@@ -76,7 +76,7 @@ def test_install_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
     catalog = ok(root, "modules", "list", "--json")["modules"]
     declaration = next(entry for entry in catalog if entry["name"] == "notes")
     assert declaration["status"] == "available"
-    assert declaration["integration"]["module_version"] == "1.0.0"
+    assert declaration["integration"]["module_version"] == "1.0.1"
     assert declaration["integration"]["graph_protocol"] == "1.0.0"
     assert declaration["integration"]["entity_types"] == ["note"]
     error(root, "confirmation_required", "modules", "install", "notes", input="")
@@ -143,7 +143,7 @@ def test_unicode_passive_content_and_views(workspace):
     assert full["pinned"] is True
     assert notes(workspace, "get", note_id, "--view", "full") == full
     assert notes(workspace, "get", note_id, "--view", "short") == {
-        "id": note_id, "title": "Beleška", "category": "Čitanje", "pinned": True,
+        "id": note_id, "title": "Beleška",
     }
     standard = notes(workspace, "get", note_id, "--view", "standard")
     assert standard["content_preview"] == content[:240]
@@ -226,7 +226,7 @@ def test_search_literal_unicode_ranking_and_relevant_preview(workspace):
     by_category = create(workspace, "Category", "other", "--category", "ČAJ")
     by_content = create(workspace, "Content", "ßŽ" * 500 + " C\u030caj for two \"OR\" * + !")
     by_title = create(workspace, "Čaj in the title", "other")
-    found = notes(workspace, "find", "--query", "ČAJ")
+    found = notes(workspace, "find", "--query", "ČAJ", "--view", "standard")
     assert ids(found["items"]) == [by_title["id"], by_content["id"], by_category["id"], by_tag["id"]]
     assert found["matching_count"] == found["returned_count"] == 4
     assert found["filters"] == {"query": "ČAJ"}
@@ -476,3 +476,115 @@ def test_damaged_tags_fail_reads_and_install_without_reset(workspace, damaged_ta
     before = snapshot(workspace)
     error(workspace, "notes_database_error", "modules", "install", "notes")
     assert snapshot(workspace) == before
+
+
+@pytest.mark.parametrize("command", [("list",), ("find", "--query", "Debian"), ("recent",)])
+def test_retrieval_defaults_to_exact_id_and_title(workspace, command):
+    content = "Debian čć 📝\n" * 40
+    note = create(workspace, "Server setup", content, "--category", "Technology", "--tags", "linux,server", "--pinned")
+    page = notes(workspace, *command)
+    assert set(page) == {"items", "matching_count", "returned_count", "limit", "offset", "next_offset", "filters"}
+    assert page["items"] == items(workspace, *command, "--view", "short") == [
+        {"id": note["id"], "title": "Server setup"},
+    ]
+    standard = items(workspace, *command, "--view", "standard")[0]
+    assert standard == note
+    assert standard["content_preview"] == content[:240]
+    assert standard["content_truncated"] is True
+    full = items(workspace, *command, "--view", "full")[0]
+    assert full == notes(workspace, "get", note["id"])
+    assert full["content"] == content
+
+
+def test_last_selects_latest_updates_and_uses_existing_pagination(workspace, monkeypatch):
+    stamp = "2026-04-08T02:00:00.000000Z"
+    monkeypatch.setattr(validation, "timestamp", lambda previous=None: stamp)
+    identifiers = {create(workspace, f"Note {index}")["id"] for index in range(12)}
+    promoted = max(identifiers)
+    later = "2026-04-08T02:01:00.000000Z"
+    monkeypatch.setattr(validation, "timestamp", lambda previous=None: later)
+    notes(workspace, "update", promoted, "--title", "Recently updated")
+    expected = [promoted, *sorted(identifiers - {promoted})]
+    for count in (2, 5, 10):
+        page = notes(workspace, "list", "--last", str(count))
+        assert page == notes(workspace, "list", "--limit", str(count))
+        assert ids(page["items"]) == expected[:count]
+        assert page["limit"] == page["next_offset"] == count
+        assert page["offset"] == 0 and page["matching_count"] == 12
+        assert ids(items(workspace, "list", "--limit", str(count), "--offset", str(count))) == expected[count:2 * count]
+    assert notes(workspace, "list")["limit"] == 20
+    assert ids(items(workspace, "recent", "--limit", "10")) == expected[:10]
+    assert "content_preview" in items(workspace, "list", "--last", "5", "--view", "standard")[0]
+    assert "content" in items(workspace, "list", "--last", "5", "--view", "full")[0]
+    assert ids(items(workspace, "list", "--last", "2", "--unpinned")) == expected[:2]
+
+
+@pytest.mark.parametrize("arguments", [
+    ("--last", "2", "--limit", "20"), ("--last", "2", "--offset", "0"),
+    ("--last", "2", "--offset", "1"), ("--last", "0"), ("--last", "101"),
+])
+def test_last_rejects_conflicting_arguments_and_invalid_bounds(workspace, arguments):
+    payload = error(workspace, "invalid_arguments", "notes", "list", *arguments)
+    assert "--last" in payload["message"]
+
+
+def test_find_by_metadata_without_query_has_list_order_and_pagination(workspace, monkeypatch):
+    stamp = "2026-04-08T02:00:00.000000Z"
+    monkeypatch.setattr(validation, "timestamp", lambda previous=None: stamp)
+    first = create(workspace, "Greenhouse", "Uses MQTT", "--category", "Technology", "--tags", "esp32,mqtt", "--pinned")
+    second = create(workspace, "Radio setup", "USB serial", "--category", "Technology", "--tags", "esp32")
+    third = create(workspace, "Reading log", "Chapter two")
+    expected = sorted([first["id"], second["id"]])
+    for filters in (("--category", "technology"), ("--tags", "esp32")):
+        page = notes(workspace, "find", *filters, "--limit", "1")
+        assert page == notes(workspace, "list", *filters, "--limit", "1")
+        assert page["matching_count"] == 2 and page["next_offset"] == 1
+        assert ids(page["items"]) == expected[:1]
+        assert ids(items(workspace, "find", *filters, "--limit", "1", "--offset", "1")) == expected[1:]
+    assert ids(items(workspace, "find", "--tags", "esp32,mqtt")) == [first["id"]]
+    assert ids(items(workspace, "find", "--pinned")) == [first["id"]]
+    assert ids(items(workspace, "find", "--unpinned")) == sorted([second["id"], third["id"]])
+    assert ids(items(workspace, "find", "--created-from", "2026-04-08")) == sorted([*expected, third["id"]])
+    assert ids(items(workspace, "find", "--query", "MQTT", "--category", "technology")) == [first["id"]]
+    assert "at least one metadata filter" in error(workspace, "invalid_arguments", "notes", "find")["message"]
+    for options in (("--limit", "1"), ("--tags", ""), ("--category", " "), ("--query", " ", "--pinned")):
+        error(workspace, "invalid_arguments", "notes", "find", *options)
+
+
+def test_stdin_preserves_literal_shell_expressions_for_each_mutation(workspace):
+    original = 'Čačak\n```sh\nls -la "$(date)" "$HOME" `pwd`\n```\n'
+    replacement = "Željeni kod\nprint('esp32/mqtt')\n"
+    addition = '  Ostaviti $(printf "literal") i `uname` kao tekst.\n'
+    note = notes(workspace, "create", "--title", "Note 1", "--content-stdin", input=original.encode())
+    identifier = note["id"]
+    assert notes(workspace, "get", identifier)["content"] == original
+    notes(workspace, "update", identifier, "--content-stdin", input=replacement.encode())
+    notes(workspace, "append", identifier, "--content-stdin", input=addition.encode())
+    stored = notes(workspace, "get", identifier)
+    assert stored["content"] == replacement + "\n\n" + addition
+    assert stored["title"] == "Note 1"
+    for operation in ("update", "append"):
+        error(workspace, "invalid_arguments", "notes", operation, identifier, "--content", "alternate",
+              "--content-stdin", input=addition.encode())
+        assert notes(workspace, "get", identifier) == stored
+
+
+@pytest.mark.parametrize(("mode", "code"), [
+    (0o700, None), (0o755, None), (0o775, "unsafe_permissions"), (0o757, "unsafe_permissions"),
+    (None, "unsafe_path"),
+])
+def test_shared_install_permissions(tmp_path, mode, code):
+    root = tmp_path / "workspace"
+    if mode is not None:
+        root.mkdir(mode=0o700)
+        root.chmod(mode)
+    if code is None:
+        assert ok(root, "modules", "install", "notes", "--yes")["schema_version"] == 1
+        assert (root / ".cerebro").stat().st_mode & 0o777 == 0o700
+    else:
+        error(root, code, "modules", "install", "notes", "--yes")
+        assert not (root / ".cerebro").exists()
+    if mode is not None:
+        assert root.stat().st_mode & 0o777 == mode
+    else:
+        assert not root.exists()

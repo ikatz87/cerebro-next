@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.24 — Notes N1 refinement candidate
+
+- Default Notes list, find and recent items to IDs and titles. Preserve explicit
+  standard and full views, full get by default and the existing pagination envelope.
+- Add `notes list --last N` for the first page in latest-update order and allow
+  `notes find` with metadata filters alone.
+- Document descriptive titles, literal stdin with quoted heredocs and the shared
+  workspace permission contract. Notes 1.0.1 uses SQLite schema 1 and Graph
+  Protocol 1.0.0.
+
 ## 0.4.23 — Notes N1 candidate
 
 - Add Notes 1.0.0 with workspace-local SQLite schema 1, Unicode text search,

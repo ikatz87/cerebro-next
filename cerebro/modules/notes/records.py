@@ -9,8 +9,8 @@ from . import validation
 
 PREVIEW_LENGTH = 240
 
-SHORT_FIELDS = ("id", "title", "category", "pinned")
-STANDARD_FIELDS = (*SHORT_FIELDS, "tags", "created_at", "updated_at", "deleted_at")
+SHORT_FIELDS = ("id", "title")
+STANDARD_FIELDS = (*SHORT_FIELDS, "category", "pinned", "tags", "created_at", "updated_at", "deleted_at")
 
 
 def record(row):

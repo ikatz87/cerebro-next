@@ -1,272 +1,201 @@
-Cerebro Notes N1 independent functional acceptance
-===================================================
+Cerebro Notes N1 refinement independent functional acceptance
+=============================================================
 
-Engine candidate 0.4.23
-Notes 1.0.0, Notes SQLite schema 1, Graph Protocol 1.0.0
+Engine candidate 0.4.24
+Notes 1.0.1, Notes SQLite schema 1, Graph Protocol 1.0.0
 Branch feature/notes-n1
-Accepted baseline 505c2799b94b53d5c86fed03c9597fb8dac97b96
-Candidate application source 1ed4421453294bf4e71d3065cbf1df412a5cf022
-Bundle cerebro-0.4.23-notes-n1-bundle-20261125-01
-Application wheel cerebro_engine-0.4.23-py3-none-any.whl
-Wheel SHA-256 214622834fa2020302c4d0b0531e6cdfa5717357afd18162044c5ac47f71e28b
-Requirements SHA-256 5d2b5f92a684d1a04575248f78a80333581c13cc573c1fb41cea7042ac9e30f5
-Status READY FOR INDEPENDENT BLACK-BOX TESTING
+Previous candidate source 1ed4421453294bf4e71d3065cbf1df412a5cf022
+Previous verification report becde774da5f3a586064ff2490e5a6df7d85bdcc
+Bundle cerebro-0.4.24-notes-n1-refinement-bundle-20261125-01
+Application wheel cerebro_engine-0.4.24-py3-none-any.whl
 
 Local candidate evidence
 ------------------------
 
-The complete regression run covered 2,012 cases. It passed 2,009 with zero
-failures and three environment skips from test_packaging.py and
-test_simple_install.py, all for unmapped system owners. All 31 Notes cases
-passed, including two performance cases. A focused protocol and transfer run
-passed 56 tests.
-Ruff, shell syntax, Git whitespace checks and Notes documentation links passed.
-Scoped independent QA and security reviews have no open blocking findings.
-They verified concurrent appends, passive data handling, workspace isolation,
-and Graph recovery before commit and after commit before acknowledgement.
-
-The offline wheel build used the committed source and the local wheelhouse.
-All 146 packaged application files and five installer/helper files matched
-their source. All ten wheels matched the requirements SHA-256 pins. A fresh
-outside-checkout environment installed with --no-index and --require-hashes.
-pip check passed. Codex verified 73 individual public CLI invocations covering
-steps 01–22, including four expected error responses. Standard shell installation
-was attempted in disposable paths and rejected unmapped system ownership in
-the sandbox. The operator runs the standard installation on the VM. The
-previous bundle was archived under dist/history. copy_to_vm.sh --print
-selected the Notes N1 candidate.
-
-Independent Hermes acceptance and the owner's final decision are pending.
-
-Performance observations
-------------------------
-
-Python 3.12.3, SQLite 3.45.1, Linux x86_64, Intel Core i7-14700F.
-Synthetic bodies measured 260–3,493 UTF-8 bytes, with a median of 1,833 bytes.
-Service-level median/p95 in milliseconds over 30 observations per operation.
-Writes include their persistent outbox revision. Graph delivery is timed
-separately. Fresh CLI startup is excluded.
-
-Operation                    1,000 notes      10,000 notes
-Create                       21.01/38.99       17.64/36.49
-Get                           0.64/0.79         0.67/0.83
-List                          0.73/0.79         1.00/1.19
-Update                       12.76/28.26       12.15/21.92
-Append                       14.00/29.24       14.42/24.17
-Find "server"                 9.79/10.34       89.14/90.36
-Find "Quiescent-Osprey-77"    11.99/12.24      116.72/119.39
-Metadata filters              1.94/2.03         9.25/9.54
-Recent                        0.68/0.74         0.96/1.03
-Statistics                    2.48/2.54        25.51/26.55
-Graph initial delivery       47.21            174.88
-Graph one revision (n=10)    43.64/70.19      140.54/163.57
-
-The 20-item standard list page used roughly 11.2 kB of UTF-8 JSON versus
-40.9 kB for full content on the same page. Standard recent used about 5.6 kB
-for ten items. Search uses literal Unicode substring matching over the
-authoritative table. FTS5 was available locally. Notes requires no FTS5
-extension or derived text index.
-
-Backup
-------
-
-The on-demand backup could not create its temporary archive in the read-only
-sandbox path /home/ilija/backups/cerebro. Remote publication was not reached.
-Run the configured backup outside the sandbox with
-
-    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
+Local verification, comparison measurements and artifact hashes are pending.
+The owner reports a Hermes ACCEPT with usability observations for 0.4.23.
+Independent retest and the owner's final Notes decision are pending for 0.4.24.
 
 Operator preparation on the VM
 ------------------------------
 
-On the development host, use copy_to_vm.sh to transfer the selected candidate.
-On the VM, as an ordinary user, change to the transferred bundle directory.
-Compare the hashes of wheels/cerebro_engine-0.4.23-py3-none-any.whl and
-requirements.txt to the values above. Install offline into a private,
-disposable operator-owned path, separate from personal installations.
+On the development host, transfer the selected candidate with copy_to_vm.sh.
+On the VM, use an ordinary user and the transferred bundle directory. Compare
+SHA-256 for wheels/cerebro_engine-0.4.24-py3-none-any.whl and requirements.txt
+against the values above. Use disposable paths separate from persistent workspaces.
 
-    ROOT=$(mktemp -d "$HOME/cerebro-notes-n1.XXXXXXXX")
-    mkdir -m 700 "$ROOT/workspace-a" "$ROOT/workspace-b"
+    ROOT=$(mktemp -d "$HOME/cerebro-notes-refinement.XXXXXXXX")
+    mkdir -m 0755 "$ROOT/workspace-755"
+    mkdir -m 0700 "$ROOT/workspace-700"
+    mkdir -m 0775 "$ROOT/workspace-group-write"
+    mkdir -m 0757 "$ROOT/workspace-other-write"
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
     "$ROOT/bin/cerebro" --version
 
-Make this launcher available as cerebro for the acceptance session, for example
-by setting PATH for that session only. Give Hermes the two absolute workspace
-paths, the installed launcher and this checklist. The owner authorizes module
-install and removal and soft deletion of records created in these workspaces.
+Expose that launcher as cerebro in the Hermes session. Provide the four workspace
+paths and the uncreated path "$ROOT/workspace-missing". The Engine prefix and
+workspace paths have separate permission rules. The owner authorizes only
+operations on disposable data described here.
 
-Hermes USER AI instructions
----------------------------
+For a direct upgrade comparison, also provide a disposable 0.4.23 workspace
+with an active note, a deleted note, and a Notes-to-Tasks relationship. Keep the
+record UUIDs, Graph node UID and relationship UID plus the original full CLI
+responses. Capture them before installing the newer application. The operator
+handles Engine installation or upgrade. If an older disposable fixture is
+unavailable, report that upgrade comparison as BLOCKED. The fresh-workspace
+preservation check remains executable.
 
-Run each shown command separately against the installed application.
-Replace WORKSPACE_A, WORKSPACE_B, NOTE_A, NOTE_B, NOTE_C and TASK_ID with the
-actual paths and the UUID values returned by the CLI. Keep the quotes. Record
-the Graph node and relationship UIDs when they are returned. The workspace
-directories should be empty at the start. Use only public CLI commands. Do
-not inspect source, SQLite, or internal APIs, write test scripts or change the
-application. The explicit printf pipes below only supply literal input to
-the public CLI. Report PASS, FAIL or BLOCKED for each of the 23 checks,
-include relevant exit codes and evidence, and give an acceptance recommendation.
+Hermes USER AI checklist
+------------------------
 
-01. Discover Notes and confirm availability, version and Graph entity type.
+Run each shown command individually against the installed application. Replace
+W755, W700, WGROUP, WOTHER, WMISSING, NOTE_A, NOTE_B, NOTE_C and TASK_UUID with the
+provided paths or returned UUIDs. Keep the shell quotes. Use only individual
+public CLI calls, including the literal-input heredoc or confirmation pipe
+shown here. Use no source inspection, SQLite access, internal APIs or test
+scripts. Record PASS, FAIL or BLOCKED with command, exit status and relevant
+evidence. Make an acceptance recommendation.
+
+01. Discover Notes 1.0.1. Verify root help initially hides Notes for W755 and
+    direct Notes help works.
 
     cerebro --version
-    cerebro modules list -d "WORKSPACE_A" --json
-    cerebro modules info notes
-
-02. Check that root help hides Notes before installation and direct help works.
-
-    cerebro -d "WORKSPACE_A" --help
+    cerebro modules list -d "W755" --json
+    cerebro -d "W755" --help
     cerebro notes --help
 
-03. In the new workspace, first verify exit 1 and confirmation_required with
-    EOF. Then explicitly authorize installation and verify schema_version 1.
+02. Install in the two safe workspaces and expect schema version 1. Expect an
+    unsafe_permissions error for both write-enabled workspace paths and
+    unsafe_path for the missing one.
 
-    cerebro modules install notes -d "WORKSPACE_A" </dev/null
-    cerebro modules install notes -d "WORKSPACE_A" --yes
+    cerebro modules install notes -d "W755" --yes
+    cerebro modules install notes -d "W700" --yes
+    cerebro modules install notes -d "WGROUP" --yes
+    cerebro modules install notes -d "WOTHER" --yes
+    cerebro modules install notes -d "WMISSING" --yes
+    cerebro -d "W755" --help
+    cerebro -d "W755" notes skill
 
-04. Verify Notes is visible in root help and catalog status is installed.
+    Check that help now lists Notes and that the seeded skill explains using
+    searchable titles, selecting IDs before fetching bodies and quoted stdin.
 
-    cerebro -d "WORKSPACE_A" --help
-    cerebro modules list -d "WORKSPACE_A" --json
-    cerebro -d "WORKSPACE_A" notes skill
+03. Create NOTE_A with a quoted heredoc. Check the backticks, shell syntax,
+    dollar signs, quotes and Unicode through full get. Create NOTE_B and NOTE_C
+    with the next two commands, then create the other seven notes for paging.
 
-05. Create one simple note. Save its UUID as NOTE_A. Check count is one.
+cerebro -d "W755" notes create --title "Linux command reference — literal shell syntax" --category technology --tags linux --content-stdin <<'EOF'
+The command `ls -la` lists files.
+Keep $(date), "$HOME" and "Čačak" as literal examples.
+EOF
+    cerebro -d "W755" notes get "NOTE_A"
+    cerebro -d "W755" notes create --title "ESP32 greenhouse — MQTT soil readings" --content "MQTT publishes readings to greenhouse/soil." --category technology --tags esp32,mqtt
+    cerebro -d "W755" notes create --title "Weekend reading — chapter three" --content "Compare editions." --category reading
+    cerebro -d "W755" notes create --title "Balcony garden — rosemary drainage" --content "The north shelf dries slowly."
+    cerebro -d "W755" notes create --title "Travel reference — station book exchange" --content "Use the east entrance."
+    cerebro -d "W755" notes create --title "Kitchen tools — knife sharpening" --content "Use a medium stone first."
+    cerebro -d "W755" notes create --title "Local library — accessible entrance" --content "The ramp is on the east side."
+    cerebro -d "W755" notes create --title "Rain gauge — millimeter markings" --content "Mark the next level in spring."
+    cerebro -d "W755" notes create --title "Garden hose — brass connector" --content "Bring the 3/4-inch adapter."
+    cerebro -d "W755" notes create --title "Transit pass — reload kiosk" --content "The kiosk accepts contactless cards."
 
-    cerebro -d "WORKSPACE_A" notes create --title "Home server configuration" --content "The home server uses Debian 12."
-    cerebro -d "WORKSPACE_A" notes list --view short
+04. Check that list, text find, recent and explicit short get return only id and
+    title per note. Check the list envelope still carries counts and pagination.
 
-06. Save NOTE_B. Confirm the optional category and normalized tags.
+    cerebro -d "W755" notes list
+    cerebro -d "W755" notes find --query "MQTT"
+    cerebro -d "W755" notes recent --limit 2
+    cerebro -d "W755" notes get "NOTE_B" --view short
 
-    cerebro -d "WORKSPACE_A" notes create --title "Ollama configuration" --content "The model operates with a 90000-token context window." --category technology --tags ollama,llm,gpu
+05. Check that standard supplies category, tags, pin, timestamps and content
+    preview. Check that explicit bulk full and default get have complete content.
 
-07. Save NOTE_C. Verify exact Unicode, line breaks and passive code by reading it.
+    cerebro -d "W755" notes list --last 5 --view standard
+    cerebro -d "W755" notes find --query "MQTT" --view standard
+    cerebro -d "W755" notes list --last 5 --view full
+    cerebro -d "W755" notes get "NOTE_B"
 
-    printf 'Čačak, Ђорђе\n\n```sh\nuname -a\n```\n' | cerebro -d "WORKSPACE_A" notes create --title "Tehnička beleška" --content-stdin
-    cerebro -d "WORKSPACE_A" notes get "NOTE_C"
+06. Append literal text using a quoted heredoc. Get NOTE_A and verify its original
+    content and two separating newlines, literal added text and the same UUID.
+    Each invocation appends again. Use the conflicting example to confirm
+    invalid_arguments and preservation of the body.
 
-08. Check all views, including preview versus complete content.
+cerebro -d "W755" notes append "NOTE_A" --content-stdin <<'EOF'
+Example: echo "$(date)" and `uname -a`.
+EOF
+    cerebro -d "W755" notes get "NOTE_A"
+    cerebro -d "W755" notes append "NOTE_A" --content "conflict" --content-stdin </dev/null
 
-    cerebro -d "WORKSPACE_A" notes get "NOTE_B" --view short
-    cerebro -d "WORKSPACE_A" notes get "NOTE_B" --view standard
-    cerebro -d "WORKSPACE_A" notes get "NOTE_B" --view full
+07. Verify last 2, 5 and 10 return those counts with NOTE_A first after append.
+    Confirm equivalent results for limit 10 and recent limit 10. The second
+    page uses limit and offset. Each last conflict returns invalid_arguments.
 
-09. Verify plain title and content search, case-insensitivity and accent behavior.
+    cerebro -d "W755" notes list --last 2
+    cerebro -d "W755" notes list --last 5
+    cerebro -d "W755" notes list --last 10
+    cerebro -d "W755" notes list --limit 10
+    cerebro -d "W755" notes recent --limit 10
+    cerebro -d "W755" notes list --limit 2 --offset 2
+    cerebro -d "W755" notes list --last 2 --limit 2
+    cerebro -d "W755" notes list --last 2 --offset 0
 
-    cerebro -d "WORKSPACE_A" notes find --query "OLLAMA"
-    cerebro -d "WORKSPACE_A" notes find --query "debian 12"
-    cerebro -d "WORKSPACE_A" notes find --query "čačak"
-    cerebro -d "WORKSPACE_A" notes find --query "cacak"
+08. Verify category-only and tag-only find, combined text and category, and
+    error for a filterless find. Category-only find returns NOTE_A before NOTE_B.
 
-10. Filter category and all requested tags. Check matching_count and filters.
+    cerebro -d "W755" notes find --category technology
+    cerebro -d "W755" notes find --tags esp32,mqtt
+    cerebro -d "W755" notes find --query "MQTT" --category technology
+    cerebro -d "W755" notes find
 
-    cerebro -d "WORKSPACE_A" notes list --category TECHNOLOGY --tags gpu,llm --limit 1
-    cerebro -d "WORKSPACE_A" notes find --query context --category technology --tags ollama
-    cerebro -d "WORKSPACE_A" notes list --limit 1 --offset 1
+09. Verify literal replacement via update stdin on NOTE_C. Use this code as
+    data and check that get shows the new body under the original UUID.
 
-11. Append once to NOTE_A. Verify changed and the original UUID.
+cerebro -d "W755" notes update "NOTE_C" --content-stdin <<'EOF'
+print("Živ primer: ESP32/MQTT")
+Literal reference: $(date)
+EOF
+    cerebro -d "W755" notes get "NOTE_C"
 
-    cerebro -d "WORKSPACE_A" notes append "NOTE_A" --content "An additional 1 TB SSD was installed."
+10. Verify the Notes-to-Tasks relationship survives soft deletion and restore.
+    Save the original Graph node and relationship UIDs.
 
-12. Verify NOTE_A contains both passages separated by two newlines, both are
-    discoverable and there is still one record with the original UUID.
+    cerebro modules install tasks -d "W755"
+    cerebro -d "W755" tasks create --title "Review the shell reference"
+    cerebro -d "W755" graph nodes resolve "notes:note:NOTE_A"
+    cerebro -d "W755" graph relate create --from "notes:note:NOTE_A" --to "tasks:task:TASK_UUID" --type RELATED_TO
+    cerebro -d "W755" notes delete "NOTE_A" --yes
+    cerebro -d "W755" graph relations list --node "notes:note:NOTE_A" --include-inactive
+    cerebro -d "W755" notes restore "NOTE_A"
+    cerebro -d "W755" graph nodes resolve "notes:note:NOTE_A"
+    cerebro -d "W755" graph relations list --node "notes:note:NOTE_A"
 
-    cerebro -d "WORKSPACE_A" notes get "NOTE_A"
-    cerebro -d "WORKSPACE_A" notes find --query "1 TB SSD"
-    cerebro -d "WORKSPACE_A" notes find --query "Debian 12"
+11. Verify workspace isolation and lifecycle. W700 starts empty and cannot get
+    NOTE_A. After uninstall, W755 root help hides Notes and list returns
+    module_not_installed. After reinstall, confirm help, records and Graph.
 
-13. Replace NOTE_A content through update. Verify the SSD text is replaced.
+    cerebro -d "W700" notes list
+    cerebro -d "W700" notes get "NOTE_A"
+    printf 'DELETE\n' | cerebro modules uninstall notes -d "W755"
+    cerebro -d "W755" --help
+    cerebro -d "W755" notes list
+    cerebro modules install notes -d "W755"
+    cerebro -d "W755" --help
+    cerebro -d "W755" notes get "NOTE_A"
+    cerebro -d "W755" graph relations list --node "notes:note:NOTE_A"
 
-    cerebro -d "WORKSPACE_A" notes update "NOTE_A" --content "Acceptance replacement marker."
-    cerebro -d "WORKSPACE_A" notes get "NOTE_A"
-    cerebro -d "WORKSPACE_A" notes find --query "1 TB SSD"
+12. If the operator provided the 0.4.23 fixture, compare full records (including
+    Trash), Graph node UID and relationship UID against the original CLI output.
+    Substitute actual values for UPGRADE, OLD_NOTE and OLD_TRASH.
 
-14. Pin and unpin NOTE_B. Confirm a repeated pin preserves updated_at.
+    cerebro -d "UPGRADE" notes list
+    cerebro -d "UPGRADE" notes get "OLD_NOTE"
+    cerebro -d "UPGRADE" notes get "OLD_TRASH" --include-deleted
+    cerebro -d "UPGRADE" graph nodes resolve "notes:note:OLD_NOTE"
+    cerebro -d "UPGRADE" graph relations list --node "notes:note:OLD_NOTE"
 
-    cerebro -d "WORKSPACE_A" notes pin "NOTE_B"
-    cerebro -d "WORKSPACE_A" notes pin "NOTE_B"
-    cerebro -d "WORKSPACE_A" notes list --pinned
-    cerebro -d "WORKSPACE_A" notes unpin "NOTE_B"
-    cerebro -d "WORKSPACE_A" notes list --pinned
+    Report whether IDs and descriptive titles were enough to choose relevant
+    records and when metadata or a preview was actually needed.
 
-15. Check compact recent results in updated_at order.
-
-    cerebro -d "WORKSPACE_A" notes recent --limit 2
-
-16. Check totals of three active, zero pinned, three unpinned, two uncategorized,
-    one technology note and one use per tag.
-
-    cerebro -d "WORKSPACE_A" notes stats
-
-17. Install Tasks in the same workspace, save TASK_ID and link it to NOTE_A.
-    Save the original note Graph node and relationship UIDs.
-
-    cerebro modules install tasks -d "WORKSPACE_A"
-    cerebro -d "WORKSPACE_A" tasks create --title "Verify home server"
-    cerebro -d "WORKSPACE_A" graph nodes resolve "notes:note:NOTE_A"
-    cerebro -d "WORKSPACE_A" graph relate create --from "notes:note:NOTE_A" --to "tasks:task:TASK_ID" --type RELATED_TO
-    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A"
-
-18. First verify deletion without input is refused. Then delete with explicit
-    authorization. Verify the Trash, full content and inactive relationship.
-
-    cerebro -d "WORKSPACE_A" notes delete "NOTE_A" </dev/null
-    cerebro -d "WORKSPACE_A" notes delete "NOTE_A" --yes
-    cerebro -d "WORKSPACE_A" notes trash list
-    cerebro -d "WORKSPACE_A" notes get "NOTE_A" --include-deleted
-    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A" --include-inactive
-
-19. Verify deleted text is absent from find. Restore and verify the same note
-    and Graph IDs, searchable content and original relationship.
-
-    cerebro -d "WORKSPACE_A" notes find --query "Acceptance replacement marker."
-    cerebro -d "WORKSPACE_A" notes restore "NOTE_A"
-    cerebro -d "WORKSPACE_A" notes find --query "Acceptance replacement marker."
-    cerebro -d "WORKSPACE_A" graph nodes resolve "notes:note:NOTE_A"
-    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A"
-
-20. Prepare an active pinned record and a deleted record for preservation.
-    Uninstall with the exact DELETE response, verify Notes disappears from root
-    help and valid operations fail with module_not_installed, then reinstall.
-
-    cerebro -d "WORKSPACE_A" notes pin "NOTE_B"
-    printf 'yes\n' | cerebro -d "WORKSPACE_A" notes delete "NOTE_C"
-    printf 'DELETE\n' | cerebro modules uninstall notes -d "WORKSPACE_A"
-    cerebro -d "WORKSPACE_A" --help
-    cerebro -d "WORKSPACE_A" notes list
-    cerebro modules install notes -d "WORKSPACE_A"
-    cerebro -d "WORKSPACE_A" --help
-
-21. Check preservation of active and deleted notes, metadata, timestamps,
-    full Unicode body and the Graph relationship. Explicit Graph sync should
-    leave the authoritative note counts unchanged.
-
-    cerebro -d "WORKSPACE_A" notes get "NOTE_A"
-    cerebro -d "WORKSPACE_A" notes get "NOTE_B"
-    cerebro -d "WORKSPACE_A" notes get "NOTE_C" --include-deleted
-    cerebro -d "WORKSPACE_A" notes trash list
-    cerebro -d "WORKSPACE_A" graph sync
-    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A"
-    cerebro -d "WORKSPACE_A" notes stats
-
-22. Check that the second workspace has its own installation, list and Graph.
-    Its root help starts without Notes. After installing, its Notes list is empty
-    and reading NOTE_A fails with note_not_found.
-
-    cerebro -d "WORKSPACE_B" --help
-    cerebro modules install notes -d "WORKSPACE_B" --yes
-    cerebro -d "WORKSPACE_B" notes list
-    cerebro -d "WORKSPACE_B" notes get "NOTE_A"
-    cerebro -d "WORKSPACE_B" graph status
-
-23. Evaluate discovery, field requirements, result size, relevant previews,
-    append versus update, and the domain routing and recovery instructions in
-    notes skill. Note any ambiguous output or repetitive commands.
-
-If graph_sync_pending occurs, record the returned id and committed state.
-Do not repeat create or append. Verify the authoritative record through notes
-get (add --include-deleted when applicable). Once Graph is available, run
-cerebro -d "WORKSPACE_A" graph sync and check that IDs and counts are unchanged.
-If the existing Graph database is unexpectedly missing, report BLOCKED and
-ask the operator to recover the original Graph before syncing or reinstalling.
-Do not induce an outage through filesystem or internal interfaces.
+If graph_sync_pending occurs, record id and committed. Verify the record with
+notes get (add --include-deleted for Trash), then use graph sync once Graph is
+available. Do not repeat a committed create or append. Report missing existing
+Graph storage to the operator for recovery before Graph sync or reinstall.

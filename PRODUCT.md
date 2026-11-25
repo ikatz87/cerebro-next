@@ -90,8 +90,13 @@ optional tags, a pin and a recoverable deletion timestamp. Each create stores
 one independent note. Bodies retain literal Unicode and multiline text.
 
 Each workspace has private authoritative Notes SQLite storage. Bounded views,
-substring search across the whole note, metadata filters, recent notes and
-on-demand statistics aid retrieval. Update replaces supplied fields, while
+substring search across the whole note, metadata-only lookup, recent notes and
+on-demand statistics aid retrieval. List, find and recent default to IDs and
+descriptive titles so agents can choose UUIDs before fetching bodies. Standard
+provides metadata and bounded previews on request. Full get returns the entire
+body. Last-N retrieval shares list pagination and follows update time.
+Quoted heredocs with `--content-stdin` preserve literal text through the shell.
+Update replaces supplied fields, while
 append atomically preserves the previous body and adds the supplied text.
 The Graph outbox carries identity and lifecycle only. Users can link
 `notes:note:UUID` to existing Graph entities, and source data survives module

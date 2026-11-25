@@ -36,9 +36,10 @@ def _filter_conditions(trash, category, tags, pinned, dates):
         filters["category"] = validation.category(category)
         parameters["category"] = validation.fold(filters["category"])
         conditions.append("notes_fold(category) = :category")
-    if tags is not None:
-        filters["tags"] = validation.tags(tags)
-        parameters["tags"] = json.dumps(filters["tags"], ensure_ascii=False)
+    requested_tags = validation.tags(tags)
+    if requested_tags:
+        filters["tags"] = requested_tags
+        parameters["tags"] = json.dumps(requested_tags, ensure_ascii=False)
         conditions.append(
             "NOT EXISTS (SELECT 1 FROM json_each(:tags) AS wanted "
             "WHERE wanted.value NOT IN (SELECT value FROM json_each(notes.tags)))"
@@ -71,7 +72,7 @@ def _columns(view):
 
 def _page_item(row, view, term):
     if view == "short":
-        return {**row, "pinned": bool(row["pinned"])}
+        return row
     if view == "standard" and term is None:
         return {**record(row), "content_truncated": bool(row["content_truncated"])}
     return view_record(record(row), view, term)
@@ -79,7 +80,7 @@ def _page_item(row, view, term):
 
 def list_notes(root, *, query=None, category=None, tags=None, pinned=None, trash=False,
                created_from=None, created_to=None, updated_from=None, updated_to=None,
-               limit=DEFAULT_LIMIT, offset=0, view="standard"):
+               limit=DEFAULT_LIMIT, offset=0, view="short", require_filter=False):
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT or type(offset) is not int or not 0 <= offset <= MAX_OFFSET:
         raise ModuleError(f"Limit must be 1–{MAX_LIMIT} and offset 0–{MAX_OFFSET}.", "invalid_pagination")
     validate_view(view)
@@ -91,6 +92,8 @@ def list_notes(root, *, query=None, category=None, tags=None, pinned=None, trash
     if query is not None:
         filters["query"] = validation.text(query, "Query", validation.QUERY_LIMIT, multiline=True).strip()
         parameters["term"] = term = validation.fold(filters["query"])
+    if require_filter and not filters:
+        raise ModuleError("Provide --query or at least one metadata filter.", "invalid_arguments")
 
     with database(root) as db:
         db.create_function("notes_fold", 1, validation.fold, deterministic=True)
