@@ -154,11 +154,14 @@ def test_discovery_and_help_without_registration(workspace):
     assert "[available]" in listing.stdout
     info = runner.invoke(app, ["modules", "info", "contacts"])
     assert info.exit_code == 0 and "SQLite" in info.stdout
-    root_help = runner.invoke(app, ["--help"]).stdout
+    help_result = runner.invoke(app, ["--help"])
+    assert help_result.exit_code == 0, help_result.output
+    root_help = help_result.stdout
     assert "CLI engine for AI agents" in root_help
-    commands = root_help.split("Commands")[1]
+    assert "No workspace is registered" in root_help
+    assert "cerebro modules list" in root_help
     for module in ("contacts", "learning", "bills", "graph"):
-        assert module in commands
+        assert f"│ {module} " not in root_help
         assert runner.invoke(app, [module, "--help"]).exit_code == 0
     assert runner.invoke(app, ["contacts", "create", "--help"]).exit_code == 0
     get_help = runner.invoke(app, ["contacts", "get", "--help"])
