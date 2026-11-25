@@ -1,9 +1,15 @@
 # Cerebro
 
-Engine 0.4.24 is the **Notes N1 refinement candidate** with Notes 1.0.1.
-See [Notes usage](#notes) and the [current acceptance checklist](REAL_TEST.txt).
+Engine 0.4.24 is **STABLE**. The owner accepted **Notes N1** after independent
+Hermes testing. Notes 1.0.1 is **STABLE / FEATURE FROZEN**, with SQLite schema 1
+and Graph Protocol 1.0.0. See [Notes usage](#notes) and the
+[acceptance record](REAL_TEST.txt).
 
-Engine 0.4.22 is the accepted **STABLE** baseline. Workspace-aware root help is
+Cerebro stabilization and architecture review is the next planned stage.
+Notes N2 is deferred and new domain module development is paused.
+See [the roadmap](ROADMAP.md#next-planned-stage).
+
+Workspace-aware root help was accepted in Engine 0.4.22 and is
 **ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
 (15 PASS, 0 FAIL, 0 BLOCKED). See `REAL_TEST.txt` at commit
 `505c2799b94b53d5c86fed03c9597fb8dac97b96`.

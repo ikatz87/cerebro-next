@@ -4,18 +4,37 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Notes N1 candidate
+## Engine 0.4.24 stable and Notes N1 accepted
 
-Engine 0.4.24 packages Notes 1.0.1 with SQLite schema 1 and Graph Protocol
-1.0.0. The owner reports Hermes returned ACCEPT with usability observations for
-the 0.4.23 candidate. Final owner acceptance follows independent targeted checks
-of compact default views, updated-time last-N retrieval, filter-only find,
-literal stdin input and documented workspace permissions.
-See the [Notes CLI contract](docs/notes/CLI.md) and [current VM checklist](REAL_TEST.txt).
+| Scope | Status |
+| --- | --- |
+| Engine 0.4.24 | STABLE |
+| Notes N1 | ACCEPTED |
+| Notes 1.0.1 | STABLE / FEATURE FROZEN |
+| Notes N2 | DEFERRED |
+| New domain module development | PAUSED |
 
-## Engine 0.4.22 stable
+The owner accepted Notes 1.0.1, Notes SQLite schema 1 and Graph Protocol 1.0.0
+following an independent Hermes recommendation of ACCEPT. Hermes reported 21
+scenarios, with 20 PASS, 0 FAIL, 0 BLOCKED, 1 NOT TESTED and zero confirmed
+remaining defects. Scenario 02, upgrade compatibility, was not tested because
+the selected workspace was empty. Developer verification previously covered
+preservation of existing Notes and Graph data during the 0.4.23 to 0.4.24
+upgrade. See the [acceptance record](REAL_TEST.txt) and
+[Notes CLI contract](docs/notes/CLI.md).
 
-Engine 0.4.22 is **STABLE**. Workspace-aware Help is
+Feature freeze permits confirmed defect fixes, security fixes and documentation
+improvements. Future functionality must be justified by actual user or agent
+requirements.
+
+## Next planned stage
+
+Cerebro stabilization and architecture review is a planning designation.
+Implementation work for that stage has yet to begin.
+
+## Engine 0.4.22 baseline
+
+Engine 0.4.22 was accepted as **STABLE**. Workspace-aware Help is
 **ACCEPTED / FEATURE COMPLETE**. Independent Hermes functional acceptance
 returned ACCEPT with 15 PASS, 0 FAIL, 0 BLOCKED, and zero confirmed defects.
 See `REAL_TEST.txt` at commit `505c2799b94b53d5c86fed03c9597fb8dac97b96`.

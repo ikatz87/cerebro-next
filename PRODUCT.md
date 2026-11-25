@@ -83,6 +83,9 @@ and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
 ## Notes N1
 
+Notes N1 is **ACCEPTED** in Engine 0.4.24. Notes 1.0.1 is
+**STABLE / FEATURE FROZEN** with SQLite schema 1 and Graph Protocol 1.0.0.
+
 Notes is the workspace-local destination for unstructured personal memory.
 A note requires a nonblank title and body. It has an immutable UUIDv4 and UTC
 creation time, last effective modification time, optional user-defined category,

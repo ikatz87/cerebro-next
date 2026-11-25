@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.4.24 — Notes N1 refinement candidate
+## 0.4.24 — Stable, Notes N1 accepted
+
+- Record owner acceptance of Notes N1 and freeze Notes 1.0.1. Independent
+  Hermes acceptance returned ACCEPT with 20 PASS, 0 FAIL, 0 BLOCKED and
+  1 NOT TESTED across 21 scenarios, with zero confirmed remaining defects.
+  Scenario 02 was untested by Hermes. The existing-data upgrade was covered
+  separately by developer verification. See the [acceptance record](REAL_TEST.txt).
 
 - Default Notes list, find and recent items to IDs and titles. Preserve explicit
   standard and full views, full get by default and the existing pagination envelope.

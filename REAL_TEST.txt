@@ -1,24 +1,54 @@
-Cerebro Notes N1 refinement independent functional acceptance
-=============================================================
+Cerebro Notes N1 final acceptance
+=================================
 
-Engine candidate 0.4.24
-Notes 1.0.1, Notes SQLite schema 1, Graph Protocol 1.0.0
+Engine 0.4.24 STABLE
+Notes 1.0.1 STABLE / FEATURE FROZEN, Notes SQLite schema 1, Graph Protocol 1.0.0
 Branch feature/notes-n1
 Previous candidate source 1ed4421453294bf4e71d3065cbf1df412a5cf022
 Previous verification report becde774da5f3a586064ff2490e5a6df7d85bdcc
-Candidate application source 0f3c50c3bd2ea0f0d300c0168959149ac26a3cea
+Accepted application source 0f3c50c3bd2ea0f0d300c0168959149ac26a3cea
+Developer verification report 9219cc4a0b327de172a52a84216893d7bfa79661
 Bundle cerebro-0.4.24-notes-n1-refinement-bundle-20261125-01
 Application wheel cerebro_engine-0.4.24-py3-none-any.whl
 Wheel SHA-256 e773fa4b580af1bcff581827bdc3c6325263883b662ef9d8e3e38c57ef30b570
 Requirements SHA-256 de078948664f3dae73c6bdbd59b3ea1134f360316e4948e2aecf53ad86db130e
-Status READY FOR INDEPENDENT BLACK-BOX TESTING
+Status NOTES N1 ACCEPTED — ENGINE 0.4.24 STABLE — FEATURE FROZEN
 
-Local candidate evidence
-------------------------
+Independent Hermes functional acceptance
+----------------------------------------
 
-An offline wheel build used the committed source and local wheelhouse. All
-146 application files and five installer/helper files matched the source.
-All ten wheels matched the requirements SHA-256 pins. An outside-checkout
+Total scenarios 21
+PASS 20
+FAIL 0
+BLOCKED 0
+NOT TESTED 1
+Confirmed remaining defects 0
+Final recommendation ACCEPT
+Project owner decision ACCEPTED
+
+Scenario 02 (backward compatibility with existing Notes data) is NOT TESTED.
+The selected workspace was empty. The developer-level upgrade result is
+recorded separately below.
+
+The accepted scope covers required title and content, optional categories and
+tags, pin and unpin, CRUD, atomic append, Unicode and multiline content, literal
+substring search, filter-only and combined search, minimal default list, find
+and recent, explicit standard and full views, full get, Last N, safe stdin,
+soft delete and restore, Graph integration, workspace-aware help, workspace
+isolation and data preservation across uninstall and reinstall.
+
+Developer verification
+----------------------
+
+The installed Engine 0.4.23 to 0.4.24 upgrade preserved existing Notes records,
+UUIDs, content, Trash, Graph identities and relationships. This is developer
+evidence for the upgrade scenario.
+
+The final integrity check matched the accepted Engine wheel and requirements
+hashes shown above. All ten wheel pins matched. The 146 packaged application
+files and five installer/helper files matched the accepted source.
+
+The offline wheel build used the committed source and local wheelhouse. An outside-checkout
 venv installed with --no-index and --require-hashes and passed pip check.
 All 70 documented candidate CLI calls passed, including nine expected
 errors, actual quoted heredocs and comparison with a workspace created
@@ -27,32 +57,35 @@ node and relationship, Notes database bytes and editable skill survived
 installing Notes under 0.4.24.
 
 The standard shell installer rejected an unmapped system owner for /tmp in
-the sandbox. Perform standard installation on the VM. Ruff, shell syntax,
+the sandbox. Ruff, shell syntax,
 Git whitespace checks, and the focused protocol and transfer run passed
 (56 tests in that run). Full regression finished with 2,025 passed, three
 skipped, and zero failed, out of 2,028 cases. All 47 Notes cases passed.
 The environment skips were in test_packaging.py and test_simple_install.py
 for the same unmapped system ownership. The 0.4.23 bundle was archived under
-dist/history. copy_to_vm.sh --print selects the 0.4.24 candidate.
+dist/history. copy_to_vm.sh --print selects the accepted 0.4.24 bundle.
 
 Issue investigation
 -------------------
 
 BUG-001 was reproduced on installed 0.4.23. Both category-only and tag-only
 find triggered a missing --query error. In 0.4.24, a meaningful metadata filter
-can satisfy find without a query, using list order and pagination.
+can satisfy find without a query, using list order and pagination. Hermes
+independently verified the correction.
 
 USABILITY-001 was reproduced as normal shell expansion. Double-quoted
 command substitution was expanded before Cerebro received the argument.
 Quoted heredocs preserved Unicode, Markdown, quotes, backticks, dollar signs
 and literal shell expressions. Create, update and append already supported
---content-stdin, with invalid_arguments for conflicting inputs.
+--content-stdin, with invalid_arguments for conflicting inputs. Hermes
+independently verified the documented safe input.
 
 USABILITY-002 follows the shared permission contract. Installed 0.4.23 and
 0.4.24 accepted user-owned 0700 and 0755 workspace directories and created
 private 0700 .cerebro. They rejected group- or other-writable workspaces with
 unsafe_permissions and a missing path with unsafe_path. Rejected workspaces
 were left unchanged. Workspace, private storage and Engine prefix are separate.
+No implementation defect was confirmed.
 
 Serialized CLI response measurements
 ------------------------------------
@@ -73,20 +106,36 @@ existing caller reads metadata or a preview from the previous default.
 The same option supplies category and pin if a caller used the old short view.
 Get still defaults to full and pagination uses the same envelope.
 
-The owner reports a Hermes ACCEPT with usability observations for 0.4.23.
-Independent retest and the owner's final Notes decision are pending for 0.4.24.
+The accepted retrieval workflow uses minimal list or find output for
+discovery, identifies relevant records by descriptive titles, and retrieves
+complete content only when the task needs it.
+
+Feature freeze retains confirmed defect fixes, security fixes and documentation
+improvements. Future functionality requires an actual user or agent need.
+Notes N2 is DEFERRED. New domain module development is PAUSED. The next planned
+stage is Cerebro stabilization and architecture review.
+
+Known limitations
+-----------------
+
+Literal substring search scans note text. Its cost grows with the amount of text.
+Callers that depend on metadata from the previous default list, find or recent
+must explicitly select the standard or full view.
 
 Backup
 ------
 
-The configured backup stopped before remote transfer. The sandbox could
+The finalization backup attempt stopped before remote transfer. The sandbox could
 not create the local temporary archive in /home/ilija/backups/cerebro.
 Run the configured command outside the sandbox.
 
     /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
-Operator preparation on the VM
-------------------------------
+Historical preparation and checklist
+------------------------------------
+
+The commands below are the pre-acceptance reference from the developer report.
+The independent scenario totals and scenario numbers are recorded above.
 
 On the development host, transfer the selected candidate with copy_to_vm.sh.
 On the VM, use an ordinary user and the transferred bundle directory. Compare
@@ -114,8 +163,8 @@ handles Engine installation or upgrade. If an older disposable fixture is
 unavailable, report that upgrade comparison as BLOCKED. The fresh-workspace
 preservation check remains executable.
 
-Hermes USER AI checklist
-------------------------
+Pre-acceptance Hermes checklist
+-------------------------------
 
 Run each shown command individually against the installed application. Replace
 W755, W700, WGROUP, WOTHER, WMISSING, NOTE_A, NOTE_B, NOTE_C and TASK_UUID with the

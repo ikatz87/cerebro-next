@@ -1,6 +1,9 @@
 # Notes N1 CLI contract
 
-Notes 1.0.1 uses SQLite schema 1 and Graph Protocol 1.0.0 in Engine 0.4.24.
+Notes 1.0.1 is **STABLE / FEATURE FROZEN** in Engine 0.4.24 with SQLite
+schema 1 and Graph Protocol 1.0.0. See the
+[owner acceptance record](../../REAL_TEST.txt).
+
 Use Notes for unstructured personal information, such as observations, preferences,
 ideas, thoughts, technical findings and informal reference material. Use Tasks
 for obligations, Calendar for scheduled events, Contacts for people, Learning
@@ -192,9 +195,13 @@ Search performs no stemming, semantic matching or interpretation of stored text.
 | `standard` | ID, title, category, pin, tags, all three timestamps, and `content_preview` of up to 240 characters with `content_truncated` |
 | `full` | Complete record, including the entire body as `content` |
 
-List, find and recent default to short. Inspect the titles, select relevant
-UUIDs and use `notes get UUID` for their complete content. Request
-`--view standard` for metadata and bounded previews. Use bulk full views only
+List, find and recent default to short. Use the following retrieval workflow.
+
+1. Discover notes with the minimal `notes list` or `notes find` output.
+2. Identify relevant records by their descriptive titles and select their UUIDs.
+3. Run `notes get UUID` when the task needs complete content.
+
+Request `--view standard` for metadata and bounded previews. Use bulk full views only
 when the complete contents of multiple notes are needed. Standard find uses a
 body-match excerpt when available. Other previews start at the beginning.
 Get defaults to full. Trash and successful writes default to standard fields.
