@@ -1,217 +1,210 @@
-Cerebro workspace-aware root help independent functional acceptance
-===================================================================
+Cerebro Notes N1 independent functional acceptance
+===================================================
 
-Engine 0.4.22 STABLE
-Calendar 1.0.0, Tasks 1.0.0, Projects 1.3.0, Graph Protocol 1.0.0
-Branch feature/workspace-aware-help
-Baseline 770c505b505786becad380a6e810b6e40d6c3c51
-Candidate application source 16818bac3847259e71716bf67cb83994f5c770e7
-Regression expectation update a1362c67af6ab7b93998263c47e5326352ae8538
-Candidate report ea3ff06080bec23fbcefbad396bd3a779104ecb3
-Bundle cerebro-0.4.22-workspace-aware-help-bundle-20261125-01
-Application wheel cerebro_engine-0.4.22-py3-none-any.whl
-Wheel SHA-256 a5d7372589de18ee04d7c593ed2858cff00a476d4b93d85ea1e7e7dbac5dc2c4
-Requirements SHA-256 33f18fd7307bf8abcda0acda74530aab2b1cb5bb18036ec6818c526064951c48
-Status WORKSPACE-AWARE HELP ACCEPTED — ENGINE 0.4.22 STABLE
-Workspace-aware Help ACCEPTED / FEATURE COMPLETE
-Next planned module Notes N1
-
-Independent Hermes functional acceptance
-----------------------------------------
-
-Recommendation ACCEPT. Total 15, PASS 15, FAIL 0, BLOCKED 0.
-Confirmed defects 0. The owner accepted the tested candidate without
-corrective application changes.
-
-Hermes confirmed Engine 0.4.22, workspace-aware root help, hidden uninstalled
-commands, visibility after installation, uninstall and reinstall, and
-workspace isolation. Direct commands retained structured module_not_installed
-errors. Contacts records and identifiers survived reinstall. Hermes reported
-improved discoverability and predictability for AI agents.
-
-Accepted public CLI contract
-----------------------------
-
-Root help displays installed workspace functionality, available Graph
-infrastructure and global Engine commands. The selected workspace is the
-exact current directory or the explicit -d directory. The modules list
-command remains the supported-module catalog and reports installation
-status. Hidden commands remain registered and module-specific help is
-available before installation. The calendar now command is independent
-of workspace registration and Calendar installation. Help generation is
-read-only. Help filtering affects presentation only and does not constitute
-a security boundary.
+Engine candidate 0.4.23
+Notes 1.0.0, Notes SQLite schema 1, Graph Protocol 1.0.0
+Branch feature/notes-n1
+Accepted baseline 505c2799b94b53d5c86fed03c9597fb8dac97b96
+Bundle cerebro-0.4.23-notes-n1-bundle-20261125-01
+Application wheel cerebro_engine-0.4.23-py3-none-any.whl
 
 Local candidate evidence
 ------------------------
 
-The build used committed source and the local wheelhouse. All 136
-packaged application files and five installer/helper files matched source.
-All ten wheels matched their pinned hashes. A fresh offline venv used
-`--no-index --require-hashes` and passed `pip check`. The installed CLI
-passed 36 public invocations outside the checkout, covering the Hermes
-workflow including expected error responses. The standard shell installer
-refused the unmapped system owner of /home in the sandbox. Run that
-installation on the VM as the normal operator.
+Verification results and artifact SHA-256 will be filled in after local checks.
+Independent Hermes acceptance and the owner's final decision are pending.
 
-The full pytest run covered 1,963 cases with 1,958 passes, three environment
-skips and two assertions that expected the previous root help. Both assertions
-were updated for workspace-aware visibility while retaining direct module help
-checks. A follow-up covering those two cases and the 12 new cases passed all
-14. Combined, 1,960 distinct cases passed, three were skipped, and zero
-failures remain. The skips are the unmodeled installer tests in
-test_packaging.py and test_simple_install.py. Ruff, shell syntax,
-documentation references, eight transfer tests and Git whitespace checks
-passed. The previous bundle was archived under dist/history.
-`bash copy_to_vm.sh --print` selected the 0.4.22 bundle.
+Operator preparation on the VM
+------------------------------
 
-Performance observations
-------------------------
+On the development host, use copy_to_vm.sh to transfer the selected candidate.
+On the VM, as an ordinary user, change to the transferred bundle directory.
+Compare the hashes of wheels/cerebro_engine-0.4.23-py3-none-any.whl and
+requirements.txt to the values above. Install offline into a private,
+disposable operator-owned path, separate from personal installations.
 
-Installed CLI wall time in milliseconds, including fresh process startup
-and captured help output. 30 interleaved samples per scenario, with one
-warmup per scenario, on Linux x86_64, Intel Core i7-14700F, Python 3.12.3.
-The regression suite was running concurrently.
-
-Workspace                                Median     p95
-Unregistered                             157.36  166.84
-Registered, no installed modules         160.84  170.74
-Contacts installed                       161.98  169.11
-All nine bundled modules installed       163.41  166.83
-
-Backup
-------
-
-The on-demand backup could not create its temporary archive because
-/home/ilija/backups/cerebro is read-only inside the sandbox. Run the
-configured backup outside the sandbox with
-`/home/ilija/codex/projects/codex-cli/scripts/cerebro-backup`.
-
-Operator setup on the VM
-------------------------
-
-Use the transferred offline bundle and a disposable installation as the
-normal VM user. Check the wheel and requirements SHA-256 against the recorded
-values before installing. Run these setup commands from the bundle directory.
-
-    sha256sum wheels/cerebro_engine-0.4.22-py3-none-any.whl requirements.txt
-    ROOT=$(mktemp -d)
-    mkdir -m 700 "$ROOT/workspace-a" "$ROOT/workspace-b" "$ROOT/workspace-a/nested"
+    ROOT=$(mktemp -d "$HOME/cerebro-notes-n1.XXXXXXXX")
+    mkdir -m 700 "$ROOT/workspace-a" "$ROOT/workspace-b"
     sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
-    CLI="$ROOT/bin/cerebro"
-    W="$ROOT/workspace-a"
-    W2="$ROOT/workspace-b"
-    "$CLI" --version
+    "$ROOT/bin/cerebro" --version
 
-Provide the absolute CLI path and both disposable workspace paths to Hermes.
-Authorize test registration, module installation and Contacts uninstall in
-those workspaces. Leave both workspaces unregistered at the start.
+Make this launcher available as cerebro for the acceptance session, for example
+by setting PATH for that session only. Give Hermes the two absolute workspace
+paths, the installed launcher and this checklist. The owner authorizes module
+install and removal and soft deletion of records created in these workspaces.
 
-Hermes USER AI checklist for retesting
--------------------------------------
+Hermes USER AI instructions
+---------------------------
 
-Use individual public CLI commands and cd for current-directory checks. Run
-the commands one at a time. Use shell piping only where the documented DELETE
-confirmation requires it. Record each command, exit code, relevant response
-and PASS, FAIL or BLOCKED. Leave source, SQLite, internal APIs, test scripts
-and repairs to Codex. Use only synthetic user data.
+Run each shown command separately against the installed application.
+Replace WORKSPACE_A, WORKSPACE_B, NOTE_A, NOTE_B, NOTE_C and TASK_ID with the
+actual paths and the UUID values returned by the CLI. Keep the quotes. Record
+the Graph node and relationship UIDs when they are returned. The workspace
+directories should be empty at the start. Use only public CLI commands. Do
+not inspect source, SQLite, or internal APIs, write test scripts or change the
+application. The explicit printf pipes below only supply literal input to
+the public CLI. Report PASS, FAIL or BLOCKED for each of the 23 checks,
+include relevant exit codes and evidence, and give an acceptance recommendation.
 
-1. Confirm the version, root help and catalog from workspace A.
+01. Discover Notes and confirm availability, version and Graph entity type.
 
-    cd "$W"
-    "$CLI" --version
-    "$CLI" --help
-    "$CLI" modules --help
-    "$CLI" modules list --json
+    cerebro --version
+    cerebro modules list -d "WORKSPACE_A" --json
+    cerebro modules info notes
 
-   Expect Engine 0.4.22. Root help shows modules, uninstall, ps, service,
-   --version and --help, plus an unregistered workspace note and hints for
-   modules list and calendar now. Domain command rows and Graph are absent.
-   Modules help documents list, info, install and uninstall. Catalog entries
-   such as Contacts, Tasks and Calendar are available.
+02. Check that root help hides Notes before installation and direct help works.
 
-2. Inspect Contacts syntax and read the clock before registration.
+    cerebro -d "WORKSPACE_A" --help
+    cerebro notes --help
 
-    "$CLI" contacts --help
-    "$CLI" calendar now --timezone UTC
-    "$CLI" --help
-    "$CLI" contacts list
+03. In the new workspace, first verify exit 1 and confirmation_required with
+    EOF. Then explicitly authorize installation and verify schema_version 1.
 
-   Contacts help lists create and list. Calendar returns the current date
-   and time in UTC. Root help still reports an unregistered workspace.
-   Contacts list returns the structured workspace_not_registered error.
+    cerebro modules install notes -d "WORKSPACE_A" </dev/null
+    cerebro modules install notes -d "WORKSPACE_A" --yes
 
-3. Install Contacts in workspace A and verify the public CLI works.
+04. Verify Notes is visible in root help and catalog status is installed.
 
-    "$CLI" modules install contacts -d "$W" --yes
-    "$CLI" --help
-    "$CLI" modules list --json
-    "$CLI" contacts create --name "Hermes Workspace Help Fixture"
-    "$CLI" contacts list
-    "$CLI" graph status
+    cerebro -d "WORKSPACE_A" --help
+    cerebro modules list -d "WORKSPACE_A" --json
+    cerebro -d "WORKSPACE_A" notes skill
 
-   Root help now shows Contacts and Graph. The catalog marks Contacts
-   installed. Contacts list includes the fixture. Graph status succeeds.
+05. Create one simple note. Save its UUID as NOTE_A. Check count is one.
 
-4. Compare help before and after installing Tasks in workspace A.
+    cerebro -d "WORKSPACE_A" notes create --title "Home server configuration" --content "The home server uses Debian 12."
+    cerebro -d "WORKSPACE_A" notes list --view short
 
-    "$CLI" --help
-    "$CLI" modules install tasks -d "$W"
-    "$CLI" --help
-    "$CLI" tasks list
+06. Save NOTE_B. Confirm the optional category and normalized tags.
 
-   The first help has no Tasks row. The second shows Tasks alongside
-   Contacts and Graph. The Tasks query succeeds.
+    cerebro -d "WORKSPACE_A" notes create --title "Ollama configuration" --content "The model operates with a 90000-token context window." --category technology --tags ollama,llm,gpu
 
-5. Uninstall Contacts and verify that its command is hidden from root help.
+07. Save NOTE_C. Verify exact Unicode, line breaks and passive code by reading it.
 
-    printf 'DELETE\n' | "$CLI" modules uninstall contacts -d "$W"
-    "$CLI" --help
-    "$CLI" modules list --json
-    "$CLI" contacts list
-    "$CLI" contacts --help
+    printf 'Čačak, Ђорђе\n\n```sh\nuname -a\n```\n' | cerebro -d "WORKSPACE_A" notes create --title "Tehnička beleška" --content-stdin
+    cerebro -d "WORKSPACE_A" notes get "NOTE_C"
 
-   Root help still shows Tasks and Graph. Contacts is available in the
-   catalog. The list operation returns module_not_installed. Direct
-   Contacts help still documents the command.
+08. Check all views, including preview versus complete content.
 
-6. Reinstall Contacts and verify data preservation.
+    cerebro -d "WORKSPACE_A" notes get "NOTE_B" --view short
+    cerebro -d "WORKSPACE_A" notes get "NOTE_B" --view standard
+    cerebro -d "WORKSPACE_A" notes get "NOTE_B" --view full
 
-    "$CLI" modules install contacts -d "$W"
-    "$CLI" --help
-    "$CLI" contacts list
+09. Verify plain title and content search, case-insensitivity and accent behavior.
 
-   Contacts reappears in root help. The original fixture is listed once
-   with its original ID.
+    cerebro -d "WORKSPACE_A" notes find --query "OLLAMA"
+    cerebro -d "WORKSPACE_A" notes find --query "debian 12"
+    cerebro -d "WORKSPACE_A" notes find --query "čačak"
+    cerebro -d "WORKSPACE_A" notes find --query "cacak"
 
-7. Check workspace selection and separate availability.
+10. Filter category and all requested tags. Check matching_count and filters.
 
-    "$CLI" -d "$W2" --help
-    "$CLI" modules install projects -d "$W2" --yes
-    "$CLI" -d "$W2" --help
-    "$CLI" projects -d "$W2" list
-    "$CLI" --help
-    cd "$W2"
-    "$CLI" --help
-    "$CLI" -d "$W" --help
+    cerebro -d "WORKSPACE_A" notes list --category TECHNOLOGY --tags gpu,llm --limit 1
+    cerebro -d "WORKSPACE_A" notes find --query context --category technology --tags ollama
+    cerebro -d "WORKSPACE_A" notes list --limit 1 --offset 1
 
-   Workspace B starts unregistered. After installation, its root help
-   shows Projects and global commands. Projects list succeeds. B has no
-   initialized Graph and no Contacts or Tasks. Workspace A still shows
-   Contacts, Tasks, and Graph. Its help has no Projects row.
+11. Append once to NOTE_A. Verify changed and the original UUID.
 
-8. Check exact directory selection from the nested directory.
+    cerebro -d "WORKSPACE_A" notes append "NOTE_A" --content "An additional 1 TB SSD was installed."
 
-    cd "$W/nested"
-    "$CLI" --help
-    "$CLI" -d "$W" --help
+12. Verify NOTE_A contains both passages separated by two newlines, both are
+    discoverable and there is still one record with the original UUID.
 
-   The first call reports the nested directory is unregistered. Explicit
-   selection of A shows Contacts, Tasks and Graph.
+    cerebro -d "WORKSPACE_A" notes get "NOTE_A"
+    cerebro -d "WORKSPACE_A" notes find --query "1 TB SSD"
+    cerebro -d "WORKSPACE_A" notes find --query "Debian 12"
 
-9. Check error handling for an invalid workspace selection.
+13. Replace NOTE_A content through update. Verify the SSD text is replaced.
 
-    "$CLI" -d "$ROOT/missing-workspace" --help
+    cerebro -d "WORKSPACE_A" notes update "NOTE_A" --content "Acceptance replacement marker."
+    cerebro -d "WORKSPACE_A" notes get "NOTE_A"
+    cerebro -d "WORKSPACE_A" notes find --query "1 TB SSD"
 
-   Root help remains usable, with global commands and an unsafe_path
-   indication. No workspace commands are advertised.
+14. Pin and unpin NOTE_B. Confirm a repeated pin preserves updated_at.
+
+    cerebro -d "WORKSPACE_A" notes pin "NOTE_B"
+    cerebro -d "WORKSPACE_A" notes pin "NOTE_B"
+    cerebro -d "WORKSPACE_A" notes list --pinned
+    cerebro -d "WORKSPACE_A" notes unpin "NOTE_B"
+    cerebro -d "WORKSPACE_A" notes list --pinned
+
+15. Check compact recent results in updated_at order.
+
+    cerebro -d "WORKSPACE_A" notes recent --limit 2
+
+16. Check totals of three active, zero pinned, three unpinned, two uncategorized,
+    one technology note and one use per tag.
+
+    cerebro -d "WORKSPACE_A" notes stats
+
+17. Install Tasks in the same workspace, save TASK_ID and link it to NOTE_A.
+    Save the original note Graph node and relationship UIDs.
+
+    cerebro modules install tasks -d "WORKSPACE_A"
+    cerebro -d "WORKSPACE_A" tasks create --title "Verify home server"
+    cerebro -d "WORKSPACE_A" graph nodes resolve "notes:note:NOTE_A"
+    cerebro -d "WORKSPACE_A" graph relate create --from "notes:note:NOTE_A" --to "tasks:task:TASK_ID" --type RELATED_TO
+    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A"
+
+18. First verify deletion without input is refused. Then delete with explicit
+    authorization. Verify the Trash, full content and inactive relationship.
+
+    cerebro -d "WORKSPACE_A" notes delete "NOTE_A" </dev/null
+    cerebro -d "WORKSPACE_A" notes delete "NOTE_A" --yes
+    cerebro -d "WORKSPACE_A" notes trash list
+    cerebro -d "WORKSPACE_A" notes get "NOTE_A" --include-deleted
+    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A" --include-inactive
+
+19. Verify deleted text is absent from find. Restore and verify the same note
+    and Graph IDs, searchable content and original relationship.
+
+    cerebro -d "WORKSPACE_A" notes find --query "Acceptance replacement marker."
+    cerebro -d "WORKSPACE_A" notes restore "NOTE_A"
+    cerebro -d "WORKSPACE_A" notes find --query "Acceptance replacement marker."
+    cerebro -d "WORKSPACE_A" graph nodes resolve "notes:note:NOTE_A"
+    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A"
+
+20. Prepare an active pinned record and a deleted record for preservation.
+    Uninstall with the exact DELETE response, verify Notes disappears from root
+    help and valid operations fail with module_not_installed, then reinstall.
+
+    cerebro -d "WORKSPACE_A" notes pin "NOTE_B"
+    printf 'yes\n' | cerebro -d "WORKSPACE_A" notes delete "NOTE_C"
+    printf 'DELETE\n' | cerebro modules uninstall notes -d "WORKSPACE_A"
+    cerebro -d "WORKSPACE_A" --help
+    cerebro -d "WORKSPACE_A" notes list
+    cerebro modules install notes -d "WORKSPACE_A"
+    cerebro -d "WORKSPACE_A" --help
+
+21. Check preservation of active and deleted notes, metadata, timestamps,
+    full Unicode body and the Graph relationship. Explicit Graph sync should
+    leave the authoritative note counts unchanged.
+
+    cerebro -d "WORKSPACE_A" notes get "NOTE_A"
+    cerebro -d "WORKSPACE_A" notes get "NOTE_B"
+    cerebro -d "WORKSPACE_A" notes get "NOTE_C" --include-deleted
+    cerebro -d "WORKSPACE_A" notes trash list
+    cerebro -d "WORKSPACE_A" graph sync
+    cerebro -d "WORKSPACE_A" graph relations list --node "notes:note:NOTE_A"
+    cerebro -d "WORKSPACE_A" notes stats
+
+22. Check that the second workspace has its own installation, list and Graph.
+    Its root help starts without Notes. After installing, its Notes list is empty
+    and reading NOTE_A fails with note_not_found.
+
+    cerebro -d "WORKSPACE_B" --help
+    cerebro modules install notes -d "WORKSPACE_B" --yes
+    cerebro -d "WORKSPACE_B" notes list
+    cerebro -d "WORKSPACE_B" notes get "NOTE_A"
+    cerebro -d "WORKSPACE_B" graph status
+
+23. Evaluate discovery, field requirements, result size, relevant previews,
+    append versus update, and the domain routing and recovery instructions in
+    notes skill. Note any ambiguous output or repetitive commands.
+
+If graph_sync_pending occurs, record the returned id and committed state.
+Do not repeat create or append. Verify the authoritative record through notes
+get (add --include-deleted when applicable). Once Graph is available, run
+cerebro -d "WORKSPACE_A" graph sync and check that IDs and counts are unchanged.
+If the existing Graph database is unexpectedly missing, report BLOCKED and
+ask the operator to recover the original Graph before syncing or reinstalling.
+Do not induce an outage through filesystem or internal interfaces.

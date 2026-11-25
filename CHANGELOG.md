@@ -1,12 +1,21 @@
 # Changelog
 
+## 0.4.23 — Notes N1 candidate
+
+- Add Notes 1.0.0 with workspace-local SQLite schema 1, Unicode text search,
+  bounded views, optional metadata, and atomic append.
+- Add recoverable Trash, optional Graph Protocol 1.0.0 relationships and
+  durable synchronization recovery under the original note UUID.
+- Integrate Notes with workspace-aware help and module discovery. Document
+  [the Notes CLI](docs/notes/CLI.md) and prepare independent VM acceptance.
+
 ## 0.4.22 — Stable
 
 - Mark Workspace-aware Help **ACCEPTED / FEATURE COMPLETE**. Independent
   Hermes functional acceptance returned ACCEPT with 15 PASS, 0 FAIL,
   0 BLOCKED, and zero confirmed defects. The tested candidate was accepted
-  without corrective application changes. See the
-  [acceptance record](REAL_TEST.txt).
+  without corrective application changes. See `REAL_TEST.txt` at commit
+  `505c2799b94b53d5c86fed03c9597fb8dac97b96`.
 
 - Show active workspace modules and initialized Graph infrastructure in root
   help. Accept explicit workspace selection with `cerebro -d PATH --help`.

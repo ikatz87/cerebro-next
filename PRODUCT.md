@@ -81,6 +81,26 @@ retries. Knowledge organization, proficiency assessments and optional
 embeddings remain planned. See the [Learning database design](docs/learning/DATABASE_DESIGN.md)
 and [development roadmap](docs/learning/DEVELOPMENT_ROADMAP.md).
 
+## Notes N1
+
+Notes is the workspace-local destination for unstructured personal memory.
+A note requires a nonblank title and body. It has an immutable UUIDv4 and UTC
+creation time, last effective modification time, optional user-defined category,
+optional tags, a pin and a recoverable deletion timestamp. Each create stores
+one independent note. Bodies retain literal Unicode and multiline text.
+
+Each workspace has private authoritative Notes SQLite storage. Bounded views,
+substring search across the whole note, metadata filters, recent notes and
+on-demand statistics aid retrieval. Update replaces supplied fields, while
+append atomically preserves the previous body and adds the supplied text.
+The Graph outbox carries identity and lifecycle only. Users can link
+`notes:note:UUID` to existing Graph entities, and source data survives module
+uninstall. Notes uses the shared authorization and workspace-aware discovery.
+
+Use specialized modules for structured records. Notes has no autonomous
+classification, relationship creation, revision history or background indexing.
+See [the Notes CLI contract](docs/notes/CLI.md) for limits and recovery.
+
 ## Calendar
 
 Calendar C1 is **ACCEPTED** in Engine 0.4.21. Calendar 1.0.0 is

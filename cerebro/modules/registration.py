@@ -64,6 +64,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.links.graph_adapter import LinksAdapter
         from cerebro.modules.links.storage import install_links, preflight_install as preflight_links, seed_skill as links_skill
 
+        from cerebro.modules.notes import MODULE_VERSION as NOTES_VERSION
+        from cerebro.modules.notes.graph_adapter import NotesAdapter
+        from cerebro.modules.notes.storage import (
+            install_notes, preflight_install as preflight_notes, seed_skill as notes_skill,
+        )
         from cerebro.modules.projects import MODULE_VERSION as PROJECTS_VERSION
         from cerebro.modules.projects.sdk import ProjectsRegistrationHooks
         from cerebro.modules.projects.storage import (
@@ -116,6 +121,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("links", "1.2.0", GRAPH_PROTOCOL_VERSION, ("link",), REQUIRED_CAPABILITIES),
                 package / "links/service.py", package / "catalog/links",
                 install_links, links_skill, LinksAdapter(), preflight_install=preflight_links,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("notes", NOTES_VERSION, GRAPH_PROTOCOL_VERSION, ("note",), REQUIRED_CAPABILITIES),
+                package / "notes/service.py", package / "catalog/notes",
+                install_notes, notes_skill, NotesAdapter(), preflight_install=preflight_notes,
             ),
             ModuleRegistration(
                 ModuleDeclaration("projects", PROJECTS_VERSION, None, (), ()),

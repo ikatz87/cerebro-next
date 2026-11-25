@@ -4,16 +4,20 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Notes N1 candidate
+
+Engine 0.4.23 packages Notes 1.0.0 with SQLite schema 1 and Graph Protocol
+1.0.0. N1 covers literal note storage, bounded retrieval and search, atomic
+append, optional metadata and Graph relationships, and recoverable Trash.
+Independent functional acceptance and the owner decision are pending.
+See the [Notes CLI contract](docs/notes/CLI.md) and [current VM checklist](REAL_TEST.txt).
+
 ## Engine 0.4.22 stable
 
 Engine 0.4.22 is **STABLE**. Workspace-aware Help is
 **ACCEPTED / FEATURE COMPLETE**. Independent Hermes functional acceptance
 returned ACCEPT with 15 PASS, 0 FAIL, 0 BLOCKED, and zero confirmed defects.
-See the [acceptance record](REAL_TEST.txt).
-
-## Next planned module
-
-**Notes N1** is the next planned module.
+See `REAL_TEST.txt` at commit `505c2799b94b53d5c86fed03c9597fb8dac97b96`.
 
 ## Calendar C1 accepted and feature frozen
 

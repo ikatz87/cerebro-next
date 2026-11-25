@@ -1,8 +1,12 @@
 # Cerebro
 
-Engine 0.4.22 is **STABLE**. Workspace-aware root help is
+Engine 0.4.23 is the **Notes N1 candidate** with Notes 1.0.0.
+See [Notes usage](#notes) and the [current acceptance checklist](REAL_TEST.txt).
+
+Engine 0.4.22 is the accepted **STABLE** baseline. Workspace-aware root help is
 **ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
-(15 PASS, 0 FAIL, 0 BLOCKED). See the [acceptance record](REAL_TEST.txt).
+(15 PASS, 0 FAIL, 0 BLOCKED). See `REAL_TEST.txt` at commit
+`505c2799b94b53d5c86fed03c9597fb8dac97b96`.
 
 Calendar C1 is **ACCEPTED** in Engine 0.4.21 after independent Hermes
 functional testing and targeted retesting. Calendar 1.0.0 is
@@ -56,7 +60,7 @@ direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
-Bills, Assets, Links, Companies, Projects, Tasks, and Calendar run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Bills, Assets, Links, Companies, Projects, Tasks, Calendar, and Notes run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -223,6 +227,13 @@ the selected workspace. A supported legacy override points inside that workspace
 | `calendar today` / `tomorrow` / `week` / `month` / `upcoming` / `past` | Retrieve events overlapping a calendar period |
 | `calendar create --title TITLE` / `list` / `find --query TEXT` | Store or search scheduled events |
 | `calendar delete UUID --yes` / `restore UUID` / `trash list` | Manage recoverable events |
+| `modules install notes [-d PATH] [--yes]` | Install Notes and seed its editable skill |
+| `notes create --title TITLE --content TEXT` / `notes get UUID` | Save and read unstructured personal information |
+| `notes list` / `notes find --query TEXT` / `notes recent` | Retrieve bounded previews, with filters on list and find |
+| `notes append UUID --content TEXT` / `notes update UUID --content TEXT` | Append literal text or replace selected fields |
+| `notes pin UUID` / `notes unpin UUID` / `notes stats` | Organize and count active notes |
+| `notes delete UUID --yes` / `notes restore UUID` / `notes trash list` | Manage recoverable Notes Trash |
+| `notes skill` | Read the editable workspace Notes skill |
 | `modules install tasks [-d PATH] [--yes]` | Install Tasks and seed its editable skill |
 | `tasks [-d PATH] --help` | Discover task and activity commands |
 | `tasks create --title TITLE` / `tasks list` / `tasks find --query TEXT` | Plan, list, and search tasks |
@@ -646,6 +657,26 @@ across timezones. A timed event requires an explicit UTC offset. Each successful
 event content with distinct UUIDs. Installing in a new workspace requires
 authorization. For the uninstall confirmation, Graph recovery, and timezone
 rules, see the [Calendar CLI contract](docs/calendar/CLI.md).
+
+## Notes
+
+Use Notes for ideas, preferences, observations and unstructured references. It
+stores literal UTF-8 text with a required title and optional category, tags and
+pin. Each create returns a new UUID. Use the exact workspace CWD or pass `-d`.
+
+```bash
+cerebro modules install notes -d "$WORKSPACE" --yes
+cerebro -d "$WORKSPACE" notes create --title "Server setup" --content "Runs Debian 12." --tags linux,server
+cerebro -d "$WORKSPACE" notes find --query "Debian" --tags linux --limit 10
+cerebro -d "$WORKSPACE" notes append "$NOTE_UUID" --content "Added a 1 TB SSD."
+cerebro -d "$WORKSPACE" notes get "$NOTE_UUID"
+```
+
+Find returns bounded previews and get returns complete content by default.
+Append retains existing text, and update with `--content` replaces it. Use
+`notes:note:UUID` for optional Graph relationships. See the
+[Notes CLI contract](docs/notes/CLI.md) for search, views, confirmations,
+workspace lifecycle and Graph recovery.
 
 ## Tasks
 
