@@ -1,17 +1,46 @@
 Cerebro workspace-aware root help independent functional acceptance
 ===================================================================
 
-Engine 0.4.22
+Engine 0.4.22 STABLE
 Calendar 1.0.0, Tasks 1.0.0, Projects 1.3.0, Graph Protocol 1.0.0
 Branch feature/workspace-aware-help
 Baseline 770c505b505786becad380a6e810b6e40d6c3c51
 Candidate application source 16818bac3847259e71716bf67cb83994f5c770e7
 Regression expectation update a1362c67af6ab7b93998263c47e5326352ae8538
+Candidate report ea3ff06080bec23fbcefbad396bd3a779104ecb3
 Bundle cerebro-0.4.22-workspace-aware-help-bundle-20261125-01
 Application wheel cerebro_engine-0.4.22-py3-none-any.whl
 Wheel SHA-256 a5d7372589de18ee04d7c593ed2858cff00a476d4b93d85ea1e7e7dbac5dc2c4
 Requirements SHA-256 33f18fd7307bf8abcda0acda74530aab2b1cb5bb18036ec6818c526064951c48
-Status READY FOR INDEPENDENT BLACK-BOX TESTING
+Status WORKSPACE-AWARE HELP ACCEPTED — ENGINE 0.4.22 STABLE
+Workspace-aware Help ACCEPTED / FEATURE COMPLETE
+Next planned module Notes N1
+
+Independent Hermes functional acceptance
+----------------------------------------
+
+Recommendation ACCEPT. Total 15, PASS 15, FAIL 0, BLOCKED 0.
+Confirmed defects 0. The owner accepted the tested candidate without
+corrective application changes.
+
+Hermes confirmed Engine 0.4.22, workspace-aware root help, hidden uninstalled
+commands, visibility after installation, uninstall and reinstall, and
+workspace isolation. Direct commands retained structured module_not_installed
+errors. Contacts records and identifiers survived reinstall. Hermes reported
+improved discoverability and predictability for AI agents.
+
+Accepted public CLI contract
+----------------------------
+
+Root help displays installed workspace functionality, available Graph
+infrastructure and global Engine commands. The selected workspace is the
+exact current directory or the explicit -d directory. The modules list
+command remains the supported-module catalog and reports installation
+status. Hidden commands remain registered and module-specific help is
+available before installation. The calendar now command is independent
+of workspace registration and Calendar installation. Help generation is
+read-only. Help filtering affects presentation only and does not constitute
+a security boundary.
 
 Local candidate evidence
 ------------------------
@@ -78,8 +107,8 @@ Provide the absolute CLI path and both disposable workspace paths to Hermes.
 Authorize test registration, module installation and Contacts uninstall in
 those workspaces. Leave both workspaces unregistered at the start.
 
-Hermes USER AI checklist
-------------------------
+Hermes USER AI checklist for retesting
+-------------------------------------
 
 Use individual public CLI commands and cd for current-directory checks. Run
 the commands one at a time. Use shell piping only where the documented DELETE

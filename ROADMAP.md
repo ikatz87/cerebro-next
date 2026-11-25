@@ -4,11 +4,16 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Workspace-aware root help
+## Engine 0.4.22 stable
 
-Engine 0.4.22 shows active module installations and initialized Graph
-infrastructure in root help. Independent black-box acceptance is pending.
-See [the current checklist](REAL_TEST.txt).
+Engine 0.4.22 is **STABLE**. Workspace-aware Help is
+**ACCEPTED / FEATURE COMPLETE**. Independent Hermes functional acceptance
+returned ACCEPT with 15 PASS, 0 FAIL, 0 BLOCKED, and zero confirmed defects.
+See the [acceptance record](REAL_TEST.txt).
+
+## Next planned module
+
+**Notes N1** is the next planned module.
 
 ## Calendar C1 accepted and feature frozen
 
@@ -24,10 +29,6 @@ Calendar 1.0.0 is **STABLE / FEATURE FROZEN**. Confirmed defect fixes, security
 fixes, and documentation improvements remain in scope. See the
 [Calendar CLI contract](docs/calendar/CLI.md) and `REAL_TEST.txt` at commit
 `770c505b505786becad380a6e810b6e40d6c3c51`.
-
-## Next planned module
-
-**Notes N1** is planned. Implementation has yet to start.
 
 ## Tasks T1 accepted and feature frozen
 

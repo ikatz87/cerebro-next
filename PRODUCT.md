@@ -211,8 +211,11 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
   initialized Graph infrastructure in the selected workspace. Use
   `cerebro -d PATH --help` for an explicit selection, `cerebro modules list`
   for the full catalog and workspace status, and `cerebro MODULE --help` for
-  syntax before installation. Help never provisions a workspace.
-  `cerebro calendar now` remains workspace-independent.
+  syntax before installation. Help generation is read-only.
+  `cerebro calendar now` remains workspace-independent. Hidden commands remain
+  registered and enforce their existing workspace and installation checks.
+  Help filtering changes presentation only and does not constitute a security
+  boundary.
 - The selected workspace is exactly CWD or the explicit `-d` directory. Never
   search ancestors, children, siblings, HOME, other profiles or previous workspaces.
   Children are independent and do not inherit registration. Unregistered module

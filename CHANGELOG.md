@@ -1,11 +1,19 @@
 # Changelog
 
-## 0.4.22 — Workspace-aware root help
+## 0.4.22 — Stable
+
+- Mark Workspace-aware Help **ACCEPTED / FEATURE COMPLETE**. Independent
+  Hermes functional acceptance returned ACCEPT with 15 PASS, 0 FAIL,
+  0 BLOCKED, and zero confirmed defects. The tested candidate was accepted
+  without corrective application changes. See the
+  [acceptance record](REAL_TEST.txt).
 
 - Show active workspace modules and initialized Graph infrastructure in root
   help. Accept explicit workspace selection with `cerebro -d PATH --help`.
 - Keep module discovery in `cerebro modules list` and document the
   workspace-independent `cerebro calendar now` command in root help.
+- Keep hidden commands registered and module-specific help available before
+  installation. Generate root help read-only.
 
 ## 0.4.21 — Calendar C1 accepted
 

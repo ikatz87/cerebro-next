@@ -1,11 +1,14 @@
 # Cerebro
 
+Engine 0.4.22 is **STABLE**. Workspace-aware root help is
+**ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
+(15 PASS, 0 FAIL, 0 BLOCKED). See the [acceptance record](REAL_TEST.txt).
+
 Calendar C1 is **ACCEPTED** in Engine 0.4.21 after independent Hermes
 functional testing and targeted retesting. Calendar 1.0.0 is
 **STABLE / FEATURE FROZEN**. See [Calendar usage](#calendar) and the
 acceptance record in `REAL_TEST.txt` at commit
-`770c505b505786becad380a6e810b6e40d6c3c51`. The
-[current independent test checklist](REAL_TEST.txt) covers Engine 0.4.22.
+`770c505b505786becad380a6e810b6e40d6c3c51`.
 
 Tasks T1 is **ACCEPTED** in Engine 0.4.20. Tasks 1.0.0 is
 **STABLE / FEATURE FROZEN**. See [Tasks usage](#tasks) and the
@@ -281,6 +284,11 @@ workspace installation status. An `available` module can be installed with
 `cerebro modules install MODULE` after the required authorization.
 `cerebro MODULE --help` documents syntax even before installation. Use
 `cerebro MODULE skill` for local guidance once the module is installed.
+
+Root help generation is read-only. Hidden commands remain registered and
+still enforce their normal workspace and installation checks when invoked.
+Help filtering affects presentation only and does not constitute a security
+boundary.
 
 In `contacts get ID`, `resolved_relations` includes only Contacts-native
 relationships whose target contacts are active. Use the Graph CLI to list
