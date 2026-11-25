@@ -21,6 +21,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Projects | [Registry](../README.md#projects), [record CLI and migration](projects/RECORDS.md), `cerebro projects skill` | `modules/projects/`, `catalog/projects/`; `test_projects.py`, `test_project_records.py` |
 | Calendar | [CLI and temporal rules](calendar/CLI.md), `cerebro calendar skill` | `modules/calendar/`, `catalog/calendar/` |
 | Notes | [CLI, search and recovery](notes/CLI.md), `cerebro notes skill` | `modules/notes/`, `catalog/notes/`, `test_notes*.py` |
+| Shopping | [CLI and lifecycle](shopping/CLI.md), `cerebro shopping skill` | `modules/shopping/`, `catalog/shopping/`, `test_shopping*.py` |
 | Tasks | [CLI and counting rules](tasks/CLI.md), `cerebro tasks skill` | `modules/tasks/`, `catalog/tasks/`; `test_tasks.py` |
 | Links | [Usage](../README.md#links-bookmarks), `cerebro links skill` | `modules/links/`, `catalog/links/`; `test_links.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |

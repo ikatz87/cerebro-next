@@ -1,319 +1,226 @@
-Cerebro Notes N1 final acceptance
-=================================
+Cerebro Shopping S1 independent acceptance
+===========================================
 
-Engine 0.4.24 STABLE
-Notes 1.0.1 STABLE / FEATURE FROZEN, Notes SQLite schema 1, Graph Protocol 1.0.0
-Branch feature/notes-n1
-Previous candidate source 1ed4421453294bf4e71d3065cbf1df412a5cf022
-Previous verification report becde774da5f3a586064ff2490e5a6df7d85bdcc
-Accepted application source 0f3c50c3bd2ea0f0d300c0168959149ac26a3cea
-Developer verification report 9219cc4a0b327de172a52a84216893d7bfa79661
-Bundle cerebro-0.4.24-notes-n1-refinement-bundle-20261125-01
-Application wheel cerebro_engine-0.4.24-py3-none-any.whl
-Wheel SHA-256 e773fa4b580af1bcff581827bdc3c6325263883b662ef9d8e3e38c57ef30b570
-Requirements SHA-256 de078948664f3dae73c6bdbd59b3ea1134f360316e4948e2aecf53ad86db130e
-Status NOTES N1 ACCEPTED — ENGINE 0.4.24 STABLE — FEATURE FROZEN
+Engine 0.4.25 candidate
+Shopping 1.0.0, Shopping SQLite schema 1, Graph Protocol 1.0.0
+Accepted baseline f85c67f8eec026ef38671554562407d56cb52a00
+Branch feature/shopping-s1
+Bundle cerebro-0.4.25-shopping-s1-bundle-20261125-01
+Developer verification and artifact hashes are recorded below the checklist.
+Independent VM and Hermes acceptance is pending.
 
-Independent Hermes functional acceptance
-----------------------------------------
+Operator setup on the VM
+------------------------
 
-Total scenarios 21
-PASS 20
-FAIL 0
-BLOCKED 0
-NOT TESTED 1
-Confirmed remaining defects 0
-Final recommendation ACCEPT
-Project owner decision ACCEPTED
+Use a disposable installation and new workspaces as an ordinary user.
+Set BUNDLE to the absolute directory containing the delivered install.sh.
+Run the following setup in Bash. Keep this shell for the checklist.
 
-Scenario 02 (backward compatibility with existing Notes data) is NOT TESTED.
-The selected workspace was empty. The developer-level upgrade result is
-recorded separately below.
+    cd "$BUNDLE"
+    sha256sum wheels/cerebro_engine-0.4.25-py3-none-any.whl requirements.txt
+    TEST_ROOT=$(mktemp -d)
+    bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
+    CLI="$TEST_ROOT/bin/cerebro"
+    "$CLI" --version
+    A="$TEST_ROOT/workspace-a"
+    B="$TEST_ROOT/workspace-b"
+    mkdir -m 700 "$A" "$B"
+    shop() { "$CLI" shopping -d "$A" "$@"; }
+    graph() { "$CLI" graph -d "$A" "$@"; }
+    field() { python3 -c 'import json, sys; print(json.load(sys.stdin)["data"][sys.argv[1]])' "$1"; }
 
-The accepted scope covers required title and content, optional categories and
-tags, pin and unpin, CRUD, atomic append, Unicode and multiline content, literal
-substring search, filter-only and combined search, minimal default list, find
-and recent, explicit standard and full views, full get, Last N, safe stdin,
-soft delete and restore, Graph integration, workspace-aware help, workspace
-isolation and data preservation across uninstall and reinstall.
+Compare the two checksums with the developer report. The installed version
+must be Cerebro 0.4.25. The function field extracts the supplied JSON key.
+
+Hermes public CLI checklist
+---------------------------
+
+Run each scenario as individual public CLI invocations in the order below.
+Record PASS, FAIL or BLOCKED, with commands, exit codes and observed evidence.
+Expected error commands exit 1 and print structured JSON on stderr.
+
+01. Discovery and installation
+
+    "$CLI" -d "$A" --help
+    shop --help
+    "$CLI" modules install shopping -d "$A" </dev/null
+    "$CLI" modules install shopping -d "$A" --yes
+    "$CLI" modules list -d "$A"
+    "$CLI" -d "$A" --help
+    shop skill
+
+Before install, root help hides shopping, module help works, and empty stdin
+returns confirmation_required. The install succeeds with SQLite schema 1.
+Modules list reports shopping installed and both entity kinds. Root help shows
+shopping and the skill returns workflows inside data.markdown.
+
+02. Shopping list and wishlist
+
+    MARKET_JSON=$(shop create -n 'Lidl' --category groceries)
+    MARKET=$(printf '%s' "$MARKET_JSON" | field id)
+    WISH_JSON=$(shop create --name 'Technology' --type wishlist)
+    WISH=$(printf '%s' "$WISH_JSON" | field id)
+    printf '%s\n' "$MARKET_JSON" "$WISH_JSON"
+    shop create -n 'lIdL'
+
+Two different UUIDs and the respective shopping and wishlist types. The last
+command returns duplicate_list and the original Lidl UUID.
+
+03. List selection
+
+    shop get Lidl
+    shop get "$MARKET"
+    shop get Missing
+
+The first two pages are the same and empty. Missing returns
+shopping_list_not_found.
+
+04. Add products
+
+    YOGURT_JSON=$(shop add --list Lidl -n 'Greek yogurt 500 g' --quantity 2 --unit pack --category dairy --note $'Čuvaj hladno\n2.8% milk fat')
+    YOGURT=$(printf '%s' "$YOGURT_JSON" | field id)
+    DEVICE_JSON=$(shop add --list "$WISH" -n 'Mini PC Ryzen AI Max+ 395 128GB' --target-price 3000 --currency EUR --brand Example)
+    DEVICE=$(printf '%s' "$DEVICE_JSON" | field id)
+    printf '%s\n' "$YOGURT_JSON" "$DEVICE_JSON"
+
+Both records have distinct item UUIDs and the selected list UUIDs. Yogurt
+keeps its two-line Unicode note. Device target price is "3000.00" and actual
+price is null.
+
+05. Duplicate protection
+
+    shop add --list "$MARKET" -n 'GREEK YOGURT 500 G' --quantity 9 --unit PACK
+    shop get Lidl
+
+The add returns duplicate_item, YOGURT, quantity 2, unit pack and Lidl identity.
+Get returns one pending item, still with quantity 2.
+
+06. Explicit quantity update
+
+    shop edit "$YOGURT" --quantity 5
+    shop get Lidl --view full
+
+The original item UUID and creation time remain, with requested quantity 5.
+
+07. Minimal list and Last N
+
+    shop list
+    shop list --last 1
+    shop list --type wishlist
+    shop list --last 1 --offset 0
+
+Each discovery row has only id and name. Last 1 returns Technology. Type
+filter returns Technology only. Conflicting pagination returns invalid_arguments.
+
+08. Search and filters
+
+    shop find --category DAIRY
+    shop find --query 'ČUVAJ' --list Lidl --category dairy --view standard
+    shop find --type wishlist
+    shop find
+
+The first two find yogurt, with full literal note in standard view. Wishlist
+finds the device. Find without filters returns invalid_arguments.
+
+09. Record a purchase
+
+    shop buy --list Lidl --item "$YOGURT" --price 150 --currency RSD --purchased-at 2026-11-10T18:30:00+01:00
+    shop buy --list Lidl --item "$YOGURT" --price 200 --currency RSD
+    shop get Lidl
+    shop get Lidl --status purchased
+
+First buy preserves the UUID, records 5 packs for "150.00" RSD and sets
+purchased_at to 2026-11-10T17:30:00.000000Z. The second returns
+already_purchased and leaves the first purchase intact. The default get is
+empty. Purchased get shows the item.
+
+10. Purchase history
+
+    shop history --list Lidl --query yogurt --from 2026-11-10 --to 2026-11-10
+    shop history --to 2026-11-09
+    shop history --last 1 --view full
+
+The inclusive day includes the original purchase and actual price. The earlier
+end date excludes it. Full history preserves note, creation time and purchase time.
+
+11. Re-add after purchase
+
+    AGAIN_JSON=$(shop add --list Lidl -n 'Greek yogurt 500 g' --quantity 2 --unit pack)
+    AGAIN=$(printf '%s' "$AGAIN_JSON" | field id)
+    printf '%s\n' "$AGAIN_JSON"
+    shop get Lidl
+    shop history --list Lidl
+
+A new UUID is returned and appears pending. The original purchase remains.
+
+12. List and item Trash
+
+    shop remove "$AGAIN" --yes
+    shop delete "$MARKET" --yes
+    shop trash list
+    shop trash list --items
+    shop history
+    shop restore "$MARKET"
+    shop get Lidl
+    shop history --list Lidl
+    shop restore "$AGAIN" --item
+    shop get Lidl
+
+While the list is in Trash, global history is empty. Both Trash views show
+the corresponding UUID. Parent restore recovers history while the removed
+item remains absent from pending. Explicit item restore recovers AGAIN.
+
+13. Graph relationships
+
+    "$CLI" modules install notes -d "$A" --yes
+    NOTE_JSON=$("$CLI" notes -d "$A" create --title 'Device requirements' --content 'Compare power and memory.')
+    NOTE=$(printf '%s' "$NOTE_JSON" | field id)
+    graph nodes resolve "shopping:item:$DEVICE"
+    graph relate create --from "shopping:item:$DEVICE" --to "notes:note:$NOTE" --type RELATED_TO
+    shop update "$WISH" --name 'Technology wishlist'
+    shop delete "$WISH" --yes
+    graph nodes resolve "shopping:item:$DEVICE"
+    graph relations list --node "shopping:item:$DEVICE" --include-inactive
+    shop restore "$WISH"
+    graph nodes resolve "shopping:item:$DEVICE"
+    graph relations list --node "shopping:item:$DEVICE"
+
+The device keeps one node UID throughout. The relation has the same UID after
+restore. It is unusable during parent Trash and usable after restore.
+
+14. Reinstall preserves data
+
+    shop remove "$AGAIN" --yes
+    printf 'DELETE\n' | "$CLI" modules uninstall shopping -d "$A"
+    "$CLI" -d "$A" --help
+    "$CLI" modules install shopping -d "$A" --yes
+    "$CLI" -d "$A" --help
+    shop get 'Technology wishlist'
+    shop history --list Lidl
+    shop trash list --items
+    graph nodes resolve "shopping:item:$DEVICE"
+    graph relations list --node "shopping:item:$DEVICE"
+
+Root help hides Shopping only while uninstalled. Reinstall keeps device UUID,
+purchase UUID, removed item, Graph node and Graph edge.
+
+15. Workspace isolation
+
+    "$CLI" modules install shopping -d "$B" --yes
+    "$CLI" shopping -d "$B" list
+    "$CLI" shopping -d "$B" get "$MARKET"
+    "$CLI" shopping -d "$B" create -n Lidl
+    shop get Lidl
+    mkdir -m 700 "$A/nested"
+    (cd "$A/nested" && "$CLI" --help)
+    (cd "$A/nested" && "$CLI" -d "$A" --help)
+
+The second workspace is empty, cannot resolve the first list UUID, and can
+create its own Lidl with a new UUID. First workspace data remains accessible.
+Root help from a nested directory does not inherit the parent workspace.
+Explicit directory selection shows Shopping again.
 
 Developer verification
 ----------------------
 
-The installed Engine 0.4.23 to 0.4.24 upgrade preserved existing Notes records,
-UUIDs, content, Trash, Graph identities and relationships. This is developer
-evidence for the upgrade scenario.
-
-The final integrity check matched the accepted Engine wheel and requirements
-hashes shown above. All ten wheel pins matched. The 146 packaged application
-files and five installer/helper files matched the accepted source.
-
-The offline wheel build used the committed source and local wheelhouse. An outside-checkout
-venv installed with --no-index and --require-hashes and passed pip check.
-All 70 documented candidate CLI calls passed, including nine expected
-errors, actual quoted heredocs and comparison with a workspace created
-using the installed 0.4.23 candidate. The full records and Trash, Graph
-node and relationship, Notes database bytes and editable skill survived
-installing Notes under 0.4.24.
-
-The standard shell installer rejected an unmapped system owner for /tmp in
-the sandbox. Ruff, shell syntax,
-Git whitespace checks, and the focused protocol and transfer run passed
-(56 tests in that run). Full regression finished with 2,025 passed, three
-skipped, and zero failed, out of 2,028 cases. All 47 Notes cases passed.
-The environment skips were in test_packaging.py and test_simple_install.py
-for the same unmapped system ownership. The 0.4.23 bundle was archived under
-dist/history. copy_to_vm.sh --print selects the accepted 0.4.24 bundle.
-
-Issue investigation
--------------------
-
-BUG-001 was reproduced on installed 0.4.23. Both category-only and tag-only
-find triggered a missing --query error. In 0.4.24, a meaningful metadata filter
-can satisfy find without a query, using list order and pagination. Hermes
-independently verified the correction.
-
-USABILITY-001 was reproduced as normal shell expansion. Double-quoted
-command substitution was expanded before Cerebro received the argument.
-Quoted heredocs preserved Unicode, Markdown, quotes, backticks, dollar signs
-and literal shell expressions. Create, update and append already supported
---content-stdin, with invalid_arguments for conflicting inputs. Hermes
-independently verified the documented safe input.
-
-USABILITY-002 follows the shared permission contract. Installed 0.4.23 and
-0.4.24 accepted user-owned 0700 and 0755 workspace directories and created
-private 0700 .cerebro. They rejected group- or other-writable workspaces with
-unsafe_permissions and a missing path with unsafe_path. Rejected workspaces
-were left unchanged. Workspace, private storage and Engine prefix are separate.
-No implementation defect was confirmed.
-
-Serialized CLI response measurements
-------------------------------------
-
-Both installed builds read the same workspaces and pages. Each cell reports
-serialized UTF-8 JSON bytes including the envelope and newline, bytes per
-returned note, and median elapsed milliseconds over seven fresh CLI processes.
-Byte counts are a measure of output size, not token counts.
-
-Notes  0.4.23 default        0.4.24 default        0.4.24 standard       0.4.24 full          Default reduction
-5      3069 / 613.8 / 138.67   757 / 151.4 / 140.80   3069 / 613.8 / 141.17   4628 / 925.6 / 141.26  75.33%
-20    11790 / 589.5 / 139.80  2541 / 127.0 / 139.21  11790 / 589.5 / 140.44  18026 / 901.3 / 141.27  78.45%
-100   58310 / 583.1 / 139.39 12065 / 120.7 / 143.91  58310 / 583.1 / 141.87  89490 / 894.9 / 140.81  79.31%
-
-Explicit standard matched the 0.4.23 default byte for byte on all pages.
-Explicit full also matched across versions. Use --view standard if an
-existing caller reads metadata or a preview from the previous default.
-The same option supplies category and pin if a caller used the old short view.
-Get still defaults to full and pagination uses the same envelope.
-
-The accepted retrieval workflow uses minimal list or find output for
-discovery, identifies relevant records by descriptive titles, and retrieves
-complete content only when the task needs it.
-
-Feature freeze retains confirmed defect fixes, security fixes and documentation
-improvements. Future functionality requires an actual user or agent need.
-Notes N2 is DEFERRED. New domain module development is PAUSED. The next planned
-stage is Cerebro stabilization and architecture review.
-
-Known limitations
------------------
-
-Literal substring search scans note text. Its cost grows with the amount of text.
-Callers that depend on metadata from the previous default list, find or recent
-must explicitly select the standard or full view.
-
-Backup
-------
-
-The finalization backup attempt stopped before remote transfer. The sandbox could
-not create the local temporary archive in /home/ilija/backups/cerebro.
-Run the configured command outside the sandbox.
-
-    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
-
-Historical preparation and checklist
-------------------------------------
-
-The commands below are the pre-acceptance reference from the developer report.
-The independent scenario totals and scenario numbers are recorded above.
-
-On the development host, transfer the selected candidate with copy_to_vm.sh.
-On the VM, use an ordinary user and the transferred bundle directory. Compare
-SHA-256 for wheels/cerebro_engine-0.4.24-py3-none-any.whl and requirements.txt
-against the values above. Use disposable paths separate from persistent workspaces.
-
-    ROOT=$(mktemp -d "$HOME/cerebro-notes-refinement.XXXXXXXX")
-    mkdir -m 0755 "$ROOT/workspace-755"
-    mkdir -m 0700 "$ROOT/workspace-700"
-    mkdir -m 0775 "$ROOT/workspace-group-write"
-    mkdir -m 0757 "$ROOT/workspace-other-write"
-    sh install.sh --prefix "$ROOT/engine" --bin-dir "$ROOT/bin" </dev/null
-    "$ROOT/bin/cerebro" --version
-
-Expose that launcher as cerebro in the Hermes session. Provide the four workspace
-paths and the uncreated path "$ROOT/workspace-missing". The Engine prefix and
-workspace paths have separate permission rules. The owner authorizes only
-operations on disposable data described here.
-
-For a direct upgrade comparison, also provide a disposable 0.4.23 workspace
-with an active note, a deleted note, and a Notes-to-Tasks relationship. Keep the
-record UUIDs, Graph node UID and relationship UID plus the original full CLI
-responses. Capture them before installing the newer application. The operator
-handles Engine installation or upgrade. If an older disposable fixture is
-unavailable, report that upgrade comparison as BLOCKED. The fresh-workspace
-preservation check remains executable.
-
-Pre-acceptance Hermes checklist
--------------------------------
-
-Run each shown command individually against the installed application. Replace
-W755, W700, WGROUP, WOTHER, WMISSING, NOTE_A, NOTE_B, NOTE_C and TASK_UUID with the
-provided paths or returned UUIDs. Keep the shell quotes. Use only individual
-public CLI calls, including the literal-input heredoc or confirmation pipe
-shown here. Use no source inspection, SQLite access, internal APIs or test
-scripts. Record PASS, FAIL or BLOCKED with command, exit status and relevant
-evidence. Make an acceptance recommendation.
-
-01. Discover Notes 1.0.1. Verify root help initially hides Notes for W755 and
-    direct Notes help works.
-
-    cerebro --version
-    cerebro modules list -d "W755" --json
-    cerebro -d "W755" --help
-    cerebro notes --help
-
-02. Install in the two safe workspaces and expect schema version 1. Expect an
-    unsafe_permissions error for both write-enabled workspace paths and
-    unsafe_path for the missing one.
-
-    cerebro modules install notes -d "W755" --yes
-    cerebro modules install notes -d "W700" --yes
-    cerebro modules install notes -d "WGROUP" --yes
-    cerebro modules install notes -d "WOTHER" --yes
-    cerebro modules install notes -d "WMISSING" --yes
-    cerebro -d "W755" --help
-    cerebro -d "W755" notes skill
-
-    Check that help now lists Notes and that the seeded skill explains using
-    searchable titles, selecting IDs before fetching bodies and quoted stdin.
-
-03. Create NOTE_A with a quoted heredoc. Check the backticks, shell syntax,
-    dollar signs, quotes and Unicode through full get. Create NOTE_B and NOTE_C
-    with the next two commands, then create the other seven notes for paging.
-
-cerebro -d "W755" notes create --title "Linux command reference — literal shell syntax" --category technology --tags linux --content-stdin <<'EOF'
-The command `ls -la` lists files.
-Keep $(date), "$HOME" and "Čačak" as literal examples.
-EOF
-    cerebro -d "W755" notes get "NOTE_A"
-    cerebro -d "W755" notes create --title "ESP32 greenhouse — MQTT soil readings" --content "MQTT publishes readings to greenhouse/soil." --category technology --tags esp32,mqtt
-    cerebro -d "W755" notes create --title "Weekend reading — chapter three" --content "Compare editions." --category reading
-    cerebro -d "W755" notes create --title "Balcony garden — rosemary drainage" --content "The north shelf dries slowly."
-    cerebro -d "W755" notes create --title "Travel reference — station book exchange" --content "Use the east entrance."
-    cerebro -d "W755" notes create --title "Kitchen tools — knife sharpening" --content "Use a medium stone first."
-    cerebro -d "W755" notes create --title "Local library — accessible entrance" --content "The ramp is on the east side."
-    cerebro -d "W755" notes create --title "Rain gauge — millimeter markings" --content "Mark the next level in spring."
-    cerebro -d "W755" notes create --title "Garden hose — brass connector" --content "Bring the 3/4-inch adapter."
-    cerebro -d "W755" notes create --title "Transit pass — reload kiosk" --content "The kiosk accepts contactless cards."
-
-04. Check that list, text find, recent and explicit short get return only id and
-    title per note. Check the list envelope still carries counts and pagination.
-
-    cerebro -d "W755" notes list
-    cerebro -d "W755" notes find --query "MQTT"
-    cerebro -d "W755" notes recent --limit 2
-    cerebro -d "W755" notes get "NOTE_B" --view short
-
-05. Check that standard supplies category, tags, pin, timestamps and content
-    preview. Check that explicit bulk full and default get have complete content.
-
-    cerebro -d "W755" notes list --last 5 --view standard
-    cerebro -d "W755" notes find --query "MQTT" --view standard
-    cerebro -d "W755" notes list --last 5 --view full
-    cerebro -d "W755" notes get "NOTE_B"
-
-06. Append literal text using a quoted heredoc. Get NOTE_A and verify its original
-    content and two separating newlines, literal added text and the same UUID.
-    Each invocation appends again. Use the conflicting example to confirm
-    invalid_arguments and preservation of the body.
-
-cerebro -d "W755" notes append "NOTE_A" --content-stdin <<'EOF'
-Example: echo "$(date)" and `uname -a`.
-EOF
-    cerebro -d "W755" notes get "NOTE_A"
-    cerebro -d "W755" notes append "NOTE_A" --content "conflict" --content-stdin </dev/null
-
-07. Verify last 2, 5 and 10 return those counts with NOTE_A first after append.
-    Confirm equivalent results for limit 10 and recent limit 10. The second
-    page uses limit and offset. Each last conflict returns invalid_arguments.
-
-    cerebro -d "W755" notes list --last 2
-    cerebro -d "W755" notes list --last 5
-    cerebro -d "W755" notes list --last 10
-    cerebro -d "W755" notes list --limit 10
-    cerebro -d "W755" notes recent --limit 10
-    cerebro -d "W755" notes list --limit 2 --offset 2
-    cerebro -d "W755" notes list --last 2 --limit 2
-    cerebro -d "W755" notes list --last 2 --offset 0
-
-08. Verify category-only and tag-only find, combined text and category, and
-    error for a filterless find. Category-only find returns NOTE_A before NOTE_B.
-
-    cerebro -d "W755" notes find --category technology
-    cerebro -d "W755" notes find --tags esp32,mqtt
-    cerebro -d "W755" notes find --query "MQTT" --category technology
-    cerebro -d "W755" notes find
-
-09. Verify literal replacement via update stdin on NOTE_C. Use this code as
-    data and check that get shows the new body under the original UUID.
-
-cerebro -d "W755" notes update "NOTE_C" --content-stdin <<'EOF'
-print("Živ primer: ESP32/MQTT")
-Literal reference: $(date)
-EOF
-    cerebro -d "W755" notes get "NOTE_C"
-
-10. Verify the Notes-to-Tasks relationship survives soft deletion and restore.
-    Save the original Graph node and relationship UIDs.
-
-    cerebro modules install tasks -d "W755"
-    cerebro -d "W755" tasks create --title "Review the shell reference"
-    cerebro -d "W755" graph nodes resolve "notes:note:NOTE_A"
-    cerebro -d "W755" graph relate create --from "notes:note:NOTE_A" --to "tasks:task:TASK_UUID" --type RELATED_TO
-    cerebro -d "W755" notes delete "NOTE_A" --yes
-    cerebro -d "W755" graph relations list --node "notes:note:NOTE_A" --include-inactive
-    cerebro -d "W755" notes restore "NOTE_A"
-    cerebro -d "W755" graph nodes resolve "notes:note:NOTE_A"
-    cerebro -d "W755" graph relations list --node "notes:note:NOTE_A"
-
-11. Verify workspace isolation and lifecycle. W700 starts empty and cannot get
-    NOTE_A. After uninstall, W755 root help hides Notes and list returns
-    module_not_installed. After reinstall, confirm help, records and Graph.
-
-    cerebro -d "W700" notes list
-    cerebro -d "W700" notes get "NOTE_A"
-    printf 'DELETE\n' | cerebro modules uninstall notes -d "W755"
-    cerebro -d "W755" --help
-    cerebro -d "W755" notes list
-    cerebro modules install notes -d "W755"
-    cerebro -d "W755" --help
-    cerebro -d "W755" notes get "NOTE_A"
-    cerebro -d "W755" graph relations list --node "notes:note:NOTE_A"
-
-12. If the operator provided the 0.4.23 fixture, compare full records (including
-    Trash), Graph node UID and relationship UID against the original CLI output.
-    Substitute actual values for UPGRADE, OLD_NOTE and OLD_TRASH.
-
-    cerebro -d "UPGRADE" notes list
-    cerebro -d "UPGRADE" notes get "OLD_NOTE"
-    cerebro -d "UPGRADE" notes get "OLD_TRASH" --include-deleted
-    cerebro -d "UPGRADE" graph nodes resolve "notes:note:OLD_NOTE"
-    cerebro -d "UPGRADE" graph relations list --node "notes:note:OLD_NOTE"
-
-    Report whether IDs and descriptive titles were enough to choose relevant
-    records and when metadata or a preview was actually needed.
-
-If graph_sync_pending occurs, record id and committed. Verify the record with
-notes get (add --include-deleted for Trash), then use graph sync once Graph is
-available. Do not repeat a committed create or append. Report missing existing
-Graph storage to the operator for recovery before Graph sync or reinstall.
+Pending completion of the local regression and offline build.

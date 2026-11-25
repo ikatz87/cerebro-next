@@ -4,6 +4,14 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Engine 0.4.25 Shopping S1 candidate
+
+The owner prioritized implementing Shopping S1 before general stabilization
+and architecture review. The candidate adds Shopping 1.0.0 with SQLite schema 1
+on frozen Graph Protocol 1.0.0. Independent black-box acceptance remains pending.
+See the [CLI contract](docs/shopping/CLI.md) and [candidate checklist](REAL_TEST.txt).
+Shopping S2 and Notes N2 are deferred.
+
 ## Engine 0.4.24 stable and Notes N1 accepted
 
 | Scope | Status |
@@ -12,7 +20,6 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 | Notes N1 | ACCEPTED |
 | Notes 1.0.1 | STABLE / FEATURE FROZEN |
 | Notes N2 | DEFERRED |
-| New domain module development | PAUSED |
 
 The owner accepted Notes 1.0.1, Notes SQLite schema 1 and Graph Protocol 1.0.0
 following an independent Hermes recommendation of ACCEPT. Hermes reported 21
@@ -20,7 +27,7 @@ scenarios, with 20 PASS, 0 FAIL, 0 BLOCKED, 1 NOT TESTED and zero confirmed
 remaining defects. Scenario 02, upgrade compatibility, was not tested because
 the selected workspace was empty. Developer verification previously covered
 preservation of existing Notes and Graph data during the 0.4.23 to 0.4.24
-upgrade. See the [acceptance record](REAL_TEST.txt) and
+upgrade. See `REAL_TEST.txt` at commit `f85c67f8eec026ef38671554562407d56cb52a00` and
 [Notes CLI contract](docs/notes/CLI.md).
 
 Feature freeze permits confirmed defect fixes, security fixes and documentation
@@ -29,8 +36,8 @@ requirements.
 
 ## Next planned stage
 
-Cerebro stabilization and architecture review is a planning designation.
-Implementation work for that stage has yet to begin.
+Cerebro stabilization and architecture review follows Shopping S1.
+Implementation of general stabilization has yet to begin.
 
 ## Engine 0.4.22 baseline
 

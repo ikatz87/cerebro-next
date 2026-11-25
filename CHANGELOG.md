@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.25 — Shopping S1 candidate
+
+- Add Shopping 1.0.0 with SQLite schema 1, shopping lists and wishlists,
+  exact quantities and prices, duplicate pending protection, confirmed
+  purchases, bounded retrieval and recoverable Trash.
+- Register Shopping list and item nodes on Graph Protocol 1.0.0, preserve
+  relationships through lifecycle changes, and support workspace-aware help
+  and offline reinstall with preserved data.
+- Document the [Shopping CLI](docs/shopping/CLI.md) and prepare independent
+  acceptance before general stabilization.
+
 ## 0.4.24 — Stable, Notes N1 accepted
 
 - Record owner acceptance of Notes N1 and freeze Notes 1.0.1. Independent

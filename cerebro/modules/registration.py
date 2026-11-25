@@ -74,6 +74,11 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.projects.storage import (
             install_projects, preflight_install as preflight_projects, seed_skill as projects_skill,
         )
+        from cerebro.modules.shopping import MODULE_VERSION as SHOPPING_VERSION
+        from cerebro.modules.shopping.graph_adapter import ShoppingAdapter
+        from cerebro.modules.shopping.storage import (
+            install_shopping, preflight_install as preflight_shopping, seed_skill as shopping_skill,
+        )
         from cerebro.modules.tasks import MODULE_VERSION as TASKS_VERSION
         from cerebro.modules.tasks.graph_adapter import TasksAdapter
         from cerebro.modules.tasks.storage import (
@@ -131,6 +136,12 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("projects", PROJECTS_VERSION, None, (), ()),
                 package / "projects/service.py", package / "catalog/projects",
                 install_projects, projects_skill, ProjectsRegistrationHooks(), preflight_install=preflight_projects,
+            ),
+            ModuleRegistration(
+                ModuleDeclaration("shopping", SHOPPING_VERSION, GRAPH_PROTOCOL_VERSION,
+                                  ("list", "item"), REQUIRED_CAPABILITIES),
+                package / "shopping/service.py", package / "catalog/shopping",
+                install_shopping, shopping_skill, ShoppingAdapter(), preflight_install=preflight_shopping,
             ),
             ModuleRegistration(
                 ModuleDeclaration("tasks", TASKS_VERSION, GRAPH_PROTOCOL_VERSION, ("task",), REQUIRED_CAPABILITIES),

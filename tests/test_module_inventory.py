@@ -11,7 +11,7 @@ from cerebro.core.profiles import ProfileError, register_profile
 from cerebro.modules.contacts import get_contact, install_contacts
 
 
-AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "tasks")
+AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks")
 
 
 @pytest.fixture

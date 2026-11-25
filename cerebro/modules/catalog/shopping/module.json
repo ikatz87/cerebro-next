@@ -1,0 +1,6 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Manage shopping lists, wishlists, and purchase history.",
+  "details": "Store products, purchasing requirements and confirmed purchases offline. Use cerebro shopping --help."
+}

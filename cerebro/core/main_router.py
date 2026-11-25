@@ -695,6 +695,7 @@ if __package__:
     from ..modules.links.cli import app as links_app
     from ..modules.notes.cli import app as notes_app
     from ..modules.projects.cli import app as projects_app
+    from ..modules.shopping.cli import app as shopping_app
     from ..modules.tasks.cli import app as tasks_app
     app.add_typer(assets_app, name="assets")
     modules_app.add_typer(assets_app, name="assets")
@@ -712,6 +713,7 @@ if __package__:
     modules_app.add_typer(notes_app, name="notes")
     app.add_typer(projects_app, name="projects")
     modules_app.add_typer(projects_app, name="projects")
+    app.add_typer(shopping_app, name="shopping")
     app.add_typer(tasks_app, name="tasks")
     modules_app.add_typer(tasks_app, name="tasks")
 
@@ -744,7 +746,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "tasks", "modules", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "modules", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -863,7 +865,7 @@ def main() -> None:
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
         len(sys.argv) > 1 and not sys.argv[1].startswith("-") and sys.argv[1] not in {
-            "service", "graph", "install", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "tasks", "modules", "register", "uninstall"
+            "service", "graph", "install", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "modules", "register", "uninstall"
         }
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")

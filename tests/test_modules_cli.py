@@ -26,7 +26,7 @@ def test_cli_inventory_transitions_without_creating_data_during_listing(tmp_path
     assert available.stderr == ''
     assert json.loads(available.stdout)['modules'] == [
         {**module_info(name), 'status': 'available'}
-        for name in ('assets', 'bills', 'calendar', 'companies', 'contacts', 'learning', 'links', 'notes', 'projects', 'tasks')
+        for name in ('assets', 'bills', 'calendar', 'companies', 'contacts', 'learning', 'links', 'notes', 'projects', 'shopping', 'tasks')
     ]
     assert sorted(path.name for path in (workspace / '.cerebro').iterdir()) == ['profile.json']
     installed = runner.invoke(app, ['modules', 'install', 'contacts', '--yes'])

@@ -71,10 +71,10 @@ Trash and Restore. Graph diagnostics are read-only. Foundation does not activate
 semantic links or replace Contacts groups/relationships. Design and staged scope:
 [docs/graph/FOUNDATION.md](docs/graph/FOUNDATION.md).
 
-## Learning foundation — current priority
+## Learning foundation
 
 Contacts is considered complete by the user, with future extensions possible.
-Learning is the next active module, ahead of the earlier Projects/Shopping order.
+Learning was prioritized ahead of the earlier Projects/Shopping order.
 Learning provides workspace-local concepts with stable Graph identities,
 declared provenance, revision-specific content verification and safe creation
 retries. Knowledge organization, proficiency assessments and optional
@@ -108,6 +108,27 @@ uninstall. Notes uses the shared authorization and workspace-aware discovery.
 Use specialized modules for structured records. Notes has no autonomous
 classification, relationship creation, revision history or background indexing.
 See [the Notes CLI contract](docs/notes/CLI.md) for limits and recovery.
+
+## Shopping S1
+
+Shopping is a persistent workspace-local purchasing assistant for people and
+agents. It stores everyday lists, wishlists, pending items, requested quantities,
+units, product preferences, optional target and actual prices, and recorded
+purchases. Purchase history comes from those same item records. Shopping and
+wishlist are immutable list types. There is no separate product catalog.
+
+Agents interpret requests, sensor observations and history, research products
+and prices, recommend purchases, and select existing lists. Cerebro validates,
+stores and retrieves records deterministically. It does not read sensors, place
+orders, transfer money, send notifications, create records in other modules, or
+act on saved URLs or notes. A repeated notification is handled by transactional
+pending-item uniqueness, with explicit edit required for quantity replacement.
+
+Each workspace owns one Shopping database. Graph references are optional and
+stable, and list membership remains authoritative in Shopping. Trash and
+uninstall preserve data and relationships. Compact projections and bounded
+queries support agent discovery. See the [Shopping CLI contract](docs/shopping/CLI.md)
+for exact quantity and price representation, matching, views and lifecycle.
 
 ## Calendar
 
@@ -415,7 +436,7 @@ it does not generate unrecorded progress. Tests cover chronology, immutable hist
 context recovery, isolation and edited Markdown. No Git integration, branching,
 cloud sync, teams or dashboard. Git retains source-code responsibility.
 
-Shopping v1 separates category/product catalog, current shopping-list items and
+The superseded Shopping proposal separated category/product catalog, current shopping-list items and
 completed purchase records/items. Categories are editable; quantities are positive
 with simple units and sensible defaults. List intent never implies a purchase.
 Recording a purchase is explicit; treatment of matching list items must be explicit

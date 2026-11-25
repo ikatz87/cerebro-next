@@ -1,13 +1,10 @@
 # Cerebro
 
-Engine 0.4.24 is **STABLE**. The owner accepted **Notes N1** after independent
-Hermes testing. Notes 1.0.1 is **STABLE / FEATURE FROZEN**, with SQLite schema 1
-and Graph Protocol 1.0.0. See [Notes usage](#notes) and the
-[acceptance record](REAL_TEST.txt).
-
-Cerebro stabilization and architecture review is the next planned stage.
-Notes N2 is deferred and new domain module development is paused.
-See [the roadmap](ROADMAP.md#next-planned-stage).
+Engine 0.4.25 is the **Shopping S1 candidate**. Shopping 1.0.0 uses SQLite
+schema 1 and Graph Protocol 1.0.0. The owner prioritized Shopping S1 before
+general stabilization. Engine 0.4.24 remains the accepted baseline, and
+Notes 1.0.1 remains **STABLE / FEATURE FROZEN**. See [Shopping usage](#shopping),
+the [roadmap](ROADMAP.md), and the [candidate checklist](REAL_TEST.txt).
 
 Workspace-aware root help was accepted in Engine 0.4.22 and is
 **ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
@@ -66,7 +63,7 @@ direct lookup. See [Relationships](docs/graph/RELATIONSHIPS.md).
 
 
 Cerebro is a local Linux CLI for workspace-local modules. Contacts, Learning,
-Bills, Assets, Links, Companies, Projects, Tasks, Calendar, and Notes run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
+Bills, Assets, Links, Companies, Projects, Tasks, Calendar, Notes, and Shopping run without a mandatory background service. See [PRODUCT.md](PRODUCT.md)
 for behavior/design, [ROADMAP.md](ROADMAP.md) for status, [WORKFLOW.md](WORKFLOW.md)
 for development/release procedures, and [REAL_TEST.txt](REAL_TEST.txt) for the
 current VM acceptance instructions. Use the [documentation map](docs/README.md)
@@ -240,6 +237,10 @@ the selected workspace. A supported legacy override points inside that workspace
 | `notes pin UUID` / `notes unpin UUID` / `notes stats` | Organize and count active notes |
 | `notes delete UUID --yes` / `notes restore UUID` / `notes trash list` | Manage recoverable Notes Trash |
 | `notes skill` | Read the editable workspace Notes skill |
+| `modules install shopping [-d PATH] [--yes]` | Install Shopping and seed its editable skill |
+| `shopping create/list/get/find/update` | Manage and discover shopping lists and wishlists |
+| `shopping add/edit/remove/buy/history` | Manage products and record confirmed purchases |
+| `shopping delete/restore` / `shopping trash list` / `shopping skill` | Manage recoverable Trash and read the workspace skill |
 | `modules install tasks [-d PATH] [--yes]` | Install Tasks and seed its editable skill |
 | `tasks [-d PATH] --help` | Discover task and activity commands |
 | `tasks create --title TITLE` / `tasks list` / `tasks find --query TEXT` | Plan, list, and search tasks |
@@ -692,6 +693,30 @@ with a quoted heredoc. Use
 `notes:note:UUID` for optional Graph relationships. See the
 [Notes CLI contract](docs/notes/CLI.md) for search, views, confirmations,
 workspace lifecycle and Graph recovery.
+
+## Shopping
+
+Use an existing list or create a shopping list or wishlist. List, get and
+find return compact, paginated records by default. Save the returned UUIDs
+for edits and confirmed purchase recording.
+
+```bash
+cerebro modules install shopping -d WORKSPACE --yes
+cerebro shopping -d WORKSPACE create -n Lidl
+cerebro shopping -d WORKSPACE create -n Technology --type wishlist
+cerebro shopping -d WORKSPACE add --list Lidl -n "Whole milk 2.8%" --quantity 2 --unit l
+cerebro shopping -d WORKSPACE list --last 5
+cerebro shopping -d WORKSPACE get Lidl
+cerebro shopping -d WORKSPACE edit ITEM_UUID --quantity 3
+cerebro shopping -d WORKSPACE buy --list Lidl --item ITEM_UUID --price 450 --currency RSD
+cerebro shopping -d WORKSPACE history --list Lidl --last 10
+```
+
+Repeated additions of the same pending name, brand and unit return the
+existing item. The buy command records the confirmed purchase offline.
+List and item Trash, purchase history and Graph identities survive reinstall.
+See the [Shopping CLI contract](docs/shopping/CLI.md) for selectors, full
+views, monetary precision, Graph and Trash recovery.
 
 ## Tasks
 
