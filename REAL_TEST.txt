@@ -5,13 +5,58 @@ Engine 0.4.22
 Calendar 1.0.0, Tasks 1.0.0, Projects 1.3.0, Graph Protocol 1.0.0
 Branch feature/workspace-aware-help
 Baseline 770c505b505786becad380a6e810b6e40d6c3c51
+Candidate application source 16818bac3847259e71716bf67cb83994f5c770e7
+Regression expectation update a1362c67af6ab7b93998263c47e5326352ae8538
 Bundle cerebro-0.4.22-workspace-aware-help-bundle-20261125-01
 Application wheel cerebro_engine-0.4.22-py3-none-any.whl
+Wheel SHA-256 a5d7372589de18ee04d7c593ed2858cff00a476d4b93d85ea1e7e7dbac5dc2c4
+Requirements SHA-256 33f18fd7307bf8abcda0acda74530aab2b1cb5bb18036ec6818c526064951c48
+Status READY FOR INDEPENDENT BLACK-BOX TESTING
 
 Local candidate evidence
 ------------------------
 
-Local verification is in progress.
+The build used committed source and the local wheelhouse. All 136
+packaged application files and five installer/helper files matched source.
+All ten wheels matched their pinned hashes. A fresh offline venv used
+`--no-index --require-hashes` and passed `pip check`. The installed CLI
+passed 36 public invocations outside the checkout, covering the Hermes
+workflow including expected error responses. The standard shell installer
+refused the unmapped system owner of /home in the sandbox. Run that
+installation on the VM as the normal operator.
+
+The full pytest run covered 1,963 cases with 1,958 passes, three environment
+skips and two assertions that expected the previous root help. Both assertions
+were updated for workspace-aware visibility while retaining direct module help
+checks. A follow-up covering those two cases and the 12 new cases passed all
+14. Combined, 1,960 distinct cases passed, three were skipped, and zero
+failures remain. The skips are the unmodeled installer tests in
+test_packaging.py and test_simple_install.py. Ruff, shell syntax,
+documentation references, eight transfer tests and Git whitespace checks
+passed. The previous bundle was archived under dist/history.
+`bash copy_to_vm.sh --print` selected the 0.4.22 bundle.
+
+Performance observations
+------------------------
+
+Installed CLI wall time in milliseconds, including fresh process startup
+and captured help output. 30 interleaved samples per scenario, with one
+warmup per scenario, on Linux x86_64, Intel Core i7-14700F, Python 3.12.3.
+The regression suite was running concurrently.
+
+Workspace                                Median     p95
+Unregistered                             157.36  166.84
+Registered, no installed modules         160.84  170.74
+Contacts installed                       161.98  169.11
+All nine bundled modules installed       163.41  166.83
+
+Backup
+------
+
+The on-demand backup could not create its temporary archive because
+/home/ilija/backups/cerebro is read-only inside the sandbox. Run the
+configured backup outside the sandbox with
+`/home/ilija/codex/projects/codex-cli/scripts/cerebro-backup`.
 
 Operator setup on the VM
 ------------------------
