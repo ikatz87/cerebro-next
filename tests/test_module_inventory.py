@@ -102,6 +102,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
         {**modules.module_info("links"), "status": "available"},
         {**modules.module_info("notes"), "status": "available"},
         {**modules.module_info("projects"), "status": "available"},
+        {**modules.module_info("shopping"), "status": "available"},
         {**modules.module_info("tasks"), "status": "available"},
     ]
     assert snapshot(workspace) == before
