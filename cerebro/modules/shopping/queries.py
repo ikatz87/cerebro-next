@@ -5,7 +5,7 @@ from cerebro.modules.notes.queries import DEFAULT_LIMIT, MAX_LIMIT, MAX_OFFSET
 from cerebro.modules.notes.validation import text, utc_day
 
 from . import validation as valid
-from .records import ITEM_FIELDS, LIST_FIELDS, item_fields, item_record, list_identity, list_record, resolve_list
+from .records import ITEM_FIELDS, LIST_FIELDS, by_id, item_fields, item_record, list_identity, list_record, resolve_list
 from .storage import database
 
 _SHORT_ITEM = ("id", "name", "quantity", "unit")
@@ -163,3 +163,15 @@ def items(root, *, mode, selector=None, query=None, category=None, list_type=Non
     if mode == "get":
         page["list"] = list_record(shopping_list) if view == "full" else list_identity(shopping_list)
     return page
+
+
+def get_list(root, list_id, *, include_deleted=False):
+    with database(root) as db:
+        return list_record(by_id(db, "list", valid.identifier(list_id), include_deleted=include_deleted))
+
+
+def get_item(root, item_id, *, include_deleted=False):
+    with database(root) as db:
+        item = by_id(db, "item", valid.identifier(item_id), include_deleted=include_deleted)
+        owning_list = by_id(db, "list", item["list_id"], include_deleted=include_deleted)
+        return {**item_record(item), "list_deleted_at": owning_list["deleted_at"]}

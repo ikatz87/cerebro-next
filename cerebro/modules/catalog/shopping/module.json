@@ -2,5 +2,44 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Manage shopping lists, wishlists, and purchase history.",
-  "details": "Store products, purchasing requirements and confirmed purchases offline. Use cerebro shopping --help."
+  "details": "Store products, purchasing requirements and confirmed purchases offline. Use cerebro shopping --help.",
+  "cli": {
+    "entities": {
+      "list": [
+        "create",
+        "lists get",
+        "list"
+      ],
+      "item": [
+        "add",
+        "items get",
+        "search",
+        "history"
+      ]
+    },
+    "retrieval": {
+      "list": {
+        "command": "lists get",
+        "argument": "list_id",
+        "type": "uuid",
+        "deleted_flag": "--include-deleted"
+      },
+      "item": {
+        "command": "items get",
+        "argument": "item_id",
+        "type": "uuid",
+        "deleted_flag": "--include-deleted"
+      }
+    },
+    "preferred_parameters": {
+      "search": [
+        "--query"
+      ]
+    },
+    "prerequisites": {
+      "add": [
+        "Existing active list."
+      ]
+    }
+  }
 }

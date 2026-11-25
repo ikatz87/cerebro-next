@@ -40,6 +40,7 @@ def test_bundle_matches_current_source_and_contains_agent_features(bundle):
             if name.startswith("cerebro/") and not name.endswith("/"):
                 assert archive.read(name) == (PROJECT / name).read_bytes(), name
         assert {
+            "cerebro/skills/application.md", "cerebro/skills/graph.md",
             "cerebro/modules/learning/cli.py", "cerebro/modules/learning/storage.py",
             "cerebro/modules/learning/migrations.py", "cerebro/modules/catalog/learning/SKILL.md",
             "cerebro/modules/catalog/learning/module.json",
@@ -134,7 +135,7 @@ def test_offline_install_runs_outside_checkout_and_ignores_injected_imports(
     install(bundle, prefix, commands)
     assert not marker.exists(), "Installer executed a legacy Skill from the environment"
     assert not pip_target.exists(), "Installer obeyed caller-controlled pip configuration"
-    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.25"), (["service", "--help"], "status")):
+    for arguments, expected in ((["--help"], "Cerebro"), (["--version"], "0.4.26"), (["service", "--help"], "status")):
         result = subprocess.run(
             [str(commands / "cerebro"), *arguments], cwd=elsewhere,
             capture_output=True, text=True, check=False, timeout=30,
@@ -334,7 +335,12 @@ def test_bundle_contains_current_tester_context(bundle):
     assert (bundle / "TESTER_README.md").read_bytes() == (PROJECT / "docs/testing/TESTER_README.md").read_bytes()
     for source in (PROJECT / "docs").rglob("*"):
         if source.is_file():
-            assert (bundle / source.relative_to(PROJECT)).read_bytes() == source.read_bytes()
+            relative = source.relative_to(PROJECT)
+            canonical_skills = {
+                Path("docs/skills/cerebro-application/SKILL.md"): PROJECT / "cerebro/skills/application.md",
+                Path("docs/skills/GRAPH.md"): PROJECT / "cerebro/skills/graph.md",
+            }
+            assert (bundle / relative).read_bytes() == canonical_skills.get(relative, source).read_bytes()
 
 
 def test_refresh_updates_context_preserving_payload(bundle, tmp_path, monkeypatch):

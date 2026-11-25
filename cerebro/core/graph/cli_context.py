@@ -6,7 +6,8 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand
 from cerebro.modules.graph_adapters import available_modules, entity_resolvers
-from .resolver import resolve_reference, source_lifecycle
+from .cli_navigation import node_navigation
+from .resolver import resolve_reference, source_entities, source_lifecycle
 from .traversal import MAX_DEPTH, MAX_NODES, traverse
 
 
@@ -25,7 +26,15 @@ def register_context(graph_app, report):
             available, adapters = available_modules(root), entity_resolvers()
             uid = (resolve_reference(root, node, adapters=adapters, available_modules=available)["node_uid"]
                    if ":" in node else node)
-            return traverse(root, uid, depth=depth, direction=direction, relation_type=relation_type,
+            lookup = source_entities(root, adapters=adapters, available_modules=available)
+            data = traverse(root, uid, depth=depth, direction=direction, relation_type=relation_type,
                             limit=limit, include_inactive=include_inactive, available_modules=available,
-                            node_status=source_lifecycle(root, adapters=adapters, available_modules=available))
+                            node_status=source_lifecycle(root, adapters=adapters, available_modules=available,
+                                                         lookup=lookup))
+            enrich = node_navigation()
+            for record in data["nodes"]:
+                source = lookup(record) if record["status"] != "unavailable" else None
+                if source is not None:
+                    enrich(record, source.local_id)
+            return data
         report(operation)

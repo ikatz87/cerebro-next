@@ -296,6 +296,9 @@ def test_graph_resolves_directed_cross_module_relationships_and_retains_them(cli
         "node_uid": node["node_uid"], "module_key": "companies", "entity_type": "company",
         "entity_uid": company["id"], "local_id": company["id"], "status": "active",
         "created_at": company["created_at"], "updated_at": company["updated_at"], "deleted_at": None,
+        "reference": company_ref,
+        "retrieval": {"command": ["companies", "get"],
+                      "arguments": [{"name": "company_id", "type": "uuid", "value": company["id"]}]},
     }
     graph("nodes", "resolve", "companies:company:bad-uuid", error="invalid_entity_reference")
     graph("nodes", "resolve", f"companies:person:{company['id']}", error="graph_entity_type_unsupported")
@@ -345,6 +348,7 @@ def test_graph_resolves_directed_cross_module_relationships_and_retains_them(cli
     deleted = companies("delete", company["id"], "-y")["data"]
     assert graph("nodes", "resolve", company_ref) == {
         **node, "status": "soft_deleted", "updated_at": deleted["updated_at"], "deleted_at": deleted["deleted_at"],
+        "retrieval": {**node["retrieval"], "flags": ["--include-deleted"]},
     }
     assert [record["entity_uid"] for record in graph("nodes", "list", "--module", "companies")] == [other["id"]]
     relate(company_ref, other_ref, "USES", error="graph_node_inactive")

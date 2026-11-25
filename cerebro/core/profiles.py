@@ -34,7 +34,9 @@ class ProfileError(Exception):
 def _check_directory(info: os.stat_result, *, private: bool) -> None:
     forbidden = 0o077 if private else 0o022
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & forbidden:
-        raise ProfileError("Workspace must be owned by you and not writable by others; .cerebro must be private.", "unsafe_permissions")
+        requirement = ("Cerebro storage must be owned by the workspace user and private (mode 0700 for directories)."
+                       if private else "Workspace directory must be owned by the current user and writable only by that user.")
+        raise ProfileError(requirement, "unsafe_permissions")
 
 
 def _check_file(info: os.stat_result) -> None:
@@ -184,7 +186,7 @@ def resolve_workspace(root: Path | None = None) -> Path:
             raise ProfileError("Select a workspace outside the Cerebro Engine installation.", "unsafe_path")
         return current
     except (OSError, ValueError, RuntimeError) as exc:
-        raise ProfileError("Cannot safely resolve the selected workspace directory.", "unsafe_path") from exc
+        raise ProfileError("Cannot safely resolve the selected workspace directory. Check that it exists and is searchable.", "unsafe_path") from exc
 
 
 def register_profile(root: Path) -> dict:

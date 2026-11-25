@@ -47,7 +47,7 @@ def _type(db, value):
         row = next((item for item in db.execute("SELECT * FROM asset_types")
                     if item["name"].casefold() == folded), None)
     if row is None:
-        raise ModuleError("Asset Type was not found. Create it with 'cerebro assets types create'.", "asset_type_not_found")
+        raise ModuleError("Choose an existing Asset Type with --type NAME_OR_UUID. Inspect cerebro assets types list.", "asset_type_not_found")
     return row
 
 

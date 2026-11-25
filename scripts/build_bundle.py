@@ -33,6 +33,14 @@ def copy_testing_materials(output: Path) -> None:
             for name in ("install.sh", "install_cli.py", "requirements.txt"))
             or not (output / "wheels").is_dir() or (output / "wheels").is_symlink()):
         raise ValueError("Testing materials require a prepared application bundle.")
+    skill_documents = {
+        "application.md": "docs/skills/cerebro-application/SKILL.md",
+        "graph.md": "docs/skills/GRAPH.md",
+    }
+    bundled_skills = [(SOURCE / "cerebro/skills" / skill, output / destination)
+                      for skill, destination in skill_documents.items() if (SOURCE / destination).is_file()]
+    if any(not source.is_file() or source.is_symlink() for source, _ in bundled_skills):
+        raise ValueError("Canonical tester skills are incomplete.")
     source_paths = list((SOURCE / "docs").rglob("*"))
     destinations = [destination for _, destination in files] + [output / "docs"]
     if (output / "docs").is_dir() and not (output / "docs").is_symlink():
@@ -44,6 +52,8 @@ def copy_testing_materials(output: Path) -> None:
     for source, destination in files:
         shutil.copyfile(source, destination)
     shutil.copytree(SOURCE / "docs", output / "docs", dirs_exist_ok=True)
+    for source, destination in bundled_skills:
+        shutil.copyfile(source, destination)
 
 
 def build_bundle(output: Path, wheel_source: Path | None = None) -> None:

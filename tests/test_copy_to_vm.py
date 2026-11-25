@@ -25,6 +25,7 @@ def transfer(tmp_path):
     (project / "scripts").mkdir()
     shutil.copyfile(source / "scripts/build_bundle.py", project / "scripts/build_bundle.py")
     shutil.copytree(source / "docs", project / "docs")
+    shutil.copytree(source / "cerebro/skills", project / "cerebro/skills")
     for name in TESTING_FILES:
         (project / name).write_text(f"current {name}\n")
         (bundle / name).write_text(f"old {name}\n")
@@ -84,6 +85,8 @@ def test_missing_vm_destination_is_created_before_scp(transfer):
     assert (remote / "REAL_TEST.txt").read_text() == "current REAL_TEST.txt\n"
     assert (remote / "TESTER_README.md").read_bytes() == (bundle.parent.parent / "docs/testing/TESTER_README.md").read_bytes()
     assert (remote / "docs/graph/RELATIONSHIPS.md").is_file()
+    skill = bundle.parent.parent / "cerebro/skills/application.md"
+    assert (remote / "docs/skills/cerebro-application/SKILL.md").read_bytes() == skill.read_bytes()
 
 
 @pytest.mark.parametrize("existing", ["directory", "file", "symlink", "blocked-parent"])

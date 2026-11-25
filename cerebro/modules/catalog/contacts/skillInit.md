@@ -8,9 +8,11 @@ workspaces for data. Application path checks do not provide OS isolation.
 
 ## Discover and recover context
 
-Run `cerebro --help`, `cerebro modules list`, `cerebro contacts --help`, then
-`cerebro contacts skill`. The command registry and --help are authoritative for
-syntax. Installation is explicit: `cerebro modules install contacts`.
+Use `cerebro capabilities --module contacts` to discover primary operations.
+Find a person with `cerebro contacts search TEXT` before creating a contact.
+Use `cerebro contacts get LOCAL_ID` with the positive integer in Graph's
+`local_id`, and `graph context --node contacts:contact:LOCAL_ID` for verified
+connections. Installation is explicit: `cerebro modules install contacts`.
 In an unregistered workspace, this command requires manual `Y`/`yes` confirmation
 or `cerebro modules install contacts --yes`. Use `--yes` only when the user has
 authorized installation in that exact directory. Without confirmation, absent input

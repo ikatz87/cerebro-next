@@ -52,7 +52,11 @@ For a headless soft delete, use
 `cerebro learning concepts delete ID --yes`. Restore retains the concept and
 Graph identities. A conflicting active name returns `name_conflict` with the
 `conflicting_id`; use `restore ID --name NAME` with a free name.
-Use `learning:concept:<id>` as the Graph reference.
+Use `learning:concept:<id>` as the Graph reference. Follow Graph's
+`retrieval.arguments` using the concept's own UUID in
+`cerebro learning concepts show UUID`. For learning outcomes, inspect
+`cerebro learning context UUID` for progress and evidence. Concept existence
+alone establishes that the concept was recorded.
 Use `cerebro graph types list` to discover registered types and
 `cerebro graph types get NAME` to inspect a definition before relating concepts.
 Register a new type explicitly when authorized with

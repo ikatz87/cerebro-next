@@ -572,6 +572,9 @@ def test_graph_identity_relationships_and_lifecycle(cli, links, tmp_path):
         "node_uid": node["node_uid"], "module_key": "links", "entity_type": "link",
         "entity_uid": link_id, "local_id": link_id, "status": "active",
         "created_at": first["created_at"], "updated_at": first["updated_at"], "deleted_at": None,
+        "reference": reference,
+        "retrieval": {"command": ["links", "get"],
+                      "arguments": [{"name": "link_id", "type": "uuid", "value": link_id}]},
     }
     cli(*resolver, "links:link:malformed", error="invalid_entity_reference")
     observation = observations.create_observation(tmp_path, link_id=link_id, content="Local finding")
@@ -597,6 +600,7 @@ def test_graph_identity_relationships_and_lifecycle(cli, links, tmp_path):
     deleted = links("delete", link_id, "--yes")["data"]
     assert cli(*resolver, reference)["data"] == {
         **node, "updated_at": deleted["updated_at"], "deleted_at": deleted["deleted_at"], "status": "soft_deleted",
+        "retrieval": {**node["retrieval"], "flags": ["--include-deleted"]},
     }
     assert [row["entity_uid"] for row in cli("graph", "nodes", "list", "--module", "links")["data"]] == [second["id"]]
     cli(*relate, targets[0], "--type", "RELATED_TO", error="graph_node_inactive")

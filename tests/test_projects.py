@@ -12,6 +12,8 @@ from uuid import UUID, uuid4
 import pytest
 from typer.testing import CliRunner
 
+from cerebro.module_sdk import REQUIRED_CAPABILITIES
+
 from cerebro.core.main_router import app
 
 
@@ -59,24 +61,24 @@ def test_install_schema_discovery_and_instruction_preservation(cli, tmp_path):
     entry = next(row for row in cli("modules", "list", "--json")["modules"] if row["name"] == "projects")
     assert entry["status"] == "available"
     assert entry["integration"] == {
-        "module_key": "projects", "module_version": "1.3.0", "graph_protocol": None,
-        "entity_types": [], "capabilities": [], "compatibility": "not_applicable",
+        "module_key": "projects", "module_version": "1.4.0", "graph_protocol": "1.0.0",
+        "entity_types": ["project"], "capabilities": list(REQUIRED_CAPABILITIES), "compatibility": "supported",
     }
     cli("projects", "list", error="workspace_not_registered")
     cli("modules", "install", "projects", "-d", tmp_path, error="confirmation_required")
     assert list(tmp_path.iterdir()) == []
 
     installed = cli("modules", "install", "projects", input="Y\n")
-    assert installed["schema_version"] == 3 and installed["installation"] == "installed"
+    assert installed["schema_version"] == 4 and installed["installation"] == "installed"
     assert cli("modules", "projects", "list") == {"status": "success", "operation": "list", "data": {"items": []}}
     database = tmp_path / DATABASE
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        assert tables == {"projects", "projects_metadata", "project_records", "project_record_revisions"}
-    assert not (tmp_path / ".cerebro/graph.sqlite3").exists()
+        assert tables == {"projects", "projects_metadata", "project_records", "project_record_revisions", "graph_outbox"}
+    assert (tmp_path / ".cerebro/graph.sqlite3").exists()
     assert [row["name"] for row in cli("modules", "list", "--json")["modules"]
             if row["status"] == "installed"] == ["projects"]
 
@@ -248,7 +250,7 @@ def test_unsafe_or_incompatible_storage_is_preserved(cli, projects, tmp_path, da
         path.with_suffix(".sqlite3-journal").symlink_to(path)
     else:
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute("PRAGMA user_version=4" if damage == "newer_schema" else "CREATE TABLE unexpected (id INTEGER)")
+            db.execute("PRAGMA user_version=5" if damage == "newer_schema" else "CREATE TABLE unexpected (id INTEGER)")
     original = path.read_bytes()
     receipt = (tmp_path / ".cerebro/modules/projects/module.json").read_bytes()
     projects("list", error=error)
@@ -267,15 +269,18 @@ def test_database_alone_does_not_activate_module(projects, tmp_path):
 
 
 def test_projects_coexists_with_contacts_and_graph(cli, projects, tmp_path):
-    cli("graph", "status", error="graph_not_initialized", graph=True)
     cli("modules", "install", "contacts")
     before = cli("graph", "status")["data"]
-    record = projects("create", "--name", "Local only")["data"]
+    record = projects("create", "--name", "Shared graph")["data"]
+    ref = f"projects:project:{record['id']}"
+    active = cli("graph", "nodes", "resolve", ref)["data"]
     projects("delete", record["id"], "--yes")
+    assert cli("graph", "nodes", "resolve", ref)["data"]["status"] == "soft_deleted"
     projects("restore", record["id"])
-    assert cli("graph", "status")["data"] == before
+    restored = cli("graph", "nodes", "resolve", ref)["data"]
+    assert restored["node_uid"] == active["node_uid"] and restored["status"] == "active"
     assert before["schema_version"] == 4
-    assert {row["module_name"] for row in before["modules"]} == {"contacts"}
+    assert {row["module_name"] for row in before["modules"]} == {"contacts", "projects"}
     assert (tmp_path / ".cerebro/contacts/contacts.sqlite3").exists()
 
 
@@ -457,7 +462,7 @@ def test_retrieval_lifecycle_workspace_isolation_and_read_only(projects, cli, tm
     ]
     assert (database.read_bytes(), database.stat().st_mtime_ns) == before
     assert not marker.exists()
-    assert not (tmp_path / ".cerebro/graph.sqlite3").exists()
+    assert (tmp_path / ".cerebro/graph.sqlite3").exists()
     projects("delete", pid, "--yes")
     for args in cases:
         projects(*args, error="project_deleted")

@@ -618,13 +618,13 @@ def list_contacts(root):
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
-def get_contact(root, contact_id):
+def get_contact(root, contact_id, *, include_deleted=False):
     """Razrešava relacije prema tekućim imenima kontakata bez čuvanja dupliranih imena."""
     _identifier(contact_id)
     with _database(root) as connection:
         with connection:
             connection.execute("BEGIN")
-            contact = _contact(_row(connection, contact_id), connection)
+            contact = _contact(_row(connection, contact_id, include_deleted=include_deleted), connection)
             resolved = []
             for relation in contact["relations"]:
                 target = connection.execute(

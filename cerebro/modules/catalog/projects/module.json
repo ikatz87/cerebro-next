@@ -2,5 +2,39 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Manage a workspace project registry and structured project memory.",
-  "details": "Find projects, manage records, and retrieve bounded project context. Use cerebro projects --help."
+  "details": "Find projects, manage records, and retrieve bounded project context. Use cerebro projects --help.",
+  "cli": {
+    "entities": {
+      "project": [
+        "create",
+        "get",
+        "search",
+        "list",
+        "context"
+      ],
+      "project_record": [
+        "records create",
+        "records get",
+        "records find",
+        "records list"
+      ],
+      "revision": [
+        "records revisions get",
+        "records history"
+      ]
+    },
+    "retrieval": {
+      "project": {
+        "command": "get",
+        "argument": "project_id",
+        "type": "uuid",
+        "deleted_flag": "--include-deleted"
+      }
+    },
+    "prerequisites": {
+      "records create": [
+        "Existing active Project UUID."
+      ]
+    }
+  }
 }

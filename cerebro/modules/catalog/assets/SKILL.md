@@ -62,8 +62,10 @@ dedicated secret store.
 
 Use `assets:asset:ASSET_UUID` as a Graph reference. The UUID comes from Assets
 `create`, `get`, or `list`. Use `graph nodes resolve` to retrieve the Graph node
-UID and lifecycle metadata. Use `assets get` for current device details and
-properties.
+UID and lifecycle metadata. Graph's `retrieval.arguments` contains the Asset UUID for
+`cerebro assets get UUID`, which returns the current device and properties.
+Find matching assets with `assets search --name TEXT` before creating another.
+Use `assets create --name NAME --type TYPE` with an existing Asset Type.
 
 ```bash
 cerebro graph nodes list --module assets --entity-type asset

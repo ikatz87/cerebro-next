@@ -7,9 +7,11 @@ description: Manage workspace-local obligations, categories, providers, recurrin
 
 Use the exact workspace directory with `cerebro bills -d PATH`. Run
 `cerebro bills -d PATH status` to check the installation. In a new workspace,
-use `cerebro modules install bills -d PATH --yes` only with explicit authorization.
+use `cerebro modules install bills -d PATH --yes` only with explicit authorization. Record confirmed transactions through
+`payments add` and verify with `payments summary`.
 
-- `create "Electricity" --amount 8500.00 --currency RSD --amount-kind confirmed --due-date 2026-11-25`
+- Search before creating an obligation with `search --name TEXT`.
+- `create --name "Electricity" --amount 8500.00 --currency RSD --amount-kind confirmed --due-date 2026-11-25`
 - `get UUID` or `get UUID --include-deleted`
 - `update UUID --amount 9340.00` preserves omitted fields.
 - `update UUID --amount-kind unknown --clear amount` explicitly clears the amount.

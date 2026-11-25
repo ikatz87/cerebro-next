@@ -15,6 +15,10 @@ from . import queries, service, storage
 app = typer.Typer(cls=JsonGroup, help="Manage shopping lists, wishlists, and purchase history.")
 trash = typer.Typer(cls=JsonGroup, help="Inspect recoverable Shopping records.")
 app.add_typer(trash, name="trash")
+lists_app = typer.Typer(cls=JsonGroup, help="Read exact Shopping list records.")
+items_app = typer.Typer(cls=JsonGroup, help="Read exact Shopping item records.")
+app.add_typer(lists_app, name="lists")
+app.add_typer(items_app, name="items")
 
 
 class View(StrEnum):
@@ -106,6 +110,7 @@ def get(selector: Selector, category: Category = None, status: Status = Status.P
                   limit=limit, offset=offset, view=view)
 
 
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand)
 def find(query: Query = None, selector: ListFilter = None, category: Category = None, list_type: TypeFilter = None,
          status: Status | None = None, limit: Limit = None, offset: Offset = None, view: ViewOption = View.SHORT):
@@ -228,3 +233,15 @@ def list_trash(
 def skill():
     """Read the Shopping skill for the selected workspace."""
     module_result("skill", lambda root: {"markdown": storage.read_skill(root)})
+
+
+@lists_app.command("get", cls=JsonCommand)
+def get_list(list_id: Annotated[str, typer.Argument(help="Exact Shopping list UUID.")], include_deleted: bool = False):
+    """Read list metadata by UUID."""
+    module_result("get", queries.get_list, list_id, include_deleted=include_deleted)
+
+
+@items_app.command("get", cls=JsonCommand)
+def get_item(item_id: ItemID, include_deleted: bool = False):
+    """Read a pending, purchased or retained Shopping item by UUID."""
+    module_result("get", queries.get_item, item_id, include_deleted=include_deleted)

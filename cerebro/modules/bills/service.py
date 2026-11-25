@@ -1,6 +1,7 @@
 """Bills and category operations over an explicitly installed workspace."""
 
 from contextlib import contextmanager
+import unicodedata
 from uuid import uuid4
 
 from cerebro.core.modules import list_modules
@@ -180,8 +181,13 @@ def _lifecycle_filter(status):
             raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_filter")
 
 
+
+def _fold(value):
+    return unicodedata.normalize("NFC", value).casefold()
+
+
 def list_bills(root, *, status="active", category_id=None, provider_id=None, due_date=None, due_from=None, due_to=None,
-               amount_kind=None):
+               amount_kind=None, name=None):
     filters = _lifecycle_filter(status)
     if due_date is not None and (due_from is not None or due_to is not None):
         raise ModuleError("Choose an exact due date or a date range.", "invalid_filter")
@@ -203,6 +209,10 @@ def list_bills(root, *, status="active", category_id=None, provider_id=None, due
             if value is not None:
                 filters.append(clause)
                 params.append(value)
+        if name is not None:
+            db.create_function("fold", 1, _fold, deterministic=True)
+            filters.append("instr(fold(bills.name), ?) > 0")
+            params.append(_fold(validate.text_value(name, "name", 200)))
         where = " WHERE " + " AND ".join(filters) if filters else ""
         rows = db.execute(_BILL_SELECT + where + " ORDER BY due_date IS NULL, due_date, id", params)
         return {"items": [_bill(dict(row)) for row in rows]}

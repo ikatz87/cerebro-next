@@ -49,3 +49,9 @@ the same confirmation and recording workflow.
   data for those modules. Shopping does not create their records automatically.
 - On `graph_sync_pending`, the write committed. Check the returned UUID and
   recover with `cerebro graph sync` in the selected workspace.
+
+
+Use `cerebro shopping lists get LIST_UUID` for exact list metadata and
+`cerebro shopping items get ITEM_UUID` for exact item details. Both accept
+`--include-deleted` for history. Check `list_deleted_at` on an item for parent
+Trash state. Purchase history remains separate from list and item lifecycle.

@@ -10,13 +10,14 @@ from pathlib import Path
 import sys
 from typing import Annotated
 
+import click
 import typer
 from typer.core import TyperGroup
 from rich.console import Console
 from rich.table import Table
 
 if __package__:
-    from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
+    from .cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace
     from .cli_uninstall import (
         CliUninstallError, build_plan as build_cli_plan,
         execute_plan as execute_cli_plan,
@@ -34,7 +35,7 @@ if __package__:
     from .service_manager import ServiceManager, ServiceStatus
     from .uninstall import UninstallError, build_plan, execute_plan
 else:
-    from cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
+    from cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace
     from profiles import ProfileError
     from service_manager import ServiceManager, ServiceStatus
     from uninstall import UninstallError, build_plan, execute_plan
@@ -60,6 +61,12 @@ contacts_app = typer.Typer(help="Manage personal knowledge in the current worksp
 class EngineGroup(TyperGroup):
     """Keep command dispatch intact while showing workspace availability in help."""
 
+    def parse_args(self, ctx, args):
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError as exc:
+            argument_error(exc, ctx, exit_code=2)
+
     def get_command(self, ctx, cmd_name):
         if cmd_name not in self.commands:
             module_error(f"Unknown command or module: {cmd_name}. Run cerebro --help or cerebro modules list.",
@@ -81,8 +88,7 @@ class EngineGroup(TyperGroup):
 
 app = typer.Typer(
     help="Cerebro — CLI engine for AI agents. Local-first personal and household assistant. "
-         "Help shows commands available in the selected workspace. Run cerebro modules list "
-         "for supported modules and installation status.",
+         "Run cerebro skill for workflows and cerebro capabilities for the catalog and workspace status.",
     add_completion=False, cls=EngineGroup,
 )
 
@@ -430,10 +436,13 @@ def modules_info(
 
 
 @contacts_app.command("get", cls=ContactsCommand, help="Get a contact with current names for its Contacts relationships.")
-def contacts_get(contact_id: Annotated[int, typer.Argument(min=1, help="Contact ID.")]) -> None:
+def contacts_get(
+    contact_id: Annotated[int, typer.Argument(min=1, help="Positive integer record ID from Contacts.")],
+    include_deleted: Annotated[bool, typer.Option(help="Also accept a contact in Trash.")] = False,
+) -> None:
     """Vraća kontakt i izvedena imena njegovih povezanih kontakata."""
     try:
-        contact = get_contact(resolve_workspace(), contact_id)
+        contact = get_contact(resolve_workspace(), contact_id, include_deleted=include_deleted)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
@@ -452,6 +461,7 @@ def contacts_remove_relation(
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
+@contacts_app.command("search", cls=ContactsCommand, help="Search Contacts using the same inputs as find.")
 @contacts_app.command("find", cls=ContactsCommand, help=(
     "Without filters, search names, email, tags, and directly related active contacts' names with fuzzy matching. "
     "With filters, use case-insensitive literal substrings and combine all filters with AND. "
@@ -846,6 +856,9 @@ def service_uninstall(
 if __package__:
     from .graph.cli import graph_app
     app.add_typer(graph_app, name="graph")
+
+    from .discovery import register_discovery
+    register_discovery(app)
 
 
 app.add_typer(service_app, name="service", rich_help_panel="Engine administration")

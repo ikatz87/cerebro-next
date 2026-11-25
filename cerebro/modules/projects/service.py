@@ -1,10 +1,11 @@
 """Project registry operations with stable IDs and recoverable deletion."""
 
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 import unicodedata
 from uuid import UUID, uuid4
 
-from cerebro.module_sdk import ModuleError
+from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from .fields import ProjectStatus, normalize, text
 from .storage import transaction
@@ -37,6 +38,23 @@ def _get(db, identifier, *, include_deleted=False):
     return dict(row)
 
 
+
+@contextmanager
+def _write_project(root, identifier):
+    with workspace(root) as canonical:
+        with transaction(canonical, write=True, graph_write=True) as db:
+            yield db
+            pending = db.execute("SELECT 1 FROM graph_outbox WHERE entity_uid=?", (identifier,)).fetchone()
+        if pending:
+            try:
+                Graph(canonical).sync("projects")
+            except Exception as exc:
+                raise ModuleError(
+                    "The project write committed. Run cerebro graph sync before retrying Graph operations.",
+                    "graph_sync_pending", details={"id": identifier, "committed": True},
+                ) from exc
+
+
 def create_project(root, *, name, status=ProjectStatus.PLANNED, **fields):
     data = normalize(fields | {"name": name, "status": status})
     identifier = str(uuid4())
@@ -44,7 +62,7 @@ def create_project(root, *, name, status=ProjectStatus.PLANNED, **fields):
     record = data | {"id": identifier, "created_at": stamp, "updated_at": stamp}
     columns = ", ".join(record)
     values = ", ".join(f":{field}" for field in record)
-    with transaction(root, write=True) as db:
+    with _write_project(root, identifier) as db:
         db.execute(f"INSERT INTO projects ({columns}) VALUES ({values})", record)
         return _get(db, identifier)
 
@@ -77,7 +95,7 @@ def update_project(root, identifier, **fields):
     if not fields:
         raise ModuleError("Supply at least one field to set or clear.", "invalid_arguments")
     changes = normalize(fields)
-    with transaction(root, write=True) as db:
+    with _write_project(root, identifier) as db:
         current = _get(db, identifier)
         if all(current[field] == value for field, value in changes.items()):
             return current
@@ -99,7 +117,7 @@ def restore_project(root, identifier):
 
 def _set_deleted(root, identifier, *, deleted, expected_updated_at=None):
     identifier = _identifier(identifier)
-    with transaction(root, write=True) as db:
+    with _write_project(root, identifier) as db:
         current = _get(db, identifier, include_deleted=True)
         if (current["deleted_at"] is not None) == deleted:
             return current

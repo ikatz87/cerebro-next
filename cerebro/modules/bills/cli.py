@@ -8,7 +8,7 @@ from typing import Annotated
 from click.core import ParameterSource
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name
 from cerebro.module_sdk import ModuleError
 
 from . import comparison, payments, providers, recurring, service, statistics
@@ -144,7 +144,7 @@ def bills_skill():
 
 @app.command("create", cls=JsonCommand)
 def bills_create(
-    name: Annotated[str, typer.Argument(help="Bill name. Quote names containing spaces.")],
+    name: Annotated[str | None, typer.Argument(help="Legacy positional name.")] = None,
     amount: Annotated[str | None, typer.Option(help="Decimal amount. Omit for unknown amounts.")] = None,
     currency: Annotated[str | None, typer.Option(help="ISO 4217 currency code, such as RSD or EUR.")] = None,
     amount_kind: Annotated[str, typer.Option(help="confirmed or estimated requires amount and currency. unknown omits amount.")] = "unknown",
@@ -154,8 +154,10 @@ def bills_create(
     category: Annotated[str | None, typer.Option("--category", help="Active category UUID.")] = None,
     notes: str | None = None,
     provider: ActiveProvider = None,
+    named: Annotated[str | None, typer.Option("--name", help="Display name.")] = None,
 ):
     """Record one obligation and return its UUID."""
+    name = select_name(name, named)
     _result("create", service.create_bill, name, amount=amount, currency=currency, amount_kind=amount_kind,
             due_date=due_date, period_start=period_start, period_end=period_end, category_id=category, notes=notes,
             provider_id=provider)
@@ -201,6 +203,7 @@ def _update_fields(changes, clear):
     return changes
 
 
+@app.command("search", cls=JsonCommand, help="Search bills using name and other filters.")
 @app.command("list", cls=JsonCommand)
 def bills_list(
     category: Annotated[str | None, typer.Option("--category", help="Category UUID, including retained categories.")] = None,
@@ -210,10 +213,11 @@ def bills_list(
     due_to: Annotated[str | None, typer.Option(help="Inclusive latest due date.")] = None,
     amount_kind: str | None = None,
     status: Lifecycle = Lifecycle.ACTIVE,
+    name: Annotated[str | None, typer.Option(help="Case-insensitive bill name substring.")] = None,
 ):
     """List bills by due date, with undated bills last."""
     _result("list", service.list_bills, category_id=category, provider_id=provider, due_date=due_date, due_from=due_from,
-            due_to=due_to, amount_kind=amount_kind, status=status)
+            due_to=due_to, amount_kind=amount_kind, status=status, name=name)
 
 
 def _delete(root, record_id, yes, get_record, change_lifecycle, *, record_fields=("id", "name")):

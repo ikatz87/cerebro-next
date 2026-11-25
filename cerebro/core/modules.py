@@ -57,7 +57,7 @@ def _digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
-def _descriptor(name):
+def _catalog_manifest(name):
     """Read manifests only from the predefined module catalog."""
     _registration(name)
     folder = _catalog(name)
@@ -70,13 +70,17 @@ def _descriptor(name):
     paths = {key: descriptor.get(key) for key in ("module_path", "associated_skill")} if isinstance(descriptor, dict) else {}
     if paths != {"module_path": "module.py", "associated_skill": "SKILL.md"}:
         _error("Bundled module manifest has unsupported or unsafe paths.")
-    return paths
+    return descriptor
+
+
+def _descriptor(name):
+    manifest = _catalog_manifest(name)
+    return {key: manifest[key] for key in ("module_path", "associated_skill")}
 
 
 def module_info(name):
     """Return descriptive catalog metadata without inspecting any other workspace."""
-    _descriptor(name)
-    metadata = json.loads(_package_file(_catalog(name) / "module.json"))
+    metadata = _catalog_manifest(name)
     if any(not isinstance(metadata.get(key), str) or not metadata[key].strip()
            for key in ("description", "details")):
         _error("Bundled module description is missing or invalid.")
@@ -88,6 +92,12 @@ def module_info(name):
                             "entity_types": list(declaration.entity_types),
                             "capabilities": list(declaration.capabilities),
                             "compatibility": "supported" if declaration.entity_types else "not_applicable"}}
+
+
+
+def module_cli_metadata(name):
+    """Optional public navigation metadata from a trusted bundled manifest."""
+    return _catalog_manifest(name).get("cli", {})
 
 
 def _package_file(path):
@@ -312,6 +322,18 @@ def _installation_parent(root_fd, relative):
         os.close(descriptor)
 
 
+
+def _installation_skills_dir(root, name):
+    try:
+        return get_skills_dir(root, require_registered=False)
+    except ProfileError as exc:
+        if (exc.code != "invalid_skills_path" or "HERMES_SKILLS_DIR" in os.environ
+                or name not in MODULE_SOURCES or name == "contacts"):
+            raise
+        # CLI-only modules have no files to import from the unrelated default legacy path.
+        return workspace_skills_path(root, root / ".cerebro" / name / "skills")
+
+
 def install_new_workspace_module(root, name):
     """Roll back only new installation paths if automatic registration/install fails.
 
@@ -321,7 +343,7 @@ def install_new_workspace_module(root, name):
     """
     _descriptor(name)
     root = resolve_workspace(root)
-    skills = get_skills_dir(root, require_registered=False).relative_to(root)
+    skills = _installation_skills_dir(root, name).relative_to(root)
     files = [Path(".cerebro/modules") / f"{name}.disabled",
              Path(".cerebro/modules") / name / "module.py",
              Path(".cerebro/modules") / name / "module.json",
@@ -424,7 +446,7 @@ def install_module(root, name):
             existing_code = None
             if module_fd is not None:
                 previous = _receipt(module_fd, descriptor, canonical, profile)
-            skills_dir = Path(previous[0]["skills_dir"]) if previous else get_skills_dir(canonical, require_registered=False)
+            skills_dir = Path(previous[0]["skills_dir"]) if previous else _installation_skills_dir(canonical, name)
             with _skills(skills_dir, name, create=False):
                 if module_fd is not None:
                     existing_code = _read_file(module_fd, descriptor["module_path"], missing=True)
@@ -654,6 +676,25 @@ def list_modules(root):
                 result = {**module_info(name), **result}
             entries.append(result)
         return entries
+
+
+
+def module_skill_present(root, name):
+    """Check the private editable skill file without reading its contents."""
+    with _workspace_directory(root) as (_, workspace_fd):
+        with _child(workspace_fd, name, missing=True) as module_fd:
+            if module_fd is None:
+                return False
+            with _child(module_fd, "skills", missing=True) as skills_fd:
+                if skills_fd is None:
+                    return False
+                try:
+                    info = os.stat("skill.md", dir_fd=skills_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    return False
+                return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                        and bool(info.st_mode & stat.S_IRUSR) and not info.st_mode & 0o077
+                        and info.st_size <= MAX_FILE_SIZE)
 
 
 def available_module_keys(root):

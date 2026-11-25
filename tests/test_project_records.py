@@ -48,6 +48,9 @@ def p1_database(projects, tmp_path):
     deleted = projects("delete", deleted["id"], "--yes")["data"]
     path = tmp_path / DATABASE
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DROP TRIGGER projects_graph_insert")
+        db.execute("DROP TRIGGER projects_graph_update")
+        db.execute("DROP TABLE graph_outbox")
         db.execute("DROP TABLE project_record_revisions")
         db.execute("DROP TABLE project_records")
         db.execute("PRAGMA user_version=1")
@@ -60,7 +63,7 @@ def test_installed_p1_schema_migrates_without_rewriting_project_rows(cli, projec
     projects("list", error="projects_schema_upgrade_required")
     projects("records", "list", "--project-id", active["id"], error="projects_schema_upgrade_required")
     assert path.read_bytes() == original
-    assert cli("modules", "install", "projects")["schema_version"] == 3
+    assert cli("modules", "install", "projects")["schema_version"] == 4
     assert items(projects, "list") == [active]
     assert items(projects, "trash", "list") == [record_fields(deleted)]
     assert items(projects, "records", "list", "--project-id", active["id"]) == []
@@ -90,7 +93,7 @@ def test_migration_rolls_back_ddl_and_version_on_failure(cli, p1_database, monke
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
         assert db.execute("SELECT name FROM sqlite_schema WHERE name LIKE 'project_records%'").fetchall() == []
-    assert cli("modules", "install", "projects")["schema_version"] == 3
+    assert cli("modules", "install", "projects")["schema_version"] == 4
     assert cli("projects", "get", active["id"])["data"] == active
 
 
@@ -258,7 +261,7 @@ def test_record_and_parent_lifecycles_are_independent(memory, projects, cli, tmp
     cli("modules", "uninstall", "projects", input="DELETE\n")
     run("get", key, error="module_not_installed")
     assert path.read_bytes() == before
-    assert cli("modules", "install", "projects")["schema_version"] == 3
+    assert cli("modules", "install", "projects")["schema_version"] == 4
     assert path.read_bytes() == before
     assert items(projects, "trash", "list")[0]["id"] == project_id
     projects("restore", project_id)

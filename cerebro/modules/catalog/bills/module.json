@@ -2,5 +2,50 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Track individual and recurring financial obligations and payments in a workspace.",
-  "details": "Manage bills, categories, providers, recurring templates and payments in private SQLite. Use cerebro bills --help."
+  "details": "Manage bills, categories, providers, recurring templates and payments in private SQLite. Use cerebro bills --help.",
+  "cli": {
+    "entities": {
+      "bill": [
+        "create",
+        "get",
+        "search",
+        "list"
+      ],
+      "payment": [
+        "payments add",
+        "payments list",
+        "payments summary"
+      ],
+      "category": [
+        "categories create",
+        "categories list"
+      ],
+      "provider": [
+        "providers create",
+        "providers get",
+        "providers list"
+      ],
+      "recurring_template": [
+        "recurring create",
+        "recurring get",
+        "recurring list"
+      ]
+    },
+    "preferred_parameters": {
+      "create": [
+        "--name"
+      ],
+      "search": [
+        "--name"
+      ]
+    },
+    "prerequisites": {
+      "create": [
+        "Confirmed or estimated amounts require --amount and --currency."
+      ],
+      "payments add": [
+        "Existing bill and known matching currency."
+      ]
+    }
+  }
 }

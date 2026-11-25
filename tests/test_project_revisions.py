@@ -50,6 +50,9 @@ def p2_database(memory, projects, tmp_path):
 
     path = tmp_path / DATABASE
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DROP TRIGGER projects_graph_insert")
+        db.execute("DROP TRIGGER projects_graph_update")
+        db.execute("DROP TABLE graph_outbox")
         db.execute("DROP TABLE project_record_revisions")
         db.execute("PRAGMA user_version=2")
         old_projects = db.execute("SELECT * FROM projects ORDER BY id").fetchall()
@@ -65,10 +68,10 @@ def test_schema_two_migration_preserves_rows_and_baselines_all_records(cli, proj
     assert path.read_bytes() == before
 
     start = datetime.now(UTC)
-    assert cli("modules", "install", "projects")["schema_version"] == 3
+    assert cli("modules", "install", "projects")["schema_version"] == 4
     end = datetime.now(UTC)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
         assert db.execute("SELECT * FROM projects ORDER BY id").fetchall() == old_projects
         assert db.execute("SELECT * FROM project_records ORDER BY id").fetchall() == old_records
         assert db.execute("SELECT count(*) FROM project_record_revisions").fetchone() == (3,)
@@ -118,7 +121,7 @@ def test_schema_two_migration_failure_rolls_back_database_and_receipt(cli, p2_da
         patch.setattr(storage, "_migrate_v2", fail_after_baselines)
         cli("modules", "install", "projects", error="projects_database_error")
     assert (path.read_bytes(), receipt.read_bytes()) == before
-    assert cli("modules", "install", "projects")["schema_version"] == 3
+    assert cli("modules", "install", "projects")["schema_version"] == 4
     assert cli("projects", "records", "history", active["id"])["data"]["total"] == 1
 
 
@@ -404,7 +407,7 @@ def test_deleted_states_are_independent_of_content_rollback(memory, projects, cl
     cli("modules", "uninstall", "projects", input="DELETE\n")
     run("history", key, error="module_not_installed")
     assert path.read_bytes() == before
-    assert cli("modules", "install", "projects")["schema_version"] == 3
+    assert cli("modules", "install", "projects")["schema_version"] == 4
     assert path.read_bytes() == before
     assert history(run, key, "--view", "full") == saved
     assert revision(run, saved["items"][0]["id"]) == saved["items"][0]

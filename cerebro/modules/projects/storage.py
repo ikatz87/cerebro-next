@@ -16,7 +16,7 @@ from .revision_storage import REVISION_SCHEMA, append_revision
 
 
 FILENAME = "projects.sqlite3"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _SCHEMA_V1 = {
     "projects_metadata": "CREATE TABLE projects_metadata ("
                          "singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
@@ -58,9 +58,21 @@ _RECORD_SCHEMA = {
                                      "BEGIN SELECT RAISE(ABORT, 'Use recoverable record deletion'); END",
 }
 _SCHEMA_V2 = {**_SCHEMA_V1, **_RECORD_SCHEMA}
-SCHEMA = {**_SCHEMA_V2, **REVISION_SCHEMA}
-_SCHEMAS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: SCHEMA}
+_SCHEMA_V3 = {**_SCHEMA_V2, **REVISION_SCHEMA}
+_OUTBOX_REVISION = (
+    "INSERT INTO graph_outbox VALUES (NEW.id, lower(hex(randomblob(16)))) "
+    "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision;"
+)
+_GRAPH_SCHEMA = {
+    "graph_outbox": "CREATE TABLE graph_outbox (entity_uid TEXT PRIMARY KEY NOT NULL REFERENCES projects(id), "
+                    "revision TEXT NOT NULL)",
+    "projects_graph_insert": f"CREATE TRIGGER projects_graph_insert AFTER INSERT ON projects BEGIN {_OUTBOX_REVISION} END",
+    "projects_graph_update": f"CREATE TRIGGER projects_graph_update AFTER UPDATE ON projects BEGIN {_OUTBOX_REVISION} END",
+}
+SCHEMA = {**_SCHEMA_V3, **_GRAPH_SCHEMA}
+_SCHEMAS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: SCHEMA}
 _RELEASED_SKILL_HASHES = {
+    "c14d171fd34994f2dd0055f7c1b980cbb647800db600ab7d299de2dee4e41089",
     "4b8443e7570d28c18df8f09351560f9baa7fc5689a260c6c6a25bfb0bd0da077",  # P1
     "34300ca0d5f6a0c281332f10d496ce769d2e5220a74e7d3d35baf0ceeb0b68f5",  # P2
     "3301cd217ae0afa36e8b7c8df703a8ee2866fc5e07600b16a3af1a79c73729d7",  # P3
@@ -100,6 +112,13 @@ def _migrate_v2(db):
     for (record_id,) in db.execute("SELECT id FROM project_records ORDER BY id"):
         append_revision(db, record_id, "migration_baseline", created_at=stamp)
     db.execute("PRAGMA user_version=3")
+
+
+def _migrate_v3(db):
+    for statement in _GRAPH_SCHEMA.values():
+        db.execute(statement)
+    db.execute("INSERT INTO graph_outbox SELECT id, lower(hex(randomblob(16))) FROM projects")
+    db.execute("PRAGMA user_version=4")
 
 
 @contextmanager
@@ -161,28 +180,31 @@ def _connect(directory_fd, filename, *, write, created):
 
 
 @contextmanager
-def transaction(root, *, write=False, install=False, preflight=False):
+def transaction(root, *, write=False, install=False, preflight=False, graph_delivery=False, graph_write=False):
     """Use a single transaction under the shared workspace lock."""
     try:
         with _workspace_directory(root) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
-            if not (install or preflight):
+            if not (install or preflight or graph_delivery):
                 ensure_module_enabled(canonical, "projects", require_receipt=True)
             with _child(workspace_fd, "projects", create=install) as directory_fd:
                 with _database_file(directory_fd, install) as (filename, created):
-                    writable = write or install
+                    writable = write or install or graph_delivery
                     with _connect(directory_fd, filename, write=writable, created=created) as db, db:
                         db.execute("BEGIN IMMEDIATE" if writable else "BEGIN")
                         binding = (registration["profile_id"], str(canonical), os.getuid())
                         if created:
                             _initialize(db, binding)
                         version = _validate(db, binding)
-                        if version < SCHEMA_VERSION and install:
+                        if install and version < 3:
                             if version == 1:
                                 _migrate_v1(db)
                             _migrate_v2(db)
-                            _validate(db, binding)
-                        elif version < SCHEMA_VERSION and not preflight:
+                            version = 3
+                        if version == 3 and (install or graph_delivery or graph_write):
+                            _migrate_v3(db)
+                            version = _validate(db, binding)
+                        elif version < 3 and not preflight:
                             raise ModuleError("Run cerebro modules install projects to upgrade the Projects database.",
                                               "projects_schema_upgrade_required")
                         if (install or preflight) and (

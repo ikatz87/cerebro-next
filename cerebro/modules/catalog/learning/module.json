@@ -2,5 +2,47 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Manage workspace-local Learning concepts and Knowledge Areas.",
-  "details": "Store concepts and Knowledge Areas in private SQLite. Concepts use stable Graph references. Includes verified migration history and editable instructions. Use cerebro learning --help."
+  "details": "Store concepts and Knowledge Areas in private SQLite. Concepts use stable Graph references. Includes verified migration history and editable instructions. Use cerebro learning --help.",
+  "cli": {
+    "entities": {
+      "concept": [
+        "concepts create",
+        "concepts show",
+        "search",
+        "concepts list",
+        "context"
+      ],
+      "area": [
+        "areas create",
+        "areas show",
+        "areas list"
+      ],
+      "session": [
+        "sessions create",
+        "sessions show",
+        "sessions list"
+      ],
+      "evidence": [
+        "evidence create",
+        "evidence show",
+        "evidence list"
+      ],
+      "progress": [
+        "progress show",
+        "progress set"
+      ]
+    },
+    "retrieval": {
+      "concept": {
+        "command": "concepts show",
+        "argument": "concept_id",
+        "type": "uuid"
+      }
+    },
+    "preferred_parameters": {
+      "concepts create": [
+        "--name"
+      ]
+    }
+  }
 }

@@ -127,6 +127,7 @@ def list_command(
     )
 
 
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand)
 def find(
     query: Annotated[str | None, typer.Option(help="Literal Unicode substring in titles, content, categories, or tags.")] = None,

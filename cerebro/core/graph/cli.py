@@ -6,16 +6,17 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, resolve_workspace
+from cerebro.core.cli_common import JsonCommand, JsonGroup, recovery_hint, resolve_workspace
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .cli_context import register_context
+from .cli_navigation import node_navigation
 from .integrity import check_graph
 from .reconcile import reconcile as reconcile_graph
 from .repair import repair as repair_graph
 from .storage import read_status
 from .registry import list_entities, get_node
 from cerebro.modules.graph_adapters import available_modules, sync_workspace, entity_resolvers, module_adapters
-from .resolver import resolve_reference, resolve_endpoint, source_lifecycle
+from .resolver import resolve_reference, resolve_endpoint, source_entities, source_lifecycle
 from .relationships import (
     list_types, get_type, create_type, create_relationship, list_relationships, get_relationship,
     delete_relationship, restore_relationship,
@@ -37,9 +38,12 @@ def _report(operation=None):
         with _workspace_directory(resolve_workspace()) as (root, _):
             data = read_status(root) if operation is None else operation(root)
     except (ProfileError, OSError, ValueError) as exc:
-        typer.echo(json.dumps({"status": "error", "data": None,
-                               "error": {"code": getattr(exc, "code", "graph_error"), "message": str(exc)},
-                               "warnings": []}), err=True)
+        code = getattr(exc, "code", "graph_error")
+        error = {"code": code, "message": str(exc)}
+        details = getattr(exc, "details", None) or {}
+        if recovery := details.get("recovery") or recovery_hint(code):
+            error["recovery"] = recovery
+        typer.echo(json.dumps({"status": "error", "data": None, "error": error, "warnings": []}), err=True)
         raise typer.Exit(1)
     cancelled = data is _CANCELLED
     failed = isinstance(data, dict) and data.get("integrity") == "error"
@@ -49,6 +53,13 @@ def _report(operation=None):
                            if failed else None, "warnings": []}))
     if failed:
         raise typer.Exit(1)
+
+
+@graph_app.command("skill", cls=JsonCommand)
+def skill():
+    """Read the official Graph workflows (Markdown)."""
+    from cerebro.core.discovery import print_skill
+    print_skill("graph")
 
 
 @graph_app.command("status", cls=JsonCommand)
@@ -103,7 +114,20 @@ def nodes_list(
 @nodes_app.command("get", cls=JsonCommand)
 def nodes_get(node_uid: str):
     """Retrieve a retained node by its workspace-local identity."""
-    _report(lambda root: get_node(root, node_uid, available_modules=available_modules(root)))
+    def operation(root):
+        available = available_modules(root)
+        node = get_node(root, node_uid, available_modules=available)
+        lookup = source_entities(root, adapters=entity_resolvers(), available_modules=available)
+        try:
+            source = lookup(node) if node["status"] != "unavailable" else None
+        except (ProfileError, OSError) as exc:
+            node["navigation_error"] = {"code": getattr(exc, "code", "operation_failed"), "message": str(exc)}
+            return node
+        if source is not None:
+            status = "soft_deleted" if source.entity.deleted_at is not None else "active"
+            node_navigation()(node, source.local_id, status=status)
+        return node
+    _report(operation)
 
 
 @graph_app.command("sync", cls=JsonCommand)
@@ -115,8 +139,10 @@ def sync():
 @nodes_app.command("resolve", cls=JsonCommand)
 def nodes_resolve(reference: str):
     """Resolve module:entity_type:local_id through its read-only module adapter."""
-    _report(lambda root: resolve_reference(root, reference, adapters=entity_resolvers(),
-                                          available_modules=available_modules(root)))
+    def operation(root):
+        node = resolve_reference(root, reference, adapters=entity_resolvers(), available_modules=available_modules(root))
+        return node_navigation()(node, node["local_id"])
+    _report(operation)
 
 
 types_app = typer.Typer(cls=JsonGroup, help="Inspect and register immutable relationship types.")

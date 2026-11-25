@@ -70,6 +70,7 @@ def link_get(
 
 
 @app.command("list", cls=JsonCommand, help="List Links newest first. Combine filters with AND.")
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand, help="Find Links using case-insensitive filters combined with AND.")
 def link_list(
     context: typer.Context,

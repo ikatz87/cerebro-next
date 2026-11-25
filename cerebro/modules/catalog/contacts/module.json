@@ -2,5 +2,33 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Manage personal and business contacts.",
-  "details": "Manage active contacts, recoverable Trash, restoration and atomic audit history in the current workspace SQLite database. Discover operational instructions with cerebro modules contacts skill; portable guidance never overrides mandatory safety rules."
+  "details": "Manage active contacts, recoverable Trash, restoration and atomic audit history in the current workspace SQLite database. Discover operational instructions with cerebro modules contacts skill; portable guidance never overrides mandatory safety rules.",
+  "cli": {
+    "entities": {
+      "contact": [
+        "create",
+        "get",
+        "search",
+        "list"
+      ],
+      "group": [
+        "groups create",
+        "groups members",
+        "groups list"
+      ]
+    },
+    "retrieval": {
+      "contact": {
+        "command": "get",
+        "argument": "contact_id",
+        "type": "positive_integer",
+        "deleted_flag": "--include-deleted"
+      }
+    },
+    "preferred_parameters": {
+      "search": [
+        "query"
+      ]
+    }
+  }
 }

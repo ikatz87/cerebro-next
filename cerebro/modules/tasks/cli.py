@@ -118,6 +118,7 @@ def list_tasks(
                   query=query, due_before=due_before, due_after=due_after, limit=limit, offset=offset, view=view)
 
 
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand)
 def find(
     query: Annotated[str, typer.Option(help="Literal case-insensitive substring in title or description.")],

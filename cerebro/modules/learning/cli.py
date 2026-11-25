@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name
 from cerebro.core.profiles import ProfileError
 from . import classification, concepts, progress, queries
 from .areas_cli import app as areas_app
@@ -139,14 +139,16 @@ def concept_areas(
 
 @concepts_app.command("create", cls=JsonCommand)
 def create(
-    name: str,
+    name: Annotated[str | None, typer.Argument(help="Legacy positional name.")] = None,
     namespace: str = concepts.DEFAULT_NAMESPACE,
     description: str = "",
     source_kind: Annotated[str | None, typer.Option(help="Declared origin: user, ai or imported.")] = None,
     source_ref: Annotated[str | None, typer.Option(help="Opaque source reference without credentials.")] = None,
     request_id: Annotated[str | None, typer.Option(help="Canonical UUID reused only for an identical create retry.")] = None,
+    named: Annotated[str | None, typer.Option("--name", help="Display name.")] = None,
 ):
     """Create a concept and register its Graph identity."""
+    name = select_name(name, named)
     _concept_result("create", lambda root: concepts.create_concept(
         root, name, namespace=namespace, description=description, source_kind=source_kind,
         source_ref=source_ref, request_id=request_id,
@@ -166,6 +168,7 @@ def list_concepts(
                                                                 limit=limit, offset=offset))
 
 
+@concepts_app.command("get", cls=JsonCommand)
 @concepts_app.command("show", cls=JsonCommand)
 def show(concept_id: str):
     """Read one concept, including a retained concept, by its exact UUID."""

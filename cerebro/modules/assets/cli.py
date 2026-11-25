@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name
 from cerebro.module_sdk import ModuleError
 
 from . import service
@@ -116,16 +116,18 @@ def field_get(asset_type: FieldTypeSelector, name: FieldName):
 
 @app.command("create", cls=JsonCommand)
 def asset_create(
-    name: Annotated[str, typer.Argument(help="Display name for this individual physical item.")],
     asset_type: TypeSelector,
+    name: Annotated[str | None, typer.Argument(help="Legacy positional name.")] = None,
     manufacturer: Manufacturer = None,
     model: Model = None,
     serial_number: SerialNumber = None,
     location: Location = None,
     description: Description = None,
     property_values: PropertyValues = None,
+    named: Annotated[str | None, typer.Option("--name", help="Display name.")] = None,
 ):
     """Record one item. Example: cerebro assets create "Raspberry Pi 5" --type Server."""
+    name = select_name(name, named)
     _result("create", service.create_asset, name, asset_type, manufacturer=manufacturer,
             model=model, serial_number=serial_number, location=location, description=description,
             property_options=property_values or ())
@@ -141,6 +143,7 @@ def asset_get(
 
 
 @app.command("list", cls=JsonCommand, help="List assets. Combine any filters with AND.")
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand, help='Find assets. Example: cerebro assets find --name "Raspberry" --type Server.')
 def asset_list(
     context: typer.Context,

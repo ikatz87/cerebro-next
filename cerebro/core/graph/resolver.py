@@ -33,9 +33,12 @@ def parse_reference(reference: str) -> tuple[str, str, str]:
 
 
 def _adapter(module, adapters, available):
-    if module not in available:
-        raise ProfileError(f"Module {module} is unavailable in this workspace.", "graph_module_unavailable")
     adapter = adapters.get(module)
+    if module not in available:
+        reason = (f"No Graph entity resolver is declared for {module}."
+                  if adapter is None else f"Module {module} is unavailable in this workspace.")
+        raise ProfileError(f"{reason} Check cerebro capabilities for supported Graph types.",
+                           "graph_module_unavailable")
     if adapter is None:
         raise ProfileError(f"Module {module} does not expose resolvable domain entities.",
                            "graph_resolution_unsupported")
@@ -61,7 +64,12 @@ def _result(root, module, resolved, available, *, require_active):
     except ProfileError as exc:
         if exc.code != "graph_not_initialized":
             raise
-        node = None
+        raise ProfileError(
+            f"Graph is not initialized. Run cerebro modules install {module} to initialize it when authorized.",
+            "graph_sync_required",
+            details={"recovery": {"command": ["modules", "install", module],
+                                  "hint": "Initialize Graph in the selected workspace with authorization."}},
+        ) from exc
     if node is None or node["status"] != source_status or node["deleted_at"] != source.deleted_at:
         raise ProfileError("Entity registration is missing or stale; run cerebro graph sync.", "graph_sync_required")
     return {**node, "local_id": resolved.local_id}
@@ -98,25 +106,34 @@ def _check_uid_result(node, resolved):
         raise ProfileError("Module resolver returned a different entity identity.", "invalid_graph_entity")
 
 
-def source_lifecycle(root: Path, *, adapters: Mapping[str, EntityResolver], available_modules):
-    """Build a per-operation cached verifier for Graph relationship endpoint metadata.
 
-    Graph Core receives this callback without knowing any module schema. A source
-    read failure raises; it must never silently turn a stale active node usable.
-    """
+def source_entities(root: Path, *, adapters: Mapping[str, EntityResolver], available_modules):
+    """Cache read-only authoritative identities, including missing source rows."""
     cache = {}
 
-    def status(node):
-        identity = (node["module_key"], node["entity_type"], node["entity_uid"])
+    def lookup(node):
+        module, kind, uid = identity = (node["module_key"], node["entity_type"], node["entity_uid"])
         if identity not in cache:
-            module = node["module_key"]
-            if module not in available_modules or module not in adapters:
-                cache[identity] = "unavailable"
-            else:
-                resolved = adapters[module].resolve_uid(root, node["entity_type"], node["entity_uid"])
-                _check_uid_result(node, resolved)
-                cache[identity] = ("unavailable" if resolved is None else
-                                   "active" if resolved.entity.deleted_at is None else "soft_deleted")
+            adapter = adapters.get(module) if module in available_modules else None
+            resolved = adapter.resolve_uid(root, kind, uid) if adapter is not None else None
+            _check_uid_result(node, resolved)
+            cache[identity] = resolved
         return cache[identity]
+
+    return lookup
+
+
+def source_lifecycle(root: Path, *, adapters: Mapping[str, EntityResolver], available_modules, lookup=None):
+    """Build a cached verifier for Graph relationship endpoint lifecycle.
+
+    A source read failure raises; it must never silently turn a stale active node usable.
+    """
+    if lookup is None:
+        lookup = source_entities(root, adapters=adapters, available_modules=available_modules)
+
+    def status(node):
+        resolved = lookup(node)
+        return ("unavailable" if resolved is None else
+                "active" if resolved.entity.deleted_at is None else "soft_deleted")
 
     return status

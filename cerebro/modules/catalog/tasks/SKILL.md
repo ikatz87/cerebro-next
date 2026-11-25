@@ -12,7 +12,7 @@ Use `cerebro tasks --help` and command help for the CLI syntax.
 
 1. Plan work with `cerebro tasks -d WORKSPACE create --title "Buy yogurt" --activity-key shopping.yogurt`.
 2. Read the active queue with `cerebro tasks -d WORKSPACE list`. Use `get TASK_UUID`
-   for details or `find --query "yogurt"` for a literal title or description search.
+   for details or `search --query "yogurt"` for a literal title or description search.
 3. If the activity has started, optionally record it with `cerebro tasks -d WORKSPACE start TASK_UUID`.
    Add `--started-at` with a known ISO-8601 timestamp and explicit timezone when recording it later.
 4. Once completion is confirmed, use `cerebro tasks -d WORKSPACE finish TASK_UUID`.
@@ -56,3 +56,9 @@ Use `cerebro tasks --help` and command help for the CLI syntax.
 the queue. T1 keeps the current execution cycle. Use `delete TASK_UUID --yes`
 after authorization to move the task to Trash. Use `trash list`,
 `get TASK_UUID --include-deleted`, or `restore TASK_UUID` to recover it.
+
+
+Find tasks and check `--status finished` or `--status all` before creating a
+duplicate or concluding work is missing. For related records, use
+`cerebro graph context --node tasks:task:TASK_UUID` and follow each owner’s
+retrieval metadata. Completion leaves the Task as an active Graph entity.

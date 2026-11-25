@@ -123,6 +123,7 @@ def list_calendar(
     )
 
 
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand)
 def find(
     query: RequiredQuery,

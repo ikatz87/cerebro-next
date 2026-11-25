@@ -223,6 +223,7 @@ def seed_skill(root, _legacy_skills):
 
 
 _RELEASED_SKILL_HASHES = {
+    "8f3eff6e42bbbb2238274006eed3aced976738102b9a82799384e0aa7c3e0558",
     "b262b0c2c90197a449a6e70475206c13520445e66f48832dc8bfa85f28bdcdca",
     "6dec61d04d7feeabeb8a2f6b7edb2923ec42cbc62c24a5954bbf8c885d628682",
     "ed43dd1669cd2ca24d2f2e443cd7a3df38e34a14b92dc30eba7d92747a0d4b36",

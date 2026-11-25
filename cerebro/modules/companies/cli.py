@@ -80,6 +80,7 @@ def get(
 
 
 @app.command("list", cls=JsonCommand, help="List companies newest first. Combined filters must all match.")
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand, help="Find companies with case-insensitive filters combined with AND.")
 def search(
     context: typer.Context,

@@ -70,6 +70,7 @@ def get(
     module_result("get", service.get_project, project_id, include_deleted=include_deleted)
 
 
+@app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
 @app.command("find", cls=JsonCommand)
 def find(name: Annotated[str, typer.Option(help="Case-insensitive project name substring.")]):
     """Find projects outside Trash by name."""

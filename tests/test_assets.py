@@ -679,6 +679,9 @@ def test_graph_identity_relationships_and_lifecycle(cli, assets, server_fields, 
         "node_uid": node["node_uid"], "module_key": "assets", "entity_type": "asset",
         "entity_uid": left["id"], "local_id": left["id"], "status": "active",
         "created_at": left["created_at"], "updated_at": left["updated_at"], "deleted_at": None,
+        "reference": left_ref,
+        "retrieval": {"command": ["assets", "get"],
+                      "arguments": [{"name": "asset_id", "type": "uuid", "value": left["id"]}]},
     }
     cli(*resolver, "assets:asset:malformed", error="invalid_entity_reference")
     cli(*resolver, f"assets:property:{left['id']}", error="graph_entity_type_unsupported")
@@ -701,6 +704,7 @@ def test_graph_identity_relationships_and_lifecycle(cli, assets, server_fields, 
     deleted = assets("delete", aid, "--yes")
     assert cli(*resolver, left_ref)["data"] == {
         **resolved, "updated_at": deleted["updated_at"], "deleted_at": deleted["deleted_at"], "status": "soft_deleted",
+        "retrieval": {**resolved["retrieval"], "flags": ["--include-deleted"]},
     }
     assert [item["entity_uid"] for item in cli("graph", "nodes", "list", "--module", "assets")["data"]] == [right["id"]]
     cli(*relate, right_ref, "--type", "USES", error="graph_node_inactive")
@@ -761,7 +765,7 @@ def test_graph_failure_after_commit_reports_asset_id_and_retries(cli, assets, se
     node = cli("graph", "nodes", "resolve", ref)["data"]
     cli("graph", "sync")
     assert cli("graph", "nodes", "list", "--module", "assets")["data"] == [
-        {key: value for key, value in node.items() if key != "local_id"}
+        {key: value for key, value in node.items() if key not in {"local_id", "reference", "retrieval"}}
     ]
 
 
