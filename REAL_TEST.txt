@@ -5,14 +5,76 @@ Engine candidate 0.4.23
 Notes 1.0.0, Notes SQLite schema 1, Graph Protocol 1.0.0
 Branch feature/notes-n1
 Accepted baseline 505c2799b94b53d5c86fed03c9597fb8dac97b96
+Candidate application source 1ed4421453294bf4e71d3065cbf1df412a5cf022
 Bundle cerebro-0.4.23-notes-n1-bundle-20261125-01
 Application wheel cerebro_engine-0.4.23-py3-none-any.whl
+Wheel SHA-256 214622834fa2020302c4d0b0531e6cdfa5717357afd18162044c5ac47f71e28b
+Requirements SHA-256 5d2b5f92a684d1a04575248f78a80333581c13cc573c1fb41cea7042ac9e30f5
+Status READY FOR INDEPENDENT BLACK-BOX TESTING
 
 Local candidate evidence
 ------------------------
 
-Verification results and artifact SHA-256 will be filled in after local checks.
+The complete regression run covered 2,012 cases. It passed 2,009 with zero
+failures and three environment skips from test_packaging.py and
+test_simple_install.py, all for unmapped system owners. All 31 Notes cases
+passed, including two performance cases. A focused protocol and transfer run
+passed 56 tests.
+Ruff, shell syntax, Git whitespace checks and Notes documentation links passed.
+Scoped independent QA and security reviews have no open blocking findings.
+They verified concurrent appends, passive data handling, workspace isolation,
+and Graph recovery before commit and after commit before acknowledgement.
+
+The offline wheel build used the committed source and the local wheelhouse.
+All 146 packaged application files and five installer/helper files matched
+their source. All ten wheels matched the requirements SHA-256 pins. A fresh
+outside-checkout environment installed with --no-index and --require-hashes.
+pip check passed. Codex verified 73 individual public CLI invocations covering
+steps 01–22, including four expected error responses. Standard shell installation
+was attempted in disposable paths and rejected unmapped system ownership in
+the sandbox. The operator runs the standard installation on the VM. The
+previous bundle was archived under dist/history. copy_to_vm.sh --print
+selected the Notes N1 candidate.
+
 Independent Hermes acceptance and the owner's final decision are pending.
+
+Performance observations
+------------------------
+
+Python 3.12.3, SQLite 3.45.1, Linux x86_64, Intel Core i7-14700F.
+Synthetic bodies measured 260–3,493 UTF-8 bytes, with a median of 1,833 bytes.
+Service-level median/p95 in milliseconds over 30 observations per operation.
+Writes include their persistent outbox revision. Graph delivery is timed
+separately. Fresh CLI startup is excluded.
+
+Operation                    1,000 notes      10,000 notes
+Create                       21.01/38.99       17.64/36.49
+Get                           0.64/0.79         0.67/0.83
+List                          0.73/0.79         1.00/1.19
+Update                       12.76/28.26       12.15/21.92
+Append                       14.00/29.24       14.42/24.17
+Find "server"                 9.79/10.34       89.14/90.36
+Find "Quiescent-Osprey-77"    11.99/12.24      116.72/119.39
+Metadata filters              1.94/2.03         9.25/9.54
+Recent                        0.68/0.74         0.96/1.03
+Statistics                    2.48/2.54        25.51/26.55
+Graph initial delivery       47.21            174.88
+Graph one revision (n=10)    43.64/70.19      140.54/163.57
+
+The 20-item standard list page used roughly 11.2 kB of UTF-8 JSON versus
+40.9 kB for full content on the same page. Standard recent used about 5.6 kB
+for ten items. Search uses literal Unicode substring matching over the
+authoritative table. FTS5 was available locally. Notes requires no FTS5
+extension or derived text index.
+
+Backup
+------
+
+The on-demand backup could not create its temporary archive in the read-only
+sandbox path /home/ilija/backups/cerebro. Remote publication was not reached.
+Run the configured backup outside the sandbox with
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
 Operator preparation on the VM
 ------------------------------
