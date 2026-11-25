@@ -1,15 +1,18 @@
 # Changelog
 
-## 0.4.25 — Shopping S1 candidate
+## 0.4.25 — Stable, Shopping S1 accepted
 
+- Record independent Hermes acceptance with 12 PASS, 0 FAIL, 0 BLOCKED,
+  and no confirmed defects. Freeze Shopping 1.0.0, defer Shopping S2, and
+  retain the Graph Protocol 1.0.0 freeze. See the [acceptance record](REAL_TEST.txt).
 - Add Shopping 1.0.0 with SQLite schema 1, shopping lists and wishlists,
   exact quantities and prices, duplicate pending protection, confirmed
   purchases, bounded retrieval and recoverable Trash.
 - Register Shopping list and item nodes on Graph Protocol 1.0.0, preserve
   relationships through lifecycle changes, and support workspace-aware help
   and offline reinstall with preserved data.
-- Document the [Shopping CLI](docs/shopping/CLI.md) and prepare independent
-  acceptance before general stabilization.
+- Document the [Shopping CLI](docs/shopping/CLI.md). Record Cerebro AI Skill
+  Architecture as the next proposed planning stage.
 
 ## 0.4.24 — Stable, Notes N1 accepted
 
@@ -17,7 +20,8 @@
   Hermes acceptance returned ACCEPT with 20 PASS, 0 FAIL, 0 BLOCKED and
   1 NOT TESTED across 21 scenarios, with zero confirmed remaining defects.
   Scenario 02 was untested by Hermes. The existing-data upgrade was covered
-  separately by developer verification. See the [acceptance record](REAL_TEST.txt).
+  separately by developer verification. See `REAL_TEST.txt` at commit
+  `f85c67f8eec026ef38671554562407d56cb52a00`.
 
 - Default Notes list, find and recent items to IDs and titles. Preserve explicit
   standard and full views, full get by default and the existing pagination envelope.

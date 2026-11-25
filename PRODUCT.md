@@ -111,6 +111,12 @@ See [the Notes CLI contract](docs/notes/CLI.md) for limits and recovery.
 
 ## Shopping S1
 
+Shopping S1 is **ACCEPTED** in Engine 0.4.25, which is **STABLE**. Shopping
+1.0.0 is **FEATURE FROZEN**, its SQLite schema is 1, and Graph Protocol
+1.0.0 is **FROZEN**. Shopping S2 is **DEFERRED**. Independent Hermes
+functional acceptance returned ACCEPT with 12 PASS, 0 FAIL, 0 BLOCKED,
+and no confirmed defects. See the [acceptance record](REAL_TEST.txt).
+
 Shopping is a persistent workspace-local purchasing assistant for people and
 agents. It stores everyday lists, wishlists, pending items, requested quantities,
 units, product preferences, optional target and actual prices, and recorded

@@ -1,16 +1,52 @@
-Cerebro Shopping S1 independent acceptance
-===========================================
+Cerebro Shopping S1 final acceptance
+====================================
 
-Engine 0.4.25 candidate
-Shopping 1.0.0, Shopping SQLite schema 1, Graph Protocol 1.0.0
-Accepted baseline f85c67f8eec026ef38671554562407d56cb52a00
+Status SHOPPING S1 ACCEPTED — ENGINE 0.4.25 STABLE — FEATURE FROZEN
+Engine 0.4.25 STABLE
+Shopping S1 ACCEPTED
+Shopping 1.0.0 FEATURE FROZEN, Shopping SQLite schema 1
+Shopping S2 DEFERRED
+Graph Protocol 1.0.0 FROZEN
 Branch feature/shopping-s1
+Implementation d74bbec6224e3bef6b18d635591f71a2bbde98aa
+Catalog test correction 2d7eaaa6cb50f6462a713a9f65eb1ab851c216fc
+Developer verification report 3ca1b1d797b21108f26a9390e0403ae11afe1a98
 Bundle cerebro-0.4.25-shopping-s1-bundle-20261125-01
-Developer verification and artifact hashes are recorded below the checklist.
-Independent VM and Hermes acceptance is pending.
 
-Operator setup on the VM
-------------------------
+Independent Hermes functional acceptance
+----------------------------------------
+
+Total scenarios 12
+PASS 12
+FAIL 0
+BLOCKED 0
+Confirmed defects 0
+Recommendation ACCEPT
+Owner decision ACCEPTED
+
+Independent verification covered shopping lists and wishlists, product
+management, duplicate protection, quantity updates, search and filtering,
+purchase recording and history, Trash lifecycle, Graph identity and
+relationship preservation, persistence after module uninstall and reinstall,
+and workspace isolation.
+
+Accepted package integrity
+--------------------------
+
+Application wheel cerebro_engine-0.4.25-py3-none-any.whl
+Wheel SHA-256 c4fac05d2f027c54ab2c2b105ae502e7ef2a90185c827d725b324f7c224d52da
+Requirements SHA-256 1a5ff90143a55e17883aacb4257aed51397d4b9c24705ea70017b229d5032388
+
+The wheel SHA-256 matched the owner-provided value. All ten wheel pins
+matched. All 157 packaged application files and five installer or helper
+files matched the implementation commit.
+
+Historical checklist setup on the VM
+------------------------------------
+
+The following setup and 15-scenario checklist record the developer smoke test
+prepared before independent Hermes acceptance. The independent results above
+cover the 12 scenarios reported by Hermes.
 
 Use a disposable installation and new workspaces as an ordinary user.
 Set BUNDLE to the absolute directory containing the delivered install.sh.
@@ -29,11 +65,11 @@ Run the following setup in Bash. Keep this shell for the checklist.
     graph() { "$CLI" graph -d "$A" "$@"; }
     field() { python3 -c 'import json, sys; print(json.load(sys.stdin)["data"][sys.argv[1]])' "$1"; }
 
-Compare the two checksums with the developer report. The installed version
-must be Cerebro 0.4.25. The function field extracts the supplied JSON key.
+Compare the two checksums with the accepted package record above. The installed
+version must be Cerebro 0.4.25. The function field extracts the supplied JSON key.
 
-Hermes public CLI checklist
----------------------------
+Public CLI checklist used for developer smoke testing
+-----------------------------------------------------
 
 Run each scenario as individual public CLI invocations in the order below.
 Record PASS, FAIL or BLOCKED, with commands, exit codes and observed evidence.
@@ -223,12 +259,7 @@ Explicit directory selection shows Shopping again.
 Developer verification
 ----------------------
 
-Application source d74bbec6224e3bef6b18d635591f71a2bbde98aa
-Catalog test correction 2d7eaaa6cb50f6462a713a9f65eb1ab851c216fc
-Application wheel cerebro_engine-0.4.25-py3-none-any.whl
-Wheel SHA-256 c4fac05d2f027c54ab2c2b105ae502e7ef2a90185c827d725b324f7c224d52da
-Requirements SHA-256 1a5ff90143a55e17883aacb4257aed51397d4b9c24705ea70017b229d5032388
-Status READY FOR INDEPENDENT BLACK-BOX TESTING
+Predecessor baseline f85c67f8eec026ef38671554562407d56cb52a00
 
 Regression: 2,070 passed, three skipped, zero failed (2,073 cases), across
 ten groups. All 27 Shopping tests passed. The three skips were the real-shell
@@ -249,9 +280,8 @@ Pip check passed. The installed CLI ran the 15-scenario checklist (85 shell
 command lines, 8 expected errors checked). The accepted 0.4.24 wheel created
 a disposable Notes workspace that retained its exact Notes database and skill,
 records, Trash, Graph nodes and relationship across reuse by 0.4.25 and after
-Shopping installation. The real shell installer rejected the sandbox's
-unmapped system owner for /home. Shell installation and independent Hermes
-acceptance remain open for the VM.
+Shopping installation. The local shell installer rejected the sandbox's
+unmapped system owner for /home.
 
 The previous 0.4.24 candidate is retained under dist/history. On the development
 computer, bash copy_to_vm.sh --print selects the 0.4.25 Shopping bundle.
@@ -287,8 +317,8 @@ Reproduce with .venv/bin/python -m pytest -q -s tests/test_shopping_performance.
 Graph delivery uses the existing full-snapshot protocol. Timings are local
 observations. Search uses literal Unicode matching.
 
-Backup
-------
+Candidate preparation backup
+----------------------------
 
 The on-demand backup was attempted. The sandbox blocked temporary archive
 creation in /home/ilija/backups/cerebro because that filesystem is read-only.

@@ -4,13 +4,20 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Engine 0.4.25 Shopping S1 candidate
+## Engine 0.4.25 stable and Shopping S1 accepted
 
-The owner prioritized implementing Shopping S1 before general stabilization
-and architecture review. The candidate adds Shopping 1.0.0 with SQLite schema 1
-on frozen Graph Protocol 1.0.0. Independent black-box acceptance remains pending.
-See the [CLI contract](docs/shopping/CLI.md) and [candidate checklist](REAL_TEST.txt).
-Shopping S2 and Notes N2 are deferred.
+| Scope | Status |
+| --- | --- |
+| Engine 0.4.25 | STABLE |
+| Shopping S1 | ACCEPTED |
+| Shopping 1.0.0 (SQLite schema 1) | FEATURE FROZEN |
+| Shopping S2 | DEFERRED |
+| Graph Protocol 1.0.0 | FROZEN |
+
+The owner prioritized Shopping S1 before general stabilization. Independent
+Hermes functional acceptance returned ACCEPT with 12 PASS, 0 FAIL, 0 BLOCKED,
+and no confirmed defects. See the [CLI contract](docs/shopping/CLI.md) and
+[acceptance record](REAL_TEST.txt).
 
 ## Engine 0.4.24 stable and Notes N1 accepted
 
@@ -34,10 +41,10 @@ Feature freeze permits confirmed defect fixes, security fixes and documentation
 improvements. Future functionality must be justified by actual user or agent
 requirements.
 
-## Next planned stage
+## Next proposed planning stage
 
-Cerebro stabilization and architecture review follows Shopping S1.
-Implementation of general stabilization has yet to begin.
+Cerebro AI Skill Architecture is proposed as the next planning stage.
+Its status is **PROPOSED FOR PLANNING**.
 
 ## Engine 0.4.22 baseline
 

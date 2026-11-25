@@ -1,10 +1,11 @@
 # Cerebro
 
-Engine 0.4.25 is the **Shopping S1 candidate**. Shopping 1.0.0 uses SQLite
-schema 1 and Graph Protocol 1.0.0. The owner prioritized Shopping S1 before
-general stabilization. Engine 0.4.24 remains the accepted baseline, and
-Notes 1.0.1 remains **STABLE / FEATURE FROZEN**. See [Shopping usage](#shopping),
-the [roadmap](ROADMAP.md), and the [candidate checklist](REAL_TEST.txt).
+Engine 0.4.25 is **STABLE**. Shopping S1 is **ACCEPTED** after independent
+Hermes functional verification of all 12 scenarios. Shopping 1.0.0 is
+**FEATURE FROZEN** with SQLite schema 1, and Shopping S2 is **DEFERRED**.
+Graph Protocol 1.0.0 remains **FROZEN**. Cerebro AI Skill Architecture is
+the next proposed planning stage. See [Shopping usage](#shopping),
+the [roadmap](ROADMAP.md), and the [acceptance record](REAL_TEST.txt).
 
 Workspace-aware root help was accepted in Engine 0.4.22 and is
 **ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
