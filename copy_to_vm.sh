@@ -8,14 +8,28 @@ vm_directory='/home/ilija/profiles/ilija/cerebro_tester/bundle_for_testing'
 vm_destination="$vm_host:$vm_directory/"
 remote_prepare="umask 077 && mkdir -p -- '${vm_directory%/*}' && mkdir -- '$vm_directory'"
 
-case "${1-}" in
-    ''|--print) ;;
-    *) printf 'Usage: %s [--print]\n' "$0" >&2; exit 2 ;;
-esac
-if [ "$#" -gt 1 ]; then
-    printf 'Usage: %s [--print]\n' "$0" >&2
+usage() {
+    printf 'Usage: %s [--print] [--expect-bundle NAME]\n' "$0" >&2
     exit 2
-fi
+}
+
+print_only=false
+expected_bundle=''
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --print)
+            [ "$print_only" = false ] || usage
+            print_only=true
+            shift
+            ;;
+        --expect-bundle)
+            [ -z "$expected_bundle" ] && [ "$#" -ge 2 ] && [ -n "$2" ] || usage
+            expected_bundle="$2"
+            shift 2
+            ;;
+        *) usage ;;
+    esac
+done
 
 bundle_dir=''
 for candidate in "$project_dir"/dist/*; do
@@ -38,6 +52,12 @@ if [ -z "$bundle_dir" ]; then
     exit 1
 fi
 
+if [ -n "$expected_bundle" ] && [ "${bundle_dir##*/}" != "$expected_bundle" ]; then
+    printf 'Expected bundle %s, but %s is selected in %s/dist.\n' \
+        "$expected_bundle" "${bundle_dir##*/}" "$project_dir" >&2
+    exit 1
+fi
+
 for file in install.sh install_cli.py requirements.txt REAL_TEST.txt TESTER_README.md README.md PRODUCT.md ROADMAP.md WORKFLOW.md; do
     if [ ! -f "$bundle_dir/$file" ]; then
         printf 'Current delivery bundle is incomplete or missing: %s\n' "$bundle_dir" >&2
@@ -53,7 +73,7 @@ if [ ! -d "$bundle_dir/wheels" ]; then
     exit 1
 fi
 
-if [ "${1-}" = '--print' ]; then
+if [ "$print_only" = true ]; then
     printf 'ssh %s "%s"\n' "$vm_host" "$remote_prepare"
     printf 'scp -r %s %s\n' "$bundle_dir/." "$vm_destination"
     exit 0

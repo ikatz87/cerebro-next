@@ -129,7 +129,15 @@ the active group before restoring the historical one, then restore the asset.
 ## Installation and Graph
 
 Run `cerebro modules install assets -d WORKSPACE --yes` to upgrade an existing
-workspace or install into a new one after authorization. Schema 4 adds groups
+workspace or install into a new one after authorization. Engine installation
+exposes the bundled command help immediately. This targeted in-place command
+then upgrades the selected workspace's Assets data and released default skill.
+Use `cerebro modules list --json` and read Assets'
+`integration.module_version` for the running catalog version. The install
+response reports the workspace's `schema_version`. The workspace-local
+`.cerebro/modules/assets/module.py` is an installation snapshot.
+The running command code and version come from the selected Engine. Edited
+workspace skills retain their bytes. Schema 4 adds groups
 and nullable memberships in a transaction. Existing assets begin ungrouped
 and retain their IDs, type, properties, timestamps and Trash state. Back up
 the workspace before upgrade if you need to return to an older engine. Module

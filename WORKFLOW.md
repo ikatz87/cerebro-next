@@ -66,7 +66,9 @@ for local delivery. Record user-reported VM results separately from local checks
   is refreshed again automatically by copy_to_vm.sh before real SSH/SCP; --print
   remains read-only. This documentation refresh is authorized for the selected
   current candidate; archived bundles remain untouched.
-  The user runs `./copy_to_vm.sh`; an existing VM destination still causes refusal.
+  Give the user the producing worktree's script path and candidate name.
+  Use `copy_to_vm.sh --print --expect-bundle NAME` for preview and keep
+  `--expect-bundle NAME` for transfer. An existing VM destination causes refusal.
 
 ## RELEASE (explicit request only)
 

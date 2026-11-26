@@ -8,18 +8,53 @@ Graph Protocol 1.0.0 FROZEN
 Branch feature/assets-groups
 Baseline 48e0f85be62fabca895db1c6c7e1f7c2a2c28608
 Implementation a448d4d4f50d1644f090b93f7d5093094b689bd5
-Bundle cerebro-0.4.26-assets-groups-bundle-20261126-02
+Bundle cerebro-0.4.26-assets-groups-bundle-20261126-03
+Supersedes delivery -02 with identical runtime payload and corrected transfer instructions.
+
+Blocked acceptance investigation
+--------------------------------
+
+The reported VM command ran Engine 0.4.27. The local top-level worktree's
+transfer script selects the AI entity-search 0.4.27 bundle, which ships
+Assets 1.2.1, schema 3, and has no groups CLI or canonical group instructions.
+The old bundled transfer note pointed to that top-level script. The
+feature/assets-groups worktree selects the verified Engine 0.4.26 runtime
+with Assets 1.3.0, schema 4, and all group subcommands. The exact VM transfer
+and command lookup history were unavailable from local verification. An
+isolated installation of the exact 0.4.27 artifact reproduced the reported
+help and invalid_arguments response.
+
+The shell installer defaults to the bundle alongside the invoked install.sh.
+It pins the wheel and activates that release in the specified prefix.
+Installing 0.4.26 in a managed prefix already running 0.4.27 is rejected as
+a downgrade. A separate prefix and absolute launcher select 0.4.26 without
+affecting the existing installation.
 
 Upgrade
 -------
 
-Engine 0.4.25 workspaces with Assets schema 3 upgrade when Assets is
-installed again in the exact workspace. Schema 4 adds a group table and
-a nullable group key. Existing rows start ungrouped. Migration preserves
-asset, type and field IDs, saved values, lifecycle timestamps, Graph
-identities and relationships, and pending asset Graph revisions. Group
-membership and affected timestamps commit together. Explicit Graph
-relationships use assets:group:GROUP_UUID. Membership lives in SQLite.
+Group help comes from the Engine wheel and is visible immediately after
+selecting 0.4.26. Existing Assets schema 3 workspaces need a targeted
+in-place migration in the selected workspace:
+
+    "$CLI" modules install assets -d "$WORKSPACE"
+
+The operation reports schema_version 4. It preserves the existing module
+installation and needs no module uninstall. Before migration, group operations
+report assets_upgrade_required while group help works. Existing assets start
+ungrouped. Migration preserves asset, type and field IDs, saved values,
+lifecycle timestamps, Graph identities and relationships, and pending Graph
+revisions. Group membership and affected timestamps commit together.
+
+Use `"$CLI" modules list -d "$WORKSPACE" --json` and inspect the Assets entry's
+integration.module_version for the running Engine's bundled module version.
+The on-disk .cerebro/modules/assets/module.py is an inert historical copy.
+The editable skill is .cerebro/assets/skills/skill.md. In-place migration
+refreshes the recognized 0.4.25 stock skill and keeps an edited skill
+byte-for-byte. The stock skill shipped on the unrelated 0.4.27 branch is
+also preserved because its hash is unknown to 0.4.26. Read the packaged
+docs/assets/CLI.md for current group instructions when the local skill is
+retained. A workspace skill can be updated by its owner.
 
 Package integrity and local verification
 ----------------------------------------
@@ -27,6 +62,8 @@ Package integrity and local verification
 Application wheel cerebro_engine-0.4.26-py3-none-any.whl
 Wheel SHA-256 9db1e6342c0c70e2ceda89d9d82109bf36134171d81c15fbdb6757eeb52d5b9f
 Requirements SHA-256 d3ead20d43ff528b22da583ab78abd65abbb44e5de9189694a2d54418e5af7da
+Unrelated 0.4.27 wheel SHA-256 4a2dbd3c871d70ed1721c2cbfcd96d78d6427c98feb4d4cdd13e438e9e7a8a2c
+Unrelated 0.4.27 requirements SHA-256 50146e4f4edab5c5c0bf22a15bfbb7cb17e90a30d1758ebf49641cca62fc33fe
 
 All ten wheel hashes, 160 application files and seven installer or helper
 files matched. The offline, hash-checked wheel smoke used installed 0.4.25
@@ -43,6 +80,42 @@ The full regression covered all 2,085 collected tests in eight processes.
 2,082 passed, three real-installer cases were skipped on the sandbox's
 unmapped /tmp ancestor, and zero failed. Both historical B5.2 upgrade and
 rollback scenarios passed using the original archived package.
+
+Installed-package investigation
+-------------------------------
+
+The exact transfer helper was exercised with local SSH/SCP substitutes.
+It selected -03 from the Assets worktree, refused a wrong candidate without
+connecting, copied every file byte-for-byte, and refused an occupied
+destination before SCP. All 10 wheel pins, the installer files, and the
+requirements manifest matched -02.
+
+The shell entry point installed from the simulated received -03 directory.
+The tests used real offline staging, managed activation and public launchers
+outside the checkout. The harness modeled only sandbox-mapped system owner
+metadata. The unmodeled shell installer refused the mapped /tmp ancestor.
+
+Scenario                                            Six required commands
+Fresh Engine and new workspace                       PASS
+Engine 0.4.25 upgrade with Assets already installed  PASS after migration
+Populated 0.4.25 workspace upgrade                    PASS after migration
+Assets uninstall and reinstall with retained data    PASS
+
+Each scenario checked version 0.4.26, Assets help, groups help, creation of
+Living room, listing that group, and listing its members with --group.
+Upgrade checks observed schema 3 and assets_upgrade_required before targeted
+migration, then confirmed schema 4, intact UUIDs, records, custom properties,
+Trash and Graph links. A module uninstall was used only in the separate
+lifecycle scenario. The old workspace-local module.py stayed byte-identical
+through in-place migration. The recognized stock skill was refreshed and
+the edited skill stayed byte-identical.
+
+An additional workspace seeded by the unrelated 0.4.27 package passed after
+migration from a separate 0.4.26 installation, retaining its unknown skill.
+That old 0.4.27 runtime then reported assets_schema_unsupported on the
+migrated workspace. Use a disposable workspace when both releases need to
+remain usable. The transfer and packaging tests finished with 29 passes and
+one sandbox ownership skip. VM and Hermes verification remain pending.
 
 Retrieval measurement
 ---------------------
@@ -74,27 +147,60 @@ The on-demand backup stopped before creating a local archive because
 
     /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
 
+Developer host transfer
+-----------------------
+
+    WORKTREE=/home/ilija/codex/projects/codex-cli/.artifacts/assets-groups
+    CANDIDATE=cerebro-0.4.26-assets-groups-bundle-20261126-03
+    bash "$WORKTREE/copy_to_vm.sh" --print --expect-bundle "$CANDIDATE"
+    bash "$WORKTREE/copy_to_vm.sh" --expect-bundle "$CANDIDATE"
+
+Preview must show the candidate under the Assets worktree. If the fixed VM
+bundle_for_testing destination already exists, preserve it under a unique
+archive name on the VM before retrying. Transfer stops at the existing
+destination. The VM operator owns that step.
+
 Independent operator acceptance
 -------------------------------
 
-Use a disposable installation and registered workspaces as an ordinary
-user. Keep a separate copy of the populated 0.4.25 workspace before
-upgrading. BUNDLE is the transferred directory containing install.sh.
+Set BUNDLE to the absolute received directory containing install.sh. From
+that directory, verify the transferred files against the developer's
+published checksums before creating a separate installation.
 
     cd "$BUNDLE"
-    sha256sum wheels/cerebro_engine-0.4.26-py3-none-any.whl requirements.txt
-    TEST_ROOT=$(mktemp -d)
-    bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
-    CLI="$TEST_ROOT/bin/cerebro"
-    "$CLI" --version
-    mkdir -m 700 "$TEST_ROOT/workspace-a" "$TEST_ROOT/workspace-b"
+    printf '%s\n' \
+      '9db1e6342c0c70e2ceda89d9d82109bf36134171d81c15fbdb6757eeb52d5b9f  wheels/cerebro_engine-0.4.26-py3-none-any.whl' \
+      'd3ead20d43ff528b22da583ab78abd65abbb44e5de9189694a2d54418e5af7da  requirements.txt' | sha256sum -c -
 
-Confirm version 0.4.26. Follow TESTER_README.md and execute the ten public
-CLI scenarios in docs/testing/HERMES_ASSETS_GROUPS.md. Use an existing
-workspace copy for the migration scenario and the disposable workspaces
-for isolated group and lifecycle scenarios. The CLI contract and recovery
-sequence are in docs/assets/CLI.md. Record PASS, FAIL or BLOCKED with
-evidence for each scenario. Independent VM and Hermes results are pending.
+For the fresh-install scenario, use a new disposable prefix and workspace.
+Stop before handing off to Hermes if version or either help check differs.
+
+    TEST_ROOT=$(mktemp -d)
+    bash "$BUNDLE/install.sh" --bundle "$BUNDLE" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
+    CLI="$TEST_ROOT/bin/cerebro"
+    test "$("$CLI" --version)" = 'Cerebro 0.4.26'
+    WORKSPACE="$TEST_ROOT/workspace-a"
+    mkdir -m 700 "$WORKSPACE"
+    cd "$WORKSPACE"
+    "$CLI" modules install assets --yes
+    "$CLI" assets --help
+    "$CLI" assets groups --help
+    "$CLI" assets groups create -n "Living room"
+    "$CLI" assets groups list
+    "$CLI" assets list --group "Living room"
+
+Point Hermes to that absolute CLI and workspace. The two list commands
+should show the new group and an empty result for its assets, respectively.
+For upgrade scenarios, install 0.4.25 first in a separate disposable prefix
+and seed the workspace there. Install 0.4.26 over that prefix using its
+matching command directory, run the targeted Assets migration above, and
+use the same registered workspace path throughout. Workspace registration
+binds data to the absolute path. A backup belongs outside the live test
+operation.
+
+Follow TESTER_README.md and the ten public CLI scenarios in
+docs/testing/HERMES_ASSETS_GROUPS.md. Record PASS, FAIL or BLOCKED with evidence
+for each scenario. Independent VM and Hermes results are pending.
 
 Historical acceptance record
 ============================

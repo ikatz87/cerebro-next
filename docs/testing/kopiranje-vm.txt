@@ -1,35 +1,35 @@
-Current bundle transfer (run on the development computer):
+Run the transfer script on the development computer from the checkout or Git
+worktree that built this candidate. Use the full script path and the bundle
+name in this candidate's REAL_TEST.txt. Each worktree has its own dist/
+directory. The top-level checkout may select a different Engine.
 
-bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
+Preview the transfer without connecting:
 
-Print the selected SSH preparation and SCP commands without connecting:
+    bash "$WORKTREE/copy_to_vm.sh" --print --expect-bundle "$CANDIDATE"
 
-bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
+Check that the printed SCP source is the expected candidate. Then transfer:
 
-Bundle selection:
-The single bundle directly in dist/ is selected automatically; dist/history/ is
-excluded. Keep older bundles in dist/history/. Missing, multiple, or incomplete
-bundles cause refusal before SCP. No script edit is needed for a new delivery.
+    bash "$WORKTREE/copy_to_vm.sh" --expect-bundle "$CANDIDATE"
 
-Responsibilities:
-Codex builds and verifies the bundle locally in this repository. The user runs
-this transfer script, then manually installs and tests the bundle on the VM with
-their local model. The script retains its configured destination; VM application
-and profile paths are not local resources for Codex to inspect.
+The script selects the single bundle directly in its own dist/ and excludes
+dist/history/. A missing, multiple, incomplete or unexpected candidate stops
+the operation before transfer.
 
 The script creates missing parent directories over SSH, then creates a new
-bundle_for_testing directory before SCP. If that destination already exists or
-SSH preparation fails, transfer stops without overwriting it. A failed SCP may
-leave a partial directory; inspect and preserve it before retrying.
+bundle_for_testing directory before SCP. An existing destination stops the
+operation without overwriting it. A failed SCP may leave a partial directory.
+Inspect and archive the existing VM directory under a unique name before a
+retry. Verify the received wheel and requirements checksums before installing.
 
-Do not recopy over an existing VM bundle directory. Old bundles and installed
-applications are preserved. See REAL_TEST.txt for the current installation and
-acceptance commands. Reuse the script command for every delivery; its selected
-bundle follows the dist/ layout. Never overwrite an existing history entry when archiving.
+The user manually transfers, installs and tests on the VM. Install from the
+received bundle with the prefix and command directory in REAL_TEST.txt. Use
+the resulting launcher by its absolute path for acceptance. Installers refuse
+downgrades in a managed prefix, so use a separate disposable prefix and
+command directory when the existing launcher points to a newer Engine.
 
 Standing development rule:
-After each application/install or delivered-content change, prepare and verify a
-fresh local candidate, archive its predecessor, update REAL_TEST.txt, and confirm
-copy_to_vm.sh --print selects it. Workflow-only documentation changes do not
-require rebuilding unchanged payloads. Building a candidate does not transfer it
-or authorize deleting an existing VM destination.
+After each application, install or delivered-content change, prepare and
+verify a fresh local candidate, archive its predecessor, update REAL_TEST.txt,
+and confirm copy_to_vm.sh --print selects it. Workflow-only documentation
+changes do not require rebuilding unchanged payloads. Building a candidate
+does not authorize its transfer or removal of an existing VM directory.
