@@ -7,7 +7,7 @@ from cerebro.module_sdk import ModuleError
 
 from . import storage
 from .queries import checked_page, fetch_page, page_result
-from .records import _later, _name, _timestamp, write_entity
+from .records import _later, _name, _timestamp, _uuid, write_entity
 
 _GROUP_FIELDS = "g.id, g.name, g.description, g.created_at, g.updated_at, g.deleted_at"
 _ACTIVE_COUNT = (
@@ -67,9 +67,12 @@ def deleted_error(group):
 
 
 def _group(db, identifier):
-    return dict(db.execute(
+    row = db.execute(
         f"SELECT {_GROUP_FIELDS}, {_ACTIVE_COUNT} FROM asset_groups g WHERE g.id=?", (identifier,),
-    ).fetchone())
+    ).fetchone()
+    if row is None:
+        raise ModuleError("Asset group was not found.", "asset_group_not_found")
+    return dict(row)
 
 
 def _description(value):
@@ -110,6 +113,15 @@ def get_group(root, reference):
     with storage.database(root) as db:
         db.execute("BEGIN")
         return _group(db, resolve(db, reference)["id"])
+
+
+def get_group_by_id(root, group_id):
+    """Read a canonical Graph reference without resolving names."""
+    with storage.database(root) as db:
+        group = _group(db, _uuid(group_id))
+        if group["deleted_at"] is not None:
+            raise deleted_error(group)
+        return group
 
 
 def list_groups(root, *, query=None, trash=False, limit=None, offset=None, last=None, view="short"):

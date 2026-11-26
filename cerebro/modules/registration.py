@@ -87,6 +87,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         )
 
         from cerebro.modules.assets import service as asset_records
+        from cerebro.modules.assets.groups import get_group_by_id
         from cerebro.modules.bills import providers, recurring, service as bill_records
         from cerebro.modules.calendar.service import get_event, list_events
         from cerebro.modules.companies.service import get_company, list_companies
@@ -108,7 +109,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                                   ("asset", "group"), REQUIRED_CAPABILITIES),
                 package / "assets/service.py", package / "catalog/assets",
                 install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,
-                readers={"asset": asset_records.get_asset, "asset_type": asset_records.get_type},
+                readers={"asset": asset_records.get_asset, "group": get_group_by_id, "asset_type": asset_records.get_type},
                 searchers={"asset": name_search(asset_records.list_assets,
                                                 preview=("description", "model", "type_name"), view="full")},
             ),

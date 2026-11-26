@@ -1,8 +1,10 @@
 """Pull helper tests simulate SSH/SCP and never contact a host or real installation."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -19,6 +21,23 @@ def make_bundle(path: Path) -> Path:
         (path / name).write_text("test fixture\n")
     (path / "wheels/cerebro_engine-0.1.0-py3-none-any.whl").write_bytes(b"test wheel")
     return path
+
+
+def authoritative_record(path: Path) -> dict:
+    checksums = {
+        file.relative_to(path).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
+        for file in path.rglob("*") if file.is_file()
+    }
+    manifest = "".join(f"{digest}  {name}\n" for name, digest in sorted(checksums.items())).encode("ascii")
+    (path / "SHA256SUMS").write_bytes(manifest)
+    return {
+        "path": f"{pull.DEFAULT_REMOTE_DIR}/{path.name}",
+        "name": path.name,
+        "engine_version": "0.1.0",
+        "wheel_sha256": checksums["wheels/cerebro_engine-0.1.0-py3-none-any.whl"],
+        "requirements_sha256": checksums["requirements.txt"],
+        "checksums_sha256": hashlib.sha256(manifest).hexdigest(),
+    }
 
 
 @pytest.fixture
@@ -88,7 +107,6 @@ def test_metadata_command_quotes_remote_python_and_preserves_host_checks(monkeyp
     command = run.call_args.args[0]
     assert command[:7] == ["ssh", "-n", "-o", "ConnectTimeout=15", "-p", "2222", "user@192.0.2.2"]
     assert "StrictHostKeyChecking=no" not in command
-    import shlex
     assert shlex.split(command[-1]) == ["python3", "-I", "-c", pull.REMOTE_DISCOVERY, "/releases"]
     assert not run.call_args.kwargs.get("shell", False)
 
@@ -278,12 +296,16 @@ def test_interrupt_after_download_does_not_install(transfer, monkeypatch):
 def test_default_source_uses_user_supplied_development_computer(transfer, monkeypatch):
     _, destination, calls = transfer
     remote = transfer[0]
+    record = authoritative_record(remote)
 
     def fake_run(command, **kwargs):
         calls.append((command, kwargs))
         if command[0] == "ssh":
             assert command[6] == "ilija@100.65.30.51"
-            return subprocess.CompletedProcess(command, 0, json.dumps({"path": pull.DEFAULT_REMOTE_DIR + "/cerebro-ready", "name": "cerebro-ready"}))
+            assert shlex.split(command[-1]) == [
+                "python3", "-I", "-c", pull.AUTHORITATIVE_DISCOVERY, pull.DEFAULT_REMOTE_DIR,
+            ]
+            return subprocess.CompletedProcess(command, 0, json.dumps(record))
         shutil.copytree(remote, Path(command[-1]))
         return subprocess.CompletedProcess(command, 0)
 
@@ -291,6 +313,62 @@ def test_default_source_uses_user_supplied_development_computer(transfer, monkey
     monkeypatch.setattr("builtins.input", lambda prompt: "n")
     assert pull.main(["--download-dir", str(destination)]) == 0
     assert calls[1][0][-2] == "ilija@100.65.30.51:" + pull.DEFAULT_REMOTE_DIR + "/cerebro-ready"
+
+
+@pytest.mark.parametrize("failure", ["Missing current.json", "Stale release source", "Candidate checksum mismatch"])
+def test_default_discovery_never_falls_back_to_legacy_candidates(monkeypatch, tmp_path, failure):
+    run = Mock(side_effect=subprocess.CalledProcessError(1, ["ssh"], stderr=failure))
+    monkeypatch.setattr(pull.subprocess, "run", run)
+    with pytest.raises(pull.PullError, match=failure):
+        pull.download_bundle("user@host", pull.DEFAULT_REMOTE_DIR, tmp_path / "downloads")
+    run.assert_called_once()
+    assert not (tmp_path / "downloads").exists()
+
+
+def test_authoritative_discovery_uses_root_verifier(tmp_path):
+    dist = tmp_path / "dist"
+    old = make_bundle(dist / "cerebro-old")
+    designated = make_bundle(dist / "cerebro-designated")
+    record = authoritative_record(designated)
+    os.utime(designated, ns=(1, 1))
+    os.utime(old, ns=(10, 10))
+    authority = tmp_path / "scripts/release_candidate.py"
+    authority.parent.mkdir()
+    command = [sys.executable, "-I", "-c", pull.AUTHORITATIVE_DISCOVERY, str(dist)]
+    rejected = subprocess.run(command, capture_output=True, text=True)
+    assert rejected.returncode != 0
+    assert "verifier is missing" in rejected.stderr
+    fields = (
+        designated.name, record["engine_version"], "a" * 40,
+        *(record[key] for key in pull.AUTHORITY_DIGESTS), "assets 1.3.0",
+    )
+    authority.write_text(
+        "import sys\nassert sys.argv[1:] == ['verify']\n"
+        f"print({'|'.join(fields)!r})\n"
+    )
+    selected = subprocess.run(command, check=True, capture_output=True, text=True)
+    assert json.loads(selected.stdout) == {**record, "path": str(designated)}
+
+
+@pytest.mark.parametrize("relative", ["install.sh", "wheels/cerebro_engine-0.1.0-py3-none-any.whl",
+                                      "requirements.txt", "SHA256SUMS", "extra-file"])
+def test_default_pull_refuses_modified_payload_after_discovery(transfer, monkeypatch, relative):
+    remote, destination, calls = transfer
+    record = authoritative_record(remote)
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if command[0] == "ssh":
+            return subprocess.CompletedProcess(command, 0, json.dumps(record))
+        downloaded = Path(command[-1])
+        shutil.copytree(remote, downloaded)
+        (downloaded / relative).write_bytes(b"unexpected content")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(pull.subprocess, "run", fake_run)
+    with pytest.raises(pull.PullError, match="checksum|SHA256SUMS|unexpected files"):
+        pull.download_bundle("user@host", pull.DEFAULT_REMOTE_DIR, destination)
+    assert not list(destination.iterdir())
 
 
 @pytest.mark.parametrize("diagnostic", [

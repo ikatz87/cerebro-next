@@ -1,6 +1,7 @@
 """Pull a ready Cerebro bundle over SSH and optionally install an isolated test CLI."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,36 @@ DEFAULT_PORT = 2222
 DEFAULT_REMOTE_DIR = "/home/ilija/codex/projects/codex-cli/dist"
 SOURCE_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*")
 NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){2}")
+SEAL_ENTRY = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)")
+AUTHORITY_DIGESTS = ("wheel_sha256", "requirements_sha256", "checksums_sha256")
+MAX_SEAL_SIZE = 4 * 1024 * 1024
+AUTHORITATIVE_DISCOVERY = '''import json
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(sys.argv[1])
+if not root.is_dir() or root.resolve() != root:
+    raise SystemExit("The remote bundle directory must be a canonical directory")
+authority = root.parent / "scripts/release_candidate.py"
+if not authority.is_file() or authority.resolve() != authority:
+    raise SystemExit("The authoritative release verifier is missing")
+result = subprocess.run([sys.executable, "-I", str(authority), "verify"],
+                        capture_output=True, text=True)
+if result.returncode:
+    raise SystemExit(result.stderr.strip() or "The authoritative candidate failed verification")
+fields = result.stdout.strip().split("|")
+if len(fields) != 7:
+    raise SystemExit("The authoritative release verifier returned invalid metadata")
+name, version, _, wheel_digest, requirements_digest, checksums_digest, _ = fields
+print(json.dumps({
+    "path": str(root / name), "name": name, "engine_version": version,
+    "wheel_sha256": wheel_digest, "requirements_sha256": requirements_digest,
+    "checksums_sha256": checksums_digest,
+}))
+'''
 REMOTE_DISCOVERY = '''import json
 import os
 from pathlib import Path
@@ -74,13 +105,15 @@ def remote_directory(value: str) -> Path:
     return path
 
 
-def discover_bundle(source: str, remote_dir: str, port: int = DEFAULT_PORT) -> tuple[str, str]:
+def _discover_bundle(source: str, remote_dir: str, port: int) -> dict:
     if type(port) is not int or not 1 <= port <= 65535:
         raise PullError("SSH port must be an integer between 1 and 65535.")
     if not SOURCE_PATTERN.fullmatch(source):
         raise PullError("Source must have the form user@hostname or user@IPv4, without options or shell characters.")
     root = remote_directory(remote_dir)
-    remote_command = shlex.join(["python3", "-I", "-c", REMOTE_DISCOVERY, str(root)])
+    authoritative = remote_dir == DEFAULT_REMOTE_DIR
+    discovery = AUTHORITATIVE_DISCOVERY if authoritative else REMOTE_DISCOVERY
+    remote_command = shlex.join(["python3", "-I", "-c", discovery, str(root)])
     try:
         result = subprocess.run(
             ["ssh", "-n", "-o", "ConnectTimeout=15", "-p", str(port), source, remote_command],
@@ -102,7 +135,18 @@ def discover_bundle(source: str, remote_dir: str, port: int = DEFAULT_PORT) -> t
     name = record["name"]
     if not NAME_PATTERN.fullmatch(name) or record.get("path") != str(root / name):
         raise PullError("The source returned a bundle outside the selected directory or an unsafe bundle name.")
-    return record["path"], name
+    if authoritative:
+        version = record.get("engine_version")
+        if (name == "history" or not isinstance(version, str) or not VERSION.fullmatch(version)
+                or any(not isinstance(record.get(key), str) or not SHA256.fullmatch(record[key])
+                       for key in AUTHORITY_DIGESTS)):
+            raise PullError("The source returned invalid authoritative candidate metadata.")
+    return record
+
+
+def discover_bundle(source: str, remote_dir: str, port: int = DEFAULT_PORT) -> tuple[str, str]:
+    record = _discover_bundle(source, remote_dir, port)
+    return record["path"], record["name"]
 
 
 def _validate_directory(path: Path) -> None:
@@ -153,19 +197,57 @@ def validate_bundle(bundle: Path) -> None:
         raise PullError("The downloaded bundle is missing application wheels.")
 
 
+def _verify_authoritative_download(bundle: Path, record: dict) -> None:
+    manifest = bundle / "SHA256SUMS"
+    if not manifest.is_file():
+        raise PullError("The authoritative download is missing SHA256SUMS.")
+    with manifest.open("rb") as stream:
+        content = stream.read(MAX_SEAL_SIZE + 1)
+    if (len(content) > MAX_SEAL_SIZE or not content.endswith(b"\n")
+            or hashlib.sha256(content).hexdigest() != record["checksums_sha256"]):
+        raise PullError("The downloaded SHA256SUMS differs from the authoritative candidate.")
+    checksums = {}
+    for line in content.decode("ascii", errors="replace").splitlines():
+        match = SEAL_ENTRY.fullmatch(line)
+        if match is None:
+            raise PullError("The authoritative checksum manifest contains a malformed entry.")
+        digest, relative = match.groups()
+        if (relative == manifest.name or relative in checksums
+                or any(part in (".", "..") for part in relative.split("/"))):
+            raise PullError("The authoritative checksum manifest contains an invalid path.")
+        checksums[relative] = digest
+    wheel = f"wheels/cerebro_engine-{record['engine_version']}-py3-none-any.whl"
+    if (checksums.get(wheel) != record["wheel_sha256"]
+            or checksums.get("requirements.txt") != record["requirements_sha256"]):
+        raise PullError("The downloaded wheel or requirements does not match the authoritative candidate.")
+    files = {
+        path.relative_to(bundle).as_posix()
+        for path in bundle.rglob("*") if path.is_file() and path != manifest
+    }
+    if files != checksums.keys():
+        raise PullError("The authoritative download contains missing or unexpected files.")
+    for relative, digest in checksums.items():
+        with (bundle / relative).open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != digest:
+            raise PullError(f"The downloaded file failed checksum verification: {relative}.")
+
+
 def download_bundle(source: str, remote_dir: str, download_dir: Path, port: int = DEFAULT_PORT) -> Path:
-    remote_path, name = discover_bundle(source, remote_dir, port)
+    record = _discover_bundle(source, remote_dir, port)
     _prepare_download_directory(download_dir)
     with tempfile.TemporaryDirectory(prefix=".cerebro-pull-", dir=download_dir) as temporary:
         downloaded = Path(temporary) / "bundle"
         subprocess.run(
-            ["scp", "-o", "ConnectTimeout=15", "-P", str(port), "-r", f"{source}:{remote_path}", str(downloaded)],
+            ["scp", "-o", "ConnectTimeout=15", "-P", str(port), "-r", f"{source}:{record['path']}", str(downloaded)],
             check=True, timeout=600,
         )
         validate_bundle(downloaded)
+        if remote_dir == DEFAULT_REMOTE_DIR:
+            _verify_authoritative_download(downloaded, record)
         downloaded.chmod(0o700)
         # The random suffix preserves every prior transfer, including the same release.
-        destination = download_dir / f"{name}-{uuid.uuid4().hex[:12]}"
+        destination = download_dir / f"{record['name']}-{uuid.uuid4().hex[:12]}"
         if destination.exists() or destination.is_symlink():
             raise PullError(f"The download destination already exists: {destination}")
         os.rename(downloaded, destination)
@@ -182,7 +264,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default=DEFAULT_SOURCE, help="Trusted development computer SSH address: user@hostname or user@IPv4.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="SSH/SCP port (default: 2222).")
-    parser.add_argument("--remote-dir", default=DEFAULT_REMOTE_DIR, help="Remote directory containing ready bundles.")
+    parser.add_argument("--remote-dir", default=DEFAULT_REMOTE_DIR,
+                        help="Remote bundle directory (by default, the authoritative development release).")
     parser.add_argument("--download-dir", type=Path, default=Path.cwd() / "cerebro-bundles", help="Local directory for new bundle copies.")
     args = parser.parse_args(argv)
     try:

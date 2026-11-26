@@ -35,6 +35,7 @@
         "type": "uuid",
         "deleted_flag": "--include-deleted"
       },
+      "group": {"command": "groups get", "argument": "reference", "type": "uuid"},
       "asset_type": {"command": "types get", "argument": "type_id", "type": "uuid"}
     },
     "preferred_parameters": {

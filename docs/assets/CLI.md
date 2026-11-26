@@ -15,9 +15,9 @@ membership.
 
 | Command after `cerebro assets` | Behavior |
 | --- | --- |
-| `create NAME --type TYPE [--group GROUP]` | Create an individual item and optionally assign its group. |
+| `create --name NAME --type TYPE [--group GROUP]` | Create an individual item and optionally assign its group. |
 | `get ASSET_UUID [--include-deleted]` | Return complete asset fields and saved custom properties. |
-| `list`, `find`, `search` | Apply any combination of `--name`, `--manufacturer`, `--model`, `--location`, `--type`, `--property`, `--status`, and one of `--group GROUP` or `--ungrouped`. All three accept paging and views. |
+| `list`, `find`, `search` | Apply any combination of `--query` (or legacy `--name`), `--manufacturer`, `--model`, `--location`, `--type`, `--property`, `--status`, and one of `--group GROUP` or `--ungrouped`. All three accept paging and views. |
 | `update ASSET_UUID` | Edit fields and custom properties, assign with `--group GROUP`, or remove membership with `--clear-group`. |
 | `delete ASSET_UUID [-y]` | Move an asset to recoverable Trash after confirmation. |
 | `restore ASSET_UUID` | Restore the asset, including its historical membership when its group is active. |
@@ -33,7 +33,7 @@ saved values, including false, zero and empty text. Before changing type,
 clear the asset's existing custom properties in a separate update. See the
 [custom properties reference](../../README.md#assets-custom-properties).
 
-Asset text filters match literal case-insensitive substrings. Results combine
+The create command also supports the legacy positional name. Asset text filters match literal case-insensitive substrings. Results combine
 all supplied filters with AND and apply them before pagination. Find and
 search accept filters alone. Lifecycle defaults to `active`. Use
 `--status soft_deleted` for Trash or `--status all` for both states. An asset is

@@ -8,7 +8,8 @@ values and a Graph relationship before the upgrade. Keep placeholders below
 mapped to the IDs returned by the CLI. Include versions, commands, exit codes
 and concise evidence when reporting PASS, FAIL or BLOCKED for each scenario.
 
-1. **Upgrade existing Assets.** Reinstall Assets under 0.4.26. Compare complete
+1. **Upgrade existing Assets.** Run `cerebro modules install assets` under the integrated candidate to
+   migrate the workspace in place. Compare complete
    asset records, type and field definitions, Trash and Graph data with the
    baseline. Confirm migrated assets are ungrouped and no groups were created.
 2. **Create and discover groups.** Create `Dnevna soba` and `Homelab` with

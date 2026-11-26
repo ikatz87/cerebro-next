@@ -1,9 +1,9 @@
 # Independent Hermes acceptance for AI-G and AI-H
 
 Use the candidate specified in REAL_TEST.txt. Check the bundle hash, install
-in a disposable VM destination as an ordinary user, and record the version.
-Complete the separate [0.4.26 discoverability checkpoint](HERMES_DISCOVERABILITY.md)
-and obtain the owner's decision before releasing this candidate.
+with the default VM installation workflow as an ordinary user, and record
+the version. Complete the [discoverability checkpoint](HERMES_DISCOVERABILITY.md)
+against this integrated candidate and obtain the owner's release decision.
 
 Use two disposable workspaces and synthetic records. The operator prepares the
 fixtures and retains the expected IDs privately. Give the model the installed
@@ -19,7 +19,7 @@ plan. Capture exact commands, exit codes and concise evidence for each result.
 | G2 | Supply an invalid reference, a valid unknown type, and a reference from the other workspace. | Structured nonzero errors distinguish malformed, unsupported and missing records. An unregistered workspace returns `workspace_not_registered` and remains empty. |
 | G3 | Move a Project to Trash and request the project and its structured record. | The normal read hides the Project. Explicit `--include-deleted` can retrieve it. The child remains hidden while the parent is in Trash. Upon restore both original references work. |
 | G4 | In a disposable workspace uninstall a module while retaining its data. Request a record from that module. | The read returns `module_not_installed`. Authorized reinstallation reuses the same record reference. |
-| G5 | Upgrade a disposable snapshot created with the accepted 0.4.26 CLI, containing an existing relationship and Projects record history. | AI-G reads existing records immediately. Existing Graph node and relationship IDs and Projects revision history match the operator's snapshot. Read commands leave the workspace contents unchanged. |
+| G5 | Upgrade a disposable workspace created with the 0.4.27 CLI, containing an existing relationship and Projects record history. | AI-G reads existing records immediately. Existing Graph node and relationship IDs and Projects revision history match the operator's snapshot. Read commands leave the workspace contents unchanged. |
 
 ## AI-H and AI-D acceptance
 

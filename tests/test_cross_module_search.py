@@ -139,3 +139,6 @@ def test_grouped_assets_across_owner_search_and_graph(cli):
     assert node["retrieval"]["arguments"]
     group_node = cli("graph", "nodes", "resolve", f"assets:group:{group['id']}")["data"]
     assert group_node["entity_type"] == "group"
+    assert group_node["retrieval"]["command"] == ["assets", "groups", "get"]
+    group_record = cli("entity", "get", group_node["reference"])["data"]["record"]
+    assert group_record["id"] == group["id"] and group_record["active_asset_count"] == 1
