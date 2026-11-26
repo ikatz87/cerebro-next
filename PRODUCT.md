@@ -120,10 +120,11 @@ See [the Notes CLI contract](docs/notes/CLI.md) for limits and recovery.
 
 ## Assets groups
 
-The integrated Engine 0.4.28 includes Assets 1.3.0 groups with SQLite schema 4. Independent
-acceptance is pending. Each workspace can organize individual possessions by
-room, location or purpose. An asset retains its independent type and typed
-custom properties, with at most one optional primary group. Current assets
+Assets Group Management is **ACCEPTED / FEATURE FROZEN** in Engine 0.4.28
+with Assets 1.3.0, SQLite schema 4, and Graph Protocol 1.0.0. Each workspace
+can organize individual possessions by room, location or purpose. An asset
+retains its independent type and typed custom properties, with at most one
+optional primary group. Current assets
 start ungrouped after migration. Group names are unique among active groups
 under Unicode case folding, with UUIDs and original display names retained.
 

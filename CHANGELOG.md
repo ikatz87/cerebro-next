@@ -3,6 +3,10 @@
 ## 0.4.28 — Integrated Cerebro candidate
 
 - Integrate the Assets groups and AI retrieval lines into one release.
+- Mark Assets Group Management **ACCEPTED / FEATURE FROZEN** after
+  independent functional acceptance and targeted Graph verification, with
+  zero confirmed remaining Assets defects. Engine 0.4.28 remains a candidate
+  pending independent verification of the functionality integrated from 0.4.27.
 - Designate one verified candidate by source commit and checksums. The root
   VM transfer stages and validates the next candidate before activation.
 
@@ -27,7 +31,7 @@
   combined group filtering, standard and full views, and last-N retrieval.
   Individual asset get continues to return complete records.
 - Update the editable Assets skill and [CLI contract](docs/assets/CLI.md).
-  Independent black-box acceptance is pending.
+  Independent acceptance was recorded in the integrated Engine 0.4.28 candidate.
 
 ## 0.4.25 — Stable, Shopping S1 accepted
 

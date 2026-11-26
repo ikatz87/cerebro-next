@@ -8,8 +8,10 @@ WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
 The single release line combines Assets 1.3.0 (SQLite schema 4) and the AI
 discoverability, entity retrieval and cross-module search features. Projects
-1.4.0 and Graph Protocol 1.0.0 remain part of the candidate. Independent VM
-acceptance is pending. See [REAL_TEST.txt](REAL_TEST.txt).
+1.4.0 and Graph Protocol 1.0.0 remain part of the candidate. Assets Group
+Management is accepted. Engine 0.4.28 remains a candidate pending independent
+verification of the functionality integrated from 0.4.27. See
+[REAL_TEST.txt](REAL_TEST.txt).
 
 ## AI-Native Architecture roadmap
 
@@ -30,20 +32,22 @@ Local regression covered 2,074 passing cases and three shell-installer
 environment skips. Offline wheel execution and both 0.4.25 upgrade paths passed.
 VM installation and Hermes acceptance are pending.
 
-## Engine 0.4.26 and Assets group management
+## Assets Group Management accepted on Engine 0.4.28
 
 | Scope | Status |
 | --- | --- |
-| Engine 0.4.26 / Assets 1.3.0 (SQLite schema 4) | Included in 0.4.28 candidate |
+| Assets Group Management (Assets 1.3.0, SQLite schema 4) | **ACCEPTED / FEATURE FROZEN** |
 | Graph Protocol 1.0.0 | FROZEN |
 
 Assets gains workspace-local groups, optional primary membership, compact
 discovery, deterministic last-N queries, group statistics and explicit Graph
 relationships for groups. The migration preserves existing Assets records and
 identities. The [Assets CLI contract](docs/assets/CLI.md) documents the behavior
-and compatibility changes. Use the [Hermes checklist](docs/testing/HERMES_ASSETS_GROUPS.md)
-for independent acceptance and [REAL_TEST.txt](REAL_TEST.txt) for the bundle
-and local results.
+and compatibility changes. Independent functional acceptance returned
+**ACCEPT** with zero confirmed remaining Assets defects. Targeted Graph
+verification **PASS** confirmed that renaming a group preserved its Graph
+identity and `RELATED_TO` relationship. See [REAL_TEST.txt](REAL_TEST.txt)
+for the acceptance record.
 
 ## Engine 0.4.25 stable and Shopping S1 accepted
 
