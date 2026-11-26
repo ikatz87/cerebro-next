@@ -1,3 +1,104 @@
+Cerebro Assets group management candidate
+=======================================
+
+Status READY FOR INDEPENDENT BLACK-BOX TESTING
+Engine 0.4.26
+Assets 1.3.0, Assets SQLite schema 4
+Graph Protocol 1.0.0 FROZEN
+Branch feature/assets-groups
+Baseline 48e0f85be62fabca895db1c6c7e1f7c2a2c28608
+Implementation a448d4d4f50d1644f090b93f7d5093094b689bd5
+Bundle cerebro-0.4.26-assets-groups-bundle-20261126-02
+
+Upgrade
+-------
+
+Engine 0.4.25 workspaces with Assets schema 3 upgrade when Assets is
+installed again in the exact workspace. Schema 4 adds a group table and
+a nullable group key. Existing rows start ungrouped. Migration preserves
+asset, type and field IDs, saved values, lifecycle timestamps, Graph
+identities and relationships, and pending asset Graph revisions. Group
+membership and affected timestamps commit together. Explicit Graph
+relationships use assets:group:GROUP_UUID. Membership lives in SQLite.
+
+Package integrity and local verification
+----------------------------------------
+
+Application wheel cerebro_engine-0.4.26-py3-none-any.whl
+Wheel SHA-256 9db1e6342c0c70e2ceda89d9d82109bf36134171d81c15fbdb6757eeb52d5b9f
+Requirements SHA-256 d3ead20d43ff528b22da583ab78abd65abbb44e5de9189694a2d54418e5af7da
+
+All ten wheel hashes, 160 application files and seven installer or helper
+files matched. The offline, hash-checked wheel smoke used installed 0.4.25
+and 0.4.26 CLIs outside the checkout. It upgraded a populated schema 3
+workspace and verified data preservation, group filtering, safe Trash and
+recovery, explicit Graph relationships, module reinstall and workspace
+isolation. The shell installer stopped at its ownership check for the
+sandbox-mapped /home ancestor. Run shell installation on the test VM.
+
+Independent local QA exercised Unicode collisions, concurrent asset assignment
+and group deletion, write rollback, and Graph outbox recovery. Its findings
+were corrected and retested. Ruff, shell syntax and Git diff checks passed.
+The full regression covered all 2,085 collected tests in eight processes.
+2,082 passed, three real-installer cases were skipped on the sandbox's
+unmapped /tmp ancestor, and zero failed. Both historical B5.2 upgrade and
+rollback scenarios passed using the original archived package.
+
+Retrieval measurement
+---------------------
+
+Public CLI, 2,000 active synthetic assets, four types, 50 groups, 1,900
+memberships and one 600-character custom value per asset. Byte sizes include
+the JSON envelope. Medians use seven invocations after one warmup, including
+Python startup, with regression tests running on the same host.
+
+Workload                                 Rows       Bytes      Median
+0.4.25 filtered default                   20       25,014    190.5 ms
+0.4.26 same matches, short                20        1,836    170.5 ms
+0.4.26 same matches, full                 20       26,781    170.7 ms
+0.4.25 unfiltered default              2,000    2,481,204    216.5 ms
+0.4.26 unfiltered first page              20        1,668    175.3 ms
+0.4.26 group, type and last               5          656    171.0 ms
+0.4.26 groups list, short                20        1,652    170.4 ms
+0.4.26 groups list, full                 20        5,350    170.8 ms
+0.4.26 groups find by description        17        1,459    166.7 ms
+0.4.26 groups stats page                 20        2,270    174.6 ms
+
+For the same 20 matches, short uses 92.7% fewer bytes than the old default.
+
+Backup
+------
+
+The on-demand backup stopped before creating a local archive because
+/home/ilija/backups/cerebro was read-only in the sandbox. Run manually:
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
+
+Independent operator acceptance
+-------------------------------
+
+Use a disposable installation and registered workspaces as an ordinary
+user. Keep a separate copy of the populated 0.4.25 workspace before
+upgrading. BUNDLE is the transferred directory containing install.sh.
+
+    cd "$BUNDLE"
+    sha256sum wheels/cerebro_engine-0.4.26-py3-none-any.whl requirements.txt
+    TEST_ROOT=$(mktemp -d)
+    bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
+    CLI="$TEST_ROOT/bin/cerebro"
+    "$CLI" --version
+    mkdir -m 700 "$TEST_ROOT/workspace-a" "$TEST_ROOT/workspace-b"
+
+Confirm version 0.4.26. Follow TESTER_README.md and execute the ten public
+CLI scenarios in docs/testing/HERMES_ASSETS_GROUPS.md. Use an existing
+workspace copy for the migration scenario and the disposable workspaces
+for isolated group and lifecycle scenarios. The CLI contract and recovery
+sequence are in docs/assets/CLI.md. Record PASS, FAIL or BLOCKED with
+evidence for each scenario. Independent VM and Hermes results are pending.
+
+Historical acceptance record
+============================
+
 Cerebro Shopping S1 final acceptance
 ====================================
 
