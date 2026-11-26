@@ -24,6 +24,8 @@ import zipfile
 
 import pytest
 
+from cerebro import __version__
+
 from scripts import install_cli
 from scripts.build_bundle import build_bundle
 
@@ -559,7 +561,7 @@ def test_original_b52_bundle_transition_rollback_and_removal(releases, lifecycle
     result = shell_install(current)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "upgraded" in result.stdout
-    assert invoke("--version").stdout.strip() == "Cerebro 0.4.25"
+    assert invoke("--version").stdout.strip() == f"Cerebro {__version__}"
     assert old_inodes == (prefix.stat().st_ino, (prefix / "pyvenv.cfg").stat().st_ino)
     assert (prefix / "bin/cerebro-workspace").read_bytes() == old_python
     auxiliary = subprocess.run([str(commands / "cerebro-workspace"), "--help"], cwd=home,
@@ -576,8 +578,8 @@ def test_original_b52_bundle_transition_rollback_and_removal(releases, lifecycle
     assert subprocess.run([str(commands / "cerebro-workspace"), "--help"], cwd=home,
                           capture_output=True, timeout=10).returncode == 0
     assert [_snapshots(root) for root in roots] == snapshots
-    assert install_cli.rollback(prefix, commands, "previous").startswith("0.4.25 ")
-    assert invoke("--version").stdout.strip() == "Cerebro 0.4.25"
+    assert install_cli.rollback(prefix, commands, "previous").startswith(f"{__version__} ")
+    assert invoke("--version").stdout.strip() == f"Cerebro {__version__}"
     assert install_cli.rollback(prefix, commands, "legacy") == "0.4.12 (legacy)"
     routed = subprocess.run(
         [str(commands / "cerebro"), "--", "uninstall", "--dry-run"], cwd=home,

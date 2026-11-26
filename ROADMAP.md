@@ -4,6 +4,21 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Engine 0.4.26 and Assets group management
+
+| Scope | Status |
+| --- | --- |
+| Engine 0.4.26 / Assets 1.3.0 (SQLite schema 4) | Independent black-box acceptance pending |
+| Graph Protocol 1.0.0 | FROZEN |
+
+Assets gains workspace-local groups, optional primary membership, compact
+discovery, deterministic last-N queries, group statistics and explicit Graph
+relationships for groups. The migration preserves existing Assets records and
+identities. The [Assets CLI contract](docs/assets/CLI.md) documents the behavior
+and compatibility changes. Use the [Hermes checklist](docs/testing/HERMES_ASSETS_GROUPS.md)
+for independent acceptance and [REAL_TEST.txt](REAL_TEST.txt) for the bundle
+and local results.
+
 ## Engine 0.4.25 stable and Shopping S1 accepted
 
 | Scope | Status |

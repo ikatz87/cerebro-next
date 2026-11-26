@@ -109,6 +109,31 @@ Use specialized modules for structured records. Notes has no autonomous
 classification, relationship creation, revision history or background indexing.
 See [the Notes CLI contract](docs/notes/CLI.md) for limits and recovery.
 
+## Assets groups
+
+Engine 0.4.26 adds groups to Assets 1.3.0 with SQLite schema 4. Independent
+acceptance is pending. Each workspace can organize individual possessions by
+room, location or purpose. An asset retains its independent type and typed
+custom properties, with at most one optional primary group. Current assets
+start ungrouped after migration. Group names are unique among active groups
+under Unicode case folding, with UUIDs and original display names retained.
+
+Compact, paginated discovery returns IDs and names. On request it includes
+metadata or complete fields and properties, with combined filters and
+recently updated results. Group statistics compute active group, membership
+and type counts on demand. Group modification time reflects metadata,
+lifecycle, and changes to active membership. Readers and asset assignments
+can use unique partial group names. Group update, deletion and restoration
+require exact selection.
+
+Trash retains group membership history. Active assets must be moved or
+unassigned before their group can be deleted. Restoring a deleted asset
+requires restoring its deleted group first. Assets SQLite owns membership.
+Graph Protocol 1.0.0 exposes stable item and group nodes for explicitly
+created relationships. Workspace uninstall and reinstall retain group data,
+asset data, Graph identities, and edited skills. See the
+[Assets CLI contract](docs/assets/CLI.md).
+
 ## Shopping S1
 
 Shopping S1 is **ACCEPTED** in Engine 0.4.25, which is **STABLE**. Shopping

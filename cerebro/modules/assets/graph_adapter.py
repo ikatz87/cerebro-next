@@ -10,19 +10,23 @@ from cerebro.module_sdk import Entity, ModuleError, ResolvedEntity
 from .storage import SCHEMA_VERSION, database
 
 _ENTITY_FIELDS = "id, created_at, updated_at, deleted_at"
+_ENTITY_TABLES = {"asset": "assets", "group": "asset_groups"}
+_GROUP_DELIVERY_PREFIX = "group:"
 
 
-def _asset_uid(value):
+def _entity_uid(value, kind):
     try:
-        if str(UUID(value)) == value:
+        identifier = UUID(value)
+        if str(identifier) == value and (kind == "asset" or identifier.version == 4):
             return value
     except (AttributeError, TypeError, ValueError):
         pass
-    raise ValueError("Expected a canonical Asset UUID.")
+    expected = "Asset UUID" if kind == "asset" else "Asset Group UUIDv4"
+    raise ValueError(f"Expected a canonical {expected}.")
 
 
-def _entity(row):
-    return Entity("asset", _asset_uid(row["id"]), row["created_at"], row["updated_at"], row["deleted_at"])
+def _entity(kind, row):
+    return Entity(kind, _entity_uid(row["id"], kind), row["created_at"], row["updated_at"], row["deleted_at"])
 
 
 class AssetsSession:
@@ -30,14 +34,26 @@ class AssetsSession:
         self.db = db
 
     def entities(self):
-        for row in self.db.execute(f"SELECT {_ENTITY_FIELDS} FROM assets ORDER BY id"):
-            yield _entity(row)
+        for kind, table in _ENTITY_TABLES.items():
+            for row in self.db.execute(f"SELECT {_ENTITY_FIELDS} FROM {table} ORDER BY id"):
+                yield _entity(kind, row)
 
     def pending(self):
-        return dict(self.db.execute("SELECT entity_uid, revision FROM graph_outbox"))
+        return dict(self.db.execute(
+            "SELECT entity_uid, revision FROM graph_outbox "
+            "UNION ALL SELECT ? || entity_uid, revision FROM group_graph_outbox",
+            (_GROUP_DELIVERY_PREFIX,),
+        ))
 
     def acknowledge(self, revisions):
-        self.db.executemany("DELETE FROM graph_outbox WHERE entity_uid=? AND revision=?", revisions.items())
+        assets, groups = [], []
+        for key, revision in revisions.items():
+            if key.startswith(_GROUP_DELIVERY_PREFIX):
+                groups.append((key.removeprefix(_GROUP_DELIVERY_PREFIX), revision))
+            else:
+                assets.append((key, revision))
+        self.db.executemany("DELETE FROM graph_outbox WHERE entity_uid=? AND revision=?", assets)
+        self.db.executemany("DELETE FROM group_graph_outbox WHERE entity_uid=? AND revision=?", groups)
 
     def backup(self, directory_fd):
         """Provide Graph repair a verified source snapshot before acknowledgement."""
@@ -62,8 +78,13 @@ class AssetsSession:
 
 class AssetsAdapter:
     module_key = "assets"
-    entity_types = ("asset",)
+    entity_types = tuple(_ENTITY_TABLES)
     schema_version = SCHEMA_VERSION
+
+    def delivery_key(self, entity):
+        if entity.entity_type == "group":
+            return _GROUP_DELIVERY_PREFIX + entity.entity_uid
+        return entity.entity_uid
 
     @contextmanager
     def session(self, root):
@@ -78,15 +99,16 @@ class AssetsAdapter:
             yield AssetsSession(db)
 
     def resolve_local(self, root, entity_type, local_id):
-        if entity_type != "asset":
-            raise ModuleError("Assets supports the asset entity type.", "graph_entity_type_unsupported")
+        table = _ENTITY_TABLES.get(entity_type)
+        if table is None:
+            raise ModuleError("Assets supports asset and group entities.", "graph_entity_type_unsupported")
         try:
-            identifier = _asset_uid(local_id)
+            identifier = _entity_uid(local_id, entity_type)
         except ValueError as exc:
             raise ModuleError(str(exc), "invalid_entity_reference") from exc
         with database(root) as db:
-            row = db.execute(f"SELECT {_ENTITY_FIELDS} FROM assets WHERE id=?", (identifier,)).fetchone()
-            return None if row is None else ResolvedEntity(_entity(row), row["id"])
+            row = db.execute(f"SELECT {_ENTITY_FIELDS} FROM {table} WHERE id=?", (identifier,)).fetchone()
+            return None if row is None else ResolvedEntity(_entity(entity_type, row), identifier)
 
-    # Assets uses its existing UUID as both local ID and entity UID.
+    # Both entity kinds use their UUID as local ID and entity UID.
     resolve_uid = resolve_local

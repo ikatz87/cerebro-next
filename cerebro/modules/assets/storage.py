@@ -12,7 +12,7 @@ from cerebro.core.profiles import (
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "assets.sqlite3"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA_V1 = {
     "assets_metadata": "CREATE TABLE assets_metadata (schema_version INTEGER NOT NULL, database_id TEXT NOT NULL, profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
     "asset_types": "CREATE TABLE asset_types (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, description TEXT, created_at TEXT NOT NULL)",
@@ -41,8 +41,37 @@ SCHEMA_V3_ADDITIONS = {
     "assets_graph_insert": f"CREATE TRIGGER assets_graph_insert AFTER INSERT ON assets BEGIN {_OUTBOX_REVISION} END",
     "assets_graph_update": f"CREATE TRIGGER assets_graph_update AFTER UPDATE ON assets BEGIN {_OUTBOX_REVISION} END",
 }
-SCHEMA = {**SCHEMA_V2, **SCHEMA_V3_ADDITIONS}
-_SCHEMAS = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA}
+SCHEMA_V3 = {**SCHEMA_V2, **SCHEMA_V3_ADDITIONS}
+_GROUP_COLUMN = "group_id TEXT REFERENCES asset_groups(id)"
+_GROUP_OUTBOX_REVISION = _OUTBOX_REVISION.replace("graph_outbox", "group_graph_outbox")
+SCHEMA_V4_ADDITIONS = {
+    "asset_groups": "CREATE TABLE asset_groups (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, "
+                    "name_key TEXT NOT NULL, description TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
+                    "deleted_at TEXT)",
+    "asset_groups_active_name_idx": "CREATE UNIQUE INDEX asset_groups_active_name_idx "
+                                    "ON asset_groups(name_key) WHERE deleted_at IS NULL",
+    "asset_groups_recency_idx": "CREATE INDEX asset_groups_recency_idx ON asset_groups(deleted_at,updated_at DESC,id)",
+    "asset_groups_identity_immutable": "CREATE TRIGGER asset_groups_identity_immutable "
+                                       "BEFORE UPDATE OF id,created_at ON asset_groups "
+                                       "WHEN NEW.id IS NOT OLD.id OR NEW.created_at IS NOT OLD.created_at "
+                                       "BEGIN SELECT RAISE(ABORT, 'Asset Group identity is immutable'); END",
+    "asset_groups_no_hard_delete": "CREATE TRIGGER asset_groups_no_hard_delete BEFORE DELETE ON asset_groups "
+                                   "BEGIN SELECT RAISE(ABORT, 'Asset Groups must be soft-deleted'); END",
+    "group_graph_outbox": "CREATE TABLE group_graph_outbox (entity_uid TEXT PRIMARY KEY NOT NULL "
+                          "REFERENCES asset_groups(id), revision TEXT NOT NULL)",
+    "asset_groups_graph_insert": "CREATE TRIGGER asset_groups_graph_insert AFTER INSERT ON asset_groups "
+                                 f"BEGIN {_GROUP_OUTBOX_REVISION} END",
+    "asset_groups_graph_update": "CREATE TRIGGER asset_groups_graph_update AFTER UPDATE ON asset_groups "
+                                 f"BEGIN {_GROUP_OUTBOX_REVISION} END",
+    "assets_recency_idx": "CREATE INDEX assets_recency_idx ON assets(deleted_at,updated_at DESC,id)",
+    "assets_group_idx": "CREATE INDEX assets_group_idx ON assets(group_id,deleted_at,updated_at DESC,id)",
+}
+SCHEMA = {
+    **SCHEMA_V3,
+    "assets": SCHEMA_V3["assets"].removesuffix(")") + f", {_GROUP_COLUMN})",
+    **SCHEMA_V4_ADDITIONS,
+}
+_SCHEMAS = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA}
 
 
 def _schema_error(message="Assets database schema is incompatible.", code="invalid_assets_schema"):
@@ -99,9 +128,14 @@ def _initialize(db, canonical, registration, empty):
             if version == 1:
                 for statement in SCHEMA_V2_ADDITIONS.values():
                     db.execute(statement)
-            for statement in SCHEMA_V3_ADDITIONS.values():
+            if version < 3:
+                for statement in SCHEMA_V3_ADDITIONS.values():
+                    db.execute(statement)
+                db.execute("INSERT INTO graph_outbox SELECT id, lower(hex(randomblob(16))) FROM assets")
+            # Adding a nullable FK keeps existing rows and their outbox revisions untouched.
+            db.execute(f"ALTER TABLE assets ADD COLUMN {_GROUP_COLUMN}")
+            for statement in SCHEMA_V4_ADDITIONS.values():
                 db.execute(statement)
-            db.execute("INSERT INTO graph_outbox SELECT id, lower(hex(randomblob(16))) FROM assets")
             db.execute("UPDATE assets_metadata SET schema_version=?", (SCHEMA_VERSION,))
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         _validate(db, canonical, registration)
@@ -226,6 +260,7 @@ _RELEASED_SKILL_HASHES = {
     "b262b0c2c90197a449a6e70475206c13520445e66f48832dc8bfa85f28bdcdca",
     "6dec61d04d7feeabeb8a2f6b7edb2923ec42cbc62c24a5954bbf8c885d628682",
     "ed43dd1669cd2ca24d2f2e443cd7a3df38e34a14b92dc30eba7d92747a0d4b36",
+    "8f3eff6e42bbbb2238274006eed3aced976738102b9a82799384e0aa7c3e0558",
 }
 
 

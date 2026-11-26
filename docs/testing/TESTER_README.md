@@ -18,7 +18,9 @@ installation or persistent Hermes workspace.
 
 After the operator makes the candidate available, run the USER AI checklist in
 REAL_TEST.txt through the public CLI in the designated disposable workspace.
-Use command help and the examples in README.md. Report the version, commands,
+For Assets group management, also read `docs/testing/HERMES_ASSETS_GROUPS.md`
+and `docs/assets/CLI.md` from the bundle root. Use command help and the
+examples in README.md. Report the version, commands,
 exit codes, and PASS, FAIL or BLOCKED with concise evidence. The operator owns
 application installation, engine upgrades and engine rollback. Use root help
 for the selected workspace's available commands, `cerebro modules list` for
