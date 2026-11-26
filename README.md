@@ -1,11 +1,15 @@
 # Cerebro
 
+Engine 0.4.28 integrates [Assets groups](#assets-groups) with the owner entity
+retrieval, cross-module search, Projects Graph support, and CLI discovery work.
+Assets 1.3.0 uses SQLite schema 4. Graph Protocol 1.0.0 remains **FROZEN**.
+See [REAL_TEST.txt](REAL_TEST.txt) for the current candidate and acceptance.
+
 Engine 0.4.25 is **STABLE**. Shopping S1 is **ACCEPTED** after independent
 Hermes functional verification of all 12 scenarios. Shopping 1.0.0 is
 **FEATURE FROZEN** with SQLite schema 1, and Shopping S2 is **DEFERRED**.
-Graph Protocol 1.0.0 remains **FROZEN**. Cerebro AI Skill Architecture is
-the next proposed planning stage. See [Shopping usage](#shopping),
-the [roadmap](ROADMAP.md), and the [acceptance record](REAL_TEST.txt).
+See [Shopping usage](#shopping), the [roadmap](ROADMAP.md), and the
+[acceptance record](REAL_TEST.txt).
 
 Workspace-aware root help was accepted in Engine 0.4.22 and is
 **ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
@@ -215,15 +219,18 @@ the selected workspace. A supported legacy override points inside that workspace
 | `links observations --help` | Record, search and manage timestamped findings about a bookmark |
 | `graph nodes resolve links:link:LINK_UUID` | Resolve a saved bookmark to its Graph node |
 | `links skill` | Read editable Links instructions for AI agents |
-| `modules install assets [-d PATH] [--yes]` | Install or upgrade Assets and register its items in Graph |
-| `assets [-d PATH] --help` | Discover asset type and individual asset commands |
+| `modules install assets [-d PATH] [--yes]` | Install or upgrade Assets and register its records in Graph |
+| `assets [-d PATH] --help` | Discover asset, type, custom property, and group commands |
+| `assets groups create -n "Homelab"` / `groups list` / `groups get GROUP` | Create and inspect [Assets groups](#assets-groups) |
+| `assets groups find --query TEXT` / `groups stats [--group GROUP]` | Find groups and count active members |
+| `assets groups update GROUP` / `groups delete GROUP [-y]` / `groups restore GROUP` / `groups trash list` | Edit group metadata and manage recoverable Trash |
 | `assets types create "Server"` / `types list` / `types get UUID` | Define and inspect workspace-local types |
 | `assets types fields add TYPE NAME --type DATA_TYPE` / `fields list TYPE` / `fields get TYPE NAME` | Define and inspect [Assets custom properties](#assets-custom-properties) |
-| `assets create "Raspberry Pi 5" --type Server [--property NAME=VALUE]` | Record one physical item |
-| `assets list [--type TYPE] [--status active\|soft_deleted\|all]` | List active items or inspect Trash |
-| `assets find --name Raspberry [--property NAME=VALUE]` | Search items with combined filters |
+| `assets create "Raspberry Pi 5" --type Server [--group GROUP]` | Record one physical item with optional group membership |
+| `assets list [--group GROUP\|--ungrouped] [--type TYPE] [--last N]` | List physical items with compact discovery and combined filters |
+| `assets find --name Raspberry [--property NAME=VALUE]` / `assets search --group GROUP` | Search items with combined filters |
 | `assets get UUID [--include-deleted]` | Read one asset by stable UUID |
-| `assets update UUID [--property NAME=VALUE] [--clear-property NAME]` | Change supplied fields or clear optional values |
+| `assets update UUID [--group GROUP\|--clear-group]` | Change group membership, asset fields or custom properties |
 | `assets delete UUID [--yes]` / `assets restore UUID` | Move to recoverable Trash and restore the same identity |
 | `assets skill` | Read editable Assets instructions for AI agents |
 | `calendar now [--timezone ZONE]` | Read the host clock with no workspace or Calendar requirement |
@@ -1053,13 +1060,45 @@ interrupted, retry the same install. Workspace selection scopes CLI commands.
 Agents sharing a Unix UID have the same OS-level access, and workspace
 selection provides no authentication boundary between them.
 
+## Assets groups
+
+A type describes what an item is. A group describes where it belongs by location
+or purpose. A Raspberry Pi can have type Server and belong to Homelab. An asset
+can have one primary group or be ungrouped.
+
+```bash
+cerebro assets groups list
+cerebro assets groups create -n "Dnevna soba"
+cerebro assets groups create --name "Radna soba" --description "Computers and office equipment"
+cerebro assets types create Television
+cerebro assets create "Samsung OLED TV" --type Television --group "Dnevna soba"
+cerebro assets list --group dnevna --type Television --last 5
+cerebro assets update ASSET_UUID --group "Radna soba"
+cerebro assets update ASSET_UUID --clear-group
+cerebro assets list --ungrouped
+cerebro assets groups stats --group "Dnevna soba"
+```
+
+Group reads and assignments use UUID, exact Unicode case-insensitive name, or a
+unique case-insensitive substring, in that order. When a partial match is
+ambiguous, retry with a candidate UUID. Group updates, deletion and restoration
+use UUIDs or exact names. Move or unassign active members before deleting their
+group. Restore a deleted group before restoring an asset that belongs to it.
+
+List, find and search return IDs and names by default, with 20 results per page.
+Use `--view standard` for metadata, `--view full` for complete fields and
+properties on each page, or `assets get ASSET_UUID` for a complete individual
+record. See the [Assets CLI contract](docs/assets/CLI.md) for pagination,
+statistics and Trash recovery.
+
 ## Assets custom properties
 
-Workspace-local custom fields belong to an Asset Type. To upgrade an A1 or A2
-workspace, run `cerebro modules install assets -d PATH`. Reinstallation
-migrates Assets SQLite to v3 in a transaction and preserves asset and type
-UUIDs, metadata, timestamps, Trash, and edits to the workspace skill. Back up
-the workspace before upgrading if you need to return to an older schema.
+Workspace-local custom fields belong to an Asset Type. To upgrade an existing
+workspace, run `cerebro modules install assets -d PATH`. Reinstallation migrates
+Assets SQLite to v4 in a transaction. Existing items start ungrouped and retain
+asset and type UUIDs, custom properties, timestamps, Trash, Graph identities,
+and edits to the workspace skill. Back up the workspace before upgrading if
+you need to return to an older schema.
 
 Run `cerebro modules list -d PATH --json` and read
 `modules[].integration.module_version` on the entry named `assets`. This is the
@@ -1098,14 +1137,14 @@ Use `types fields list TYPE` and `types fields get TYPE NAME` to inspect definit
 | `boolean` | `true` or `false` | Boolean |
 | `date` | Valid calendar date in `YYYY-MM-DD` | String |
 
-The Assets JSON envelope and existing fields are preserved. Asset records
-include a `properties` object with assigned values. Missing keys indicate unset
+The Assets JSON envelope and existing fields remain available. Full asset
+records include a `properties` object with assigned values. Missing keys indicate unset
 fields, while `false`, `0`, and `""` are saved values. Creating or updating an
 asset validates every supplied value before saving. An invalid value rejects
 the entire operation, including built-in changes and clears. Clearing an
 already unset field has no effect.
 
-`find` and `list` combine repeatable `--property NAME=VALUE` filters with AND,
+`find`, `search` and `list` combine repeatable `--property NAME=VALUE` filters with AND,
 including any built-in filters. Text matching is case sensitive and exact.
 Other values match by type. With no `--type`, each filter matches definitions
 that accept its value. Unknown fields and values invalid for all matching
@@ -1117,20 +1156,23 @@ renamed, converted, or deleted. Use a dedicated secret store for credentials.
 
 ## Assets in Graph
 
-Assets registers each item as `assets:asset:ASSET_UUID`. Resolve that
-reference to find the stable Graph node UID and the current lifecycle. Graph
-returns the Protocol v1 identity and timestamps. Use `assets get ASSET_UUID`
-for current names, type, and custom properties.
+Assets registers items as `assets:asset:ASSET_UUID` and groups as
+`assets:group:GROUP_UUID`. Resolve either reference to find its stable Graph
+node UID and lifecycle timestamps. Use Assets get commands to read
+domain fields. Group membership is authoritative in Assets SQLite. Users can
+create explicit Graph relationships between a group and other entities.
 
 ```bash
 cerebro graph nodes list --module assets --entity-type asset
 cerebro graph nodes resolve assets:asset:PI_UUID
+cerebro graph nodes resolve assets:group:GROUP_UUID
+cerebro graph relate create --from assets:group:GROUP_UUID --to notes:note:NOTE_UUID --type RELATED_TO
 cerebro graph relate create --from assets:asset:PI_UUID --to assets:asset:ROUTER_UUID --type DEPENDS_ON
 cerebro graph relate create --from assets:asset:PI_UUID --to learning:concept:DOCKER_UUID --type RELATED_TO
 cerebro graph relations list --node assets:asset:PI_UUID
 ```
 
-Use existing asset and concept UUIDs. Run `cerebro graph types list` for
+Use existing asset, group, note and concept UUIDs. Run `cerebro graph types list` for
 relationship types registered in the selected workspace. Updates preserve the
 node UID. Trash hides links from normal results. After restore, the same links
 are usable if they and both endpoints are active. Uninstall makes Assets nodes
@@ -1139,12 +1181,12 @@ unavailable and preserves their links. Use `graph relations list --node NODE_UID
 
 Assets commits its domain write and a pending Graph revision together, then
 delivers the revision to Graph. If a command reports `graph_sync_pending`, its
-error includes the committed Asset ID. Run `cerebro graph sync` in that workspace
+error includes the committed record ID. Run `cerebro graph sync` in that workspace
 before using Graph again. A resolve can report stale registration, and direct
 node listings may show the last delivered snapshot until sync completes.
 `cerebro graph reconcile` reports differences without writing. Reinstall
-Assets first if upgrading a workspace from A1 or A2. Installation registers
-both active and deleted items. Repeat the same installation if Graph delivery
+Assets first when upgrading an existing workspace. Installation registers
+active and deleted items and groups. Repeat the same installation if Graph delivery
 was interrupted during upgrade.
 
 ## Development commands
@@ -1170,58 +1212,29 @@ append `--no-index --find-links /path/to/wheels`. Installation tests require run
 wheels in `.artifacts/wheels/` or `CEREBRO_TEST_WHEEL_SOURCE`; missing wheels fail,
 not skip. `.venv/`, `.artifacts/`, and `dist/` are local generated artifacts.
 
-For each application/install change, prepare a fresh local VM candidate as described
-in WORKFLOW.md; a full RELEASE still requires an explicit request. Choose a NEW
-output directory. After
-successful verification, archive previous bundles in `dist/history/` so `dist/`
-contains only the current bundle and `history/`; follow WORKFLOW.md. The transfer
-script discovers that sole bundle without edits and refuses ambiguous layouts:
+The root checkout on `release/cerebro` is the development and delivery line.
+The release workflow seals one offline candidate and records its source commit
+and checksums in `dist/current.json`. Older bundles are kept in
+`dist/history/` for explicit rollback. See [WORKFLOW.md](WORKFLOW.md) for
+developer preparation.
+
+From the development checkout, transfer the designated candidate:
 
 ```bash
-.venv/bin/python scripts/build_bundle.py --output dist/cerebro-NEW-bundle \
-  --wheel-source /path/to/wheels
-bash /path/to/bundle/install.sh --prefix /disposable/new-app --bin-dir /disposable/new-bin
-cd /disposable/workspace
-/disposable/new-bin/cerebro --help
+./copy_to_vm.sh
 ```
 
-Omit `--wheel-source` for network dependency retrieval; offline sources must
-contain every pinned runtime wheel. Build dependencies must already be installed.
-Follow WORKFLOW.md for release gates and REAL_TEST.txt for the current VM delivery.
-
-### Optional reverse-pull helper
-
-The maintained VM transfer entry point is `copy_to_vm.sh` (REAL_TEST.txt).
-For the separately implemented VM-initiated pull flow, bootstrap a non-existing
-helper destination from the development computer, only when transfer is authorized:
+The VM tester uses the existing commands with the default installation paths:
 
 ```bash
-scp scripts/pull_bundle.py vm-user@vm-host:/path/to/vm-workspace/pull_bundle.py
-# On the VM:
-cd /path/to/vm-workspace
-python3 -I pull_bundle.py
+cerebro_uninstall
+cerebro_install
+cerebro --version
 ```
 
-Bundles also contain this standalone helper. The VM needs Python 3.12+, venv,
-`ssh`/`scp`; the development host needs SSH access and Python 3. Defaults:
-source `ilija@100.65.30.51`, port `2222`, remote directory
-`/home/ilija/codex/projects/codex-cli/dist`. Overrides: `--source`, `--port`
-(1–65535), `--remote-dir` (absolute), `--download-dir`.
-
-This helper selects the newest completed bundle by directory mtime, unlike the
-single-bundle transfer script. It does not rebuild source. Invalid/incomplete bundles,
-links, and special files are rejected; published trusted bundles must remain
-unchanged. Normal authentication/host-key checks remain enabled. Diagnostics
-include host, port, status, and bounded stderr. It configures no SSH or system files.
-
-Downloads publish from private staging into unique 0700 directories under
-`./cerebro-bundles`. Transfer/validation failure never runs an installer.
-`Do you want to install? [y/N]` defaults to no; refusal/Enter/EOF preserves the
-bundle and prints a manual command. Acceptance invokes its actual shell installer
-in new paths under `~/.local/share/cerebro-tests` and `~/.local/bin/cerebro-tests`,
-then prints the absolute launcher. Existing applications/data/PATH are preserved;
-registration and acceptance remain separate. Live reverse-pull verification is
-still pending (ROADMAP.md).
+For independent acceptance and workspace schema checks, see
+[REAL_TEST.txt](REAL_TEST.txt). The historical reverse-pull helper remains
+available for explicit recovery outside this VM delivery flow.
 
 ## Layout
 

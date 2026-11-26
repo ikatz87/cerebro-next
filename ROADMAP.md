@@ -4,13 +4,18 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+## Engine 0.4.28 integrated candidate
+
+The single release line combines Assets 1.3.0 (SQLite schema 4) and the AI
+discoverability, entity retrieval and cross-module search features. Projects
+1.4.0 and Graph Protocol 1.0.0 remain part of the candidate. Independent VM
+acceptance is pending. See [REAL_TEST.txt](REAL_TEST.txt).
+
 ## AI-Native Architecture roadmap
 
 [AI-G and AI-H](docs/AI_NATIVE_ARCHITECTURE.md) specify unified entity retrieval,
 followed by deterministic cross-module search and the AI-D syntax follow-up.
-Engine 0.4.27 is a local implementation candidate for both phases. Release
-requires the Engine 0.4.26 acceptance checkpoint and independent approval
-of the new candidate. See [the independent AI-G/AI-H scenarios](docs/testing/HERMES_ENTITY_DISCOVERY.md).
+The 0.4.27 implementation is included in the integrated 0.4.28 candidate. See [the independent AI-G/AI-H scenarios](docs/testing/HERMES_ENTITY_DISCOVERY.md).
 
 ## Engine 0.4.26 AI discoverability candidate
 
@@ -24,6 +29,21 @@ history carry forward. See [CLI discovery](docs/CLI_DISCOVERY.md) and
 Local regression covered 2,074 passing cases and three shell-installer
 environment skips. Offline wheel execution and both 0.4.25 upgrade paths passed.
 VM installation and Hermes acceptance are pending.
+
+## Engine 0.4.26 and Assets group management
+
+| Scope | Status |
+| --- | --- |
+| Engine 0.4.26 / Assets 1.3.0 (SQLite schema 4) | Included in 0.4.28 candidate |
+| Graph Protocol 1.0.0 | FROZEN |
+
+Assets gains workspace-local groups, optional primary membership, compact
+discovery, deterministic last-N queries, group statistics and explicit Graph
+relationships for groups. The migration preserves existing Assets records and
+identities. The [Assets CLI contract](docs/assets/CLI.md) documents the behavior
+and compatibility changes. Use the [Hermes checklist](docs/testing/HERMES_ASSETS_GROUPS.md)
+for independent acceptance and [REAL_TEST.txt](REAL_TEST.txt) for the bundle
+and local results.
 
 ## Engine 0.4.25 stable and Shopping S1 accepted
 

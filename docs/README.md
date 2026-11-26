@@ -19,7 +19,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Contacts | Root README.md Contacts commands | `modules/contacts.py`, `contacts_groups.py`, `contacts_transfer.py`, `contacts_skill.py`, `modules/storage/`; `test_contacts*.py` |
 | Learning | [Phase roadmap](learning/DEVELOPMENT_ROADMAP.md), [architecture](learning/ARCHITECTURE.md), [database design](learning/DATABASE_DESIGN.md), [Phase 1 progress](learning/PROGRESS.md) | `modules/learning/`; `test_learning*.py` |
 | Bills | [Data integrity and recovery](bills/B5.2.md), [Comparative analytics](bills/B4C.md), [Statistics](bills/B4B.md), [Providers and payment metadata](bills/B4A.md), [Payments](bills/B3.md), [Recurring Bills](bills/B2.md), [individual bills](bills/B1.md) | `modules/bills/`, `test_bills*.py` |
-| Assets | [Custom properties](../README.md#assets-custom-properties), [Graph integration](../README.md#assets-in-graph) | `modules/assets/`, `catalog/assets/`; `test_assets.py` |
+| Assets | [CLI, groups and lifecycle](assets/CLI.md), [Custom properties](../README.md#assets-custom-properties) | `modules/assets/`, `catalog/assets/`; `test_assets.py` |
 | Companies | [Usage and Graph](../README.md#companies), `cerebro companies skill` | `modules/companies/`, `catalog/companies/`; `test_companies.py` |
 | Projects | [Registry](../README.md#projects), [record CLI and migration](projects/RECORDS.md), `cerebro projects skill` | `modules/projects/`, `catalog/projects/`; `test_projects.py`, `test_project_records.py` |
 | Calendar | [CLI and temporal rules](calendar/CLI.md), `cerebro calendar skill` | `modules/calendar/`, `catalog/calendar/` |

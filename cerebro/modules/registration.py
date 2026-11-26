@@ -104,12 +104,13 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         package = Path(__file__).resolve().parent
         registrations = (
             ModuleRegistration(
-                ModuleDeclaration("assets", "1.2.1", GRAPH_PROTOCOL_VERSION,
-                                  ("asset",), REQUIRED_CAPABILITIES),
+                ModuleDeclaration("assets", "1.3.0", GRAPH_PROTOCOL_VERSION,
+                                  ("asset", "group"), REQUIRED_CAPABILITIES),
                 package / "assets/service.py", package / "catalog/assets",
                 install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,
                 readers={"asset": asset_records.get_asset, "asset_type": asset_records.get_type},
-                searchers={"asset": name_search(asset_records.list_assets, preview=("description", "model", "type_name"))},
+                searchers={"asset": name_search(asset_records.list_assets,
+                                                preview=("description", "model", "type_name"), view="full")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),

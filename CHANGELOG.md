@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.28 — Integrated Cerebro candidate
+
+- Integrate the Assets groups and AI retrieval lines into one release.
+- Designate one verified candidate by source commit and checksums. The root
+  VM transfer stages and validates the next candidate before activation.
+
 ## 0.4.27 — AI-G and AI-H candidate
 
 - Add read-only `entity get REFERENCE` for registered owner readers.
@@ -8,6 +14,20 @@
 - Prefer `MODULE search --query TEXT` and preserve existing search syntax.
 - Update the Application Skill and document independent phase acceptance.
   Release is pending the 0.4.26 checkpoint and candidate acceptance.
+
+## 0.4.26 — Assets group management
+
+- Add Assets 1.3.0, user-defined location and purpose groups, optional primary
+  asset membership, workspace-local statistics, and recoverable group Trash.
+- Migrate Assets SQLite to schema 4 in a transaction. Existing data, custom
+  properties, historical Trash, and Graph identities are preserved.
+- Register `assets:group:GROUP_UUID` for explicit relationships using Graph
+  Protocol 1.0.0. Assets SQLite remains authoritative for membership.
+- Default Assets list, find and search to compact, paginated discovery. Add
+  combined group filtering, standard and full views, and last-N retrieval.
+  Individual asset get continues to return complete records.
+- Update the editable Assets skill and [CLI contract](docs/assets/CLI.md).
+  Independent black-box acceptance is pending.
 
 ## 0.4.25 — Stable, Shopping S1 accepted
 

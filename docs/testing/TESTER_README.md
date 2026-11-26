@@ -19,12 +19,10 @@ installation or persistent Hermes workspace.
 After the operator makes the candidate available, run the USER AI checklist in
 REAL_TEST.txt through the public CLI in the designated disposable workspace.
 Start by running `cerebro skill` in an unregistered disposable workspace.
-The bundle also carries the same Application Skill and the Graph Skill under
-`docs/skills/`. Follow the independent plan named in REAL_TEST.txt.
-The plans for 0.4.26 discoverability and AI-G/AI-H are
-`docs/testing/HERMES_DISCOVERABILITY.md` and
-`docs/testing/HERMES_ENTITY_DISCOVERY.md`. Use
-command help and the examples in README.md. Report the version, commands,
+The bundle also carries the Application Skill and Graph Skill in `docs/skills/`.
+For integrated acceptance, follow the Assets, discoverability and entity
+retrieval plans listed in REAL_TEST.txt. Use command help and the examples
+in README.md. Report the version, commands,
 exit codes, and PASS, FAIL or BLOCKED with concise evidence. The operator owns
 application installation, engine upgrades and engine rollback. Use root help
 for the selected workspace's available commands, `cerebro modules list` for
@@ -32,6 +30,5 @@ supported modules and installation status, and module-specific help for syntax.
 Run the assigned checks as individual public CLI invocations.
 
 The project context is bundled in README.md, PRODUCT.md, ROADMAP.md,
-WORKFLOW.md and docs/. On the development computer, copy_to_vm.sh refreshes
-these files before actual transfer. Its --print option shows the planned
-transfer.
+WORKFLOW.md and docs/. The root transfer command verifies and copies the sealed candidate. Its
+--print option shows the designated release and planned transfer.

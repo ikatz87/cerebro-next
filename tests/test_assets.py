@@ -69,9 +69,9 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     available = cli("modules", "list", "-d", first, "--json")["modules"]
     entry = next(module for module in available if module["name"] == "assets")
     assert entry["status"] == "available"
-    assert entry["integration"]["module_version"] == "1.2.1"
+    assert entry["integration"]["module_version"] == "1.3.0"
     assert entry["integration"]["graph_protocol"] == "1.0.0"
-    assert entry["integration"]["entity_types"] == ["asset"]
+    assert entry["integration"]["entity_types"] == ["asset", "group"]
     assert "assets" in cli("modules", "info", "assets", "-d", first, plain=True)
     cli("assets", "-d", first, "list", error="workspace_not_registered")
     cli("modules", "install", "assets", "-d", first, error="confirmation_required")
@@ -85,18 +85,18 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
     assert stat.S_IMODE(database.stat().st_mode) == 0o600
     assert stat.S_IMODE(database.parent.stat().st_mode) == 0o700
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
         assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert cli("assets", "-d", first, "types", "list")["data"] == {"items": []}
-    assert cli("modules", "-d", first, "assets", "list")["data"] == {"items": []}
+    assert cli("modules", "-d", first, "assets", "list")["data"]["items"] == []
     before = database.read_bytes()
     assert cli("modules", "install", "assets", "-d", first)["installation"] == "already_installed"
     assert database.read_bytes() == before
     inventory = cli("modules", "list", "-d", first, "--json")["modules"]
     installed = next(module for module in inventory if module["name"] == "assets")
     assert installed["status"] == "installed"
-    assert installed["integration"]["module_version"] == "1.2.1"
+    assert installed["integration"]["module_version"] == "1.3.0"
     assert cli("graph", "-d", first, "nodes", "list", "--module", "assets")["data"] == []
 
 
@@ -109,7 +109,7 @@ def test_concurrent_first_install_preserves_a_single_database(cli, tmp_path):
     assert {result["installation"] for result in results} == {"installed", "already_installed"}
     assert results[0]["profile_id"] == results[1]["profile_id"]
     assert results[0]["database_id"] == results[1]["database_id"]
-    assert cli("assets", "list")["data"] == {"items": []}
+    assert cli("assets", "list")["data"]["items"] == []
 
 
 def test_install_retries_after_process_stops_during_schema_creation(cli, tmp_path):
@@ -137,7 +137,7 @@ main()
     )
     assert stopped.returncode == 42, stopped.stdout + stopped.stderr
     cli("modules", "install", "assets", "--yes")
-    assert cli("assets", "list")["data"] == {"items": []}
+    assert cli("assets", "list")["data"]["items"] == []
     assert cli("assets", "types", "list")["data"] == {"items": []}
 
 
@@ -211,9 +211,9 @@ def test_type_and_asset_lifecycle_survives_process_restarts(assets):
     assets("get", asset["id"], error="asset_deleted")
     assets("update", asset["id"], "--name", "changed", error="asset_deleted")
     assert assets("get", asset["id"], "--include-deleted") == deleted
-    assert assets("list") == {"items": [twin]}
-    assert assets("find", "--type", router["id"]) == {"items": []}
-    assert assets("find", "--type", router["id"], "--status", "soft_deleted") == {"items": [deleted]}
+    assert assets("list", "--view", "full")["items"] == [twin]
+    assert assets("find", "--type", router["id"])["items"] == []
+    assert assets("find", "--type", router["id"], "--status", "soft_deleted", "--view", "full")["items"] == [deleted]
     assert {row["id"] for row in assets("list", "--status", "all")["items"]} == {asset["id"], twin["id"]}
 
     restored = assets("restore", asset["id"])
@@ -237,13 +237,18 @@ def test_search_combines_literal_case_insensitive_filters(assets):
     second = assets("create", "Pi 100XXready", "--type", "Home Appliance", "--manufacturer", "Čip d.o.o.",
                     "--model", "A3", "--location", "Office")
     assets("create", "Router", "--type", "Server", "--location", "Shed")
-    assert assets("find", "--name", "%_")["items"] == [first]
+    assert assets("find", "--name", "%_", "--view", "full")["items"] == [first]
     for command in ("list", "find"):
         assert assets(command, "--name", "pI", "--type", rack["id"], "--manufacturer", "čIP", "--model", "b5",
-                      "--location", "OFFICE") == {"items": [first]}
-        assert assets(command, "--type", "home appliance", "--model", "a3") == {"items": [second]}
-    assert assets("find", "--name", "' OR TRUE --") == {"items": []}
+                      "--location", "OFFICE", "--view", "full")["items"] == [first]
+        assert assets(command, "--type", "home appliance", "--model", "a3", "--view", "full")["items"] == [second]
+    assert assets("find", "--name", "' OR TRUE --")["items"] == []
     assert assets("list", "--location", "SHE")["items"][0]["name"] == "Router"
+
+    decomposed = assets("create", "Legacy location", "--type", "Server", "--location", "Cafe\u0301")
+    assert assets("list", "--location", "Cafe")["items"] == [
+        {"id": decomposed["id"], "name": decomposed["name"]},
+    ]
 
 
 def test_invalid_mutations_leave_persistent_data_unchanged(assets, tmp_path):
@@ -365,7 +370,11 @@ def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path
 
 
 @pytest.mark.parametrize(("command", "terms"), [
-    ((), ("--directory", "types", "find")),
+    ((), ("--directory", "types", "groups", "find")),
+    (("groups",), ("create", "find", "trash", "stats")),
+    (("groups", "create"), ("--name", "--description")),
+    (("groups", "list"), ("--last", "--view", "--offset")),
+    (("groups", "trash", "list"), ("--last", "--view")),
     (("types",), ("create", "list", "get")),
     (("types", "create"), ("--description", "required")),
     (("types", "list"), ("Usage:",)),
@@ -375,7 +384,7 @@ def test_unsafe_or_incompatible_database_is_never_replaced(cli, assets, tmp_path
     (("types", "fields", "get"), ("UUID", "ram_gb")),
     (("types", "get"), ("UUID", "required")),
     (("create",), ("--type", "--serial-number", "required")),
-    (("list",), ("--type", "--status")),
+    (("list",), ("--type", "--status", "--group", "--ungrouped")),
     (("get",), ("--include-deleted", "UUID")),
     (("find",), ("--name", "--manufacturer", "--model", "--location")),
     (("update",), ("--clear", "--location", "--property", "--clear-property")),
@@ -414,7 +423,11 @@ def test_assets_graph_preserves_other_module_nodes_and_records(cli, tmp_path):
 
 def test_json_uses_existing_success_and_error_envelopes(cli, assets):
     result = cli("assets", "list")
-    assert result == {"status": "success", "operation": "list", "data": {"items": []}}
+    assert result["status"] == "success" and result["operation"] == "list"
+    assert result["data"] == {
+        "items": [], "matching_count": 0, "returned_count": 0, "limit": 20,
+        "offset": 0, "next_offset": None, "filters": {"status": "active"},
+    }
     for error, args in (("invalid_arguments", ("unknown",)), ("invalid_uuid", ("get", "not-uuid"))):
         result = cli("assets", *args, error=error)
         assert result["status"] == "error" and result["code"] == error
@@ -432,7 +445,7 @@ def a1_database(tmp_path, assets):
         metadata = db.execute("SELECT * FROM assets_metadata").fetchone()
         db.executescript(
             "DROP TABLE graph_outbox; DROP TABLE asset_field_values; DROP TABLE asset_fields; DROP TABLE assets;"
-            "DROP TABLE asset_types; DROP TABLE assets_metadata;"
+            "DROP TABLE group_graph_outbox; DROP TABLE asset_groups; DROP TABLE asset_types; DROP TABLE assets_metadata;"
             + (PROJECT / "tests/fixtures/assets_a1.sql").read_text()
         )
         db.execute("INSERT INTO assets_metadata VALUES(1,?,?,?,?)", metadata[1:])
@@ -450,7 +463,8 @@ def _historical_rows(path):
         return (
             db.execute("SELECT database_id,profile_id,workspace_root,owner_uid FROM assets_metadata").fetchall(),
             db.execute("SELECT * FROM asset_types ORDER BY id").fetchall(),
-            db.execute("SELECT * FROM assets ORDER BY id").fetchall(),
+            db.execute("SELECT id,name,type_id,manufacturer,model,serial_number,location,description,"
+                       "created_at,updated_at,deleted_at FROM assets ORDER BY id").fetchall(),
         )
 
 
@@ -462,7 +476,7 @@ def test_upgrade_preserves_a1_history_and_is_repeatable(cli, assets, a1_database
     assert path.read_bytes() == before
     upgraded = cli("modules", "install", "assets")  # Existing registration authorizes the upgrade.
     assert upgraded["database_id"] == history[0][0][0]
-    assert upgraded["schema_version"] == 3
+    assert upgraded["schema_version"] == 4
     assert _historical_rows(path) == history
     assert assets("types", "get", kind)["description"] == "Historical type"
     assert assets("get", active)["properties"] == {}
@@ -472,7 +486,7 @@ def test_upgrade_preserves_a1_history_and_is_repeatable(cli, assets, a1_database
     cli("modules", "install", "assets")
     assert path.read_bytes() == current
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -524,7 +538,7 @@ def server_fields(assets):
 def test_typed_properties_atomic_create_update_and_clear(assets, server_fields):
     assets("create", "Bad", "--type", server_fields, "--property", "installed=2026-02-29",
            error="invalid_property_value")
-    assert assets("list") == {"items": []}
+    assert assets("list")["items"] == []
     row = assets("create", "Pi", "--type", server_fields, "--property", "hostname=Ž=été",
                  "--property", "ram_gb=+00", "--property", "active=false", "--property", "installed=2024-02-29")
     aid = row["id"]
@@ -551,7 +565,7 @@ def test_typed_properties_atomic_create_update_and_clear(assets, server_fields):
     assert update["properties"] == {"hostname": "", "ram_gb": 0, "active": False}
     assert type(update["properties"]["ram_gb"]) is int and type(update["properties"]["active"]) is bool
     assert assets("find", "--property", "hostname=", "--property", "ram_gb=0",
-                  "--property", "active=false") == {"items": [update]}
+                  "--property", "active=false", "--view", "full")["items"] == [update]
     assert assets("update", aid, "--clear-property", "installed") == update
     assert assets("types", "fields", "get", server_fields, "installed")["data_type"] == "date"
 
@@ -564,22 +578,22 @@ def test_exact_custom_search_and_lifecycle(assets, server_fields):
                    "--property", "ram_gb=8", "--property", "active=true", "--property", "installed=2026-11-23")
     aid = typed["id"]
     for value in ("hostname=Micasa", "ram_gb=8", "active=true", "installed=2026-11-23"):
-        assert assets("find", "--property", value) == {"items": [typed]}
-    assert assets("find", "--property", "ram_gb=08", "--type", router) == {"items": [other]}
-    assert assets("find", "--property", "ram_gb=08", "--type", server_fields) == {"items": [typed]}
+        assert assets("find", "--property", value, "--view", "full")["items"] == [typed]
+    assert assets("find", "--property", "ram_gb=08", "--type", router, "--view", "full")["items"] == [other]
+    assert assets("find", "--property", "ram_gb=08", "--type", server_fields, "--view", "full")["items"] == [typed]
     assert {item["id"] for item in assets("find", "--property", "ram_gb=08")["items"]} == {aid, other["id"]}
     assert assets("find", "--type", server_fields, "--property", "ram_gb=+08",
-                  "--property", "active=true", "--name", "pI") == {"items": [typed]}
+                  "--property", "active=true", "--name", "pI", "--view", "full")["items"] == [typed]
     for value in ("hostname=micasa", "hostname=Mica", "active=false", "hostname=' OR 1=1"):
-        assert assets("find", "--property", value) == {"items": []}
+        assert assets("find", "--property", value)["items"] == []
     assets("find", "--property", "active=perhaps", error="invalid_property_value")
     assets("find", "--property", "bogus=1", error="asset_field_not_found")
     assets("find", "--type", router, "--property", "active=true", error="asset_field_not_found")
     assets("update", aid, "--type", router, error="asset_type_has_properties")
     deleted = assets("delete", aid, "--yes")
     assert deleted["properties"] == typed["properties"]
-    assert assets("find", "--property", "active=true") == {"items": []}
-    assert assets("find", "--property", "active=true", "--status", "soft_deleted") == {"items": [deleted]}
+    assert assets("find", "--property", "active=true")["items"] == []
+    assert assets("find", "--property", "active=true", "--status", "soft_deleted", "--view", "full")["items"] == [deleted]
     assert assets("get", aid, "--include-deleted") == deleted
     restored = assets("restore", aid)
     assert restored["id"] == aid and restored["properties"] == typed["properties"]
@@ -641,7 +655,7 @@ def test_a2_upgrade_preserves_properties_and_backfills_graph(cli, assets, a2_dat
     cli("graph", "sync")
     assert cli(*query)["data"] == nodes
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert _pending(path) == {}
 
@@ -888,7 +902,7 @@ main()
     assert not (tmp_path / DATABASE).exists()
     cli("assets", "list", error="module_not_installed")
     cli("modules", "install", "assets", "--yes")
-    assert cli("assets", "list")["data"] == {"items": []}
+    assert cli("assets", "list")["data"]["items"] == []
 
 
 def test_install_preserves_receipt_when_database_is_missing_but_journal_exists(cli, assets, tmp_path):
@@ -932,4 +946,4 @@ main()
     result = cli("modules", "install", "assets", "--yes")
     assert (result["database_id"], result["profile_id"]) == identity
     assert path.read_bytes() == original
-    assert cli("assets", "list")["data"] == {"items": []}
+    assert cli("assets", "list")["data"]["items"] == []

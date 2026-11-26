@@ -1,133 +1,42 @@
-Cerebro AI-G / AI-H local VM candidate
-======================================
+Cerebro integrated release candidate
+====================================
 
-Engine 0.4.27, Projects 1.4.0 (SQLite schema 4), Graph Protocol 1.0.0
-Candidate cerebro-0.4.27-ai-entity-search-bundle-20261125-02
-Branch feature/ai-entity-retrieval-search
+Engine 0.4.28
+Assets 1.3.0, SQLite schema 4
+Projects 1.4.0, SQLite schema 4
+Graph Protocol 1.0.0 FROZEN
+Authoritative line release/cerebro
+Bundle cerebro-0.4.28-integrated-bundle-20261126-01
 
-Release gate
-------------
+Developer host
 
-Complete independent VM and Hermes acceptance of Engine 0.4.26 using the
-checkpoint below and record the owner decision before releasing 0.4.27.
-The preserved 0.4.26 artifact is
-cerebro-0.4.26-ai-discoverability-bundle-20261125-02 under dist/history/
-on the development computer. Use its bundled REAL_TEST.txt and documentation.
-The 0.4.27 candidate is for local verification and independent VM testing.
+    ./copy_to_vm.sh
 
-Artifact integrity and local verification
------------------------------------------
+VM
 
-Application implementation 68d7bb1
-Wheel SHA-256 4a2dbd3c871d70ed1721c2cbfcd96d78d6427c98feb4d4cdd13e438e9e7a8a2c
-Requirements SHA-256 50146e4f4edab5c5c0bf22a15bfbb7cb17e90a30d1758ebf49641cca62fc33fe
+    cerebro_uninstall
+    cerebro_install
+    cerebro --version
 
-The full regression run collected 2,082 cases: 2,067 passed, 3 shell
-installer cases were skipped, and 12 needed follow-up. The omitted-query
-Learning error was corrected to preserve its existing code. Eleven help
-assertions were updated to expect the two new global commands and still
-verify workspace-based visibility and read-only behavior. All twelve
-cases passed on rerun. The 90 passing targeted cases include workspace
-help, Learning queries, AI-G, AI-H and Graph Protocol 1.0.0. Ruff,
-shell syntax, relative documentation links and Git whitespace checks passed.
+Run the VM commands as the ordinary tester account using its existing
+wrappers, default prefix and default launcher. Verify Engine 0.4.28 before
+testing. Use disposable registered workspaces. The Engine lifecycle preserves
+workspaces; migration of a pre-existing Assets schema 3 is an in-place
+workspace operation. Run `cerebro modules install assets` in that workspace,
+then confirm schema 4 and inspect the original records and Graph identities.
+A workspace already on schema 4 continues to use its existing groups.
 
-The hash-checked wheel was installed offline in a disposable virtual
-environment and run outside the checkout. For AI-G, the CLI resolved owner
-IDs, non-Graph records and existing references. For AI-H, regression checks
-covered all eleven bundled modules, structured Projects records, repeatable
-and deterministic search, filter combinations, truncation and provider
-failure isolation. Specialized search accepted both existing inputs and
-the preferred --query syntax.
+Follow docs/testing/HERMES_ASSETS_GROUPS.md,
+docs/testing/HERMES_DISCOVERABILITY.md and
+docs/testing/HERMES_ENTITY_DISCOVERY.md. Independent VM acceptance is pending.
 
-The final 0.4.27 wheel read a disposable workspace created by the original
-0.4.26 wheel. References, Projects revision history, Graph identities and
-relationships matched the baseline. Search excluded the retained Trash
-record, and the workspace file fingerprints were identical after the reads.
-All 164 packaged source and asset files, five installer/helper files and
-ten wheel pins matched. The final standalone shell installation was blocked
-by the sandbox's unmapped /home owner. Independent VM and Hermes acceptance
-remain pending for both candidates.
+Superseded candidate records
+---------------------------
 
-VM acceptance for 0.4.27
-------------------------
-
-Use the transferred candidate and an ordinary user. Select disposable paths.
-
-    BUNDLE=$(pwd -P)
-    sha256sum "$BUNDLE"/wheels/cerebro_engine-0.4.27-py3-none-any.whl "$BUNDLE/requirements.txt"
-    TEST_ROOT=$(mktemp -d)
-    bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
-    CLI="$TEST_ROOT/bin/cerebro"
-    "$CLI" --version
-    WORKSPACE="$TEST_ROOT/workspace"
-    mkdir -m 700 "$WORKSPACE"
-
-Follow docs/testing/HERMES_ENTITY_DISCOVERY.md. Record AI-G and AI-H outcomes
-independently. Run the AI-D compatibility cases with their legacy input and
---query form. For the upgrade cases use a disposable 0.4.26 workspace snapshot.
-The model uses the installed CLI and the selected workspace. The operator
-retains seed IDs and captured evidence for comparison.
-
-Engine 0.4.26 acceptance checkpoint
-----------------------------------
-
-Cerebro AI Discoverability VM candidate
-=======================================
-
-Engine 0.4.26, Projects 1.4.0 (SQLite schema 4), Graph Protocol 1.0.0
-Candidate cerebro-0.4.26-ai-discoverability-bundle-20261125-02
-Branch feature/ai-discoverability
-Implementation bded95b
-Wheel SHA-256 57477a5251a59219e0fb66ced1ec3395ecf337bdf63a32cf5ef41d8a0d87100a
-Requirements SHA-256 8c4f6a8213381ca121bc25c6446f5822cf0daa80bd6e4024663e3ea6f8d45047
-
-Local verification
-------------------
-
-Regression covered all 2,077 collected cases across five groups. The 14
-cases with stale assertions about the extended CLI output passed after the
-test expectations were updated. Final coverage was 2,074 passing and three
-real shell-installer cases skipped because sandbox ancestor ownership was
-unmapped. The focused Graph Protocol 1.0.0 checks passed.
-
-The hash-checked wheel was installed offline and run outside the checkout.
-The installed Application Skill could still be read from an unregistered
-workspace after removal of the temporary installation media.
-Two real 0.4.25 workspaces were upgraded, one with Projects alone and one with
-an existing Graph. The checks preserved project UUIDs, structured record
-revisions, Trash and established Graph relationships. They verified discovery
-before registration, Graph context for finished Tasks, and Contacts, Learning,
-Assets, Projects and Links retrieval using the returned argument metadata.
-
-All 161 packaged source files, five installer/helper files and ten pinned
-wheel hashes matched. Ruff and shell syntax checks passed. The QA and Security
-reviews found no outstanding blocking issues within their reviewed scope.
-The separate disposable shell installation attempt stopped at the sandbox's
-unmapped /home owner check.
-The disposable wheel checks passed. VM installation and independent Hermes
-acceptance are pending.
-
-VM acceptance
--------------
-
-From the transferred bundle, use an ordinary user and a disposable directory.
-
-    BUNDLE=$(pwd -P)
-    sha256sum "$BUNDLE"/wheels/cerebro_engine-0.4.26-py3-none-any.whl "$BUNDLE/requirements.txt"
-    TEST_ROOT=$(mktemp -d)
-    bash "$BUNDLE/install.sh" --prefix "$TEST_ROOT/engine" --bin-dir "$TEST_ROOT/bin"
-    CLI="$TEST_ROOT/bin/cerebro"
-    "$CLI" --version
-    WORKSPACE="$TEST_ROOT/workspace"
-    mkdir -m 700 "$WORKSPACE"
-
-Follow docs/testing/HERMES_DISCOVERABILITY.md. In the first scenario, give the
-model only CLI and WORKSPACE, with no preloaded Cerebro skill. Verify that it
-discovers the skill in an unregistered workspace. For upgrade scenarios use a
-separate snapshot of a disposable workspace created by 0.4.25.
-
-Historical acceptance record
-----------------------------
+The 0.4.27 investigation and acceptance record is at commit 047aaf8. The
+0.4.26 Assets group verification and transfer investigation are at commit
+ee41fc5. Their bundles are retained in the release archive for explicit
+rollback.
 
 Cerebro Shopping S1 final acceptance
 ====================================

@@ -141,3 +141,23 @@ def test_missing_source_context_blocks_transfer_before_ssh(transfer):
     result = invoke(transfer)
     assert result.returncode == 1 and not log.exists()
     assert "documentation is incomplete" in result.stderr
+
+
+def test_expected_bundle_matches_preview_and_transfer(transfer):
+    _, bundle, remote, log, _ = transfer
+    preview = invoke(transfer, "--expect-bundle", bundle.name, "--print")
+    assert preview.returncode == 0, preview.stderr
+    assert f"{bundle}/." in preview.stdout
+    assert not log.exists() and not remote.exists()
+    result = invoke(transfer, "--expect-bundle", bundle.name)
+    assert result.returncode == 0, result.stderr
+    assert (remote / "install.sh").is_file()
+
+
+def test_expected_bundle_mismatch_fails_before_refresh_or_transfer(transfer):
+    _, bundle, remote, log, _ = transfer
+    result = invoke(transfer, "--expect-bundle", "another-worktree-bundle")
+    assert result.returncode == 1
+    assert all(name in result.stderr for name in ("another-worktree-bundle", bundle.name))
+    assert (bundle / "REAL_TEST.txt").read_text() == "old REAL_TEST.txt\n"
+    assert not log.exists() and not remote.exists()

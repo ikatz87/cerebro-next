@@ -27,79 +27,46 @@ For normal development, follow QUICK plus:
   not automatically. Review actual changes/evidence without silently editing
   production code. Confirmed HIGH/CRITICAL findings block acceptance.
 
-## VM candidate delivery (standing user authorization)
+## Authoritative VM release
 
-After each change affecting application behavior, installation, or delivered bundle
-contents, prepare the latest local VM candidate as part of the task. No separate
-user reminder or RELEASE request is needed for this local preparation. Workflow-only
-documentation changes do not require rebuilding unchanged payloads.
+Develop and prepare candidates in the primary checkout on `release/cerebro`.
+Integrate completed task commits into that line when authorized. The designated
+candidate is selected by `dist/current.json`, independent of version sorting,
+directory timestamps, or the presence of stray bundles. Other worktrees and
+branches cannot transfer a candidate.
 
-Codex owns local implementation, bundle preparation and verification in this
-repository. The user manually transfers, installs and tests the bundle on the VM
-with their local model. VM installation/profile paths are not local development
-resources. Do not probe them or request old installed-CLI diagnostics as a gate
-for local delivery. Record user-reported VM results separately from local checks.
+1. Commit the reviewed runtime and transfer changes. Build an offline candidate
+   for that full commit SHA in a new, uniquely named directory using
+   `scripts/build_bundle.py` and `.artifacts/wheels`. Never overwrite a bundle.
+2. Run the applicable regression, integrity, and disposable installed-package
+   checks. Distinguish modeled system ownership checks from VM acceptance.
+   Finalize and commit `REAL_TEST.txt`. Refresh the new bundle with
+   `scripts/build_bundle.py --output PATH --refresh-test-docs` before sealing it.
+   The bundle includes REAL_TEST.txt, TESTER_README.md, README.md, PRODUCT.md,
+   ROADMAP.md, WORKFLOW.md and the complete docs/ tree.
+3. Run `python3 -I scripts/release_candidate.py publish BUNDLE_NAME SOURCE_COMMIT`
+   from the primary checkout. The verifier checks the reviewed source,
+   provenance, and the whole package. Publication seals the candidate and
+   atomically records its designation. Archive predecessors under
+   `dist/history/` without overwriting an existing entry. Keep only the designated
+   bundle at the top level alongside its designation and archive. A failed
+   build or check cannot designate a fallback.
+4. Verify `./copy_to_vm.sh --print` and dry transfer with local stubs after
+   transfer changes. The default root command shows the candidate metadata,
+   verifies the package, stages it privately on the VM, and validates it there
+   before activating the fixed directory. Its predecessor is retained for
+   explicit rollback. The transfer reads the sealed tester documentation.
+5. The owner manually runs `./copy_to_vm.sh` and the VM commands
+   `cerebro_uninstall`, `cerebro_install`, and `cerebro --version`.
+   Local delivery authorizes no live SSH/SCP, VM changes, push, or public release.
+   Record actual independent results separately. Run the complete suite and
+   applicable independent review for an explicitly requested release.
 
-- Build offline from the current reviewed source into a new, unique directory using
-  `scripts/build_bundle.py` and `.artifacts/wheels`. Never overwrite any candidate.
-- Verify included scripts and application wheel against the current source, check
-  pinned wheel hashes, and run relevant checks plus disposable installation smoke
-  checks. Report environment blockers and distinguish modeled checks from actual
-  shell/VM acceptance; do not weaken ownership validation to obtain a pass.
-- Only after a successful build and applicable verification, archive the previous
-  top-level bundle into `dist/history/` without overwriting. Keep one current bundle
-  and history directly under dist/. A failed build must leave the prior selection.
-- Every build must include root REAL_TEST.txt, TESTER_README.md, README.md,
-  PRODUCT.md, ROADMAP.md, WORKFLOW.md and the complete docs/ tree. TESTER_README.md
-  comes from docs/testing/TESTER_README.md and tells the tester model what to read.
-- Update REAL_TEST.txt with this candidate, user-run acceptance commands
-  and outstanding local verification. Confirm `bash copy_to_vm.sh --print`
-  selects the new candidate and check SSH/SCP arguments using local stubs when
-  transfer behavior changes. A stale candidate is not a completed delivery.
-- Report the selected bundle and limitations. Local preparation does not authorize
-  SSH/SCP, VM destination deletion/overwrite, merge, push, publication, or deployment.
-  Before final local verification, refresh the newly prepared candidate's tester
-  documents after the report is finalized:
-  `.venv/bin/python scripts/build_bundle.py --output dist/<candidate> --refresh-test-docs`.
-  Verify bundled documents against source. The refresh updates documentation only,
-  never application wheels, hashes or installers. Current delivery documentation
-  is refreshed again automatically by copy_to_vm.sh before real SSH/SCP; --print
-  remains read-only. This documentation refresh is authorized for the selected
-  current candidate; archived bundles remain untouched.
-  The user runs `./copy_to_vm.sh`; an existing VM destination still causes refusal.
-
-## RELEASE (explicit request only)
-
-1. Complete applicable reviews, full-suite, lint, shell, and installation checks.
-   Report failures/environment blockers; never weaken tests or security checks.
-2. Build a fresh bundle in a new directory with `scripts/build_bundle.py`.
-   Include CLI `install.sh`, `install_cli.py`, application/runtime wheels,
-   hash-checked requirements, and the standalone pull helper. After successful
-   build/local verification, move previous top-level dist entries to dist/history,
-   keeping only the new bundle and history directly in dist. Move whole directories;
-   never move history into itself, delete old bundles, or overwrite archive names.
-   Stop on collisions. A failed build must not replace the current delivery.
-3. Verify shell installation in disposable destinations and affected commands
-   outside checkout. Record artifact/results; wheel-only checks do not verify
-   shell installation.
-4. Only when preparing this new delivery, update REAL_TEST.txt with its exact
-   artifact/acceptance commands. copy_to_vm.sh automatically selects the single
-   top-level bundle, excluding history; zero/multiple bundles or incomplete inputs
-   fail before SCP. No script path edits or mtime selection are needed. Keep
-   the [VM transfer notes](docs/testing/kopiranje-vm.txt) generic. Preserve the
-   user-configured transfer destination in copy_to_vm.sh unless the user changes it.
-   Syntax-check copy_to_vm.sh and verify SCP arguments
-   using a local stub. It is the sole user transfer entry point, run on the
-   development computer. SSH/SCP execution requires an explicit request; stop if
-   the bundle already exists on the VM. Do not change PATH or personal installs.
-5. Obtain actual user VM/Hermes acceptance results using REAL_TEST.txt; fix and
-   retest affected behavior. Local checks, transfer, and direct wheel installation
-   are distinct from VM acceptance. Never invent Hermes review results.
-6. After successful acceptance, obtain explicit approval for merging the identified
-   branch. Integrate only complete, reviewed, committed changes; resolve conflicts
-   manually and repeat relevant checks. Push/publication/deployment need separate
-   approval. Documentation-only integration needs no bundle or VM test, but still
-   requires merge approval.
+VM workspaces and installations are independent of bundle transfer. See
+[REAL_TEST.txt](REAL_TEST.txt) for the candidate, per-workspace acceptance,
+and source and package fingerprints. Keep approved module data and Graph
+identities in place. An archived package is used only for explicit rollback,
+following [the installation and recovery guide](docs/testing/INSTALLATION.md).
 
 ## Commits and reporting
 

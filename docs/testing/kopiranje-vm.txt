@@ -1,35 +1,24 @@
-Current bundle transfer (run on the development computer):
+On the development computer, run the root checkout of the authoritative
+release/cerebro line:
 
-bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh
+    ./copy_to_vm.sh
 
-Print the selected SSH preparation and SCP commands without connecting:
+Use ./copy_to_vm.sh --print for a read-only preview. The script validates the
+designation in dist/current.json and displays the Engine and module versions,
+bundle identity, source commit, and package checksum. If the designation or
+package is invalid, it stops. dist/history is only for explicit rollback.
 
-bash /home/ilija/codex/projects/codex-cli/copy_to_vm.sh --print
+The transfer stages and verifies the new bundle, then activates it at the
+existing VM bundle_for_testing path. An occupied destination is archived by
+the transfer after the new bundle passes integrity checks. A failed transfer
+keeps the existing usable package in place.
 
-Bundle selection:
-The single bundle directly in dist/ is selected automatically; dist/history/ is
-excluded. Keep older bundles in dist/history/. Missing, multiple, or incomplete
-bundles cause refusal before SCP. No script edit is needed for a new delivery.
+On the VM, use the operator's existing commands and default installation:
 
-Responsibilities:
-Codex builds and verifies the bundle locally in this repository. The user runs
-this transfer script, then manually installs and tests the bundle on the VM with
-their local model. The script retains its configured destination; VM application
-and profile paths are not local resources for Codex to inspect.
+    cerebro_uninstall
+    cerebro_install
+    cerebro --version
 
-The script creates missing parent directories over SSH, then creates a new
-bundle_for_testing directory before SCP. If that destination already exists or
-SSH preparation fails, transfer stops without overwriting it. A failed SCP may
-leave a partial directory; inspect and preserve it before retrying.
-
-Do not recopy over an existing VM bundle directory. Old bundles and installed
-applications are preserved. See REAL_TEST.txt for the current installation and
-acceptance commands. Reuse the script command for every delivery; its selected
-bundle follows the dist/ layout. Never overwrite an existing history entry when archiving.
-
-Standing development rule:
-After each application/install or delivered-content change, prepare and verify a
-fresh local candidate, archive its predecessor, update REAL_TEST.txt, and confirm
-copy_to_vm.sh --print selects it. Workflow-only documentation changes do not
-require rebuilding unchanged payloads. Building a candidate does not transfer it
-or authorize deleting an existing VM destination.
+Use REAL_TEST.txt for the expected version and acceptance scenarios. The
+developer verifies the candidate locally. The owner runs actual transfer and
+VM acceptance.

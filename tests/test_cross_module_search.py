@@ -120,3 +120,22 @@ def test_isolation_coverage_truncation_and_visibility(cli, tmp_path):
 
     cli("notes", "delete", note["id"], "-y")
     assert cli("search", "--query", "router")["data"]["items"] == []
+
+
+def test_grouped_assets_across_owner_search_and_graph(cli):
+    cli("modules", "install", "assets", "-y")
+    cli("assets", "types", "create", "Equipment")
+    group = cli("assets", "groups", "create", "-n", "Living room")["data"]
+    asset = cli("assets", "create", "--name", "Router", "--type", "Equipment",
+                "--group", "Living", "--description", "Internet gateway")["data"]
+    reference = f"assets:asset:{asset['id']}"
+    owner_results = cli("assets", "search", "--query", "Router", "--group", "Living")["data"]
+    assert owner_results["items"] == [{"id": asset["id"], "name": "Router"}]
+    hits = cli("search", "--query", "Router", "--module", "assets")["data"]["items"]
+    assert [(hit["reference"], hit["preview"]) for hit in hits] == [(reference, "Internet gateway")]
+    assert cli("entity", "get", reference)["data"]["record"] == asset
+    node = cli("graph", "nodes", "resolve", reference)["data"]
+    assert node["reference"] == reference
+    assert node["retrieval"]["arguments"]
+    group_node = cli("graph", "nodes", "resolve", f"assets:group:{group['id']}")["data"]
+    assert group_node["entity_type"] == "group"
