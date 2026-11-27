@@ -6,6 +6,11 @@ Engine 0.4.28. The next development phase uses the application frozen at
 
 ## AI interface development
 
+NG1 provides four in-process Notes tools with workspace-bound execution,
+explicit effect grants, and a shared result contract. See the
+[native tools reference](NATIVE_TOOLS_NG1.md) for the implemented Python API
+and independent verification procedure.
+
 The repository records local evidence for exact-workspace, read-only retrieval
 by canonical reference and bounded cross-module search. The 0.4.27 record at
 `047aaf8` reports coverage for module and entity filters, deterministic results,

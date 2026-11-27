@@ -8,6 +8,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
 | AI-Native Architecture | [Roadmap and contracts](AI_NATIVE_ARCHITECTURE.md) | AI-G retrieval, AI-H cross-module search, and AI-D syntax |
+| NG1 native tools | [Python API, Notes tools, and result contract](NATIVE_TOOLS_NG1.md) | `native_tools.py`, `application/`, `test_native_tools.py` |
 | Public CLI navigation | [Discovery and preferred syntax](CLI_DISCOVERY.md), [Graph skill](skills/GRAPH.md) | Capabilities, retrieval hints, error recovery and migration |
 | Agent workflows across Cerebro | [Cerebro Application Skill](skills/cerebro-application/SKILL.md) | Workspace selection, module routing, prerequisites, Graph, and result verification |
 | Graph integrity / recovery | [Integrity](graph/INTEGRITY.md), [Recovery](graph/RECOVERY.md) | `core/graph/integrity.py`, `reconcile.py`, `repair.py`; focused maintenance tests |
