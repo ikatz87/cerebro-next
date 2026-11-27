@@ -8,7 +8,18 @@ docs/testing/NG2_HERMES.md for profile configuration and independent checks.
 The NG1 independent functional acceptance checkpoint is recorded separately
 in docs/testing/NG1_ACCEPTANCE_CHECKPOINT.md.
 
-NG2 independent Hermes acceptance is pending.
+Independent status: ACCEPTED within the tested functional scope.
+
+The owner independently tested Hermes Agent v0.22.2 with GPT-6 Luna.
+Native Notes create, search, retrieval and update passed. Persistence across
+new sessions, dynamic tool discovery and model-side prevention of invalid
+input also passed. The owner reported zero confirmed functional defects.
+
+Open independent checks: read/write authorization effects, isolation from
+legacy Cerebro and other Hermes profiles, runtime schema comparison against
+NativeToolEngine, upgrade of an existing installation, and failure recovery.
+Model-side input prevention does not exercise runtime rejection of an actual
+invalid call. Keep these VM checks open regardless of local automated coverage.
 
 Local evidence
 --------------

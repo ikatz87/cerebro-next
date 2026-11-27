@@ -34,8 +34,14 @@ NG1 is **FUNCTIONALLY ACCEPTED** within the independently tested VM scope.
 The owner reported 11 PASS, 0 FAIL, 0 BLOCKED and zero confirmed application
 defects. See the [verified candidate checkpoint](docs/testing/NG1_ACCEPTANCE_CHECKPOINT.md).
 
-NG2 adds the [Hermes native Notes plugin](docs/testing/NG2_HERMES.md).
-Independent acceptance on the installed Hermes profile is pending.
+NG2 is **ACCEPTED** within the independently tested functional scope on
+Hermes Agent v0.22.2 with GPT-6 Luna. Authorization, profile isolation,
+runtime schema comparison, upgrade and failure recovery checks remain open
+for independent acceptance. See [the NG2 record](docs/testing/NG2_REAL_TEST.txt).
+
+NG3 restores the full workspace application through the managed Next CLI
+alongside the existing Hermes Notes plugin. See [the NG3 parity and VM
+acceptance checklist](docs/testing/NG3_REAL_TEST.txt).
 
 ## AI-Native Architecture roadmap
 
