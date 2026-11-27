@@ -88,12 +88,13 @@ bundled file before running the installer. Rerun it for the next candidate.
 
 ```sh
 (cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
-  PATH="$PWD:$PATH" cerebro-next-install)
+  ./cerebro-next-install)
 cerebro-next --version
 ```
 
-From the bundle directory, `./cerebro-next-install` runs the same command.
-Bundles from before NG3 use the original `sha256sum --check --strict --quiet`
+If the transferred bundle directory is already on PATH, the command is
+available as `cerebro-next-install`. Bundles from before NG3 use the original
+`sha256sum --check --strict --quiet`
 checks for `.next-transfer-sha256` and `SHA256SUMS`, followed by
 `python3 -I next_install.py install-testing`.
 
@@ -133,6 +134,8 @@ cerebro --version
 cerebro-next --version
 cerebro-next workspace
 cerebro-next setup-notes --yes
+cerebro-next modules list
+cerebro-next notes list
 ```
 
 Use the absolute `python` from status with `-I` to run the example in the
@@ -166,8 +169,8 @@ python3 -I scripts/next_backup.py verify --bundle "$source_backup"
 python3 -I scripts/next_backup.py restore --bundle "$source_backup" --destination "$restore_checkout"
 ```
 
-Back up workspace data separately using the installed Next interpreter and
-the `workspace` from status. Stop all processes accessing that workspace before
+Back up workspace data separately through the Next launcher. Stop all
+processes accessing that workspace before
 confirming `--offline`. Use a new output directory in private backup storage.
 Restore validates the backup and uses the original canonical workspace path.
 For an existing registered workspace from the same profile, `--replace`
@@ -175,10 +178,8 @@ explicitly authorizes replacement and preserves the previous workspace for
 recovery. Verify the restored records before further writes.
 
 ```sh
-"$next_python" -I -m cerebro.workspace_recovery backup \
-  --workspace "$workspace" --offline --output "$workspace_backup"
-"$next_python" -I -m cerebro.workspace_recovery restore \
-  --workspace "$workspace" --offline --backup "$workspace_backup" --replace
+cerebro-next workspace backup --offline --output "$workspace_backup"
+cerebro-next workspace restore --offline --backup "$workspace_backup" --replace
 ```
 
 For a fresh installation at the same original prefix, leave Notes setup

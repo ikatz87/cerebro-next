@@ -1228,14 +1228,19 @@ On the VM, install the published candidate using its verified transfer receipt:
 
 ```bash
 (cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
-  sha256sum --check --strict --quiet .next-transfer-sha256 &&
-  sha256sum --check --strict --quiet SHA256SUMS &&
-  python3 -I next_install.py install-testing)
+  ./cerebro-next-install)
 ```
 
 Run `cerebro-next --version` from any directory. The installer publishes the
 command in `~/.local/bin` and reports when you need to open a new shell for its
 PATH setup to take effect.
+
+Use `cerebro-next modules list` for the full workspace module catalog,
+`cerebro-next MODULE --help` for module commands, and
+`cerebro-next capabilities` for machine-readable discovery. Graph, global
+search and canonical entity retrieval use the same managed workspace as the
+Hermes Notes plugin. Run `cerebro-next workspace` to see that path or
+`cerebro-next workspace --help` for offline backup and restore.
 
 See the [Next delivery guide](docs/testing/NEXT_DELIVERY.md) for candidate
 preparation, isolated paths, acceptance and rollback. Run legacy release

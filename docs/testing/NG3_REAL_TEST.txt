@@ -17,8 +17,8 @@ The existing workspace backup and restore commands are under workspace.
 
 Independent local QA exported cerebro-cli-frozen-v1 and compared both CLIs
 on one disposable workspace. Help was available for all 11 module groups.
-All 18 comparisons returned identical stdout, stderr and exit status:
-11 module reads, module inventory, global and Learning capabilities,
+All 18 comparisons returned identical stdout, stderr and exit status. They
+covered 11 module reads, module inventory, global and Learning capabilities,
 global search, canonical Notes retrieval, Graph nodes and Graph check.
 Graph references and node identities retain their existing forms.
 
@@ -27,6 +27,40 @@ Workspace directory options accept only the managed path. Legacy service
 and installation administration remain under their respective installers.
 The frozen help and skill text may show cerebro in examples. Use cerebro-next
 when running those examples against the Next installation.
+
+Local offline installation and upgrade
+--------------------------------------
+
+The wheel contains all eleven module manifests. A disposable VM-layout test
+used real offline venv creation, hash-verified wheels, pip check and the
+packaged installer. The local sandbox required modeled ownership for '/'
+and '/tmp' and a disposable target in place of the fixed VM path.
+
+Staging restored execute permission to the installer and archived the
+previous bundle. A changed file failed checksum verification before the
+installer changed activation. Upgrading NG2 to NG3 retained the workspace,
+an existing native note, its Graph node UID and the four tool definitions.
+All modules initialized after upgrade. Notes reads and writes crossed the
+native bridge and CLI in both directions. Global search, canonical
+retrieval, Graph sync/check and legacy path rejection passed. A fresh
+offline install, rollback to NG2 and reactivation of NG3 also passed.
+
+Local security review found no high or critical issues and exercised
+legacy workspace isolation and path-bound recovery. The launcher restored
+an absent workspace and refused a substitute symbolic link.
+
+Automated regression and reviews
+--------------------------------
+
+Collected 2,184 tests. The final outcome across test shards and targeted
+reruns was 2,181 passed, zero unresolved failures and three skips. Tests
+requiring Git history, the archived B5.2 bundle, build wheels or a non-sticky
+source parent passed when replayed from the full local checkout. The three
+remaining skips are legacy installer cases that require unmapped system
+ownership. The Next offline installer and upgrade passed in the disposable
+modeled layout described above. Ruff, shell syntax and Git whitespace
+checks passed. Independent local QA, Security and DevOps reviews found no
+blocking issues. Independent testing on the VM remains pending.
 
 Independent VM acceptance
 -------------------------
@@ -44,8 +78,9 @@ recovery. Keep any rollback candidate referenced by its exact ID.
    ./copy_to_vm.sh. Verify the VM transfer receipt digest against --print.
    From the VM bundle directory run ./cerebro-next-install (or run
    cerebro-next-install with that directory on PATH), then run
-   cerebro-next --version. Check that the active candidate changed, and that
-   the Next workspace path, old note, and Graph node UID are preserved.
+   cerebro-next --version. Compare the installer's status field active with
+   candidate.json because both releases report application version 0.4.28.
+   Check that the Next workspace path, old note and Graph node UID persist.
    A fresh installation can be checked on a separate VM or disposable prefix;
    use the explicit offline install procedure in NEXT_DELIVERY.md.
 
