@@ -1,0 +1,30 @@
+Cerebro Next NG1.1 development candidate
+======================================
+
+This candidate uses the independent Cerebro Next development channel.
+Read candidate.json for its exact source commit, development distribution,
+application wheel SHA-256 and requirements SHA-256. Match SHA256SUMS to the
+value supplied independently by the operator and verify the complete inventory
+before executing the bundled installer. See docs/testing/NEXT_DELIVERY.md for
+exact transfer, offline installation, backup, recovery and rollback commands.
+
+Independent acceptance checklist
+--------------------------------
+
+- Display the selected Next candidate without transferring it. Match the
+  manifest and digests on the build machine and VM.
+- With a separate test prefix, install offline and record the candidate status.
+  Capture the legacy launcher and version before and after. Check that the Next
+  interpreter loads only the cerebro-next development distribution.
+- Explicitly set up Notes under the managed Next workspace. Use the native API
+  to create, search, retrieve and update a note. Repeat the read in a second
+  engine instance and verify the ID and content. Check that the Next launcher
+  refuses a workspace override.
+- Verify a source backup in a clean checkout and restore it to a new directory.
+  While all Next workspace processes are stopped, back up a disposable Next
+  workspace and restore it to its original canonical path. Verify the Note ID
+  through the installed native API.
+- When two candidates have been installed, select an earlier candidate with
+  rollback. Verify the workspace and legacy installation remain accessible.
+
+Record the command, manifest, digests and PASS, FAIL or BLOCKED for each check.

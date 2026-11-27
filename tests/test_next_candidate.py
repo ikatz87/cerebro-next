@@ -1,0 +1,123 @@
+"""Verify independent candidate selection and the complete modeled VM transfer."""
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+from scripts import next_candidate, publish_vm_bundle
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def candidate_files(artifacts, commit):
+    candidate = f"ng-{commit}"
+    path = artifacts / "candidates" / candidate
+    path.mkdir(mode=0o700)
+    (path / "wheels").mkdir()
+    wheel = "cerebro_next-0.4.28-py3-none-any.whl"
+    wheel_hash = sha(commit.encode())
+    (path / "wheels" / wheel).write_text(commit)
+    requirements = f"cerebro-next==0.4.28 --hash=sha256:{wheel_hash}\n"
+    files = {
+        "requirements.txt": requirements,
+        "next_install.py": "# Installer fixture\n",
+        "candidate.json": json.dumps({
+            "format": 1, "channel": "cerebro-next-development", "candidate": candidate, "source_commit": commit,
+            "distribution": "cerebro-next", "version": "0.4.28", "wheel": wheel, "wheel_sha256": wheel_hash,
+            "requirements_sha256": sha(requirements.encode()),
+        }),
+    }
+    for name, contents in files.items():
+        (path / name).write_text(contents)
+    names = sorted([*files, f"wheels/{wheel}"])
+    inventory = "".join(f"{sha((path / name).read_bytes())}  {name}\n" for name in names)
+    (path / "SHA256SUMS").write_text(inventory)
+    return candidate, sha(inventory.encode()), path
+
+
+@pytest.fixture
+def artifacts(tmp_path):
+    root = tmp_path / "next"
+    root.mkdir(mode=0o700)
+    (root / "candidates").mkdir(mode=0o700)
+    return root
+
+
+def test_selector_requires_explicit_candidate_and_validates_contents(artifacts):
+    first, first_hash, first_path = candidate_files(artifacts, "1" * 40)
+    second, second_hash, _ = candidate_files(artifacts, "2" * 40)
+    project = next_candidate.PROJECT
+    with pytest.raises(FileNotFoundError):
+        next_candidate.verify(project, artifacts)
+    with pytest.raises(ValueError, match="Invalid Next candidate"):
+        next_candidate.select(project, artifacts, "../dist", first_hash)
+    assert next_candidate.select(project, artifacts, first, first_hash)["candidate"] == first
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        next_candidate.select(project, artifacts, second, first_hash)
+    assert next_candidate.verify(project, artifacts)["candidate"] == first
+    (first_path / "requirements.txt").write_text("tampered")
+    with pytest.raises(ValueError, match="corrupted candidate"):
+        next_candidate.verify(project, artifacts)
+    assert next_candidate.select(project, artifacts, second, second_hash)["candidate"] == second
+    assert first_path.is_dir()
+
+
+def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, tmp_path, monkeypatch):
+    first, first_hash, _ = candidate_files(artifacts, "1" * 40)
+    second, second_hash, _ = candidate_files(artifacts, "2" * 40)
+    project = next_candidate.PROJECT
+    host = "tester@vm.example"
+    destination = tmp_path / "remote" / ".local/share/cerebro-next-transfer/bundle_for_testing"
+    calls = []
+    stage = None
+
+    def model_ssh_scp(command, **options):
+        nonlocal stage
+        calls.append(command)
+        if command[0] == "scp":
+            assert command[-1] == f"{host}:{stage}/"
+            shutil.copytree(Path(command[-2]), stage, dirs_exist_ok=True)
+        elif " - stage " in command[-1]:
+            assert "cerebro-next-transfer/bundle_for_testing" in command[-1]
+            stage = publish_vm_bundle.stage(destination)
+            return subprocess.CompletedProcess(command, 0, stdout=f"{stage}\n".encode())
+        else:
+            assert " - publish " in command[-1]
+            publish_vm_bundle.publish(destination, stage, command[-1].split()[-1])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(next_candidate.subprocess, "run", model_ssh_scp)
+    next_candidate.select(project, artifacts, first, first_hash)
+    assert next_candidate.transfer(project, artifacts, host, print_only=True)["sha256"] == first_hash
+    assert not calls
+    with pytest.raises(ValueError, match="SSH host"):
+        next_candidate.transfer(project, artifacts, "-oProxyCommand=x")
+    next_candidate.transfer(project, artifacts, host)
+    assert json.loads((destination / "candidate.json").read_bytes())["candidate"] == first
+    next_candidate.select(project, artifacts, second, second_hash)
+    next_candidate.transfer(project, artifacts, host)
+    assert json.loads((destination / "candidate.json").read_bytes())["candidate"] == second
+    previous, = destination.parent.glob("bundle_for_testing_history/*/bundle_for_testing")
+    assert json.loads((previous / "candidate.json").read_bytes())["candidate"] == first
+
+
+def test_transfer_refuses_stage_outside_next_namespace(artifacts, monkeypatch):
+    candidate, digest, _ = candidate_files(artifacts, "1" * 40)
+    project = next_candidate.PROJECT
+    next_candidate.select(project, artifacts, candidate, digest)
+    calls = []
+
+    def foreign_stage(command, **options):
+        calls.append(command[0])
+        return subprocess.CompletedProcess(command, 0, stdout=b"/legacy/.cerebro-incoming-00000000000000000000000000000000\n")
+
+    monkeypatch.setattr(next_candidate.subprocess, "run", foreign_stage)
+    with pytest.raises(ValueError, match="invalid Next staging"):
+        next_candidate.transfer(project, artifacts, "tester@vm.example")
+    assert calls == ["ssh"]

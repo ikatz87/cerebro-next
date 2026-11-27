@@ -1,0 +1,146 @@
+# Cerebro Next development delivery
+
+NG1.1 builds candidates from a clean `feature/ai-interface` checkout containing
+both reviewed NG1 commits. The builder reads the Git snapshot, applies the
+`cerebro-next` development distribution name in a temporary build tree and
+removes the legacy console entry points from that wheel. The Python namespace
+stays `cerebro` so the native API remains compatible. The Next launcher uses an
+isolated interpreter to keep it separate from the legacy installation.
+
+## Integrate NG1 from the portable bundle
+
+The commands below also work with the nine byte-identical NG1 files already
+present in the worktree. Inspect staged changes before running them and use a
+clean checkout if there is unrelated work. The staged comparison must succeed
+before fast-forwarding.
+
+```sh
+cd /home/ilija/codex/projects/cerebro-next
+git status --short --branch
+bundle="$PWD/.artifacts/cerebro-ng1-6f5a8b3.gitbundle"
+git bundle verify "$bundle" &&
+git fetch "$bundle" refs/heads/feature/ai-interface &&
+git merge-base --is-ancestor HEAD FETCH_HEAD &&
+git merge-base --is-ancestor 6f5a8b3f0896 FETCH_HEAD &&
+git merge-base --is-ancestor a5c10e11d33e FETCH_HEAD &&
+git diff --name-only -z HEAD FETCH_HEAD | xargs -0 -r git add -- &&
+git diff --cached --quiet FETCH_HEAD -- &&
+git diff --quiet &&
+git merge --ff-only FETCH_HEAD
+git log -2 --oneline
+git status --short --branch
+```
+
+To integrate the entire NG1.1 delivery in one fast-forward, use
+`.artifacts/cerebro-ng11-delivery.gitbundle` as `bundle` in the same commands.
+That bundle retains both original NG1 commits and the NG1.1 changes. A checkout
+with additional untracked changes still reports those files in `git status`.
+
+## Build and select a candidate
+
+Use Python 3.12+ with pip and the pinned setuptools build dependency installed.
+Populate a local wheelhouse with the runtime files listed in
+`scripts/requirements-runtime.txt`. A preexisting cache may seed it. Build
+and install use pip's hash verification and require no package index.
+
+```sh
+python3 -I scripts/next_candidate.py build --wheel-source "$PWD/.artifacts/next-wheels"
+python3 -I scripts/next_candidate.py select "$candidate" --sha256 "$checksum_manifest_sha256"
+python3 -I scripts/next_candidate.py verify
+```
+
+Set `candidate` and `checksum_manifest_sha256` from the build JSON fields
+`candidate` and `sha256`. Each bundle is stored in
+`.artifacts/next/candidates/ng-<full-source-commit>/`. `candidate.json` identifies
+its source and wheel. `SHA256SUMS` covers the package and tester context. The
+channel has a private `current.json` selector in `.artifacts/next`, independent
+of the legacy selector. Older candidate directories remain available for
+explicit selection. Build and selection need no legacy release checkout.
+
+## Transfer to a VM
+
+Set `vm_host` to the authorized SSH destination. The machine must have a
+trusted host-key entry for it. The dry run verifies the selected candidate and
+prints the destination without connecting. Transfer stages privately, validates
+the externally supplied checksum manifest on the VM, and atomically publishes
+under the Next transfer directory. Previous VM bundles are archived beside it.
+
+```sh
+python3 -I scripts/next_candidate.py transfer --print --host "$vm_host"
+python3 -I scripts/next_candidate.py transfer --host "$vm_host"
+ssh "$vm_host"
+```
+
+On the VM, enter `checksum_manifest_sha256` using the digest shown by the local
+verification. Check the pinned inventory and installer before executing it.
+
+```sh
+bundle="$HOME/.local/share/cerebro-next-transfer/bundle_for_testing"
+prefix="$HOME/.local/share/cerebro-next-dev"
+cd "$bundle"
+printf '%s  SHA256SUMS\n' "$checksum_manifest_sha256" | sha256sum --check --strict &&
+sha256sum --check --strict SHA256SUMS &&
+python3 -I "$bundle/next_install.py" install --bundle "$bundle" \
+  --sha256 "$checksum_manifest_sha256" --prefix "$prefix"
+```
+
+The installer retains a venv and receipt per candidate under `releases/`. Its
+separate `next-installation.json`, launcher and active release pointer stay
+under the development prefix. It refuses unmanaged prefixes and installs only
+from the verified candidate. Setup is explicit and confined to the managed
+workspace. Keep `workspace` and `python` from the status JSON when using the
+native API. Trusted Python callers supply that workspace path explicitly.
+If an installation is interrupted before writing its release receipt, retry
+the same verified candidate. The installer archives the unfinished directory
+before retrying and keeps the active release available.
+
+```sh
+python3 -I "$bundle/next_install.py" status --prefix "$prefix"
+"$prefix/bin/cerebro-next" --version
+"$prefix/bin/cerebro-next" workspace
+"$prefix/bin/cerebro-next" setup-notes --yes
+```
+
+Use the absolute `python` from status with `-I` to run the example in the
+[native API guide](../NATIVE_TOOLS_NG1.md). To roll back to an installed candidate,
+select its ID from `installed` in the status JSON. This changes the executable
+release and uses the same Next workspace. A rollback requires compatible
+workspace data. Retain backups before upgrades that may change data formats.
+
+```sh
+python3 -I "$bundle/next_install.py" rollback --prefix "$prefix" --candidate "$previous_candidate"
+```
+
+## Backup and recovery
+
+Back up the committed Next branch from a clean checkout. Use a private,
+separately retained destination and preserve both the Git bundle and its
+SHA-256 sidecar. This workflow performs a test clone and checks the object
+store, branch and NG1 ancestry. Restore writes to a new directory.
+
+```sh
+python3 -I scripts/next_backup.py create --destination "$source_backup"
+python3 -I scripts/next_backup.py verify --bundle "$source_backup"
+python3 -I scripts/next_backup.py restore --bundle "$source_backup" --destination "$restore_checkout"
+```
+
+Back up workspace data separately using the installed Next interpreter and
+the `workspace` from status. Stop all processes accessing that workspace before
+confirming `--offline`. Use a new output directory in private backup storage.
+Restore validates the backup and uses the original canonical workspace path.
+The managed workspace directory already exists in the installed layout, so
+`--replace` explicitly authorizes replacing it and preserves the previous
+workspace for recovery. Verify the restored records before further writes.
+
+```sh
+"$next_python" -I -m cerebro.workspace_recovery backup \
+  --workspace "$workspace" --offline --output "$workspace_backup"
+"$next_python" -I -m cerebro.workspace_recovery restore \
+  --workspace "$workspace" --offline --backup "$workspace_backup" --replace
+```
+
+Retain the selected candidate and its independently recorded SHA-256 if binary
+recovery without rebuilding is needed. Keep backups in a separate location
+from the branch, installed workspace and build artifacts. The source bundle
+contains committed history. It excludes workspace data, wheel caches and
+ignored build artifacts.

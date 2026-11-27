@@ -1,0 +1,456 @@
+"""Verify and install an offline Cerebro Next development candidate."""
+
+import argparse
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from uuid import uuid4
+
+
+CHANNEL = "cerebro-next-development"
+DISTRIBUTION = "cerebro-next"
+INSTALLATION = "next-installation.json"
+CHECKSUMS = "SHA256SUMS"
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_CANDIDATE = re.compile(r"ng-[0-9a-f]{40}")
+_VERSION = re.compile(r"[0-9][A-Za-z0-9_.+!]*")
+_ENTRY = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)")
+_REQUIREMENT = re.compile(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+!]+) --hash=sha256:([0-9a-f]{64})")
+_MANIFEST_KEYS = {
+    "format", "channel", "candidate", "source_commit", "distribution", "version",
+    "wheel", "wheel_sha256", "requirements_sha256",
+}
+_PROBE = """import sys
+from importlib import metadata
+from pathlib import Path
+from cerebro.native_tools import NativeToolEngine
+dist = metadata.distribution('cerebro-next')
+assert dist.version == sys.argv[1] and Path(dist.locate_file('')).is_relative_to(Path(sys.prefix))
+assert NativeToolEngine.__module__ == 'cerebro.native_tools'
+assert metadata.packages_distributions()['cerebro'] == ['cerebro-next']
+"""
+
+
+def _canonical(path):
+    absolute = Path(path).absolute()
+    if absolute != absolute.resolve() or any(char in str(absolute) for char in "\n\r"):
+        raise ValueError(f"Use a canonical path without symbolic links: {path}")
+    return absolute
+
+
+@contextmanager
+def _regular_reader(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"Expected a regular file: {path}")
+        yield stream
+
+
+def _read_bytes(path, limit):
+    with _regular_reader(path) as stream:
+        payload = stream.read(limit + 1)
+    if len(payload) > limit:
+        raise ValueError(f"File exceeds its size limit: {path.name}")
+    return payload
+
+
+def _digest(path):
+    with _regular_reader(path) as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _copy_regular(source, destination):
+    with _regular_reader(source) as incoming, Path(destination).open("xb") as outgoing:
+        shutil.copyfileobj(incoming, outgoing)
+    return destination
+
+
+def _manifest(data):
+    if (not isinstance(data, dict) or data.keys() != _MANIFEST_KEYS or type(data["format"]) is not int
+            or data["format"] != 1 or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
+            or any(type(data[key]) is not str for key in _MANIFEST_KEYS - {"format"})):
+        raise ValueError("Invalid candidate manifest.")
+    if (not _COMMIT.fullmatch(data["source_commit"]) or data["candidate"] != "ng-" + data["source_commit"]
+            or not _VERSION.fullmatch(data["version"]) or not _DIGEST.fullmatch(data["wheel_sha256"])
+            or not _DIGEST.fullmatch(data["requirements_sha256"])
+            or not re.fullmatch(rf"cerebro_next-{re.escape(data['version'])}-[\w.]+-[\w.]+-[\w.]+\.whl", data["wheel"],
+                                flags=re.ASCII)):
+        raise ValueError("Invalid candidate manifest fields.")
+    return data
+
+
+def _validate_requirements(path, data, hashes):
+    pinned = {}
+    for line in _read_bytes(path, 256 * 1024).decode("ascii").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = _REQUIREMENT.fullmatch(line)
+        if match is None:
+            raise ValueError("Requirements must contain only hash-pinned distributions.")
+        name, version, digest = match.groups()
+        normalized = re.sub(r"[-_.]+", "-", name).lower()
+        if normalized in pinned or normalized == "cerebro-engine":
+            raise ValueError("Requirements contain a duplicate or legacy distribution.")
+        pinned[normalized] = (version, digest)
+    expected = {}
+    for name, digest in hashes.items():
+        if name.startswith("wheels/"):
+            match = re.fullmatch(r"wheels/([A-Za-z0-9_.]+)-([A-Za-z0-9_.+!]+)-[A-Za-z0-9_.-]+\.whl", name)
+            if match is None:
+                raise ValueError("Unexpected file in the candidate wheelhouse.")
+            distribution, version = match.groups()
+            normalized = re.sub(r"[-_.]+", "-", distribution).lower()
+            if normalized in expected:
+                raise ValueError("Candidate contains duplicate wheels for a distribution.")
+            expected[normalized] = (version, digest)
+    if pinned != expected or pinned.get(DISTRIBUTION) != (data["version"], data["wheel_sha256"]):
+        raise ValueError("Requirements do not match the candidate wheel inventory.")
+
+
+def _walk_error(exc):
+    raise exc
+
+
+def verify_bundle(bundle: Path, expected_sha256: str):
+    """Validate the externally pinned checksum manifest and every bundled file."""
+    if not _DIGEST.fullmatch(expected_sha256):
+        raise ValueError("An expected SHA-256 digest is required.")
+    bundle = _canonical(bundle)
+    if not bundle.is_dir():
+        raise ValueError("Candidate bundle directory is missing.")
+    index = bundle / CHECKSUMS
+    if not stat.S_ISREG(index.lstat().st_mode):
+        raise ValueError("Invalid checksum manifest file.")
+    inventory = _read_bytes(index, 4 * 1024 * 1024)
+    if hashlib.sha256(inventory).hexdigest() != expected_sha256:
+        raise ValueError("Checksum manifest SHA-256 mismatch.")
+    hashes = {}
+    previous = ""
+    for line in inventory.decode("ascii").splitlines():
+        match = _ENTRY.fullmatch(line)
+        if match is None:
+            raise ValueError("Invalid checksum manifest entry.")
+        digest, name = match.groups()
+        if name <= previous or name == CHECKSUMS or {".", ".."}.intersection(name.split("/")):
+            raise ValueError("Checksum entries must be unique, sorted candidate paths.")
+        previous = name
+        hashes[name] = digest
+    present = set()
+    for folder, directories, files in os.walk(bundle, onerror=_walk_error):
+        directory = Path(folder)
+        for name in directories:
+            if not stat.S_ISDIR((directory / name).lstat().st_mode):
+                raise ValueError("Candidate contains an unsafe directory.")
+        for name in files:
+            path = directory / name
+            relative = path.relative_to(bundle).as_posix()
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise ValueError(f"Candidate contains an unsafe file: {relative}")
+            if relative == CHECKSUMS:
+                continue
+            if relative not in hashes or hashes[relative] != _digest(path):
+                raise ValueError(f"Unexpected or corrupted candidate file: {relative}")
+            present.add(relative)
+    if present != hashes.keys() or not {"candidate.json", "requirements.txt", "next_install.py"} <= present:
+        raise ValueError("Candidate file inventory is incomplete.")
+    data = _manifest(json.loads(_read_bytes(bundle / "candidate.json", 64 * 1024)))
+    if (hashes["requirements.txt"] != data["requirements_sha256"]
+            or hashes.get(f"wheels/{data['wheel']}") != data["wheel_sha256"]):
+        raise ValueError("Candidate manifest does not match the pinned requirements and wheel.")
+    _validate_requirements(bundle / "requirements.txt", data, hashes)
+    return data
+
+
+def _owned_directory(path):
+    details = path.lstat()
+    if not stat.S_ISDIR(details.st_mode) or details.st_uid != os.getuid() or details.st_mode & 0o077:
+        raise ValueError(f"Expected a private, owned directory: {path}")
+
+
+def _owned_file(path):
+    details = path.lstat()
+    if (not stat.S_ISREG(details.st_mode) or details.st_uid != os.getuid()
+            or details.st_mode & 0o077 or details.st_nlink != 1):
+        raise ValueError(f"Expected a private, owned file: {path}")
+
+
+def _write(path, body, mode=0o600):
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".record-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _read_record(path):
+    _owned_file(path)
+    return json.loads(_read_bytes(path, 64 * 1024))
+
+
+def _launcher(prefix):
+    return f"""#!/bin/sh
+set -eu
+prefix={shlex.quote(str(prefix))}
+release=$(CDPATH= cd -P -- "$prefix/current" && pwd -P)
+case "$release" in
+    "$prefix"/releases/ng-*) ;;
+    *) printf '%s\\n' 'Unsafe Cerebro Next release selection.' >&2; exit 1 ;;
+esac
+exec "$release/venv/bin/python" -I -B "$release/next_install.py" _launch "$prefix" "$@"
+"""
+
+
+def _validate_prefix(prefix):
+    _owned_directory(prefix)
+    if _read_record(prefix / INSTALLATION) != {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}:
+        raise ValueError("Prefix is not a managed Cerebro Next development installation.")
+    for component in ("bin", "workspace", "releases"):
+        _owned_directory(prefix / component)
+    launcher = prefix / "bin/cerebro-next"
+    _owned_file(launcher)
+    if _read_bytes(launcher, 64 * 1024).decode("utf-8") != _launcher(prefix):
+        raise ValueError("The managed Cerebro Next launcher was changed.")
+
+
+def _ancestor_stat(path):
+    return path.lstat()
+
+
+def _validate_ancestors(prefix):
+    for ancestor in reversed(prefix.parents):
+        try:
+            info = _ancestor_stat(ancestor)
+        except FileNotFoundError:
+            continue
+        sticky_system = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, os.getuid()}
+                or (info.st_mode & 0o022 and not sticky_system)):
+            raise ValueError(f"Unsafe Cerebro Next installation ancestor: {ancestor}")
+
+
+def _init(prefix):
+    markers = (".cerebro", ".cerebro-engine", "cerebro-install.json", INSTALLATION)
+    for ancestor in (*prefix.parents, prefix):
+        if any(os.path.lexists(ancestor / name) for name in markers):
+            raise ValueError(f"Refusing a prefix in an existing Cerebro installation or workspace: {ancestor}")
+    for ancestor in reversed(prefix.parents):
+        if not ancestor.exists():
+            ancestor.mkdir(mode=0o700, exist_ok=True)
+    _validate_ancestors(prefix)
+    prefix.mkdir(mode=0o700)
+    for component in ("releases", "bin", "workspace"):
+        (prefix / component).mkdir(mode=0o700)
+    _write(prefix / "bin/cerebro-next", _launcher(prefix), 0o700)
+    _write(prefix / INSTALLATION, json.dumps({"format": 1, "channel": CHANNEL, "prefix": str(prefix)}) + "\n")
+
+
+@contextmanager
+def _locked(prefix):
+    fd = os.open(prefix / ".install.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        _owned_file(prefix / ".install.lock")
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _release(prefix, candidate):
+    if not _CANDIDATE.fullmatch(candidate):
+        raise ValueError("Invalid Cerebro Next candidate ID.")
+    release = prefix / "releases" / candidate
+    _owned_directory(release)
+    record = _read_record(release / "installed.json")
+    if (not isinstance(record, dict) or set(record) != {"candidate", "version", "sha256"}
+            or record["candidate"] != candidate or not isinstance(record["version"], str)
+            or not _VERSION.fullmatch(record["version"]) or not isinstance(record["sha256"], str)
+            or not _DIGEST.fullmatch(record["sha256"])):
+        raise ValueError("Invalid installed candidate receipt.")
+    return release, record
+
+
+def _active(prefix):
+    selection = prefix / "current"
+    if not os.path.lexists(selection):
+        return None
+    link = os.readlink(selection)
+    candidate = Path(link).name
+    if link != f"releases/{candidate}":
+        raise ValueError("Invalid active release path.")
+    _release(prefix, candidate)
+    return candidate
+
+
+def _activate(prefix, candidate):
+    temporary = prefix / f".current-{uuid4().hex}"
+    try:
+        temporary.symlink_to(f"releases/{candidate}")
+        os.replace(temporary, prefix / "current")
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _environment():
+    return {key: value for key, value in os.environ.items()
+            if not key.startswith(("PIP_", "PYTHON")) and key not in {"VIRTUAL_ENV", "__PYVENV_LAUNCHER__"}}
+
+
+def _probe(python, version):
+    subprocess.run([str(python), "-I", "-B", "-c", _PROBE, version],
+                   check=True, env=_environment(), stdout=sys.stderr)
+
+
+def _prepare_release(bundle, expected, data, release):
+    # Install from a private snapshot and revalidate it before running pip.
+    with tempfile.TemporaryDirectory(prefix=".verified-", dir=release) as temporary:
+        snapshot = Path(temporary) / "bundle"
+        shutil.copytree(bundle, snapshot, symlinks=True, copy_function=_copy_regular)
+        if verify_bundle(snapshot, expected) != data:
+            raise ValueError("Candidate changed before installation.")
+        subprocess.run([sys.executable, "-I", "-m", "venv", str(release / "venv")],
+                       check=True, env=_environment(), stdout=sys.stderr)
+        python = release / "venv/bin/python"
+        pip = [str(python), "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check"]
+        env = {**_environment(), "PIP_CONFIG_FILE": os.devnull}
+        subprocess.run([*pip, "install", "--no-index", "--no-cache-dir", "--only-binary=:all:", "--require-hashes",
+                        "--find-links", str(snapshot / "wheels"), "-r", str(snapshot / "requirements.txt")],
+                       check=True, env=env, stdout=sys.stderr)
+        subprocess.run([*pip, "check"], check=True, env=env, stdout=sys.stderr)
+        _probe(python, data["version"])
+        _write(release / "next_install.py", (snapshot / "next_install.py").read_text(encoding="utf-8"))
+        _write(release / "installed.json", json.dumps({
+            "candidate": data["candidate"], "version": data["version"], "sha256": expected,
+        }) + "\n")
+
+
+def install(bundle, expected, prefix):
+    bundle = _canonical(bundle)
+    prefix = _canonical(prefix)
+    data = verify_bundle(bundle, expected)
+    if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):
+        raise ValueError("The bundle and installation prefix must be separate.")
+    _validate_ancestors(prefix)
+    if not os.path.lexists(prefix):
+        _init(prefix)
+    _validate_prefix(prefix)
+    candidate = data["candidate"]
+    with _locked(prefix):
+        _active(prefix)
+        release = prefix / "releases" / candidate
+        if os.path.lexists(release) and not os.path.lexists(release / "installed.json"):
+            _owned_directory(release)
+            archive = Path(tempfile.mkdtemp(prefix=".incomplete-", dir=release.parent))
+            release.rename(archive / candidate)
+        if os.path.lexists(release):
+            _, record = _release(prefix, candidate)
+            if record["sha256"] != expected:
+                raise ValueError("An installed candidate with this ID has a different checksum.")
+            _probe(release / "venv/bin/python", record["version"])
+        else:
+            release.mkdir(mode=0o700)
+            try:
+                _prepare_release(bundle, expected, data, release)
+            except BaseException:
+                shutil.rmtree(release)
+                raise
+        _activate(prefix, candidate)
+    return status(prefix)
+
+
+def status(prefix):
+    prefix = _canonical(prefix)
+    _validate_prefix(prefix)
+    candidate = _active(prefix)
+    installed = sorted(path.name for path in (prefix / "releases").iterdir()
+                       if _CANDIDATE.fullmatch(path.name) and (path / "installed.json").is_file())
+    return {
+        "prefix": str(prefix), "active": candidate, "workspace": str(prefix / "workspace"),
+        "launcher": str(prefix / "bin/cerebro-next"),
+        "python": str(prefix / "releases" / candidate / "venv/bin/python") if candidate else None,
+        "installed": installed,
+    }
+
+
+def rollback(prefix, candidate):
+    prefix = _canonical(prefix)
+    _validate_ancestors(prefix)
+    _validate_prefix(prefix)
+    with _locked(prefix):
+        _active(prefix)
+        release, record = _release(prefix, candidate)
+        _probe(release / "venv/bin/python", record["version"])
+        _activate(prefix, candidate)
+    return status(prefix)
+
+
+def _launch(prefix, arguments):
+    parser = argparse.ArgumentParser(prog="cerebro-next", description="Cerebro Next development launcher.")
+    from importlib.metadata import version
+
+    parser.add_argument("--version", action="version", version=f"Cerebro Next {version(DISTRIBUTION)}")
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("workspace", help="Print the managed development workspace path.")
+    setup = actions.add_parser("setup-notes", help="Authorize Notes setup in the development workspace.")
+    setup.add_argument("--yes", action="store_true", required=True)
+    args = parser.parse_args(arguments)
+    _validate_prefix(prefix)
+    workspace = str(prefix / "workspace")
+    if args.action == "workspace":
+        print(workspace)
+        return
+    env = _environment()
+    env.pop("HERMES_SKILLS_DIR", None)
+    os.execve(sys.executable,
+              [sys.executable, "-I", "-B", "-m", "cerebro", "-d", workspace, "modules", "install", "notes", "--yes"],
+              env)
+
+
+def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "_launch":
+        _launch(Path(sys.argv[2]), sys.argv[3:])
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    default = Path.home() / ".local/share/cerebro-next-dev"
+    installing = actions.add_parser("install", help="Install and activate a verified offline candidate.")
+    installing.add_argument("--bundle", required=True, type=Path)
+    installing.add_argument("--sha256", required=True)
+    switching = actions.add_parser("rollback", help="Select a previously installed candidate.")
+    switching.add_argument("--candidate", required=True)
+    checking = actions.add_parser("status", help="Show the active candidate and development paths.")
+    for command in (installing, switching, checking):
+        command.add_argument("--prefix", type=Path, default=default)
+    args = parser.parse_args()
+    try:
+        if args.action == "install":
+            result = install(args.bundle, args.sha256, args.prefix)
+        elif args.action == "rollback":
+            result = rollback(args.prefix, args.candidate)
+        else:
+            result = status(args.prefix)
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"Cerebro Next installation failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
