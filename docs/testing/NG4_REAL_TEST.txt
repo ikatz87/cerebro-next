@@ -1,0 +1,40 @@
+Cerebro Next NG4 universal native tools
+======================================
+
+Use candidate.json for the source commit and wheel checksum. On the
+development machine use ./copy_to_vm.sh --print for the designated candidate
+and the SHA-256 of SHA256SUMS.
+
+The NG3 functional VM checkpoint is in docs/testing/NG3_REAL_TEST.txt.
+Its independent upgrade persistence, Graph relationship creation,
+backup/recovery, legacy isolation and control-profile isolation checks
+remain open.
+
+Independent VM acceptance
+-------------------------
+
+Record the candidate, checksum, Python version, Hermes version, active model
+and each result with PASS, FAIL, BLOCKED or UNEXECUTED. Use the dedicated
+Next profile and disposable Notes records.
+
+1. Before upgrading, record the active NG3 candidate, the managed workspace
+   path and an existing test note's UUID and Graph node UID. Retain a private
+   copy of the old Hermes plugin and binding.
+2. Install NG4 using docs/testing/NEXT_DELIVERY.md. Confirm the selected
+   candidate is active and the previous note and graph UID are retained.
+   Check that the installed old plugin still reads the note.
+3. Follow docs/testing/NG4_HERMES.md to migrate the plugin in place. Start a
+   new Hermes session, select cerebro-notes and verify exactly the four
+   original tools in the native listing. Compare their schemas to the
+   generic bridge discovery output. Confirm a separate control profile
+   does not discover the migrated plugin unless independently configured.
+4. With a read-only binding, verify native get/search and deny create/update.
+   With explicit write grants and a fresh Hermes process, create and update a
+   test note natively, read it through the CLI and then update from CLI and
+   read back through Hermes. Verify the same workspace from a different
+   terminal working directory. Attempt an argument named workspace and
+   verify rejection. Check Graph integrity.
+5. Use a separate disposable install prefix to verify that a missing
+   installation omits the tools on load. If testing rollback to NG3,
+   restore the old plugin files and binding as described in the migration
+   guide. Record rollback separately.

@@ -5,9 +5,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cerebro.application.notes import register_notes
-from cerebro.application.operations import Effect, Operation, OperationRegistry, WorkspaceContext, execute
+from cerebro.application.operations import (
+    Effect, Operation, OperationRegistry, WorkspaceContext, execute, valid_identifier,
+)
 
-__all__ = ["Effect", "NativeToolEngine", "ToolDefinition", "ToolRegistry"]
+__all__ = ["Effect", "NativeToolEngine", "ToolDefinition", "ToolGroup", "ToolRegistry"]
+
+
+@dataclass(frozen=True)
+class ToolGroup:
+    name: str
+    description: str
 
 
 @dataclass(frozen=True)
@@ -32,6 +40,21 @@ def _definition(operation):
 class ToolRegistry(OperationRegistry):
     """Register trusted Python handlers and publish their tool definitions."""
 
+    def __init__(self):
+        super().__init__()
+        self._groups: dict[str, ToolGroup] = {}
+
+    def register_group(self, group: ToolGroup):
+        if not isinstance(group.description, str) or not group.description.strip():
+            raise ValueError("Tool groups require a description.")
+        if not valid_identifier(group.name) or group.name in self._groups:
+            raise ValueError("Tool groups require a unique lowercase identifier.")
+        self._groups[group.name] = group
+
+    def list_groups(self) -> tuple[ToolGroup, ...]:
+        names = self._groups.keys() | {operation.group for operation in self.list()}
+        return tuple(self._groups.get(name, ToolGroup(name, name)) for name in sorted(names))
+
     def get_tool(self, name) -> ToolDefinition | None:
         operation = self.get(name)
         return _definition(operation) if operation is not None else None
@@ -40,13 +63,22 @@ class ToolRegistry(OperationRegistry):
         return tuple(map(_definition, self.list(group=group)))
 
 
+def _production_registry():
+    registry = ToolRegistry()
+    registry.register_group(ToolGroup("notes", "Create, retrieve, search and update workspace notes."))
+    register_notes(registry)
+    return registry
+
+
 class NativeToolEngine:
     """Dispatch structured calls inside one host-selected workspace."""
 
-    def __init__(self, workspace: str | Path, *, allowed_effects=()):
+    def __init__(self, workspace: str | Path, *, allowed_effects=(), registry: ToolRegistry | None = None):
         self._context = WorkspaceContext(workspace, frozenset(allowed_effects))
-        self._registry = ToolRegistry()
-        register_notes(self._registry)
+        self._registry = _production_registry() if registry is None else registry
+
+    def list_groups(self) -> tuple[ToolGroup, ...]:
+        return self._registry.list_groups()
 
     def list_tools(self, *, group=None) -> tuple[ToolDefinition, ...]:
         return self._registry.list_tools(group=group)

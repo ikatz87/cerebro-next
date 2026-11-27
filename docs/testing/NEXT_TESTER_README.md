@@ -11,4 +11,4 @@ candidate ID, commands, exit codes and PASS, FAIL or BLOCKED with evidence.
 
 Use `cerebro-next` for commands in the frozen CLI help and bundled skills
 that show the original `cerebro` executable. For Hermes plugin configuration
-and the remaining independent checks, see `docs/testing/NG2_HERMES.md`.
+and the remaining independent checks, see `docs/testing/NG4_HERMES.md`.

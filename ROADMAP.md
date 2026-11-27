@@ -39,9 +39,18 @@ Hermes Agent v0.22.2 with GPT-6 Luna. Authorization, profile isolation,
 runtime schema comparison, upgrade and failure recovery checks remain open
 for independent acceptance. See [the NG2 record](docs/testing/NG2_REAL_TEST.txt).
 
-NG3 restores the full workspace application through the managed Next CLI
-alongside the existing Hermes Notes plugin. See [the NG3 parity and VM
-acceptance checklist](docs/testing/NG3_REAL_TEST.txt).
+NG3 is **FUNCTIONALLY ACCEPTED** within the independently verified VM scope.
+The owner reported successful installation and basic CLI operations for all 11
+modules, Graph integrity, global search, canonical entity retrieval, bidirectional
+CLI/native Notes interoperability and workspace path isolation. No functional
+defects were confirmed. Upgrade persistence, Graph relationship creation,
+backup/recovery, legacy isolation and control-profile isolation remain open for
+independent VM acceptance. See [the NG3 checkpoint](docs/testing/NG3_REAL_TEST.txt).
+
+NG4 uses a universal JSON bridge and a single registry-driven Hermes plugin.
+Notes remains the only production native tool group. See the
+[NG4 VM checklist](docs/testing/NG4_REAL_TEST.txt) and
+[plugin migration guide](docs/testing/NG4_HERMES.md).
 
 ## AI-Native Architecture roadmap
 

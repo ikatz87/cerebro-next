@@ -127,6 +127,10 @@ class Operation:
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
+def valid_identifier(name):
+    return isinstance(name, str) and _IDENTIFIER.fullmatch(name) is not None
+
+
 class OperationRegistry:
     """Register trusted Python operations and discover them in name order."""
 
@@ -134,7 +138,7 @@ class OperationRegistry:
         self._operations: dict[str, Operation] = {}
 
     def register(self, operation: Operation):
-        if not _IDENTIFIER.fullmatch(operation.name) or not _IDENTIFIER.fullmatch(operation.group):
+        if not valid_identifier(operation.name) or not valid_identifier(operation.group):
             raise ValueError("Operation names and groups must be lowercase identifiers.")
         if operation.name in self._operations:
             raise ValueError(f"Duplicate operation: {operation.name}")
