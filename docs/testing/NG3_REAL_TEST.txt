@@ -60,10 +60,23 @@ remaining skips are legacy installer cases that require unmapped system
 ownership. The Next offline installer and upgrade passed in the disposable
 modeled layout described above. Ruff, shell syntax and Git whitespace
 checks passed. Independent local QA, Security and DevOps reviews found no
-blocking issues. Independent testing on the VM remains pending.
+blocking issues. See the independent VM functional acceptance checkpoint below.
 
-Independent VM acceptance
--------------------------
+Independent VM functional acceptance checkpoint
+-----------------------------------------------
+
+Status: FUNCTIONALLY ACCEPTED within the independently verified scope.
+The owner reported that the VM verified installation and basic CLI
+operations for all 11 modules, Graph integrity, global search, canonical
+entity retrieval, bidirectional CLI/native Notes interoperability and
+workspace path isolation. No confirmed functional defects were reported.
+
+The following independent VM checks remain open: upgrade persistence,
+Graph relationship creation, backup/recovery, legacy isolation and
+control-profile isolation. Local results above do not close those checks.
+
+Original independent VM acceptance procedure
+--------------------------------------------
 
 Record candidate ID, source commit, checksum, Python version, Hermes version,
 model, commands and observed results. Mark each check PASS, FAIL, BLOCKED
