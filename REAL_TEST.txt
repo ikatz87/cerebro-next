@@ -1,12 +1,89 @@
-Cerebro integrated release candidate
-====================================
+Cerebro integrated release acceptance
+=====================================
 
+Status ACCEPTED / FROZEN
+Assets Group Management ACCEPTED / FEATURE FROZEN
 Engine 0.4.28
 Assets 1.3.0, SQLite schema 4
 Projects 1.4.0, SQLite schema 4
 Graph Protocol 1.0.0 FROZEN
 Authoritative line release/cerebro
 Bundle cerebro-0.4.28-integrated-bundle-20261126-01
+
+Source commit f5d30a025a2ac4ccaf528b406a361b84536d9bb7
+Integration merge a459d78 (0.4.27 at 047aaf8 and 0.4.26 Assets at ee41fc5)
+Wheel SHA-256 63cfc5abeeb50824e48f0e500fb3364807b6dd20d6b061c1ccf44b6025b33fb1
+Requirements SHA-256 a9e41393546c659b4a66ece6c633500138ad63cb7b2f506b6c85914feee80984
+Bundle seal SHA-256 76cd77aff79fcdae6bce6f90eddcb657bee60b1b5ff9cceeb8fd64e9c579e81e
+Application freeze tag cerebro-cli-frozen-v1
+
+Final independent VM acceptance of functionality integrated from 0.4.27
+-------------------------------------------------------------------------
+
+The owner confirmed the independent results and approved the application freeze.
+Test plans completed 4/4
+Named acceptance cases 22
+PASS 22
+FAIL 0
+BLOCKED 0
+NOT TESTED 0
+Confirmed application defects 0
+Independent recommendation ACCEPT
+Owner decision APPROVE APPLICATION FREEZE
+
+The primary report is on agent-lab at
+/home/ilija/profiles/ilija/cerebro_real_life/training/FINAL_0428_ACCEPTANCE.md.
+The counts above are the owner's confirmed summary. The original report is
+pending local archival at docs/archive/FINAL_0428_ACCEPTANCE.md because SSH
+access to the VM was unavailable.
+
+The frozen scope includes Core, all existing modules, the public CLI, Graph
+Protocol 1.0.0, database schemas, the installer, and application packaging.
+
+Independent Assets Group Management acceptance
+----------------------------------------------
+
+Functional acceptance ACCEPT
+Targeted Graph verification PASS
+Confirmed remaining Assets defects 0
+
+Renaming a group preserved its Graph identity and RELATED_TO relationship.
+
+Local verification
+------------------
+
+All 2,122 collected pytest cases were executed. 2,119 passed and three
+unmodeled real-installer cases were skipped on sandbox ownership checks.
+Two shards whose setup attempted concurrent setuptools builds passed on
+replay with wheel builds serialized. The original B5.2 rollback cases passed.
+Ruff, shell syntax, and Git whitespace checks passed.
+
+The offline shell installer and installed CLI were tested outside the source
+checkout using one default Engine prefix and launcher in each disposable HOME.
+Fresh 0.4.28 and the uninstall/install cycle from 0.4.25, 0.4.26, and 0.4.27
+all passed. Only the sandbox-mapped system ancestor ownership was modeled.
+The unmodeled installer correctly rejected the mapped /tmp owner.
+The live VM operator wrappers are maintained outside this repository.
+
+Tests verified that Engine removal/installation itself leaves workspace data
+byte-identical. Subsequent Assets schema migration preserved records and
+typed properties, accepted groups and memberships, and existing Graph node
+and relationship IDs. Notes, Shopping S1, Projects records, canonical
+entity reads and bounded cross-module search worked in the installed Engine.
+The Graph protocol remains 1.0.0.
+
+The transfer designates one Git-bound candidate by checksum and publishes it
+at the fixed VM path after private staging and whole-package validation.
+Local SSH/SCP substitutes exercised the actual remote publisher, including
+preservation of the previous package for explicit rollback. All ten wheel
+pins, copied installers, package sources and complete tester context were
+verified by the release authority. The sealed package preserves the tester
+context from commit 2f1cb4f94125a02d9020b3e6fb9b46ba6e78f38b. This later
+acceptance record is maintained in Git.
+
+The source backup attempt could not create its local archive because
+/home/ilija/backups/cerebro was read-only in the sandbox. The manual command
+is /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup.
 
 Developer host
 
@@ -26,9 +103,9 @@ workspace operation. Run `cerebro modules install assets` in that workspace,
 then confirm schema 4 and inspect the original records and Graph identities.
 A workspace already on schema 4 continues to use its existing groups.
 
-Follow docs/testing/HERMES_ASSETS_GROUPS.md,
-docs/testing/HERMES_DISCOVERABILITY.md and
-docs/testing/HERMES_ENTITY_DISCOVERY.md. Independent VM acceptance is pending.
+The Assets acceptance checklist is in docs/testing/HERMES_ASSETS_GROUPS.md.
+The independent test plans for functionality integrated from 0.4.27 are
+docs/testing/HERMES_DISCOVERABILITY.md and docs/testing/HERMES_ENTITY_DISCOVERY.md.
 
 Superseded candidate records
 ---------------------------

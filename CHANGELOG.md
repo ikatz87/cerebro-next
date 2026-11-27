@@ -1,9 +1,15 @@
 # Changelog
 
-## 0.4.28 — Integrated Cerebro candidate
+## 0.4.28 — Accepted and frozen
 
 - Integrate the Assets groups and AI retrieval lines into one release.
-- Designate one verified candidate by source commit and checksums. The root
+- Mark Assets Group Management **ACCEPTED / FEATURE FROZEN** after
+  independent functional acceptance and targeted Graph verification, with
+  zero confirmed remaining Assets defects.
+- Accept the functionality integrated from 0.4.27 after independent VM
+  verification of all 22 cases across four plans. Freeze the verified Engine
+  source under `cerebro-cli-frozen-v1` with the owner's approval.
+- Designate one verified package by source commit and checksums. The root
   VM transfer stages and validates the next candidate before activation.
 
 ## 0.4.27 — AI-G and AI-H candidate
@@ -27,7 +33,7 @@
   combined group filtering, standard and full views, and last-N retrieval.
   Individual asset get continues to return complete records.
 - Update the editable Assets skill and [CLI contract](docs/assets/CLI.md).
-  Independent black-box acceptance is pending.
+  Independent acceptance was recorded in the integrated Engine 0.4.28 candidate.
 
 ## 0.4.25 — Stable, Shopping S1 accepted
 

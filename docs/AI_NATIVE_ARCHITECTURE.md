@@ -1,9 +1,8 @@
 # AI-Native Architecture roadmap
 
-Engine 0.4.26 is the discoverability acceptance checkpoint. Complete its
-independent VM scenarios and record the owner's decision before releasing AI-G
-or AI-H. Develop AI-G first and verify its contract independently before adding
-AI-H. See [0.4.26 acceptance](testing/HERMES_DISCOVERABILITY.md).
+The discoverability checkpoint, AI-G and AI-H were independently accepted on
+Engine 0.4.28. The next development phase uses the application frozen at
+`cerebro-cli-frozen-v1`. See [the recorded acceptance](../REAL_TEST.txt).
 
 ## AI interface development
 
@@ -11,8 +10,8 @@ The repository records local evidence for exact-workspace, read-only retrieval
 by canonical reference and bounded cross-module search. The 0.4.27 record at
 `047aaf8` reports coverage for module and entity filters, deterministic results,
 provider failure isolation, and reads that preserved workspace data. The
-integrated 0.4.28 acceptance record at `f1fdcab` still lists independent
-verification of these capabilities as pending. The compact command index at
+owner confirmed that independent VM acceptance of these capabilities passed
+on Engine 0.4.28. The compact command index at
 `a7f5f18` also records read/write classifications and directs callers to
 command help for exact syntax. These existing contracts provide starting points
 for structured tool descriptions and evaluation scenarios.

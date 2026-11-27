@@ -29,18 +29,11 @@ For normal development, follow QUICK plus:
 
 ## Application freeze and AI interface
 
-The application freeze covers Core, existing modules, the public CLI, Graph
-Protocol, database schemas, the installer, and application packaging. Keep
-those surfaces unchanged on `feature/ai-interface` and route interface
-operations through existing application contracts.
-
-Create the annotated `cerebro-cli-frozen-v1` tag only after the independent
-acceptance record is complete and the authoritative release verifier confirms
-the release candidate and its source. Point the tag at the verified application
-source commit and record the exact commit and acceptance evidence in
-[the roadmap](ROADMAP.md#application-freeze-and-ai-interface-development).
-The development branch can be prepared from the identified candidate source
-while the tag is blocked.
+Engine 0.4.28 application source is frozen at the annotated tag
+`cerebro-cli-frozen-v1`. The freeze covers Core, existing modules, the public
+CLI, Graph Protocol, database schemas, the installer, and application
+packaging. Keep these surfaces unchanged on `feature/ai-interface` and route
+interface operations through existing application contracts.
 
 Develop the MCP adapter and native structured tools as optional, local-first
 entry points. Keep tool schemas, descriptions, response formats, and operational
@@ -49,6 +42,11 @@ and preserve existing authorization, module availability, and visibility rules.
 Keep the interface independent of Hermes and any specific AI agent. Use
 Training Lab to evaluate and optimize the interface with reproducible
 workspace fixtures and the existing CLI as a comparison point.
+
+Keep owner-confirmed acceptance in Git and archive the independent report
+separately from the sealed package. Verify the authoritative release checkout
+with `./copy_to_vm.sh --print`. The release verifier checks the verified source
+and original tester context. See [the freeze record](ROADMAP.md#application-freeze-and-ai-interface-development).
 
 ## Authoritative VM release
 
@@ -78,7 +76,11 @@ branches cannot transfer a candidate.
    transfer changes. The default root command shows the candidate metadata,
    verifies the package, stages it privately on the VM, and validates it there
    before activating the fixed directory. Its predecessor is retained for
-   explicit rollback. The transfer reads the sealed tester documentation.
+   explicit rollback. Committed release documentation updates can coexist
+   with a sealed candidate. Transfer verifies its payload and documentation
+   against the original source. A final report committed after the build is
+   checked against its eligible Git commit. The sealed files and designation
+   are read-only during transfer.
 5. The owner manually runs `./copy_to_vm.sh` and the VM commands
    `cerebro_uninstall`, `cerebro_install`, and `cerebro --version`.
    Local delivery authorizes no live SSH/SCP, VM changes, push, or public release.
@@ -112,4 +114,4 @@ visible UI changes. Report scope, branch/commits, actual checks/reviews, agents
 - **REJECTED**: verification found unresolved blocking defects.
 
 A documentation VERIFIED status does not certify the application or VM delivery.
-Hermes is a future external reviewer; no integration or review may be assumed.
+Record external test or review results only when they have been confirmed.
