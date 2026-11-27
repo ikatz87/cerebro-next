@@ -8,6 +8,19 @@ value supplied independently by the operator and verify the complete inventory
 before executing the bundled installer. See docs/testing/NEXT_DELIVERY.md for
 exact transfer, offline installation, backup, recovery and rollback commands.
 
+Local implementation evidence
+-----------------------------
+
+The delivery implementation at b7185abf5b8b passed the focused NG1, Notes,
+Graph Protocol v1, release, packaging and workspace recovery run with 188
+passes and one legacy installer skip. The skip reflects the sandbox's mapped
+system ownership. The installed-candidate smoke modeled root ownership of /
+and /tmp while exercising real offline pip, Notes and workspace restoration.
+It preserved the disposable legacy launcher and workspace byte for byte.
+Source backup verification included restoring the complete development branch
+in an independent checkout. VM transfer was modeled with the actual remote
+publisher and disposable destinations.
+
 Independent acceptance checklist
 --------------------------------
 

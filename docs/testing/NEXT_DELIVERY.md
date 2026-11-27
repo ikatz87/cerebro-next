@@ -128,9 +128,9 @@ Back up workspace data separately using the installed Next interpreter and
 the `workspace` from status. Stop all processes accessing that workspace before
 confirming `--offline`. Use a new output directory in private backup storage.
 Restore validates the backup and uses the original canonical workspace path.
-The managed workspace directory already exists in the installed layout, so
-`--replace` explicitly authorizes replacing it and preserves the previous
-workspace for recovery. Verify the restored records before further writes.
+For an existing registered workspace from the same profile, `--replace`
+explicitly authorizes replacement and preserves the previous workspace for
+recovery. Verify the restored records before further writes.
 
 ```sh
 "$next_python" -I -m cerebro.workspace_recovery backup \
@@ -138,6 +138,11 @@ workspace for recovery. Verify the restored records before further writes.
 "$next_python" -I -m cerebro.workspace_recovery restore \
   --workspace "$workspace" --offline --backup "$workspace_backup" --replace
 ```
+
+For a fresh installation at the same original prefix, leave Notes setup
+pending. Remove only the empty workspace directory with `rmdir -- "$workspace"`
+and run the restore command without `--replace`. The restore recreates the
+workspace with the backed-up profile identity.
 
 Retain the selected candidate and its independently recorded SHA-256 if binary
 recovery without rebuilding is needed. Keep backups in a separate location

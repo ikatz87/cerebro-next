@@ -68,6 +68,24 @@ def test_selector_requires_explicit_candidate_and_validates_contents(artifacts):
     assert first_path.is_dir()
 
 
+def test_build_provenance_uses_the_clean_next_checkout(tmp_path, monkeypatch):
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    def git(*arguments):
+        return subprocess.check_output(["git", "-C", str(project), *arguments], text=True).strip()
+
+    git("init", "-q", "-b", next_candidate.BRANCH)
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "fixture", "--allow-empty")
+    commit = git("rev-parse", "HEAD")
+    monkeypatch.setattr(next_candidate, "NG1", (commit,))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "foreign-git-dir"))
+    assert next_candidate._source_commit(project) == commit
+    (project / "changes").touch()
+    with pytest.raises(ValueError, match="Commit all source changes"):
+        next_candidate._source_commit(project)
+
+
 def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, tmp_path, monkeypatch):
     first, first_hash, _ = candidate_files(artifacts, "1" * 40)
     second, second_hash, _ = candidate_files(artifacts, "2" * 40)
@@ -76,6 +94,7 @@ def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, t
     destination = tmp_path / "remote" / ".local/share/cerebro-next-transfer/bundle_for_testing"
     calls = []
     stage = None
+    corrupt_staging = False
 
     def model_ssh_scp(command, **options):
         nonlocal stage
@@ -83,6 +102,8 @@ def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, t
         if command[0] == "scp":
             assert command[-1] == f"{host}:{stage}/"
             shutil.copytree(Path(command[-2]), stage, dirs_exist_ok=True)
+            if corrupt_staging:
+                (stage / "requirements.txt").write_text("corrupted in transit")
         elif " - stage " in command[-1]:
             assert "cerebro-next-transfer/bundle_for_testing" in command[-1]
             stage = publish_vm_bundle.stage(destination)
@@ -105,6 +126,11 @@ def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, t
     assert json.loads((destination / "candidate.json").read_bytes())["candidate"] == second
     previous, = destination.parent.glob("bundle_for_testing_history/*/bundle_for_testing")
     assert json.loads((previous / "candidate.json").read_bytes())["candidate"] == first
+    corrupt_staging = True
+    next_candidate.select(project, artifacts, first, first_hash)
+    with pytest.raises(ValueError, match="corrupted VM bundle file"):
+        next_candidate.transfer(project, artifacts, host)
+    assert json.loads((destination / "candidate.json").read_bytes())["candidate"] == second
 
 
 def test_transfer_refuses_stage_outside_next_namespace(artifacts, monkeypatch):

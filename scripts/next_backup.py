@@ -26,7 +26,7 @@ _HEX_COMMIT = re.compile(r"[0-9a-f]{40}")
 def _git(directory: Path, *arguments: str) -> str:
     environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                       GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+                       GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
     result = subprocess.run(
         ["git", "-c", f"core.hooksPath={os.devnull}", "-C", str(directory), *arguments],
         env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
