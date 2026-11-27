@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -117,7 +118,16 @@ def test_refuses_unsafe_ancestry_before_writing(tmp_path, modeled_system_owners)
 
 
 def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, monkeypatch, modeled_system_owners):
-    destination = tmp_path / "cerebro_next/bundle_for_testing"
+    home = tmp_path / "home/ilija"
+    home.mkdir(parents=True, mode=0o700)
+    (home.parent).chmod(0o700)
+    legacy_markers = [home / name for name in (".cerebro", ".cerebro-engine", "cerebro-install.json")]
+    for marker in legacy_markers:
+        marker.write_text("existing legacy state")
+    root = home / "profiles/ilija/cerebro_next"
+    for parent in (home / "profiles", home / "profiles/ilija", root, root / "testing"):
+        parent.mkdir(mode=0o700)
+    destination = root / "bundle_for_testing"
     monkeypatch.setattr(next_install, "TEST_BUNDLE", destination)
 
     def publish(letter):
@@ -138,9 +148,20 @@ def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, m
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         next_install.install_testing(destination)
     receipt.write_text(f"{first_hash}  SHA256SUMS\n", encoding="ascii")
-    prefix = destination.parent / "testing/install"
-    workspace = destination.parent / "user_workspace"
+    prefix = root / "testing/install"
+    workspace = root / "user_workspace"
     assert not prefix.exists() and not workspace.exists()
+    home.chmod(0o770)
+    with pytest.raises(ValueError, match="Unsafe Cerebro Next installation ancestor"):
+        next_install.install_testing(destination)
+    home.chmod(0o700)
+    for marker in (root / ".cerebro", prefix.parent / "cerebro-install.json"):
+        marker.write_text("existing state inside the dedicated tree")
+        with pytest.raises(ValueError, match="existing Cerebro installation or workspace"):
+            next_install.install_testing(destination)
+        assert not prefix.exists() and not workspace.exists()
+        assert marker.read_text() == "existing state inside the dedicated tree"
+        marker.unlink()
     workspace.mkdir(mode=0o700)
     marker = workspace / ".cerebro"
     marker.write_text("existing workspace")
@@ -160,6 +181,8 @@ def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, m
     record = next_install.install_testing(destination)
     assert record["active"] == first["candidate"]
     assert Path(record["prefix"]) == prefix and Path(record["workspace"]) == workspace
+    for directory in (root, destination, prefix.parent, prefix, workspace):
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     note = workspace / "test-state"
     note.write_text("persisted")
     _, second, archive = publish("b")
@@ -169,6 +192,7 @@ def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, m
     assert next_install.install_testing(destination)["active"] == second["candidate"]
     assert next_install.rollback(prefix, first["candidate"])["workspace"] == str(workspace)
     assert note.read_text() == "persisted"
+    assert all(marker.read_text() == "existing legacy state" for marker in legacy_markers)
 
 
 def test_separate_installation_activation_rollback_and_failed_upgrade(tmp_path, monkeypatch, modeled_system_owners):

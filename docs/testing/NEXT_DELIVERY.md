@@ -102,8 +102,11 @@ The dedicated root is `/home/ilija/profiles/ilija/cerebro_next`:
 | `testing/install/` | Isolated launcher, release environments and activation record |
 
 If you create `user_workspace/` before the first install, keep it private and
-empty. Each release gets a dedicated virtual environment and installs from the
-verified wheelhouse with no package index. A retry archives an interrupted
+empty. The installer checks permissions along the entire path and checks for
+conflicting Cerebro installations or workspaces inside the dedicated Next
+root. Legacy Cerebro markers in the enclosing home directory can coexist with
+this layout. Each release gets a dedicated virtual environment and installs
+from the verified wheelhouse with no package index. A retry archives an interrupted
 release before rebuilding it and preserves the active release and workspace.
 The legacy installation uses its own checkout, launcher and workspace.
 

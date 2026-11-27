@@ -261,11 +261,17 @@ def _validate_ancestors(prefix):
             raise ValueError(f"Unsafe Cerebro Next installation ancestor: {ancestor}")
 
 
-def _init(prefix, workspace):
+def _init(prefix, workspace, *, isolation_root=None):
     markers = (".cerebro", ".cerebro-engine", "cerebro-install.json", INSTALLATION)
     for ancestor in (*prefix.parents, prefix):
-        if any(os.path.lexists(ancestor / name) for name in markers):
-            raise ValueError(f"Refusing a prefix in an existing Cerebro installation or workspace: {ancestor}")
+        # The fixed VM layout owns only its dedicated subtree. Ancestor permissions
+        # are checked separately across the entire path.
+        if isolation_root is not None and not ancestor.is_relative_to(isolation_root):
+            continue
+        for name in markers:
+            if os.path.lexists(ancestor / name):
+                raise ValueError(f"Refusing a prefix in an existing Cerebro installation or workspace: "
+                                 f"{ancestor} (found {name})")
     record = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
     if workspace != prefix / "workspace":
         if os.path.lexists(workspace):
@@ -380,7 +386,7 @@ def install(bundle, expected, prefix, *, testing=False):
             raise ValueError("Invalid Next testing layout.")
         workspace = _canonical(bundle.parent / "user_workspace")
     if not os.path.lexists(prefix):
-        _init(prefix, workspace)
+        _init(prefix, workspace, isolation_root=bundle.parent if testing else None)
     if _validate_prefix(prefix) != workspace:
         raise ValueError("The installation uses a different Next workspace layout.")
     candidate = data["candidate"]

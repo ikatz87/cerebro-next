@@ -12,6 +12,13 @@ complete inventory before executing the installer.
 Local implementation evidence
 -----------------------------
 
+The first VM install reached the installer after a successful transfer and
+failed because the ancestor marker check matched /home/ilija. The fix passed
+41 focused tests. The regression models legacy markers in the enclosing home,
+checks mode 0700 on the dedicated paths, and verifies that conflicts inside the
+Next root and unsafe ancestor permissions are still rejected. A VM retry with
+this candidate is pending.
+
 The fixed-destination delivery change passed 159 focused deployment,
 installation, recovery and Graph Protocol v1 tests. The modeled VM tests use
 the real publisher with local SSH/SCP substitutes. They cover the receipt,
