@@ -9,3 +9,18 @@ The NG1 independent functional acceptance checkpoint is recorded separately
 in docs/testing/NG1_ACCEPTANCE_CHECKPOINT.md.
 
 NG2 independent Hermes acceptance is pending.
+
+Local evidence
+--------------
+
+- 168 focused tests passed across the plugin, NG1 native tools, Notes, Graph
+  Protocol v1, Next installer, candidate delivery, backup and transfer.
+- The packaged plugin registered the four expected schemas through a test
+  double of Hermes's registration context. Its handlers used the real managed
+  launcher and isolated Next interpreter for all four operations.
+- The offline smoke started with the accepted NG1 release and activated NG2
+  in the same disposable VM-layout installation. Hash-verified installation,
+  pip check, explicit Notes setup, persistence and legacy launcher isolation
+  passed. The smoke modeled system ownership for / and /tmp in the sandbox.
+- Ruff, shell syntax and Git whitespace checks passed. The actual Hermes
+  version, discovery and profile configuration require the target VM.
