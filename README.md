@@ -1233,6 +1233,10 @@ On the VM, install the published candidate using its verified transfer receipt:
   python3 -I next_install.py install-testing)
 ```
 
+Run `cerebro-next --version` from any directory. The installer publishes the
+command in `~/.local/bin` and reports when you need to open a new shell for its
+PATH setup to take effect.
+
 See the [Next delivery guide](docs/testing/NEXT_DELIVERY.md) for candidate
 preparation, isolated paths, acceptance and rollback. Run legacy release
 delivery from the separate `codex-cli` checkout on `release/cerebro`.

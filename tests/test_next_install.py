@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -11,6 +13,16 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import next_install, publish_vm_bundle
+
+
+@pytest.fixture(autouse=True)
+def user_bin(tmp_path, monkeypatch):
+    home = tmp_path / "test-home"
+    home.mkdir(mode=0o700)
+    bin_dir = home / ".local/bin"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    return bin_dir
 
 
 @pytest.fixture
@@ -68,6 +80,12 @@ def _bundle(root, letter="a"):
     }
     (bundle / "candidate.json").write_text(json.dumps(manifest), encoding="utf-8")
     return bundle, _seal(bundle), manifest
+
+
+def _publish_testing(bundle, digest, destination):
+    stage = publish_vm_bundle.stage(destination, next_delivery=True)
+    shutil.copytree(bundle, stage, dirs_exist_ok=True)
+    return publish_vm_bundle.publish(destination, stage, digest, next_delivery=True)
 
 
 def test_verifies_full_inventory_and_expected_external_digest(tmp_path):
@@ -195,24 +213,34 @@ def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, m
     assert all(marker.read_text() == "existing legacy state" for marker in legacy_markers)
 
 
-def test_separate_installation_activation_rollback_and_failed_upgrade(tmp_path, monkeypatch, modeled_system_owners):
+def test_separate_installation_activation_rollback_and_failed_upgrade(
+        tmp_path, monkeypatch, modeled_system_owners, user_bin):
     legacy = tmp_path / "cerebro"
     legacy.mkdir(mode=0o700)
     legacy_file = legacy / "cerebro-install.json"
     legacy_file.write_text("legacy remains managed by its own installer", encoding="ascii")
     legacy_snapshot = legacy_file.read_bytes()
-    prefix = tmp_path / "NG prefix with spaces"
+    user_bin.mkdir(mode=0o700, parents=True)
+    user_bin.parent.chmod(0o700)
+    legacy_launcher = user_bin / "cerebro"
+    legacy_launcher.write_text("#!/bin/sh\nprintf 'Legacy Cerebro 0.4.28\\n'\n")
+    legacy_launcher.chmod(0o700)
+    legacy_launcher_state = legacy_launcher.stat()
+    root = tmp_path / "cerebro_next"
+    destination = root / "bundle_for_testing"
+    prefix = root / "testing/install"
+    monkeypatch.setattr(next_install, "TEST_BUNDLE", destination)
     first, first_hash, first_manifest = _bundle(tmp_path)
     second, second_hash, second_manifest = _bundle(tmp_path, "b")
     broken, broken_hash, broken_manifest = _bundle(tmp_path, "c")
     probe_calls = []
 
     def prepare(bundle, expected, data, release):
-        if bundle == broken:
+        if data["candidate"] == broken_manifest["candidate"]:
             (release / "partial").touch()
             raise RuntimeError("simulated offline installation error")
         script = release / "next_install.py"
-        script.write_text("print('launcher from the selected release')\n", encoding="ascii")
+        script.write_text(f"print('Next candidate {data['candidate']}')\n", encoding="ascii")
         interpreter = release / "venv/bin/python"
         interpreter.parent.mkdir(parents=True)
         interpreter.symlink_to(Path(sys.executable).resolve())
@@ -222,28 +250,53 @@ def test_separate_installation_activation_rollback_and_failed_upgrade(tmp_path, 
 
     monkeypatch.setattr(next_install, "_prepare_release", prepare)
     monkeypatch.setattr(next_install, "_probe", lambda interpreter, version: probe_calls.append((interpreter, version)))
-    record = next_install.install(first, first_hash, prefix)
+
+    def install(bundle, digest):
+        _publish_testing(bundle, digest, destination)
+        return next_install.install_testing(destination)
+
+    record = install(first, first_hash)
     assert record["active"] == first_manifest["candidate"]
     assert not list(Path(record["workspace"]).iterdir())
     assert Path(record["python"]).is_relative_to(prefix)
-    assert subprocess.check_output([record["launcher"], "--version"], text=True).strip() == (
-        "launcher from the selected release"
-    )
+    public = user_bin / "cerebro-next"
+    assert record["launcher_on_path"] and record["public_launcher"] == str(public)
+    assert public.readlink() == Path(record["launcher"])
+    link_identity = public.lstat().st_ino
+    assert subprocess.check_output(["cerebro-next", "--version"], cwd=legacy, text=True).strip() == (
+        f"Next candidate {first_manifest['candidate']}")
+    assert subprocess.check_output(["cerebro", "--version"], cwd=legacy, text=True).strip() == "Legacy Cerebro 0.4.28"
     workspace_file = Path(record["workspace"]) / "notes-marker"
     workspace_file.write_bytes(b"separate NG state")
-    next_install.install(first, first_hash, prefix)
+    next_install.install_testing(destination)
     assert probe_calls[-1][0] == Path(record["python"])
     interrupted = prefix / "releases" / second_manifest["candidate"]
     interrupted.mkdir(mode=0o700)
     (interrupted / "partial-env").write_bytes(b"interrupted")
-    assert next_install.install(second, second_hash, prefix)["active"] == second_manifest["candidate"]
+    assert install(second, second_hash)["active"] == second_manifest["candidate"]
+    assert subprocess.check_output(["cerebro-next", "--version"], cwd=legacy, text=True).strip() == (
+        f"Next candidate {second_manifest['candidate']}")
     archived, = (prefix / "releases").glob(f".incomplete-*/{interrupted.name}/partial-env")
     assert archived.read_bytes() == b"interrupted"
     with pytest.raises(RuntimeError, match="simulated offline"):
-        next_install.install(broken, broken_hash, prefix)
+        install(broken, broken_hash)
     assert not (prefix / "releases" / broken_manifest["candidate"]).exists()
     assert next_install.status(prefix)["active"] == second_manifest["candidate"]
     assert next_install.rollback(prefix, first_manifest["candidate"])["active"] == first_manifest["candidate"]
+    assert public.lstat().st_ino == link_identity
+    assert subprocess.check_output(["cerebro-next", "--version"], cwd=legacy, text=True).strip() == (
+        f"Next candidate {first_manifest['candidate']}")
+    assert next_install.uninstall(prefix)["installed"] == []
+    assert next_install.uninstall(prefix)["public_launcher"] is None
+    assert not os.path.lexists(public)
+    assert subprocess.check_output(["cerebro", "--version"], cwd=legacy, text=True).strip() == "Legacy Cerebro 0.4.28"
+    assert legacy_launcher.stat().st_ino == legacy_launcher_state.st_ino
+    assert install(first, first_hash)["launcher_on_path"]
+    public.unlink()
+    public.symlink_to(legacy_launcher)
+    assert next_install.uninstall(prefix)["active"] is None
+    assert public.readlink() == legacy_launcher
+    public.unlink()
     assert workspace_file.read_bytes() == b"separate NG state"
     assert legacy_file.read_bytes() == legacy_snapshot
     assert list(legacy.iterdir()) == [legacy_file]
@@ -252,3 +305,53 @@ def test_separate_installation_activation_rollback_and_failed_upgrade(tmp_path, 
     with pytest.raises(ValueError, match="existing Cerebro"):
         next_install.install(first, first_hash, legacy / "ng-subdir")
     assert not (legacy / "ng-subdir").exists()
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_install_refuses_unrelated_public_launcher(tmp_path, monkeypatch, modeled_system_owners, user_bin, symlink):
+    user_bin.parent.mkdir(mode=0o700)
+    user_bin.mkdir(mode=0o700)
+    public = user_bin / "cerebro-next"
+    if symlink:
+        public.symlink_to(tmp_path / "missing-target")
+    else:
+        public.write_text("unrelated executable")
+    original_inode = public.lstat().st_ino
+    bundle, expected, _ = _bundle(tmp_path)
+    destination = tmp_path / "cerebro_next/bundle_for_testing"
+    monkeypatch.setattr(next_install, "TEST_BUNDLE", destination)
+    _publish_testing(bundle, expected, destination)
+    prefix = destination.parent / "testing/install"
+    with pytest.raises(ValueError, match="unrelated launcher"):
+        next_install.install_testing(destination)
+    assert not prefix.exists() and public.lstat().st_ino == original_inode
+
+
+def test_missing_path_is_reported_and_configured_once(monkeypatch, capsys, user_bin):
+    home = user_bin.parent.parent
+    startup = home / ".zshrc"
+    startup.write_text("# existing user configuration\n")
+    startup.chmod(0o644)
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    for _ in range(2):
+        next_install._configure_public_path(user_bin)
+    assert "missing from the current PATH" in capsys.readouterr().err
+    assert startup.read_text().startswith("# existing user configuration\n")
+    for path in (startup, home / ".zprofile"):
+        assert path.read_text().count("# Cerebro Next user bin") == 1
+    configured = subprocess.check_output(
+        ["/bin/sh", "-c", '. "$HOME/.zshrc"; . "$HOME/.zprofile"; printf "%s" "$PATH"'], text=True)
+    assert configured == f"/usr/bin:/bin:{user_bin}"
+
+
+def test_path_configuration_preserves_symlinked_startup_file(tmp_path, monkeypatch, capsys, user_bin):
+    original = tmp_path / "user-dotfiles"
+    original.write_text("# user managed\n")
+    startup = user_bin.parent.parent / ".zshrc"
+    startup.symlink_to(original)
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    next_install._configure_public_path(user_bin)
+    assert "Cannot configure PATH" in capsys.readouterr().err
+    assert startup.readlink() == original and original.read_text() == "# user managed\n"

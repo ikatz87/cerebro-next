@@ -339,6 +339,95 @@ def _activate(prefix, candidate):
         temporary.unlink(missing_ok=True)
 
 
+def _public_launcher():
+    return Path.home() / ".local/bin/cerebro-next"
+
+
+def _public_target(prefix):
+    return prefix / "bin/cerebro-next"
+
+
+def _managed_link(path, target):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) and info.st_uid == os.getuid() and os.readlink(path) == str(target)
+
+
+def _check_public_launcher(prefix):
+    path = _public_launcher()
+    _canonical(path.parent)
+    _validate_ancestors(path)
+    if path.is_relative_to(prefix) or prefix.is_relative_to(path.parent):
+        raise ValueError("The public launcher directory and Next prefix must be separate.")
+    if os.path.lexists(path) and not _managed_link(path, _public_target(prefix)):
+        raise ValueError(f"Refusing to replace an unrelated launcher: {path}")
+    return path
+
+
+def _publish_and_activate(prefix, candidate):
+    path = _check_public_launcher(prefix)
+    path.parent.parent.mkdir(mode=0o700, exist_ok=True)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    _validate_ancestors(path)
+    target = _public_target(prefix)
+    created = False
+    try:
+        path.symlink_to(target)
+        created = True
+    except FileExistsError:
+        if not _managed_link(path, target):
+            raise ValueError(f"Refusing to replace an unrelated launcher: {path}") from None
+    try:
+        _activate(prefix, candidate)
+    except BaseException:
+        if created and _managed_link(path, target):
+            path.unlink()
+        raise
+
+
+def _bin_on_path(directory):
+    return any(os.path.isabs(entry) and os.path.normpath(entry) == str(directory)
+               for entry in os.environ.get("PATH", "").split(os.pathsep))
+
+
+def _configure_public_path(directory):
+    if _bin_on_path(directory):
+        return
+    home = directory.parent.parent
+    shell = Path(os.environ.get("SHELL", "/bin/bash")).name
+    if shell == "bash":
+        login = next((name for name in (".bash_profile", ".bash_login") if os.path.lexists(home / name)), ".profile")
+        startup_files = (login, ".bashrc")
+    elif shell == "zsh":
+        startup_files = (".zprofile", ".zshrc")
+    elif shell in {"sh", "dash"}:
+        startup_files = (".profile",)
+    else:
+        print(f"Warning: {directory} is missing from PATH. Automatic setup does not support {shell}.", file=sys.stderr)
+        return
+    quoted = shlex.quote(str(directory))
+    block = (f'\n# Cerebro Next user bin\ncase ":$PATH:" in\n    *:{quoted}:*) ;;\n'
+             f'    *) export PATH="${{PATH:+$PATH:}}"{quoted} ;;\nesac\n').encode("utf-8")
+    for name in startup_files:
+        path = home / name
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            with os.fdopen(fd, "a+b") as stream:
+                info = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                        or info.st_mode & 0o022 or info.st_nlink != 1 or info.st_size > 4 * 1024 * 1024):
+                    raise ValueError("expected a safe, user-owned startup file")
+                stream.seek(0)
+                if block not in stream.read():
+                    stream.write(block)
+        except (OSError, ValueError) as error:
+            print(f"Warning: Cannot configure PATH in {path}: {error}", file=sys.stderr)
+    print(f"Warning: {directory} is missing from the current PATH. Open a new shell and verify cerebro-next --version.",
+          file=sys.stderr)
+
+
 def _environment():
     return {key: value for key, value in os.environ.items()
             if not key.startswith(("PIP_", "PYTHON")) and key not in {"VIRTUAL_ENV", "__PYVENV_LAUNCHER__"}}
@@ -385,6 +474,7 @@ def install(bundle, expected, prefix, *, testing=False):
                 or bundle != prefix.parent.parent / "bundle_for_testing"):
             raise ValueError("Invalid Next testing layout.")
         workspace = _canonical(bundle.parent / "user_workspace")
+        _check_public_launcher(prefix)
     if not os.path.lexists(prefix):
         _init(prefix, workspace, isolation_root=bundle.parent if testing else None)
     if _validate_prefix(prefix) != workspace:
@@ -409,7 +499,11 @@ def install(bundle, expected, prefix, *, testing=False):
             except BaseException:
                 shutil.rmtree(release)
                 raise
-        _activate(prefix, candidate)
+        if testing:
+            _publish_and_activate(prefix, candidate)
+            _configure_public_path(_public_launcher().parent)
+        else:
+            _activate(prefix, candidate)
     return status(prefix)
 
 
@@ -430,11 +524,18 @@ def status(prefix):
     prefix = _canonical(prefix)
     workspace = _validate_prefix(prefix)
     candidate = _active(prefix)
+    public = _public_launcher()
+    published = _managed_link(public, _public_target(prefix))
+    on_path = _bin_on_path(public.parent)
+    resolved = shutil.which(public.name) if on_path and published else None
     installed = sorted(path.name for path in (prefix / "releases").iterdir()
                        if _CANDIDATE.fullmatch(path.name) and (path / "installed.json").is_file())
     return {
         "prefix": str(prefix), "active": candidate, "workspace": str(workspace),
         "launcher": str(prefix / "bin/cerebro-next"),
+        "public_launcher": str(public) if published else None,
+        "user_bin_on_path": on_path,
+        "launcher_on_path": bool(candidate and resolved and os.path.normpath(resolved) == str(public)),
         "python": str(prefix / "releases" / candidate / "venv/bin/python") if candidate else None,
         "installed": installed,
     }
@@ -443,12 +544,39 @@ def status(prefix):
 def rollback(prefix, candidate):
     prefix = _canonical(prefix)
     _validate_ancestors(prefix)
-    _validate_prefix(prefix)
+    workspace = _validate_prefix(prefix)
     with _locked(prefix):
         _active(prefix)
         release, record = _release(prefix, candidate)
         _probe(release / "venv/bin/python", record["version"])
-        _activate(prefix, candidate)
+        if workspace != prefix / "workspace":
+            _publish_and_activate(prefix, candidate)
+            _configure_public_path(_public_launcher().parent)
+        else:
+            _activate(prefix, candidate)
+    return status(prefix)
+
+
+def uninstall(prefix):
+    prefix = _canonical(prefix)
+    _validate_ancestors(prefix)
+    workspace = _validate_prefix(prefix)
+    public = _public_launcher() if workspace != prefix / "workspace" else None
+    if public is not None:
+        _canonical(public.parent)
+        _validate_ancestors(public)
+    with _locked(prefix):
+        _active(prefix)
+        releases = [release for release in (prefix / "releases").iterdir()
+                    if _CANDIDATE.fullmatch(release.name) and os.path.lexists(release / "installed.json")]
+        for release in releases:
+            _release(prefix, release.name)
+        if public is not None and _managed_link(public, _public_target(prefix)):
+            public.unlink()
+        (prefix / "current").unlink(missing_ok=True)
+        for release in releases:
+            with tempfile.TemporaryDirectory(prefix=".uninstall-", dir=release.parent) as temporary:
+                release.rename(Path(temporary) / release.name)
     return status(prefix)
 
 
@@ -486,8 +614,9 @@ def main():
     actions.add_parser("install-testing", help="Install the verified VM bundle from the current directory.")
     switching = actions.add_parser("rollback", help="Select a previously installed candidate.")
     switching.add_argument("--candidate", required=True)
+    removing = actions.add_parser("uninstall", help="Remove Next releases and the public launcher, preserving the workspace.")
     checking = actions.add_parser("status", help="Show the active candidate and development paths.")
-    for command in (installing, switching, checking):
+    for command in (installing, switching, removing, checking):
         command.add_argument("--prefix", type=Path, default=default)
     args = parser.parse_args()
     try:
@@ -497,8 +626,13 @@ def main():
             result = install_testing(Path.cwd())
         elif args.action == "rollback":
             result = rollback(args.prefix, args.candidate)
+        elif args.action == "uninstall":
+            result = uninstall(args.prefix)
         else:
             result = status(args.prefix)
+        if (args.action in {"install-testing", "rollback"} and result["public_launcher"]
+                and result["user_bin_on_path"] and not result["launcher_on_path"]):
+            print(f"Warning: PATH does not resolve to {result['public_launcher']}.", file=sys.stderr)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:

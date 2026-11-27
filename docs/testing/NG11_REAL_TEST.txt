@@ -12,6 +12,11 @@ complete inventory before executing the installer.
 Local implementation evidence
 -----------------------------
 
+The public launcher change passed 45 focused tests covering publication,
+upgrade, rollback, removal, PATH setup and launcher conflicts. Check both
+cerebro --version and cerebro-next --version from outside the install and
+bundle directories during independent VM acceptance.
+
 The first VM install reached the installer after a successful transfer and
 failed because the ancestor marker check matched /home/ilija. The fix passed
 41 focused tests. The regression models legacy markers in the enclosing home,

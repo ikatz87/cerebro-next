@@ -110,14 +110,25 @@ from the verified wheelhouse with no package index. A retry archives an interrup
 release before rebuilding it and preserves the active release and workspace.
 The legacy installation uses its own checkout, launcher and workspace.
 
+`install-testing` and rollback of the VM prefix publish `~/.local/bin/cerebro-next`
+as a stable link to the managed Next launcher. Explicit offline installs at other
+prefixes use their own private launchers. When `~/.local/bin` is missing from the
+current PATH, the installer reports it and adds the directory to safe startup files for Bash,
+Zsh, sh or Dash. Open a new shell to use the updated PATH. If automatic setup
+cannot update a startup file, the installer names the file and the full
+launcher path remains usable. The status fields `user_bin_on_path` and
+`launcher_on_path` show whether the current invocation environment can find the
+directory and resolve the managed command.
+
 ```sh
 cd /home/ilija/profiles/ilija/cerebro_next
 prefix="$PWD/testing/install"
 bundle="$PWD/bundle_for_testing"
 python3 -I "$bundle/next_install.py" status --prefix "$prefix"
-"$prefix/bin/cerebro-next" --version
-"$prefix/bin/cerebro-next" workspace
-"$prefix/bin/cerebro-next" setup-notes --yes
+cerebro --version
+cerebro-next --version
+cerebro-next workspace
+cerebro-next setup-notes --yes
 ```
 
 Use the absolute `python` from status with `-I` to run the example in the
@@ -128,6 +139,14 @@ workspace data. Retain backups before upgrades that may change data formats.
 
 ```sh
 python3 -I "$bundle/next_install.py" rollback --prefix "$prefix" --candidate "$previous_candidate"
+```
+
+To uninstall, remove installed Next releases and their public link while
+retaining the workspace and shared user-bin PATH configuration. The same
+installation command can then reinstall Next for that workspace.
+
+```sh
+python3 -I "$bundle/next_install.py" uninstall --prefix "$prefix"
 ```
 
 ## Backup and recovery
