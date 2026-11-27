@@ -10,6 +10,32 @@ Its independent upgrade persistence, Graph relationship creation,
 backup/recovery, legacy isolation and control-profile isolation checks
 remain open.
 
+Local verification
+------------------
+
+The focused suite passed 129 tests covering native registry and bridge
+dispatch, the Hermes API contract fixture, Next CLI and delivery, and Graph
+Protocol v1. The second tool group was injected only in test releases.
+It was discovered and dispatched without changes to the plugin or bridge. The production registry still publishes only the four Notes tools.
+
+A disposable offline VM-layout run staged and verified the bundle, rejected
+a corrupted transfer, and installed from its hash-checked wheelhouse.
+The sandbox required modeled system ownership and a disposable destination.
+The NG3 to NG4 upgrade retained the bound workspace, Notes record, and Graph
+UID. Both the old and migrated plugin registered the same four Notes schemas
+through a local Hermes API fixture. A read-only profile was denied write
+access. CLI/native interoperability, module setup, Graph integrity, fresh installation,
+rollback and reactivation passed.
+
+Full regression collected 2,191 tests. All 12 shards completed with
+2,188 passed, zero failures and three skips. The skipped legacy shell
+installer cases require unmapped system ownership. The disposable Next
+offline installation above passed with modeled ownership.
+
+Ruff, shell syntax and Git whitespace checks passed. Hermes v0.22.2 API
+compatibility was checked against the tagged upstream source. The local
+test fixture does not exercise a running Hermes process or model on the VM.
+
 Independent VM acceptance
 -------------------------
 

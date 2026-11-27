@@ -65,9 +65,15 @@ configured prefix. The launcher chooses the active isolated interpreter and
 validates the installation's workspace binding. The subprocess has a minimal
 environment. It receives one JSON object over stdin and replies with one JSON
 object. The operator's group and effect selections are command-line options
-(`--group` and `--allow-effect`, each repeatable). Without groups the host can
-discover all registered groups. Without effect grants all execution is denied.
-The model supplies only operation arguments.
+(`--group` and `--allow-effect`, each repeatable). Omitting groups selects all
+registered groups for the trusted local host. Without effect grants all
+execution is denied. The model supplies only operation arguments. The
+following command displays the Notes schemas.
+
+```sh
+printf '%s\n' '{"protocol":1,"action":"discover"}' |
+  cerebro-next native-tools --group notes
+```
 
 - Discovery uses `{"protocol": 1, "action": "discover"}`. Supply an optional
   `names` array to select exact operation names. The response contains groups,
