@@ -4,20 +4,36 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Engine 0.4.28 integrated candidate
+## Application freeze and AI interface development
 
-The single release line combines Assets 1.3.0 (SQLite schema 4) and the AI
-discoverability, entity retrieval and cross-module search features. Projects
-1.4.0 and Graph Protocol 1.0.0 remain part of the candidate. Assets Group
-Management is accepted. Engine 0.4.28 remains a candidate pending independent
-verification of the functionality integrated from 0.4.27. See
+Cerebro Engine 0.4.28 is **ACCEPTED / FROZEN**. The annotated tag
+`cerebro-cli-frozen-v1` identifies the verified application source commit
+`f5d30a025a2ac4ccaf528b406a361b84536d9bb7`. The freeze covers Core, all existing
+modules, the public CLI, Graph Protocol 1.0.0, database schemas, the installer,
+and application packaging. The authoritative release line verifies the sealed
+0.4.28 package against this source and its original tester context.
+
+The owner confirmed independent VM acceptance of the functionality integrated
+from 0.4.27 and approved the freeze. All four plans and all 22 cases passed,
+with zero failures, blocked or untested cases, and zero confirmed application
+defects. Assets Group Management retains its separate acceptance. The
+owner-confirmed summary and original report location are in
 [REAL_TEST.txt](REAL_TEST.txt).
+
+The `feature/ai-interface` branch starts at the frozen source commit. Its scope is
+the MCP adapter, native structured tools, tool schemas and descriptions,
+AI-oriented response formats, AI operational instructions, and Training Lab
+evaluation and optimization. The interface is optional, local-first, isolated
+to the selected workspace, and independent of Hermes and any specific AI
+agent. See [the development workflow](WORKFLOW.md#application-freeze-and-ai-interface)
+and [the AI architecture roadmap](docs/AI_NATIVE_ARCHITECTURE.md).
 
 ## AI-Native Architecture roadmap
 
 [AI-G and AI-H](docs/AI_NATIVE_ARCHITECTURE.md) specify unified entity retrieval,
 followed by deterministic cross-module search and the AI-D syntax follow-up.
-The 0.4.27 implementation is included in the integrated 0.4.28 candidate. See [the independent AI-G/AI-H scenarios](docs/testing/HERMES_ENTITY_DISCOVERY.md).
+The 0.4.27 implementation was independently accepted in Engine 0.4.28. See
+[the independent AI-G/AI-H scenarios](docs/testing/HERMES_ENTITY_DISCOVERY.md).
 
 ## Engine 0.4.26 AI discoverability candidate
 
@@ -30,7 +46,7 @@ history carry forward. See [CLI discovery](docs/CLI_DISCOVERY.md) and
 [the independent acceptance plan](docs/testing/HERMES_DISCOVERABILITY.md).
 Local regression covered 2,074 passing cases and three shell-installer
 environment skips. Offline wheel execution and both 0.4.25 upgrade paths passed.
-VM installation and Hermes acceptance are pending.
+The independent discoverability checkpoint was completed on Engine 0.4.28.
 
 ## Assets Group Management accepted on Engine 0.4.28
 

@@ -27,6 +27,27 @@ For normal development, follow QUICK plus:
   not automatically. Review actual changes/evidence without silently editing
   production code. Confirmed HIGH/CRITICAL findings block acceptance.
 
+## Application freeze and AI interface
+
+Engine 0.4.28 application source is frozen at the annotated tag
+`cerebro-cli-frozen-v1`. The freeze covers Core, existing modules, the public
+CLI, Graph Protocol, database schemas, the installer, and application
+packaging. Keep these surfaces unchanged on `feature/ai-interface` and route
+interface operations through existing application contracts.
+
+Develop the MCP adapter and native structured tools as optional, local-first
+entry points. Keep tool schemas, descriptions, response formats, and operational
+instructions within the AI interface. Require an explicitly selected workspace
+and preserve existing authorization, module availability, and visibility rules.
+Keep the interface independent of Hermes and any specific AI agent. Use
+Training Lab to evaluate and optimize the interface with reproducible
+workspace fixtures and the existing CLI as a comparison point.
+
+Keep owner-confirmed acceptance in Git and archive the independent report
+separately from the sealed package. Verify the authoritative release checkout
+with `./copy_to_vm.sh --print`. The release verifier checks the verified source
+and original tester context. See [the freeze record](ROADMAP.md#application-freeze-and-ai-interface-development).
+
 ## Authoritative VM release
 
 Develop and prepare candidates in the primary checkout on `release/cerebro`.
@@ -93,4 +114,4 @@ visible UI changes. Report scope, branch/commits, actual checks/reviews, agents
 - **REJECTED**: verification found unresolved blocking defects.
 
 A documentation VERIFIED status does not certify the application or VM delivery.
-Hermes is a future external reviewer; no integration or review may be assumed.
+Record external test or review results only when they have been confirmed.

@@ -2,10 +2,10 @@
 
 Engine 0.4.28 integrates [Assets groups](#assets-groups) with the owner entity
 retrieval, cross-module search, Projects Graph support, and CLI discovery work.
-Assets Group Management is **ACCEPTED / FEATURE FROZEN** on Assets 1.3.0
-with SQLite schema 4 and Graph Protocol 1.0.0. Engine 0.4.28 remains a
-candidate pending independent verification of the functionality integrated
-from 0.4.27. See [REAL_TEST.txt](REAL_TEST.txt) for the acceptance record.
+Engine 0.4.28 is **ACCEPTED / FROZEN** following independent VM acceptance
+and owner approval. Assets Group Management retains its separate acceptance
+on Assets 1.3.0 with SQLite schema 4 and Graph Protocol 1.0.0. See
+[REAL_TEST.txt](REAL_TEST.txt) for the acceptance record.
 
 Engine 0.4.25 is **STABLE**. Shopping S1 is **ACCEPTED** after independent
 Hermes functional verification of all 12 scenarios. Shopping 1.0.0 is
