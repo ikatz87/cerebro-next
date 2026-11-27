@@ -27,6 +27,29 @@ For normal development, follow QUICK plus:
   not automatically. Review actual changes/evidence without silently editing
   production code. Confirmed HIGH/CRITICAL findings block acceptance.
 
+## Application freeze and AI interface
+
+The application freeze covers Core, existing modules, the public CLI, Graph
+Protocol, database schemas, the installer, and application packaging. Keep
+those surfaces unchanged on `feature/ai-interface` and route interface
+operations through existing application contracts.
+
+Create the annotated `cerebro-cli-frozen-v1` tag only after the independent
+acceptance record is complete and the authoritative release verifier confirms
+the release candidate and its source. Point the tag at the verified application
+source commit and record the exact commit and acceptance evidence in
+[the roadmap](ROADMAP.md#application-freeze-and-ai-interface-development).
+The development branch can be prepared from the identified candidate source
+while the tag is blocked.
+
+Develop the MCP adapter and native structured tools as optional, local-first
+entry points. Keep tool schemas, descriptions, response formats, and operational
+instructions within the AI interface. Require an explicitly selected workspace
+and preserve existing authorization, module availability, and visibility rules.
+Keep the interface independent of Hermes and any specific AI agent. Use
+Training Lab to evaluate and optimize the interface with reproducible
+workspace fixtures and the existing CLI as a comparison point.
+
 ## Authoritative VM release
 
 Develop and prepare candidates in the primary checkout on `release/cerebro`.

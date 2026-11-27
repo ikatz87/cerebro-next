@@ -5,6 +5,31 @@ independent VM scenarios and record the owner's decision before releasing AI-G
 or AI-H. Develop AI-G first and verify its contract independently before adding
 AI-H. See [0.4.26 acceptance](testing/HERMES_DISCOVERABILITY.md).
 
+## AI interface development
+
+The repository records local evidence for exact-workspace, read-only retrieval
+by canonical reference and bounded cross-module search. The 0.4.27 record at
+`047aaf8` reports coverage for module and entity filters, deterministic results,
+provider failure isolation, and reads that preserved workspace data. The
+integrated 0.4.28 acceptance record at `f1fdcab` still lists independent
+verification of these capabilities as pending. The compact command index at
+`a7f5f18` also records read/write classifications and directs callers to
+command help for exact syntax. These existing contracts provide starting points
+for structured tool descriptions and evaluation scenarios.
+
+The primary reports `ANALYSIS_004`, `ANALYSIS_005`, `ANALYSIS_006`, and
+`ANALYSIS_007` could not be located in the available sources. Their findings
+and any comparative results remain unverified. When the reports are
+available, cite their observations and identify which interface choices or
+Training Lab scenarios they support.
+
+Training Lab can compare tool selection, argument validity, result accuracy,
+and observance of workspace and authorization boundaries across the existing
+CLI and optional structured entry points. Record the fixture, interface
+revision, agent or model used for each run, and the observed outcome so
+changes to schemas, descriptions, formats, and instructions can be evaluated
+reproducibly across agents.
+
 ## AI-G · Unified entity retrieval
 
 `cerebro entity get MODULE:ENTITY_TYPE:LOCAL_ID` routes a canonical reference

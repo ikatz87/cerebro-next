@@ -4,12 +4,35 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-## Engine 0.4.28 integrated candidate
+## Application freeze and AI interface development
 
-The single release line combines Assets 1.3.0 (SQLite schema 4) and the AI
-discoverability, entity retrieval and cross-module search features. Projects
-1.4.0 and Graph Protocol 1.0.0 remain part of the candidate. Independent VM
-acceptance is pending. See [REAL_TEST.txt](REAL_TEST.txt).
+**Formal freeze blocked.** The proposed baseline is Cerebro Engine 0.4.28 at
+`f5d30a025a2ac4ccaf528b406a361b84536d9bb7`, the source commit recorded for the
+designated integrated bundle. The application scope is Core, existing modules,
+the public CLI, Graph Protocol 1.0.0, database schemas, the installer, and
+application packaging.
+
+The sealed package matches the source and tester context at
+`2f1cb4f94125a02d9020b3e6fb9b46ba6e78f38b`. The later acceptance record at
+`f1fdcab07c1881eba309c62aae3048c9a5e2b394` records Assets Group Management
+**ACCEPT** and targeted Graph verification **PASS**. Independent VM verification
+of the discoverability, entity retrieval, and cross-module search functionality
+integrated from 0.4.27 remains pending. The later release documentation also
+diverges from the sealed package, so the current release line fails the
+authoritative candidate verifier's source check. View the latest acceptance
+record with `git show f1fdcab:REAL_TEST.txt`.
+
+Reserve the annotated tag `cerebro-cli-frozen-v1` until both blockers are
+resolved and the application baseline is verified. The most recent version
+recorded as stable is Engine 0.4.25.
+
+The `feature/ai-interface` branch starts at the 0.4.28 source commit. Its scope is
+the MCP adapter, native structured tools, tool schemas and descriptions,
+AI-oriented response formats, AI operational instructions, and Training Lab
+evaluation and optimization. The interface is optional, local-first, isolated
+to the selected workspace, and independent of Hermes and any specific AI
+agent. See [the development workflow](WORKFLOW.md#application-freeze-and-ai-interface)
+and [the evidence and evaluation scope](docs/AI_NATIVE_ARCHITECTURE.md#ai-interface-development).
 
 ## AI-Native Architecture roadmap
 
@@ -30,20 +53,20 @@ Local regression covered 2,074 passing cases and three shell-installer
 environment skips. Offline wheel execution and both 0.4.25 upgrade paths passed.
 VM installation and Hermes acceptance are pending.
 
-## Engine 0.4.26 and Assets group management
+## Assets Group Management accepted on Engine 0.4.28
 
 | Scope | Status |
 | --- | --- |
-| Engine 0.4.26 / Assets 1.3.0 (SQLite schema 4) | Included in 0.4.28 candidate |
+| Assets 1.3.0 (SQLite schema 4) | ACCEPTED / FEATURE FROZEN |
 | Graph Protocol 1.0.0 | FROZEN |
 
 Assets gains workspace-local groups, optional primary membership, compact
 discovery, deterministic last-N queries, group statistics and explicit Graph
 relationships for groups. The migration preserves existing Assets records and
 identities. The [Assets CLI contract](docs/assets/CLI.md) documents the behavior
-and compatibility changes. Use the [Hermes checklist](docs/testing/HERMES_ASSETS_GROUPS.md)
-for independent acceptance and [REAL_TEST.txt](REAL_TEST.txt) for the bundle
-and local results.
+and compatibility changes. The independent results are recorded in
+`REAL_TEST.txt` at `f1fdcab`. See the
+[Assets acceptance scenarios](docs/testing/HERMES_ASSETS_GROUPS.md).
 
 ## Engine 0.4.25 stable and Shopping S1 accepted
 
