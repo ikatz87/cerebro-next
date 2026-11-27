@@ -587,12 +587,18 @@ def _launch(prefix, arguments):
     parser.add_argument("--version", action="version", version=f"Cerebro Next {version(DISTRIBUTION)}")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("workspace", help="Print the managed development workspace path.")
+    actions.add_parser("hermes-notes", help="Serve one JSON request from the Hermes Notes plugin.")
     setup = actions.add_parser("setup-notes", help="Authorize Notes setup in the development workspace.")
     setup.add_argument("--yes", action="store_true", required=True)
     args = parser.parse_args(arguments)
     workspace = str(_validate_prefix(prefix))
     if args.action == "workspace":
         print(workspace)
+        return
+    if args.action == "hermes-notes":
+        from cerebro.integrations.hermes_notes import serve
+
+        serve(Path(workspace))
         return
     env = _environment()
     env.pop("HERMES_SKILLS_DIR", None)

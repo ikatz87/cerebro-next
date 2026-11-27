@@ -34,6 +34,9 @@ NG1 is **FUNCTIONALLY ACCEPTED** within the independently tested VM scope.
 The owner reported 11 PASS, 0 FAIL, 0 BLOCKED and zero confirmed application
 defects. See the [verified candidate checkpoint](docs/testing/NG1_ACCEPTANCE_CHECKPOINT.md).
 
+NG2 adds the [Hermes native Notes plugin](docs/testing/NG2_HERMES.md).
+Independent acceptance on the installed Hermes profile is pending.
+
 ## AI-Native Architecture roadmap
 
 [AI-G and AI-H](docs/AI_NATIVE_ARCHITECTURE.md) specify unified entity retrieval,

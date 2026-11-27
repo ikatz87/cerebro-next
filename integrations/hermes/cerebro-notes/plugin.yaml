@@ -1,0 +1,8 @@
+name: cerebro-notes
+version: 1.0.0
+description: Native Notes tools for an isolated Cerebro Next workspace.
+provides_tools:
+  - cerebro_notes_create
+  - cerebro_notes_get
+  - cerebro_notes_search
+  - cerebro_notes_update

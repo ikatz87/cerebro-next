@@ -8,3 +8,6 @@ Run application checks with the isolated Next launcher and interpreter under
 `/home/ilija/profiles/ilija/cerebro_next/testing/install`. Use the workspace
 reported by `cerebro-next workspace` for native Notes tests. Record the
 candidate ID, commands, exit codes and PASS, FAIL or BLOCKED with evidence.
+
+For NG2 plugin configuration and independent Hermes acceptance, see
+`docs/testing/NG2_HERMES.md`.

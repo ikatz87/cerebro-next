@@ -1,0 +1,11 @@
+Cerebro Next NG2 Hermes native plugin
+====================================
+
+Use candidate.json for the exact candidate and source commit. Verify
+SHA256SUMS using the designated candidate digest before offline installation.
+Follow docs/testing/NEXT_DELIVERY.md for the transfer and installation and
+docs/testing/NG2_HERMES.md for profile configuration and independent checks.
+The NG1 independent functional acceptance checkpoint is recorded separately
+in docs/testing/NG1_ACCEPTANCE_CHECKPOINT.md.
+
+NG2 independent Hermes acceptance is pending.
