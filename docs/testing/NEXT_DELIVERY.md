@@ -83,15 +83,19 @@ so the receipt and installer remain trusted.
 ## Install and use the candidate
 
 Connect with `ssh ilija@192.168.122.86`. On the VM, run this command as the
-profile owner. The two checks verify the manifest and every bundled file before
-executing the installer. Rerun the same command for the next candidate.
+profile owner. The bundled command verifies the transfer receipt and every
+bundled file before running the installer. Rerun it for the next candidate.
 
 ```sh
 (cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
-  sha256sum --check --strict --quiet .next-transfer-sha256 &&
-  sha256sum --check --strict --quiet SHA256SUMS &&
-  python3 -I next_install.py install-testing)
+  PATH="$PWD:$PATH" cerebro-next-install)
+cerebro-next --version
 ```
+
+From the bundle directory, `./cerebro-next-install` runs the same command.
+Bundles from before NG3 use the original `sha256sum --check --strict --quiet`
+checks for `.next-transfer-sha256` and `SHA256SUMS`, followed by
+`python3 -I next_install.py install-testing`.
 
 The dedicated root is `/home/ilija/profiles/ilija/cerebro_next`:
 

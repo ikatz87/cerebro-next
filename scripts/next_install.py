@@ -223,7 +223,7 @@ exec "$release/venv/bin/python" -I -B "$release/next_install.py" _launch "$prefi
 """
 
 
-def _validate_prefix(prefix):
+def _validate_prefix(prefix, *, allow_missing_workspace=False):
     _owned_directory(prefix)
     record = _read_record(prefix / INSTALLATION)
     standard = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
@@ -235,7 +235,8 @@ def _validate_prefix(prefix):
             standard["workspace"] = str(workspace)
     if record != standard:
         raise ValueError("Prefix is not a managed Cerebro Next development installation.")
-    _owned_directory(workspace)
+    if not allow_missing_workspace or os.path.lexists(workspace):
+        _owned_directory(workspace)
     for component in ("bin", "releases"):
         _owned_directory(prefix / component)
     launcher = prefix / "bin/cerebro-next"
@@ -581,30 +582,23 @@ def uninstall(prefix):
 
 
 def _launch(prefix, arguments):
-    parser = argparse.ArgumentParser(prog="cerebro-next", description="Cerebro Next development launcher.")
-    from importlib.metadata import version
-
-    parser.add_argument("--version", action="version", version=f"Cerebro Next {version(DISTRIBUTION)}")
-    actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("workspace", help="Print the managed development workspace path.")
-    actions.add_parser("hermes-notes", help="Serve one JSON request from the Hermes Notes plugin.")
-    setup = actions.add_parser("setup-notes", help="Authorize Notes setup in the development workspace.")
-    setup.add_argument("--yes", action="store_true", required=True)
-    args = parser.parse_args(arguments)
-    workspace = str(_validate_prefix(prefix))
-    if args.action == "workspace":
-        print(workspace)
-        return
-    if args.action == "hermes-notes":
+    if arguments[:2] == ["workspace", "restore"]:
+        workspace = _validate_prefix(prefix, allow_missing_workspace=True)
+    else:
+        workspace = _validate_prefix(prefix)
+    os.environ.pop("HERMES_SKILLS_DIR", None)
+    if arguments[:1] == ["hermes-notes"]:
         from cerebro.integrations.hermes_notes import serve
 
-        serve(Path(workspace))
+        parser = argparse.ArgumentParser(prog="cerebro-next hermes-notes",
+                                         description="Serve one JSON request from the Hermes Notes plugin.")
+        parser.parse_args(arguments[1:])
+        serve(workspace)
         return
-    env = _environment()
-    env.pop("HERMES_SKILLS_DIR", None)
-    os.execve(sys.executable,
-              [sys.executable, "-I", "-B", "-m", "cerebro", "-d", workspace, "modules", "install", "notes", "--yes"],
-              env)
+
+    from cerebro.next_cli import main
+
+    main(workspace, arguments)
 
 
 def main():

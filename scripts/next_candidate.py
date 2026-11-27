@@ -113,11 +113,12 @@ def _package(source, output, wheel_source, commit):
                             + f"{DIST}=={version} --hash=sha256:{wheel_hash}\n", encoding="utf-8")
     for name in ("README.md", "PRODUCT.md", "ROADMAP.md", "WORKFLOW.md"):
         shutil.copyfile(source / name, output / name)
-    shutil.copyfile(source / "docs/testing/NG2_REAL_TEST.txt", output / "REAL_TEST.txt")
+    shutil.copyfile(source / "docs/testing/NG3_REAL_TEST.txt", output / "REAL_TEST.txt")
     shutil.copyfile(source / "docs/testing/NEXT_TESTER_README.md", output / "TESTER_README.md")
     shutil.copytree(source / "docs", output / "docs")
     shutil.copytree(source / "integrations/hermes", output / "hermes")
     shutil.copyfile(source / "scripts/next_install.py", output / "next_install.py")
+    shutil.copyfile(source / "scripts/cerebro-next-install", output / "cerebro-next-install").chmod(0o700)
     manifest = {"format": 2, "channel": CHANNEL, "candidate": f"ng-{commit}", "source_commit": commit,
                 "distribution": DIST, "version": version, "wheel": wheel.name,
                 "wheel_sha256": wheel_hash, "requirements_sha256": _sha(requirements)}

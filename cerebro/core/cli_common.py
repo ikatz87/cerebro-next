@@ -1,6 +1,7 @@
 """Shared CLI workspace selection and structured argument errors."""
 
 import json
+from contextvars import ContextVar
 from pathlib import Path
 
 import click
@@ -15,12 +16,19 @@ else:
     from profiles import resolve_workspace as resolve_selected_workspace
 
 
+managed_workspace: ContextVar[Path | None] = ContextVar("managed_cli_workspace", default=None)
+
+
 def resolve_workspace(root: Path | None = None) -> Path:
     """Use only the explicit directory or the exact current working directory."""
     context = click.get_current_context(silent=True)
     while root is None and context is not None:
         root = context.params.get("directory")
         context = context.parent
+    if (managed := managed_workspace.get()) is not None:
+        if root is not None and Path(root).absolute() != managed:
+            raise ProfileError("Select the managed workspace reported by cerebro-next workspace.", "unsafe_path")
+        root = managed
     return resolve_selected_workspace(root)
 
 

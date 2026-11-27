@@ -1,4 +1,5 @@
-Current Next VM acceptance is tracked in docs/testing/NG2_REAL_TEST.txt.
+Current Next VM acceptance is tracked in docs/testing/NG3_REAL_TEST.txt.
+NG2 functional acceptance is recorded in docs/testing/NG2_REAL_TEST.txt.
 Use ./copy_to_vm.sh --print for the selected candidate identity and checksums.
 The sections below describe prior NG1 and legacy candidates.
 

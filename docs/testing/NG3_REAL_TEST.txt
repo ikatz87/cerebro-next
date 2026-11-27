@@ -1,0 +1,91 @@
+Cerebro Next NG3 application CLI restoration
+============================================
+
+Use candidate.json for the exact source commit, version and wheel checksum.
+Use ./copy_to_vm.sh --print on the development machine for the designated
+candidate and SHA-256 of SHA256SUMS.
+
+Functional parity
+-----------------
+
+Next composes the frozen Engine 0.4.28 command tree with a managed workspace
+boundary. Contacts, Companies, Bills, Calendar, Tasks, Shopping, Assets,
+Projects, Learning, Notes and Links use the existing domain services and
+storage. Module install/list/info/uninstall, capability discovery, Graph,
+global search and canonical retrieval use the original command handlers.
+The existing workspace backup and restore commands are under workspace.
+
+Independent local QA exported cerebro-cli-frozen-v1 and compared both CLIs
+on one disposable workspace. Help was available for all 11 module groups.
+All 18 comparisons returned identical stdout, stderr and exit status:
+11 module reads, module inventory, global and Learning capabilities,
+global search, canonical Notes retrieval, Graph nodes and Graph check.
+Graph references and node identities retain their existing forms.
+
+The installer binds the CLI to the same workspace as the NG2 Hermes plugin.
+Workspace directory options accept only the managed path. Legacy service
+and installation administration remain under their respective installers.
+The frozen help and skill text may show cerebro in examples. Use cerebro-next
+when running those examples against the Next installation.
+
+Independent VM acceptance
+-------------------------
+
+Record candidate ID, source commit, checksum, Python version, Hermes version,
+model, commands and observed results. Mark each check PASS, FAIL, BLOCKED
+or UNEXECUTED. Use the dedicated Next profile and disposable fixture records.
+Back up an existing Next workspace before replacing data or exercising
+recovery. Keep any rollback candidate referenced by its exact ID.
+
+1. Before applying the NG3 bundle, record the active NG2 candidate, the
+   path from cerebro-next workspace and one NG2 note ID and Graph node UID.
+   Record the legacy launcher path, version and a disposable legacy canary.
+   From the development machine run ./copy_to_vm.sh --print, then
+   ./copy_to_vm.sh. Verify the VM transfer receipt digest against --print.
+   From the VM bundle directory run ./cerebro-next-install (or run
+   cerebro-next-install with that directory on PATH), then run
+   cerebro-next --version. Check that the active candidate changed, and that
+   the Next workspace path, old note, and Graph node UID are preserved.
+   A fresh installation can be checked on a separate VM or disposable prefix;
+   use the explicit offline install procedure in NEXT_DELIVERY.md.
+
+2. Run cerebro-next modules list --json. Verify that all eleven catalog
+   modules named above are present. Run cerebro-next MODULE --help for
+   each module and cerebro-next graph --help. On an unregistered Next
+   workspace, attempt an install with stdin closed and without --yes.
+   Require confirmation_required and no profile writes. Then run
+   cerebro-next modules install MODULE --yes for each module. Verify installed
+   state, module info and a representative list/read for each module.
+   Check module uninstall preview with modules uninstall MODULE --dry-run.
+
+3. Keep the existing Hermes Notes plugin and binding. In the Next Hermes
+   profile, create a note with unique text and save its UUID. Use
+   cerebro-next notes list and cerebro-next notes get UUID to read it.
+   Update it through the CLI with notes update UUID --content TEXT.
+   Open a new Hermes session and verify the changed content with native Get.
+   Create a second note through the CLI and verify it in Hermes native Search
+   and Get. Verify the four tool definitions are still discovered. Record
+   separate outcomes for any NG2 open checks you execute using NG2_HERMES.md.
+
+4. Run cerebro-next search --query UNIQUE_TEXT and use its reference with
+   cerebro-next entity get notes:note:UUID. Resolve the same reference via
+   cerebro-next graph nodes resolve notes:note:UUID, run graph sync, then
+   resolve it again and compare node UIDs. Run cerebro-next graph check.
+   Confirm no integrity errors and the expected Graph identity.
+
+5. From the legacy workspace directory, run cerebro-next workspace and
+   cerebro-next notes list. Confirm they still show Next data only. Attempt
+   workspace selection using -d before the command and under a module group.
+   The legacy path must be rejected. Verify the legacy canary, launcher
+   and version as the legacy user. Verify that a second Hermes profile
+   lacks access to the dedicated plugin unless separately configured.
+
+6. With workspace processes stopped, test workspace backup --offline
+   --output NEW_PATH. On a disposable installation test workspace restore
+   --offline --backup PATH, with --replace only when intentionally replacing
+   the existing workspace. Confirm the maintained note and its Graph UID.
+   Use NEXT_DELIVERY.md for rollback and retry procedures. Exercise upgrade
+   failure recovery on disposable artifacts only. Verify a failed candidate
+   leaves the previously active release and workspace available.
+
+Independent VM status: pending.

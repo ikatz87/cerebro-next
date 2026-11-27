@@ -131,7 +131,7 @@ def _verify_bundle(incoming: Path, expected_digest: str) -> None:
     if files != checksums.keys():
         raise ValueError("VM bundle is missing files listed in the checksum manifest.")
     # Direct execution must work even when SCP omitted source permission bits.
-    for script in ("install.sh", "uninstall.sh"):
+    for script in ("install.sh", "uninstall.sh", "cerebro-next-install"):
         if script in files:
             (incoming / script).chmod(0o700)
 

@@ -451,19 +451,23 @@ def restore(workspace, backup_dir, *, offline=False, replace=False):
             "profile_id": registration["profile_id"], "original": str(recovery_path) if existing else None}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(arguments=None, *, managed_workspace=None):
+    prog = "cerebro-next workspace" if managed_workspace is not None else None
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     for operation in ("backup", "restore"):
         command = commands.add_parser(operation)
-        command.add_argument("--workspace", type=Path, required=True, help="Original canonical workspace path.")
+        if managed_workspace is None:
+            command.add_argument("--workspace", type=Path, required=True, help="Original canonical workspace path.")
+        else:
+            command.set_defaults(workspace=managed_workspace)
         command.add_argument("--offline", action="store_true", help="Confirm that all workspace processes are stopped.")
         if operation == "backup":
             command.add_argument("--output", type=Path, required=True, help="New directory outside the workspace.")
         else:
             command.add_argument("--backup", type=Path, required=True, help="Private backup directory.")
             command.add_argument("--replace", action="store_true", help="Authorize replacement of an existing workspace.")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     try:
         if args.operation == "backup":
             result = backup(args.workspace, args.output, offline=args.offline)

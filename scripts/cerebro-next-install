@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+cd -P -- "$(dirname -- "$0")"
+sha256sum --check --strict --quiet .next-transfer-sha256
+sha256sum --check --strict --quiet SHA256SUMS
+exec python3 -I next_install.py install-testing

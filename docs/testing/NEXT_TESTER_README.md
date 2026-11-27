@@ -9,5 +9,6 @@ Run application checks with the isolated Next launcher and interpreter under
 reported by `cerebro-next workspace` for native Notes tests. Record the
 candidate ID, commands, exit codes and PASS, FAIL or BLOCKED with evidence.
 
-For NG2 plugin configuration and independent Hermes acceptance, see
-`docs/testing/NG2_HERMES.md`.
+Use `cerebro-next` for commands in the frozen CLI help and bundled skills
+that show the original `cerebro` executable. For Hermes plugin configuration
+and the remaining independent checks, see `docs/testing/NG2_HERMES.md`.
