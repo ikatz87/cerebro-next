@@ -1,3 +1,56 @@
+Cerebro NG1 native Notes tools — local candidate
+================================================
+
+Status IMPLEMENTED / LOCAL SOFTWARE CHECKS PASSED / VM ACCEPTANCE PENDING
+Branch feature/ai-interface
+Bundle cerebro-ng1-6f5a8b3
+Engine 0.4.28, Notes SQLite schema 1, Graph Protocol 1.0.0
+Source commit 6f5a8b3f0896f6337f6a6960f4964b3923cf2df4
+Wheel SHA-256 8c9ad43928518e3bb6f3d50f12ddb4ffc8eecabea633866b32e11a11f82b32af
+Requirements SHA-256 fd98c755fef00b984153fd0a7c3d5bb8904b84acc1172170fc8455548f4fb5b6
+
+Local verification
+------------------
+
+- Native tools tests 34 passed. Combined NG1, Notes and Graph Protocol v1 tests
+  127 passed.
+- Full suite 2,151 passed, 5 skipped. The two B5.2 migration cases passed in a
+  separate run with the original archived bundle. Three real installer cases
+  reproduced a skip because the sandbox maps /tmp to an unsupported owner.
+- QA and Security independently reviewed the implementation. Follow-up
+  tests cover the reported schema, workspace configuration and receipt cases.
+- Ruff, Git diff checks, shell syntax and new documentation links passed.
+  The comparison with the freeze tag found only new runtime source files.
+- Hash-checked offline installation and pip check passed in a disposable venv
+  outside the checkout. 171 wheel files were compared with the source. Installed
+  CLI and native calls demonstrated discovery, authorization, isolation, Graph
+  delivery recovery, stable identity, and Notes reads and writes.
+
+Independent candidate verification
+----------------------------------
+
+Follow docs/NATIVE_TOOLS_NG1.md using the bundled wheel and disposable
+workspaces. Register and install Notes in two workspaces. Exercise all four
+native tools and verify authorization, isolation and stable identity across
+engine instances. Simulate Graph unavailability, confirm a committed Notes
+record with pending Graph sync, restore delivery and verify Graph resolution.
+Record the full source commit, wheel SHA-256 and actual results.
+
+The bundle was prepared locally for feature-branch testing. The authoritative
+transfer selector requires a designated candidate from the primary release
+checkout. copy_to_vm.sh --print reported no dist/current.json designation in
+this worktree. Independent VM verification is pending.
+
+The sandbox mounted the linked worktree Git index and the backup destination
+read-only. The implementation commit and this report are available on
+feature/ai-interface in the portable Git bundle from an isolated clone.
+The on-demand backup stopped before local archive creation or remote transfer.
+To attempt the configured backup outside the sandbox, run
+
+    /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
+
+Historical authoritative acceptance follows.
+
 Cerebro integrated release acceptance
 =====================================
 
