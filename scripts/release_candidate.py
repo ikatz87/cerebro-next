@@ -56,6 +56,12 @@ DELIVERY_INPUTS = (
     "scripts/pull_bundle.py", "tests/protocol_v1/example_inventory.py",
     "tests/protocol_v1/run_vm_example.py",
 )
+SEALED_CHECKOUT_CHANGES = (
+    "REAL_TEST.txt", "CHANGELOG.md", "README.md", "PRODUCT.md", "ROADMAP.md",
+    "WORKFLOW.md", "docs/**/*.md", "docs/testing/kopiranje-vm.txt",
+    # The local verifier and its tests do not ship in the bundle.
+    "scripts/release_candidate.py", "tests/test_release_candidate.py",
+)
 
 
 def _git(project, *arguments, check=True):
@@ -68,7 +74,13 @@ def _git(project, *arguments, check=True):
     return result.stdout if check else result.returncode
 
 
-def _checkout(project, source):
+def _source_matches(project, source, revision, allowed_changes):
+    exclusions = [f":(exclude,glob){path}" for path in allowed_changes]
+    return _git(project, "diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none",
+                source, revision, "--", ".", *exclusions, check=False) == 0
+
+
+def _checkout(project, source, *, sealed=False):
     try:
         git_dir, common_dir, top = (
             Path(result).resolve() for result in _git(
@@ -81,15 +93,17 @@ def _checkout(project, source):
         raise ValueError("The release requires the primary Git checkout on release/cerebro.") from exc
     if git_dir != common_dir or top != project or branch != RELEASE_BRANCH:
         raise ValueError("The release requires the primary Git checkout on release/cerebro.")
-    if _git(project, "status", "--porcelain", "--untracked-files=all", "--", *DELIVERY_INPUTS).strip():
+    if _git(project, "status", "--porcelain", "--untracked-files=all", "--",
+            *DELIVERY_INPUTS, "CHANGELOG.md").strip():
         raise ValueError("Commit changes to release sources and tester documentation before delivery.")
     head = _git(project, "rev-parse", "HEAD").decode().strip()
     if not COMMIT.fullmatch(source):
         raise ValueError("The candidate source must be a full Git commit SHA.")
     if _git(project, "merge-base", "--is-ancestor", source, head, check=False) != 0:
         raise ValueError("The candidate source commit is outside the authoritative checkout history.")
-    if _git(project, "diff", "--quiet", source, head, "--", ".", ":(exclude)REAL_TEST.txt", check=False) != 0:
-        raise ValueError("The candidate source is stale. Only final REAL_TEST.txt changes may follow the build.")
+    allowed_changes = SEALED_CHECKOUT_CHANGES if sealed else ("REAL_TEST.txt",)
+    if not _source_matches(project, source, head, allowed_changes):
+        raise ValueError("The candidate source is stale. The release checkout changed outside the permitted paths.")
     return head
 
 
@@ -138,6 +152,25 @@ def _archive_source(project, revision):
     archived = _git(project, "archive", "--format=tar", revision, *DELIVERY_INPUTS)
     with tarfile.open(fileobj=BytesIO(archived)) as tree:
         return {member.name: tree.extractfile(member).read() for member in tree if member.isfile()}
+
+
+def _sealed_source(project, bundle, source_commit, head):
+    source = _archive_source(project, source_commit)
+    report = _ordinary_file(bundle / "REAL_TEST.txt").read_bytes()
+    if report == source["REAL_TEST.txt"]:
+        return source
+
+    # The final report may have been committed after the build, before sealing.
+    revisions = _git(project, "log", "--format=%H", "--full-history", "--ancestry-path",
+                     f"{source_commit}..{head}", "--", "REAL_TEST.txt").decode().splitlines()
+    for revision in revisions:
+        if not _source_matches(project, source_commit, revision, ("REAL_TEST.txt",)):
+            continue
+        if (_git(project, "cat-file", "-e", f"{revision}:REAL_TEST.txt", check=False) == 0
+                and _archive_source(project, revision).get("REAL_TEST.txt") == report):
+            source["REAL_TEST.txt"] = report
+            return source
+    raise ValueError("The sealed REAL_TEST.txt does not match the source or an eligible final-report commit.")
 
 
 def _packaged_source(path):
@@ -283,8 +316,7 @@ def _atomic_write(path, contents, *, replace):
         os.close(directory)
 
 
-def _candidate_details(project, bundle, head, source_commit):
-    source = _archive_source(project, head)
+def _candidate_details(bundle, source, source_commit):
     version = tomllib.loads(source["pyproject.toml"].decode())["project"]["version"]
     if not VERSION.fullmatch(version) or not bundle.name.startswith(f"cerebro-{version}-"):
         raise ValueError("The candidate name must identify the Engine version from the designated source.")
@@ -311,7 +343,7 @@ def publish(project, bundle_id, source_commit):
     pointer = project / "dist" / POINTER
     if pointer.exists() or pointer.is_symlink():
         _ordinary_file(pointer)
-    record, checksums = _candidate_details(project, bundle, head, source_commit)
+    record, checksums = _candidate_details(bundle, _archive_source(project, head), source_commit)
     seal = bundle / SEAL
     if seal.exists():
         if _ordinary_file(seal).read_bytes() != checksums:
@@ -347,10 +379,11 @@ def _read_pointer(project):
 def verify(project):
     record = _read_pointer(project)
     source_commit = record["source_commit"]
-    head = _checkout(project, source_commit)
+    head = _checkout(project, source_commit, sealed=True)
     bundle = _bundle_dir(project, record["bundle_id"])
     seal = _ordinary_file(bundle / SEAL)
-    expected, checksums = _candidate_details(project, bundle, head, source_commit)
+    source = _sealed_source(project, bundle, source_commit, head)
+    expected, checksums = _candidate_details(bundle, source, source_commit)
     if seal.read_bytes() != checksums or record != expected:
         raise ValueError("The designated candidate failed package integrity verification.")
     return record

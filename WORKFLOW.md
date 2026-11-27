@@ -55,7 +55,11 @@ branches cannot transfer a candidate.
    transfer changes. The default root command shows the candidate metadata,
    verifies the package, stages it privately on the VM, and validates it there
    before activating the fixed directory. Its predecessor is retained for
-   explicit rollback. The transfer reads the sealed tester documentation.
+   explicit rollback. Committed release documentation updates can coexist
+   with a sealed candidate. Transfer verifies its payload and documentation
+   against the original source. A final report committed after the build is
+   checked against its eligible Git commit. The sealed files and designation
+   are read-only during transfer.
 5. The owner manually runs `./copy_to_vm.sh` and the VM commands
    `cerebro_uninstall`, `cerebro_install`, and `cerebro --version`.
    Local delivery authorizes no live SSH/SCP, VM changes, push, or public release.

@@ -155,7 +155,7 @@ def test_rejects_unsafe_paths_and_unrelated_wheel(candidate):
     assert not (bundle / release.SEAL).exists()
 
 
-def test_report_only_commit_may_follow_payload_source(candidate):
+def test_sealed_candidate_survives_later_documentation_commits(candidate):
     project, bundle, source, _ = candidate
     report = "Final verification report\n"
     (project / "REAL_TEST.txt").write_text(report)
@@ -166,6 +166,64 @@ def test_report_only_commit_may_follow_payload_source(candidate):
     (project / "docs/assets/CLI.md").write_text("Changed contract\n")
     with pytest.raises(ValueError, match="Commit changes to release sources"):
         release.verify(project)
-    git(project, "commit", "-qam", "Change delivery inputs")
+    (project / "REAL_TEST.txt").write_text("Record independent acceptance\n")
+    (project / "README.md").write_text("Update released documentation\n")
+    git(project, "commit", "-qam", "Update documentation after sealing")
+    manifest = bundle.parent / release.POINTER
+    seal = bundle / release.SEAL
+    original = {path: path.read_bytes() for path in (manifest, seal, bundle / "REAL_TEST.txt")}
+    assert release.verify(project) == record
+    assert all(path.read_bytes() == data for path, data in original.items())
+    with pytest.raises(ValueError, match="candidate source is stale"):
+        release.publish(project, bundle.name, source)
+
+    (bundle / "REAL_TEST.txt").write_text("Record independent acceptance\n")
+    checksums = release._checksums(release._file_hashes(bundle))
+    seal.write_bytes(checksums)
+    manifest.write_text(json.dumps({**record, "checksums_sha256": sha256(checksums).hexdigest()}))
+    with pytest.raises(ValueError, match="eligible final-report commit"):
+        release.verify(project)
+
+
+def test_sealed_candidate_can_verify_an_older_report_after_its_removal(candidate):
+    project, bundle, source, _ = candidate
+    report = b"Final verification report\n"
+    (project / "REAL_TEST.txt").write_bytes(report)
+    git(project, "commit", "-qam", "Record verification")
+    (bundle / "REAL_TEST.txt").write_bytes(report)
+    record = release.publish(project, bundle.name, source)
+    git(project, "rm", "REAL_TEST.txt")
+    git(project, "commit", "-qm", "Remove the superseded report")
+    assert release.verify(project) == record
+
+
+def test_symlink_in_report_history_cannot_authorize_a_sealed_report(candidate):
+    project, bundle, source, _ = candidate
+    record = release.publish(project, bundle.name, source)
+    report = project / "REAL_TEST.txt"
+    report.unlink()
+    report.symlink_to("README.md")
+    git(project, "commit", "-qam", "Replace report with a symlink")
+
+    (bundle / report.name).write_bytes(b"README.md")
+    checksums = release._checksums(release._file_hashes(bundle))
+    (bundle / release.SEAL).write_bytes(checksums)
+    (bundle.parent / release.POINTER).write_text(
+        json.dumps({**record, "checksums_sha256": sha256(checksums).hexdigest()})
+    )
+    with pytest.raises(ValueError, match="eligible final-report commit"):
+        release.verify(project)
+
+
+@pytest.mark.parametrize("path", [
+    "cerebro/skills/application.md", "pyproject.toml", "scripts/install_bundle.sh",
+    "copy_to_vm.sh", "scripts/publish_vm_bundle.py", "docs/example.py",
+])
+def test_verify_rejects_non_documentation_source_changes(candidate, path):
+    project, bundle, source, _ = candidate
+    release.publish(project, bundle.name, source)
+    write_tree(project, {path: b"Changed after sealing\n"})
+    git(project, "add", path)
+    git(project, "commit", "-qm", "Change a release input")
     with pytest.raises(ValueError, match="candidate source is stale"):
         release.verify(project)
