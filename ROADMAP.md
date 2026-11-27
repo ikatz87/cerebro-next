@@ -28,6 +28,12 @@ to the selected workspace, and independent of Hermes and any specific AI
 agent. See [the development workflow](WORKFLOW.md#application-freeze-and-ai-interface)
 and [the AI architecture roadmap](docs/AI_NATIVE_ARCHITECTURE.md).
 
+## Cerebro Next native tools
+
+NG1 is **FUNCTIONALLY ACCEPTED** within the independently tested VM scope.
+The owner reported 11 PASS, 0 FAIL, 0 BLOCKED and zero confirmed application
+defects. See the [verified candidate checkpoint](docs/testing/NG1_ACCEPTANCE_CHECKPOINT.md).
+
 ## AI-Native Architecture roadmap
 
 [AI-G and AI-H](docs/AI_NATIVE_ARCHITECTURE.md) specify unified entity retrieval,

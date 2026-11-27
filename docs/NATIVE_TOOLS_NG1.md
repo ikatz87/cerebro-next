@@ -54,8 +54,23 @@ paths bind to the construction-time working directory. Native calls accept
 no workspace, profile, filesystem path, or permission override. Cerebro's
 existing workspace checks enforce a canonical directory, ownership, and
 registration. Notes requires a valid installation receipt and verifies the
-storage's workspace binding. Set up a disposable workspace with
-`cerebro -d PATH modules install notes --yes` before using the Python API.
+storage's workspace binding. For an installed Next candidate, use its managed launcher and discover the
+active release interpreter from the installation status:
+
+```sh
+cd /home/ilija/profiles/ilija/cerebro_next
+prefix="$PWD/testing/install"
+"$prefix/bin/cerebro-next" --version
+"$prefix/bin/cerebro-next" workspace
+"$prefix/bin/cerebro-next" setup-notes --yes
+python3 -I "$PWD/bundle_for_testing/next_install.py" status --prefix "$prefix"
+```
+
+The VM install also publishes `~/.local/bin/cerebro-next`. The absolute
+launcher path works before a new shell picks up PATH changes. Run the Python
+example using the absolute `python` field from status with `-I`, and use the
+`workspace` field as the engine path. Query status again after an upgrade or
+rollback when invoking that interpreter directly.
 
 `Effect.READ` grants get and search. `Effect.WRITE` grants create and update,
 including the Graph delivery attempted by those operations. Grants are
@@ -95,7 +110,12 @@ All tools belong to `notes`. `get` and `search` include visible notes only.
 Create defaults to no category, no tags, and `pinned=false`. Update leaves
 omitted fields unchanged. `category: null` clears the category. `tags: null`
 and `tags: []` both clear all tags. A supplied tags array replaces the prior
-array. `title`, `content`, and `pinned` reject `null`. A no-op update returns
+array. Tags must be nonblank, without commas or control characters, and at
+most 64 characters before and after normalization. Notes trims surrounding
+whitespace, normalizes Unicode to NFC, applies Unicode case folding, and
+normalizes to NFC again. It removes duplicates after normalization and sorts
+the resulting tags lexicographically. For example, `[" Work ", "WORK", "Café"]`
+is stored as `["café", "work"]`. `title`, `content`, and `pinned` reject `null`. A no-op update returns
 `changed: false` and keeps the note timestamp and identity.
 
 ## Result contract
@@ -147,6 +167,8 @@ operation idempotency, and provider-specific adapters remain host or future
 interface decisions.
 
 ## Independent verification
+
+See the [accepted NG1 VM checkpoint](testing/NG1_ACCEPTANCE_CHECKPOINT.md).
 
 Run `python -m pytest -q tests/test_native_tools.py tests/test_notes.py tests/protocol_v1/`
 and `python -m pytest -q` in a development environment with the repository's
