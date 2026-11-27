@@ -1,15 +1,22 @@
-Cerebro Next NG1.1 development candidate
+Cerebro Next development VM candidate
 ======================================
 
 This candidate uses the independent Cerebro Next development channel.
 Read candidate.json for its exact source commit, development distribution,
-application wheel SHA-256 and requirements SHA-256. Match SHA256SUMS to the
-value supplied independently by the operator and verify the complete inventory
-before executing the bundled installer. See docs/testing/NEXT_DELIVERY.md for
-exact transfer, offline installation, backup, recovery and rollback commands.
+application wheel SHA-256 and requirements SHA-256. Run ./copy_to_vm.sh --print
+to check the selected candidate and transfer digest. The VM publisher pins that
+digest in a private receipt after verifying staging. Follow the single offline
+install command in docs/testing/NEXT_DELIVERY.md. It checks the receipt and
+complete inventory before executing the installer.
 
 Local implementation evidence
 -----------------------------
+
+The fixed-destination delivery change passed 159 focused deployment,
+installation, recovery and Graph Protocol v1 tests. The modeled VM tests use
+the real publisher with local SSH/SCP substitutes. They cover the receipt,
+corruption rejection, atomic replacement and preservation of the previous
+bundle. Live VM transfer and acceptance are pending.
 
 The delivery implementation at b7185abf5b8b passed the focused NG1, Notes,
 Graph Protocol v1, release, packaging and workspace recovery run with 188
@@ -26,8 +33,9 @@ Independent acceptance checklist
 
 - Display the selected Next candidate without transferring it. Match the
   manifest and digests on the build machine and VM.
-- With a separate test prefix, install offline and record the candidate status.
-  Capture the legacy launcher and version before and after. Check that the Next
+- Install offline under cerebro_next/testing/install and record the candidate
+  status. Check the workspace resolves to cerebro_next/user_workspace. Capture
+  the legacy launcher and version before and after. Check that the Next
   interpreter loads only the cerebro-next development distribution.
 - Explicitly set up Notes under the managed Next workspace. Use the native API
   to create, search, retrieve and update a note. Repeat the read in a second

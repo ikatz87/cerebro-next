@@ -40,17 +40,35 @@ def _current_exists(destination: Path) -> bool:
     return True
 
 
-def _validate_destination(destination: Path, *, create: bool = False) -> None:
+def _ancestor_stat(path: Path):
+    return path.lstat()
+
+
+def _validate_next_ancestors(destination: Path) -> None:
+    for ancestor in reversed(destination.parents):
+        try:
+            info = _ancestor_stat(ancestor)
+        except FileNotFoundError:
+            continue
+        sticky_system = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, os.getuid()}
+                or (info.st_mode & 0o022 and not sticky_system)):
+            raise ValueError(f"Unsafe Next VM bundle ancestor: {ancestor}")
+
+
+def _validate_destination(destination: Path, *, create: bool = False, next_delivery: bool = False) -> None:
     parent = destination.parent
     if not destination.is_absolute() or destination.name != "bundle_for_testing" or parent.resolve() != parent:
         raise ValueError("Invalid fixed VM bundle path.")
+    if next_delivery:
+        _validate_next_ancestors(destination)
     if create:
         parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     _owned_directory(parent)
 
 
-def stage(destination: Path) -> Path:
-    _validate_destination(destination, create=True)
+def stage(destination: Path, *, next_delivery: bool = False) -> Path:
+    _validate_destination(destination, create=True, next_delivery=next_delivery)
     parent = destination.parent
     _current_exists(destination)
     incoming = parent / f".cerebro-incoming-{uuid4().hex}"
@@ -131,14 +149,19 @@ def _rename(source: Path, destination: Path, flags: int) -> None:
         raise OSError(errno, os.strerror(errno), f"{source} -> {destination}")
 
 
-def publish(destination: Path, incoming: Path, expected_digest: str) -> Path | None:
-    _validate_destination(destination)
+def publish(destination: Path, incoming: Path, expected_digest: str, *, next_delivery: bool = False) -> Path | None:
+    _validate_destination(destination, next_delivery=next_delivery)
     parent = destination.parent
     if incoming.parent != parent or not _STAGE.fullmatch(incoming.name):
         raise ValueError("Invalid VM staging path.")
     _owned_directory(incoming, protect=True)
     incoming.chmod(0o700)
     _verify_bundle(incoming, expected_digest)
+    if next_delivery:
+        # The digest arrives over SSH independently of the copied bundle files.
+        fd = os.open(incoming / ".next-transfer-sha256", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as receipt:
+            receipt.write(f"{expected_digest}  {_CHECKSUMS}\n")
 
     # Hold the lock only while inspecting and exchanging the active directory.
     # Each transfer has a private staging path and can copy independently.
@@ -175,18 +198,22 @@ def publish(destination: Path, incoming: Path, expected_digest: str) -> Path | N
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("stage").add_argument("destination", type=Path)
+    staging = actions.add_parser("stage")
+    staging.add_argument("destination", type=Path)
+    staging.add_argument("--next", action="store_true", dest="next_delivery")
     replace = actions.add_parser("publish")
     replace.add_argument("destination", type=Path)
     replace.add_argument("incoming", type=Path)
     replace.add_argument("checksum_manifest_sha256")
+    replace.add_argument("--next", action="store_true", dest="next_delivery")
     args = parser.parse_args()
     os.umask(0o077)
     try:
         if args.action == "stage":
-            print(stage(args.destination))
+            print(stage(args.destination, next_delivery=args.next_delivery))
         else:
-            archive = publish(args.destination, args.incoming, args.checksum_manifest_sha256)
+            archive = publish(args.destination, args.incoming, args.checksum_manifest_sha256,
+                              next_delivery=args.next_delivery)
             print(f"VM bundle ready at {args.destination}")
             if archive is not None:
                 print(f"Previous VM bundle archived at {archive}")

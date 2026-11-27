@@ -44,13 +44,22 @@ Training Lab to evaluate and optimize the interface with reproducible
 workspace fixtures and the existing CLI as a comparison point.
 
 Keep owner-confirmed acceptance in Git and archive the independent report
-separately from the sealed package. Verify the authoritative release checkout
-with `./copy_to_vm.sh --print`. The release verifier checks the verified source
-and original tester context. See [the freeze record](ROADMAP.md#application-freeze-and-ai-interface-development).
+separately from the sealed package. See
+[the freeze record](ROADMAP.md#application-freeze-and-ai-interface-development).
 
-## Authoritative VM release
+## Next development VM delivery
 
-Develop and prepare candidates in the primary checkout on `release/cerebro`.
+Commit on `feature/ai-interface`, then build and designate a fresh Next bundle
+using [the Next delivery guide](docs/testing/NEXT_DELIVERY.md). The builder
+includes the tester context from the committed Git snapshot. Prior Next bundles
+remain available under `.artifacts/next/candidates/` and the private
+`.artifacts/next/current.json` designates a single current bundle. Verify it
+using `./copy_to_vm.sh --print`. Exercise transfer and installation with disposable
+local paths before the owner runs the actual VM commands.
+
+## Authoritative legacy VM release
+
+Develop and prepare candidates in the separate `codex-cli` checkout on `release/cerebro`.
 Integrate completed task commits into that line when authorized. The designated
 candidate is selected by `dist/current.json`, independent of version sorting,
 directory timestamps, or the presence of stray bundles. Other worktrees and
@@ -72,7 +81,7 @@ branches cannot transfer a candidate.
    `dist/history/` without overwriting an existing entry. Keep only the designated
    bundle at the top level alongside its designation and archive. A failed
    build or check cannot designate a fallback.
-4. Verify `./copy_to_vm.sh --print` and dry transfer with local stubs after
+4. In the legacy checkout, verify `./copy_to_vm.sh --print` and dry transfer with local stubs after
    transfer changes. The default root command shows the candidate metadata,
    verifies the package, stages it privately on the VM, and validates it there
    before activating the fixed directory. Its predecessor is retained for

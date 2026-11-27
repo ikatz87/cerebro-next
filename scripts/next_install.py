@@ -21,6 +21,8 @@ CHANNEL = "cerebro-next-development"
 DISTRIBUTION = "cerebro-next"
 INSTALLATION = "next-installation.json"
 CHECKSUMS = "SHA256SUMS"
+TRANSFER_RECEIPT = ".next-transfer-sha256"
+TEST_BUNDLE = Path("/home/ilija/profiles/ilija/cerebro_next/bundle_for_testing")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _CANDIDATE = re.compile(r"ng-[0-9a-f]{40}")
@@ -79,7 +81,7 @@ def _copy_regular(source, destination):
 
 def _manifest(data):
     if (not isinstance(data, dict) or data.keys() != _MANIFEST_KEYS or type(data["format"]) is not int
-            or data["format"] != 1 or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
+            or data["format"] not in {1, 2} or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
             or any(type(data[key]) is not str for key in _MANIFEST_KEYS - {"format"})):
         raise ValueError("Invalid candidate manifest.")
     if (not _COMMIT.fullmatch(data["source_commit"]) or data["candidate"] != "ng-" + data["source_commit"]
@@ -143,7 +145,7 @@ def verify_bundle(bundle: Path, expected_sha256: str):
         if match is None:
             raise ValueError("Invalid checksum manifest entry.")
         digest, name = match.groups()
-        if name <= previous or name == CHECKSUMS or {".", ".."}.intersection(name.split("/")):
+        if name <= previous or name in {CHECKSUMS, TRANSFER_RECEIPT} or {".", ".."}.intersection(name.split("/")):
             raise ValueError("Checksum entries must be unique, sorted candidate paths.")
         previous = name
         hashes[name] = digest
@@ -159,6 +161,10 @@ def verify_bundle(bundle: Path, expected_sha256: str):
             if not stat.S_ISREG(path.lstat().st_mode):
                 raise ValueError(f"Candidate contains an unsafe file: {relative}")
             if relative == CHECKSUMS:
+                continue
+            if relative == TRANSFER_RECEIPT:
+                if _read_bytes(path, 128) != f"{expected_sha256}  {CHECKSUMS}\n".encode("ascii"):
+                    raise ValueError("Invalid Next transfer receipt.")
                 continue
             if relative not in hashes or hashes[relative] != _digest(path):
                 raise ValueError(f"Unexpected or corrupted candidate file: {relative}")
@@ -219,14 +225,24 @@ exec "$release/venv/bin/python" -I -B "$release/next_install.py" _launch "$prefi
 
 def _validate_prefix(prefix):
     _owned_directory(prefix)
-    if _read_record(prefix / INSTALLATION) != {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}:
+    record = _read_record(prefix / INSTALLATION)
+    standard = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
+    workspace = prefix / "workspace"
+    if prefix.name == "install" and prefix.parent.name == "testing":
+        testing_workspace = prefix.parent.parent / "user_workspace"
+        if record == {**standard, "workspace": str(testing_workspace)}:
+            workspace = _canonical(testing_workspace)
+            standard["workspace"] = str(workspace)
+    if record != standard:
         raise ValueError("Prefix is not a managed Cerebro Next development installation.")
-    for component in ("bin", "workspace", "releases"):
+    _owned_directory(workspace)
+    for component in ("bin", "releases"):
         _owned_directory(prefix / component)
     launcher = prefix / "bin/cerebro-next"
     _owned_file(launcher)
     if _read_bytes(launcher, 64 * 1024).decode("utf-8") != _launcher(prefix):
         raise ValueError("The managed Cerebro Next launcher was changed.")
+    return workspace
 
 
 def _ancestor_stat(path):
@@ -245,20 +261,30 @@ def _validate_ancestors(prefix):
             raise ValueError(f"Unsafe Cerebro Next installation ancestor: {ancestor}")
 
 
-def _init(prefix):
+def _init(prefix, workspace):
     markers = (".cerebro", ".cerebro-engine", "cerebro-install.json", INSTALLATION)
     for ancestor in (*prefix.parents, prefix):
         if any(os.path.lexists(ancestor / name) for name in markers):
             raise ValueError(f"Refusing a prefix in an existing Cerebro installation or workspace: {ancestor}")
+    record = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
+    if workspace != prefix / "workspace":
+        if os.path.lexists(workspace):
+            _owned_directory(workspace)
+            if any(workspace.iterdir()):
+                raise ValueError(f"Expected an empty Next testing workspace: {workspace}")
+        else:
+            workspace.mkdir(mode=0o700)
+        record["workspace"] = str(workspace)
     for ancestor in reversed(prefix.parents):
         if not ancestor.exists():
             ancestor.mkdir(mode=0o700, exist_ok=True)
     _validate_ancestors(prefix)
     prefix.mkdir(mode=0o700)
-    for component in ("releases", "bin", "workspace"):
+    for component in ("releases", "bin"):
         (prefix / component).mkdir(mode=0o700)
+    workspace.mkdir(mode=0o700, exist_ok=True)
     _write(prefix / "bin/cerebro-next", _launcher(prefix), 0o700)
-    _write(prefix / INSTALLATION, json.dumps({"format": 1, "channel": CHANNEL, "prefix": str(prefix)}) + "\n")
+    _write(prefix / INSTALLATION, json.dumps(record) + "\n")
 
 
 @contextmanager
@@ -340,16 +366,23 @@ def _prepare_release(bundle, expected, data, release):
         }) + "\n")
 
 
-def install(bundle, expected, prefix):
+def install(bundle, expected, prefix, *, testing=False):
     bundle = _canonical(bundle)
     prefix = _canonical(prefix)
     data = verify_bundle(bundle, expected)
     if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):
         raise ValueError("The bundle and installation prefix must be separate.")
     _validate_ancestors(prefix)
+    workspace = prefix / "workspace"
+    if testing:
+        if (prefix.name != "install" or prefix.parent.name != "testing"
+                or bundle != prefix.parent.parent / "bundle_for_testing"):
+            raise ValueError("Invalid Next testing layout.")
+        workspace = _canonical(bundle.parent / "user_workspace")
     if not os.path.lexists(prefix):
-        _init(prefix)
-    _validate_prefix(prefix)
+        _init(prefix, workspace)
+    if _validate_prefix(prefix) != workspace:
+        raise ValueError("The installation uses a different Next workspace layout.")
     candidate = data["candidate"]
     with _locked(prefix):
         _active(prefix)
@@ -374,14 +407,27 @@ def install(bundle, expected, prefix):
     return status(prefix)
 
 
+def install_testing(bundle):
+    bundle = _canonical(bundle)
+    if bundle != TEST_BUNDLE:
+        raise ValueError(f"Run install-testing from the current VM bundle directory: {TEST_BUNDLE}")
+    _owned_directory(bundle)
+    receipt = bundle / TRANSFER_RECEIPT
+    _owned_file(receipt)
+    match = _ENTRY.fullmatch(_read_bytes(receipt, 128).decode("ascii").removesuffix("\n"))
+    if match is None or match[2] != CHECKSUMS:
+        raise ValueError("Invalid Next transfer receipt.")
+    return install(bundle, match[1], bundle.parent / "testing/install", testing=True)
+
+
 def status(prefix):
     prefix = _canonical(prefix)
-    _validate_prefix(prefix)
+    workspace = _validate_prefix(prefix)
     candidate = _active(prefix)
     installed = sorted(path.name for path in (prefix / "releases").iterdir()
                        if _CANDIDATE.fullmatch(path.name) and (path / "installed.json").is_file())
     return {
-        "prefix": str(prefix), "active": candidate, "workspace": str(prefix / "workspace"),
+        "prefix": str(prefix), "active": candidate, "workspace": str(workspace),
         "launcher": str(prefix / "bin/cerebro-next"),
         "python": str(prefix / "releases" / candidate / "venv/bin/python") if candidate else None,
         "installed": installed,
@@ -410,8 +456,7 @@ def _launch(prefix, arguments):
     setup = actions.add_parser("setup-notes", help="Authorize Notes setup in the development workspace.")
     setup.add_argument("--yes", action="store_true", required=True)
     args = parser.parse_args(arguments)
-    _validate_prefix(prefix)
-    workspace = str(prefix / "workspace")
+    workspace = str(_validate_prefix(prefix))
     if args.action == "workspace":
         print(workspace)
         return
@@ -432,6 +477,7 @@ def main():
     installing = actions.add_parser("install", help="Install and activate a verified offline candidate.")
     installing.add_argument("--bundle", required=True, type=Path)
     installing.add_argument("--sha256", required=True)
+    actions.add_parser("install-testing", help="Install the verified VM bundle from the current directory.")
     switching = actions.add_parser("rollback", help="Select a previously installed candidate.")
     switching.add_argument("--candidate", required=True)
     checking = actions.add_parser("status", help="Show the active candidate and development paths.")
@@ -441,6 +487,8 @@ def main():
     try:
         if args.action == "install":
             result = install(args.bundle, args.sha256, args.prefix)
+        elif args.action == "install-testing":
+            result = install_testing(Path.cwd())
         elif args.action == "rollback":
             result = rollback(args.prefix, args.candidate)
         else:

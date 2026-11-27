@@ -28,7 +28,7 @@ HEX = re.compile(r"[0-9a-f]{64}")
 CANDIDATE = re.compile(r"ng-[0-9a-f]{40}")
 HOST = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*")
 SAFE_REMOTE_PATH = re.compile(r"/[A-Za-z0-9_./-]+")
-REMOTE_BUNDLE = '"${HOME}/.local/share/cerebro-next-transfer/bundle_for_testing"'
+REMOTE_BUNDLE = Path("/home/ilija/profiles/ilija/cerebro_next/bundle_for_testing")
 SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes")
 
 
@@ -114,10 +114,10 @@ def _package(source, output, wheel_source, commit):
     for name in ("README.md", "PRODUCT.md", "ROADMAP.md", "WORKFLOW.md"):
         shutil.copyfile(source / name, output / name)
     shutil.copyfile(source / "docs/testing/NG11_REAL_TEST.txt", output / "REAL_TEST.txt")
-    shutil.copyfile(source / "docs/testing/TESTER_README.md", output / "TESTER_README.md")
+    shutil.copyfile(source / "docs/testing/NEXT_TESTER_README.md", output / "TESTER_README.md")
     shutil.copytree(source / "docs", output / "docs")
     shutil.copyfile(source / "scripts/next_install.py", output / "next_install.py")
-    manifest = {"format": 1, "channel": CHANNEL, "candidate": f"ng-{commit}", "source_commit": commit,
+    manifest = {"format": 2, "channel": CHANNEL, "candidate": f"ng-{commit}", "source_commit": commit,
                 "distribution": DIST, "version": version, "wheel": wheel.name,
                 "wheel_sha256": wheel_hash, "requirements_sha256": _sha(requirements)}
     (output / "candidate.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -195,24 +195,27 @@ def transfer(project, artifacts, host, *, print_only=False):
     if not HOST.fullmatch(host):
         raise ValueError("Use an SSH host or user@host without SSH options.")
     selected = verify(project, artifacts)
+    if selected["format"] != 2:
+        raise ValueError("Build and select a Next candidate with transfer-receipt support.")
+    destination = shlex.quote(str(REMOTE_BUNDLE))
     if print_only:
-        return {**selected, "host": host, "destination": REMOTE_BUNDLE.strip('"')}
+        return {**selected, "host": host, "destination": str(REMOTE_BUNDLE)}
     helper = (project / "scripts/publish_vm_bundle.py").read_bytes()
     ssh = ["ssh", *SSH_OPTIONS, "--", host]
-    outcome = subprocess.run([*ssh, f"python3 -I - stage {REMOTE_BUNDLE}"], input=helper,
+    outcome = subprocess.run([*ssh, f"python3 -I - stage {destination} --next"], input=helper,
                              stdout=subprocess.PIPE, check=True)
     stage = outcome.stdout.decode("utf-8").strip()
     path = Path(stage)
     if (not SAFE_REMOTE_PATH.fullmatch(stage) or ".." in path.parts or stage != str(path)
-            or path.parts[-4:-1] != (".local", "share", "cerebro-next-transfer")
+            or path.parent != REMOTE_BUNDLE.parent
             or not re.fullmatch(r"\.cerebro-incoming-[0-9a-f]{32}", path.name)):
         raise ValueError("The VM returned an invalid Next staging directory.")
     subprocess.run(["scp", *SSH_OPTIONS, "-r", "--", f"{selected['path']}/.", f"{host}:{stage}/"], check=True)
     if verify(project, artifacts) != selected:
         raise ValueError("The selected Next candidate changed during transfer. The active VM bundle was preserved.")
-    subprocess.run([*ssh, f"python3 -I - publish {REMOTE_BUNDLE} {shlex.quote(stage)} {selected['sha256']}"],
+    subprocess.run([*ssh, f"python3 -I - publish {destination} {shlex.quote(stage)} {selected['sha256']} --next"],
                    input=helper, check=True, stdout=sys.stderr)
-    return {**selected, "host": host, "destination": REMOTE_BUNDLE.strip('"')}
+    return {**selected, "host": host, "destination": str(REMOTE_BUNDLE)}
 
 
 def main():

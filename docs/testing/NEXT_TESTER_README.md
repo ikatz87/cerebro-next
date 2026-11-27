@@ -1,0 +1,10 @@
+# Cerebro Next candidate testing
+
+Start with `REAL_TEST.txt` in the bundle for the acceptance checklist and
+`candidate.json` for the exact build identity. For transfer, offline
+installation and rollback, follow `docs/testing/NEXT_DELIVERY.md`.
+
+Run application checks with the isolated Next launcher and interpreter under
+`/home/ilija/profiles/ilija/cerebro_next/testing/install`. Use the workspace
+reported by `cerebro-next workspace` for native Notes tests. Record the
+candidate ID, commands, exit codes and PASS, FAIL or BLOCKED with evidence.

@@ -1,5 +1,7 @@
-On the development computer, run the root checkout of the authoritative
-release/cerebro line:
+For Cerebro Next, follow NEXT_DELIVERY.md in this directory.
+
+For legacy delivery, run the commands below from the separate codex-cli checkout
+on release/cerebro.
 
     ./copy_to_vm.sh
 

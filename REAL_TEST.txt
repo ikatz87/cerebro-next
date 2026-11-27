@@ -1,3 +1,7 @@
+Current Next VM acceptance is recorded in docs/testing/NG11_REAL_TEST.txt.
+Use ./copy_to_vm.sh --print for the selected candidate identity and checksums.
+The sections below describe prior NG1 and legacy candidates.
+
 Cerebro NG1 native Notes tools — local candidate
 ================================================
 

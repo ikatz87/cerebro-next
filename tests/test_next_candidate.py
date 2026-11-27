@@ -15,7 +15,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def candidate_files(artifacts, commit):
+def candidate_files(artifacts, commit, *, format_version=2):
     candidate = f"ng-{commit}"
     path = artifacts / "candidates" / candidate
     path.mkdir(mode=0o700)
@@ -28,7 +28,7 @@ def candidate_files(artifacts, commit):
         "requirements.txt": requirements,
         "next_install.py": "# Installer fixture\n",
         "candidate.json": json.dumps({
-            "format": 1, "channel": "cerebro-next-development", "candidate": candidate, "source_commit": commit,
+            "format": format_version, "channel": "cerebro-next-development", "candidate": candidate, "source_commit": commit,
             "distribution": "cerebro-next", "version": "0.4.28", "wheel": wheel, "wheel_sha256": wheel_hash,
             "requirements_sha256": sha(requirements.encode()),
         }),
@@ -91,7 +91,9 @@ def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, t
     second, second_hash, _ = candidate_files(artifacts, "2" * 40)
     project = next_candidate.PROJECT
     host = "tester@vm.example"
-    destination = tmp_path / "remote" / ".local/share/cerebro-next-transfer/bundle_for_testing"
+    destination = tmp_path / "remote" / "cerebro_next/bundle_for_testing"
+    monkeypatch.setattr(next_candidate, "REMOTE_BUNDLE", destination)
+    monkeypatch.setattr(publish_vm_bundle, "_validate_next_ancestors", lambda _: None)
     calls = []
     stage = None
     corrupt_staging = False
@@ -105,12 +107,14 @@ def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, t
             if corrupt_staging:
                 (stage / "requirements.txt").write_text("corrupted in transit")
         elif " - stage " in command[-1]:
-            assert "cerebro-next-transfer/bundle_for_testing" in command[-1]
-            stage = publish_vm_bundle.stage(destination)
+            assert f"stage {destination}" in command[-1]
+            assert command[-1].endswith(" --next")
+            stage = publish_vm_bundle.stage(destination, next_delivery=True)
             return subprocess.CompletedProcess(command, 0, stdout=f"{stage}\n".encode())
         else:
             assert " - publish " in command[-1]
-            publish_vm_bundle.publish(destination, stage, command[-1].split()[-1])
+            assert command[-1].split()[-1] == "--next"
+            publish_vm_bundle.publish(destination, stage, command[-1].split()[-2], next_delivery=True)
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(next_candidate.subprocess, "run", model_ssh_scp)
@@ -121,11 +125,13 @@ def test_transfer_dry_run_stage_verification_and_atomic_replacement(artifacts, t
         next_candidate.transfer(project, artifacts, "-oProxyCommand=x")
     next_candidate.transfer(project, artifacts, host)
     assert json.loads((destination / "candidate.json").read_bytes())["candidate"] == first
+    assert (destination / ".next-transfer-sha256").read_text() == f"{first_hash}  SHA256SUMS\n"
     next_candidate.select(project, artifacts, second, second_hash)
     next_candidate.transfer(project, artifacts, host)
     assert json.loads((destination / "candidate.json").read_bytes())["candidate"] == second
     previous, = destination.parent.glob("bundle_for_testing_history/*/bundle_for_testing")
     assert json.loads((previous / "candidate.json").read_bytes())["candidate"] == first
+    assert (previous / ".next-transfer-sha256").read_text() == f"{first_hash}  SHA256SUMS\n"
     corrupt_staging = True
     next_candidate.select(project, artifacts, first, first_hash)
     with pytest.raises(ValueError, match="corrupted VM bundle file"):
@@ -147,3 +153,12 @@ def test_transfer_refuses_stage_outside_next_namespace(artifacts, monkeypatch):
     with pytest.raises(ValueError, match="invalid Next staging"):
         next_candidate.transfer(project, artifacts, "tester@vm.example")
     assert calls == ["ssh"]
+
+
+def test_transfer_requires_candidate_with_receipt_support(artifacts):
+    candidate, digest, _ = candidate_files(artifacts, "1" * 40, format_version=1)
+    project = next_candidate.PROJECT
+    next_candidate.select(project, artifacts, candidate, digest)
+    assert next_candidate.verify(project, artifacts)["candidate"] == candidate
+    with pytest.raises(ValueError, match="transfer-receipt support"):
+        next_candidate.transfer(project, artifacts, "tester@vm.example", print_only=True)

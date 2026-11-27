@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import next_install
+from scripts import next_install, publish_vm_bundle
 
 
 @pytest.fixture
@@ -24,6 +24,7 @@ def modeled_system_owners(monkeypatch):
         return details
 
     monkeypatch.setattr(next_install, "_ancestor_stat", ancestor_stat)
+    monkeypatch.setattr(publish_vm_bundle, "_ancestor_stat", ancestor_stat)
 
 
 def _sha256(path):
@@ -113,6 +114,61 @@ def test_refuses_unsafe_ancestry_before_writing(tmp_path, modeled_system_owners)
     with pytest.raises(ValueError, match=r"Unsafe Cerebro Next installation ancestor: .*/unsafe"):
         next_install.install(bundle, expected, prefix)
     assert not prefix.exists()
+
+
+def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, monkeypatch, modeled_system_owners):
+    destination = tmp_path / "cerebro_next/bundle_for_testing"
+    monkeypatch.setattr(next_install, "TEST_BUNDLE", destination)
+
+    def publish(letter):
+        bundle, digest, manifest = _bundle(tmp_path, letter)
+        stage = publish_vm_bundle.stage(destination, next_delivery=True)
+        stage.rmdir()
+        bundle.rename(stage)
+        archive = publish_vm_bundle.publish(destination, stage, digest, next_delivery=True)
+        return digest, manifest, archive
+
+    first_hash, first, _ = publish("a")
+    receipt = destination / next_install.TRANSFER_RECEIPT
+    receipt.unlink()
+    with pytest.raises(FileNotFoundError):
+        next_install.install_testing(destination)
+    receipt.write_text(f"{'0' * 64}  SHA256SUMS\n", encoding="ascii")
+    receipt.chmod(0o600)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        next_install.install_testing(destination)
+    receipt.write_text(f"{first_hash}  SHA256SUMS\n", encoding="ascii")
+    prefix = destination.parent / "testing/install"
+    workspace = destination.parent / "user_workspace"
+    assert not prefix.exists() and not workspace.exists()
+    workspace.mkdir(mode=0o700)
+    marker = workspace / ".cerebro"
+    marker.write_text("existing workspace")
+    with pytest.raises(ValueError, match="empty Next testing workspace"):
+        next_install.install_testing(destination)
+    assert not prefix.exists() and marker.read_text() == "existing workspace"
+    marker.unlink()
+
+    def prepare(bundle, expected, data, release):
+        assert next_install.verify_bundle(bundle, expected) == data
+        next_install._write(release / "installed.json", json.dumps({
+            "candidate": data["candidate"], "version": data["version"], "sha256": expected,
+        }))
+
+    monkeypatch.setattr(next_install, "_prepare_release", prepare)
+    monkeypatch.setattr(next_install, "_probe", lambda *_: None)
+    record = next_install.install_testing(destination)
+    assert record["active"] == first["candidate"]
+    assert Path(record["prefix"]) == prefix and Path(record["workspace"]) == workspace
+    note = workspace / "test-state"
+    note.write_text("persisted")
+    _, second, archive = publish("b")
+    with pytest.raises(ValueError, match="current VM bundle directory"):
+        next_install.install_testing(archive)
+    assert not (archive.parent / "testing").exists()
+    assert next_install.install_testing(destination)["active"] == second["candidate"]
+    assert next_install.rollback(prefix, first["candidate"])["workspace"] == str(workspace)
+    assert note.read_text() == "persisted"
 
 
 def test_separate_installation_activation_rollback_and_failed_upgrade(tmp_path, monkeypatch, modeled_system_owners):

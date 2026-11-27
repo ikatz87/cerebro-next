@@ -77,9 +77,9 @@ current VM acceptance instructions. Use the [documentation map](docs/README.md)
 to find subsystem guides, test plans, and historical references.
 
 VM bundles include `TESTER_README.md`, `REAL_TEST.txt`, core project documentation
-and `docs/`. Tester models should start with `TESTER_README.md`. On the development
-computer, `copy_to_vm.sh` refreshes this context before actual transfer; `--print`
-only shows the selected bundle and planned commands.
+and `docs/`. Tester models should start with `TESTER_README.md`. The root
+`copy_to_vm.sh` in this checkout delivers the designated Cerebro Next candidate.
+Use `--print` to verify and display the candidate without connecting to the VM.
 
 ## Install and start
 
@@ -1214,29 +1214,28 @@ append `--no-index --find-links /path/to/wheels`. Installation tests require run
 wheels in `.artifacts/wheels/` or `CEREBRO_TEST_WHEEL_SOURCE`; missing wheels fail,
 not skip. `.venv/`, `.artifacts/`, and `dist/` are local generated artifacts.
 
-The root checkout on `release/cerebro` is the development and delivery line.
-The release workflow seals one offline candidate and records its source commit
-and checksums in `dist/current.json`. Older bundles are kept in
-`dist/history/` for explicit rollback. See [WORKFLOW.md](WORKFLOW.md) for
-developer preparation.
+### Cerebro Next VM delivery
 
-From the development checkout, transfer the designated candidate:
+From this checkout, preview and transfer the designated offline development
+candidate to `ilija@192.168.122.86`:
 
 ```bash
+./copy_to_vm.sh --print
 ./copy_to_vm.sh
 ```
 
-The VM tester uses the existing commands with the default installation paths:
+On the VM, install the published candidate using its verified transfer receipt:
 
 ```bash
-cerebro_uninstall
-cerebro_install
-cerebro --version
+(cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
+  sha256sum --check --strict --quiet .next-transfer-sha256 &&
+  sha256sum --check --strict --quiet SHA256SUMS &&
+  python3 -I next_install.py install-testing)
 ```
 
-For independent acceptance and workspace schema checks, see
-[REAL_TEST.txt](REAL_TEST.txt). The historical reverse-pull helper remains
-available for explicit recovery outside this VM delivery flow.
+See the [Next delivery guide](docs/testing/NEXT_DELIVERY.md) for candidate
+preparation, isolated paths, acceptance and rollback. Run legacy release
+delivery from the separate `codex-cli` checkout on `release/cerebro`.
 
 ## Layout
 

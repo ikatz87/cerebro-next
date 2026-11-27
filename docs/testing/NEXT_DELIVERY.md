@@ -59,42 +59,58 @@ explicit selection. Build and selection need no legacy release checkout.
 
 ## Transfer to a VM
 
-Set `vm_host` to the authorized SSH destination. The machine must have a
-trusted host-key entry for it. The dry run verifies the selected candidate and
-prints the destination without connecting. Transfer stages privately, validates
-the externally supplied checksum manifest on the VM, and atomically publishes
-under the Next transfer directory. Previous VM bundles are archived beside it.
+From the Next checkout, preview and transfer the designated candidate. SSH must
+have a trusted host key and working non-interactive authentication for
+`ilija@192.168.122.86`.
 
 ```sh
-python3 -I scripts/next_candidate.py transfer --print --host "$vm_host"
-python3 -I scripts/next_candidate.py transfer --host "$vm_host"
-ssh "$vm_host"
+./copy_to_vm.sh --print
+./copy_to_vm.sh
 ```
 
-On the VM, enter `checksum_manifest_sha256` using the digest shown by the local
-verification. Check the pinned inventory and installer before executing it.
+The preview verifies the local candidate and displays its identity, SHA-256 and
+destination without connecting. The transfer copies the complete offline bundle
+into private staging. Over SSH, the VM publisher receives the expected digest,
+verifies the manifest and every file, writes a private `.next-transfer-sha256`
+receipt, and atomically activates the bundle. Previous published bundles are
+retained in `bundle_for_testing_history/`. The current workflow requires a
+candidate built with the transfer receipt support (manifest format 2). Earlier
+bundles remain verifiable and can use their original explicit installer.
+The Next root and its ancestors must be owned by the profile owner or root and
+protected against writes by other users. Keep these permissions after transfer
+so the receipt and installer remain trusted.
+
+## Install and use the candidate
+
+Connect with `ssh ilija@192.168.122.86`. On the VM, run this command as the
+profile owner. The two checks verify the manifest and every bundled file before
+executing the installer. Rerun the same command for the next candidate.
 
 ```sh
-bundle="$HOME/.local/share/cerebro-next-transfer/bundle_for_testing"
-prefix="$HOME/.local/share/cerebro-next-dev"
-cd "$bundle"
-printf '%s  SHA256SUMS\n' "$checksum_manifest_sha256" | sha256sum --check --strict &&
-sha256sum --check --strict SHA256SUMS &&
-python3 -I "$bundle/next_install.py" install --bundle "$bundle" \
-  --sha256 "$checksum_manifest_sha256" --prefix "$prefix"
+(cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
+  sha256sum --check --strict --quiet .next-transfer-sha256 &&
+  sha256sum --check --strict --quiet SHA256SUMS &&
+  python3 -I next_install.py install-testing)
 ```
 
-The installer retains a venv and receipt per candidate under `releases/`. Its
-separate `next-installation.json`, launcher and active release pointer stay
-under the development prefix. It refuses unmanaged prefixes and installs only
-from the verified candidate. Setup is explicit and confined to the managed
-workspace. Keep `workspace` and `python` from the status JSON when using the
-native API. Trusted Python callers supply that workspace path explicitly.
-If an installation is interrupted before writing its release receipt, retry
-the same verified candidate. The installer archives the unfinished directory
-before retrying and keeps the active release available.
+The dedicated root is `/home/ilija/profiles/ilija/cerebro_next`:
+
+| Path under the root | Purpose |
+| --- | --- |
+| `bundle_for_testing/` | Active transferred offline bundle |
+| `user_workspace/` | Persistent Next workspace, created on first install |
+| `testing/install/` | Isolated launcher, release environments and activation record |
+
+If you create `user_workspace/` before the first install, keep it private and
+empty. Each release gets a dedicated virtual environment and installs from the
+verified wheelhouse with no package index. A retry archives an interrupted
+release before rebuilding it and preserves the active release and workspace.
+The legacy installation uses its own checkout, launcher and workspace.
 
 ```sh
+cd /home/ilija/profiles/ilija/cerebro_next
+prefix="$PWD/testing/install"
+bundle="$PWD/bundle_for_testing"
 python3 -I "$bundle/next_install.py" status --prefix "$prefix"
 "$prefix/bin/cerebro-next" --version
 "$prefix/bin/cerebro-next" workspace
