@@ -5,6 +5,7 @@ from cerebro.modules.learning import areas, classification, concepts, evidence, 
 from cerebro.modules.learning.migrations import EVIDENCE_TYPES, PROGRESS_ACTORS, PROGRESS_STATUSES
 from cerebro.modules.learning.validation import SQLITE_MAX_INTEGER
 
+from .references import entity_references
 from .operations import Effect, Operation, OperationRegistry, Parameter
 
 
@@ -144,6 +145,11 @@ def _set_membership(root, concept_id, related_type, related_id, *, add):
 def register_learning(registry: OperationRegistry):
     """Publish bounded Learning queries and exact-identity mutations."""
     def add(name, description, effect, handler, parameters, required=(), *, min_properties=0):
+        if name in {"concept_create", "concept_get", "concept_list", "concept_search",
+                    "concept_update", "concept_set_deleted", "concept_verify", "linked_concepts"}:
+            handler = entity_references(handler, "learning", "concept")
+        elif name == "concept_context":
+            handler = entity_references(handler, "learning", "concept", paths=(("concept",),))
         registry.register(Operation(f"cerebro_learning_{name}", description, "learning", effect,
                                     handler, parameters, required, min_properties))
 

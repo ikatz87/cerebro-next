@@ -246,6 +246,7 @@ def test_committed_graph_pending_never_retries_write(workspace, monkeypatch):
         created = engine.execute(CREATE, {"title": "Pending", "content": "Original"})
         assert_error(created, "committed_pending_sync", "graph_sync_pending", "execution")
         note_id = created["data"]["id"]
+        assert created["data"]["entity_ref"] == f"notes:note:{note_id}"
         updated = engine.execute(UPDATE, {"note_id": note_id, "content": "Changed"})
         assert_error(updated, "committed_pending_sync", "graph_sync_pending", "execution")
         assert updated["data"]["id"] == note_id and updated["data"]["changed"]

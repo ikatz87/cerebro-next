@@ -112,7 +112,9 @@ def test_native_learning_workflow_interoperates_with_cli_and_graph(workspace):
     reopened = engine(workspace, Effect.READ)
     before = snapshot(workspace)
     context = data(reopened, "concept_context", concept_id=concept_id)
-    assert context == cli("context", concept_id)
+    cli_context = cli("context", concept_id)
+    cli_context["concept"]["entity_ref"] = reference
+    assert context == cli_context
     assert context["areas"]["items"][0]["id"] == area["id"]
     assert context["sessions"]["items"][0]["id"] == session_id
     assert context["evidence"]["items"][0]["id"] == evidence_id
@@ -231,6 +233,7 @@ def test_learning_graph_failure_returns_committed_identity_and_only_attempts_onc
     assert "Private diagnostic" not in json.dumps(result)
     matches = data(native, "concept_search", query="Pending")["items"]
     identifier = result["data"]["id"]
+    assert result["data"]["entity_ref"] == f"learning:concept:{identifier}"
     assert [item["id"] for item in matches] == [identifier]
     original_sync(Graph(workspace), "learning")
     graph = Graph(workspace)

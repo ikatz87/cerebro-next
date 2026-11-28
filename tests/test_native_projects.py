@@ -58,8 +58,8 @@ def test_projects_interoperate_with_cli_and_preserve_ambiguous_identities(worksp
     native = _call(engine, "create", name="Čitač", description="Native project", local_path="/literal-reference")
     cli = _cli(workspace, "projects", "create", "--name", "Čitač", "--status", "active")["data"]
     project_id = native["id"]
-    assert _cli(workspace, "projects", "get", project_id)["data"] == native
-    assert _call(engine, "get", project_id=cli["id"].replace("-", "").upper()) == cli
+    assert {**_cli(workspace, "projects", "get", project_id)["data"], "entity_ref": native["entity_ref"]} == native
+    assert _call(engine, "get", project_id=cli["id"].replace("-", "").upper()) == {**cli, "entity_ref": f"projects:project:{cli["id"]}"}
     assert Graph(workspace).resolve(f"projects:project:{project_id}")["entity_uid"] == project_id
 
     snapshot = _snapshot(workspace)
@@ -72,7 +72,7 @@ def test_projects_interoperate_with_cli_and_preserve_ambiguous_identities(worksp
     assert updated["id"] == project_id
     assert updated["description"] is None
     assert updated["local_path"] == "/literal-reference"
-    assert _cli(workspace, "projects", "get", project_id)["data"] == updated
+    assert {**_cli(workspace, "projects", "get", project_id)["data"], "entity_ref": updated["entity_ref"]} == updated
     assert _call(_engine(workspace), "get", project_id=project_id) == updated
     assert _cli(workspace, "graph", "check")["data"]["integrity"] == "ok"
 
@@ -196,6 +196,7 @@ def test_project_graph_sync_failure_reports_committed_id_without_retry(workspace
         assert result["error"]["code"] == "graph_sync_pending"
         assert str(workspace) not in json.dumps(result)
         project_id = result["data"]["id"]
+        assert result["data"]["entity_ref"] == f"projects:project:{project_id}"
         snapshot = _snapshot(workspace)
         assert _call(engine, "get", project_id=project_id)["name"] == "Pending"
         assert _call(engine, "search", query="Pending")["count"] == 1

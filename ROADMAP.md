@@ -650,3 +650,18 @@ See the [compact inventory](docs/NATIVE_TOOLS_NG61.md) and
 [NG6.1 acceptance checklist](docs/testing/NG61_REAL_TEST.txt).
 NG5.4 profile installation/automatic activation are owner-verified; other
 independent checks remain open. Development stops at NG6.1.
+
+
+## NG6.1.1 native discoverability correction
+
+Verified baseline: `ce6bcb3095f10b154a3964f3b6e1a6dae2a5f175`. NG6.1 VM
+observations confirmed Contacts/Companies operations independently and together,
+but models guessed invalid entity references and unsupported relationship names.
+Native responses now expose canonical Graph entity references; the existing
+Companies relationship reader discovers workspace type names, symmetry, direction
+and endpoint constraints. All 67 schemas were audited; static finite choices
+already had enums. No employment type is built in; no Graph v1 or installer
+change is made. Future tools follow `docs/NATIVE_TOOL_STANDARDS.md`.
+Targeted checks and the fresh candidate are recorded in
+`docs/testing/NG611_REAL_TEST.txt`; independent NG6.1.1 VM acceptance remains open.
+No subagents or full regression are part of this correction.

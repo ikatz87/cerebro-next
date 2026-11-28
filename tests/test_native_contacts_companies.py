@@ -103,7 +103,7 @@ def test_companies_fields_cli_ambiguity_graph_and_lifecycle(workspace):
     b = cli(workspace, "companies", "create", "--name", "Fenix")["data"]
     assert a["roles"] == ["supplier"]
     assert {r["id"] for r in call(workspace, "companies", "search", name="FENIX")} == {a["id"], b["id"]}
-    assert cli(workspace, "companies", "get", a["id"])["data"] == a
+    assert {**cli(workspace, "companies", "get", a["id"])["data"], "entity_ref": a["entity_ref"]} == a
     assert call(workspace, "companies", "get", company_id=a["id"].upper()) == a
     reject(workspace, "companies", "get", "invalid_uuid", company_id="Fenix")
     reject(workspace, "companies", "create", "invalid_email", name="Bad", emails=["bad"])
@@ -162,6 +162,10 @@ def test_committed_graph_pending_does_not_invite_retries(workspace, monkeypatch,
     result = engine(workspace).execute(f"cerebro_{group}_create", {"name": "Committed"})
     assert result["status"] == "committed_pending_sync", result
     assert "Sensitive" not in json.dumps(result)
+    if group == "companies":
+        assert result["data"]["entity_ref"] == f"companies:company:{result["data"]["id"]}"
+    else:
+        assert result.get("data") is None  # Contacts does not return a safe ID on pending sync.
     data = call(workspace, group, "search", **({"name": "Committed"} if group == "contacts" else {}))
     assert len(data) == 1
 
@@ -208,3 +212,69 @@ def test_cross_workspace_ids_and_graph_target_validation(workspace, tmp_path):
     reject(workspace, "companies", "relate", "invalid_entity_reference", company_id=company["id"],
            target="contacts:contact:0", relation_type="RELATED_TO")
     assert call(workspace, "companies", "relationships", company_id=company["id"]) == []
+
+
+def test_returned_references_discovery_and_directed_interoperability(workspace):
+    company = call(workspace, "companies", "create", name="Graph source")
+    contact = call(workspace, "contacts", "create", name="Graph target")
+    assert contact["entity_ref"] == f"contacts:contact:{contact['id']}"
+    assert company["entity_ref"] == f"companies:company:{company['id']}"
+    graph = Graph(workspace)
+    source = graph.resolve(company["entity_ref"])["node_uid"]
+    target = graph.resolve(contact["entity_ref"])["node_uid"]
+    before = snapshot(workspace)
+    discovery = call(workspace, "companies", "relationships", company_id=company["id"], detail="types")
+    assert snapshot(workspace) == before
+    types = {item["name"]: item for item in discovery["types"]}
+    assert set(types) == {"RELATED_TO", "KNOWS", "TEACHES", "MENTORS", "PART_OF", "DEPENDS_ON",
+                          "USES", "OWNS", "ASSIGNED_TO", "PURCHASED_FOR"}
+    assert types["RELATED_TO"]["symmetric"] and not types["RELATED_TO"]["directed"]
+    assert types["OWNS"]["directed"] and not types["OWNS"]["symmetric"]
+    assert not {"EMPLOYS", "EMPLOYMENT", "WORKS_AT"} & types.keys()
+    assert discovery["source_ref"] == company["entity_ref"]
+    assert "No per-type entity restrictions" in discovery["target_constraint"]
+    assert "company source -> target" in discovery["direction"]
+    for label in ("employs", "employment", "works_at"):
+        reject(workspace, "companies", "relate", "invalid_relationship_type",
+               company_id=company["id"], target=contact["entity_ref"], relation_type=label)
+    for label in ("EMPLOYS", "EMPLOYMENT", "WORKS_AT"):
+        reject(workspace, "companies", "relate", "relationship_type_not_found",
+               company_id=company["id"], target=contact["entity_ref"], relation_type=label)
+    reject(workspace, "companies", "relate", "invalid_entity_reference",
+           company_id=company["id"], target=f"contact:{contact['id']}", relation_type="RELATED_TO")
+    assert snapshot(workspace) == before
+    directed = call(workspace, "companies", "relate", company_id=company["id"],
+                    target=contact["entity_ref"], relation_type="OWNS")
+    assert directed["source_node_uid"] == source and directed["target_node_uid"] == target
+    assert graph.relations(node=contact["entity_ref"])[0]["relationship_uid"] == directed["relationship_uid"]
+    symmetric = call(workspace, "companies", "relate", company_id=company["id"],
+                     target=target, relation_type="RELATED_TO")
+    assert graph.relate(contact["entity_ref"], company["entity_ref"], "RELATED_TO") == symmetric
+    assert call(workspace, "contacts", "search", name="Graph target")[0]["entity_ref"] == contact["entity_ref"]
+    assert call(workspace, "contacts", "get", contact_id=contact["id"])["entity_ref"] == contact["entity_ref"]
+    assert call(workspace, "companies", "search", name="Graph source")[0]["entity_ref"] == company["entity_ref"]
+    assert call(workspace, "companies", "get", company_id=company["id"].upper())["entity_ref"] == company["entity_ref"]
+
+
+def test_custom_type_discovery_and_contact_domain_labels(workspace):
+    company = call(workspace, "companies", "create", name="Source")
+    a = call(workspace, "contacts", "create", name="A")
+    b = call(workspace, "contacts", "create", name="B")
+    # Exercise the existing v1 registration contract without defining a new product type.
+    cli(workspace, "graph", "types", "create", "TEST_LINK", "--description", "Disposable test link")
+    before = snapshot(workspace)
+    discovery = call(workspace, "companies", "relationships", company_id=company["id"], detail="types")
+    assert snapshot(workspace) == before
+    custom = next(item for item in discovery["types"] if item["name"] == "TEST_LINK")
+    assert custom["directed"] and custom["description"] == "Disposable test link"
+    call(workspace, "companies", "relate", company_id=company["id"], target=a["entity_ref"], relation_type=custom["name"])
+    relations = call(workspace, "contacts", "relations_replace", contact_id=a["id"],
+                     target_ids=[b["id"]], relation_types=["custom domain label"])
+    assert relations["entity_ref"] == a["entity_ref"]
+    assert relations["relations"][0]["target_ref"] == b["entity_ref"]
+    assert call(workspace, "contacts", "get", contact_id=b["id"])["relations"][0]["target_ref"] == a["entity_ref"]
+    call(workspace, "contacts", "group_update", action="create", name="Refs")
+    call(workspace, "contacts", "group_update", action="add", name="Refs", contact_id=a["id"])
+    assert call(workspace, "contacts", "groups", name="Refs")["members"][0]["entity_ref"] == a["entity_ref"]
+    assert call(workspace, "contacts", "overview", detail="recent")[0]["entity_ref"]
+    assert cli(workspace, "graph", "check")["data"]["integrity"] == "ok"

@@ -11,5 +11,5 @@ candidate ID, commands, exit codes and PASS, FAIL or BLOCKED with evidence.
 
 Use `cerebro-next` for commands in the frozen CLI help and bundled skills
 that show the original `cerebro` executable. For Hermes plugin configuration
-and the remaining independent checks, see `docs/TOOL_MANAGER_NG51.md` and `docs/testing/NG54_REAL_TEST.txt`. NG6.1 domain acceptance is in
-`docs/testing/NG61_REAL_TEST.txt`; inventory: `docs/NATIVE_TOOLS_NG61.md`.
+and the remaining independent checks, see `docs/TOOL_MANAGER_NG51.md` and `docs/testing/NG54_REAL_TEST.txt`. NG6.1.1 discoverability acceptance is in
+`docs/testing/NG611_REAL_TEST.txt`; prior domain acceptance: `docs/testing/NG61_REAL_TEST.txt`; inventory: `docs/NATIVE_TOOLS_NG61.md`.

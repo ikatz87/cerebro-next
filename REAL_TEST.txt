@@ -1,13 +1,14 @@
-Cerebro Next NG6.1 current acceptance context
-============================================
+Cerebro Next NG6.1.1 current acceptance context
+==============================================
 
-Current authoritative development: .artifacts/ng5-source.
-See docs/testing/NG61_REAL_TEST.txt for local results and open VM acceptance.
-The selected Next candidate includes that checklist as its REAL_TEST.txt.
-NG5.4 profile installation and automatic Hermes plugin activation were confirmed
-successful by the owner on the real VM on 2026-11-28. Other independent checks
-remain open. Installer development is frozen except for confirmed defects.
-NG6.1 adds Contacts and Companies native groups; stop after this phase.
+Authoritative development: .artifacts/ng5-source.
+Verified NG6.1 baseline: ce6bcb3095f10b154a3964f3b6e1a6dae2a5f175.
+See docs/testing/NG611_REAL_TEST.txt for local checks and open VM acceptance.
+The selected Next candidate bundles that checklist as REAL_TEST.txt.
+NG6.1 owner VM observations confirmed Contacts and Companies operations
+independently and together; guessed references and relationship types failed.
+NG6.1.1 corrects native discoverability only. No installer or Graph v1 changes.
+Use ./copy_to_vm.sh --print here for the selected identity and checksums.
 
 Historical legacy acceptance records follow unchanged.
 

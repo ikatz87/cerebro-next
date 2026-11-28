@@ -1,0 +1,89 @@
+NG6.1.1 Native Tool Discoverability
+==================================
+
+Status: targeted local source verification passed; artifact verification pending.
+Independent NG6.1.1 VM acceptance OPEN.
+Authoritative repository: .artifacts/ng5-source in the parent workspace.
+Verified NG6.1 baseline: ce6bcb3095f10b154a3964f3b6e1a6dae2a5f175.
+Exact packaged source, candidate and wheel identities: candidate.json.
+Inventory: 67 native tools across five independently selectable groups.
+Standard and complete schema audit: docs/NATIVE_TOOL_STANDARDS.md.
+
+Owner-reported NG6.1 VM evidence
+------------------------------
+Contacts and Companies operations worked independently and together. The model
+constructed contact:1 rather than a canonical reference, and tried employs,
+employment and works_at; all three returned invalid_relationship_type.
+This report does not treat that evidence as NG6.1.1 VM acceptance.
+
+Scope
+-----
+Native entity records return additive entity_ref values for Contacts, Companies,
+Notes, Projects and Learning concepts, including supported list/context views.
+Contact relationship targets include target_ref. Non-Graph entities are not
+assigned invented references. Safely identified pending-sync responses include
+references; Contacts pending sync has no safely exposed ID and remains without
+one. Pending sync never authorizes automatic retry of a committed write.
+
+Companies relationships retains its default edge list. detail=types discovers
+current registered Graph names, descriptions, directed/symmetric flags and source/
+target constraints. The source is this company; directed edges go company ->
+target. Symmetric edges normalize endpoint order. Targets must be active Graph
+entities in available modules in this workspace. Graph v1 imposes no per-type
+entity pair restriction. Contacts domain labels remain separate, symmetric and
+free text, restricted to distinct Contacts.
+
+All 67 schemas were audited, including array items and nullable choices. Existing
+static finite arguments already had enums; the new discovery detail enum brings
+the total to 37 enum argument occurrences. Dynamic Graph names remain open to
+registered custom types. There is no built-in employment relationship. Lowercase
+names violate the uppercase syntax; uppercase guesses require actual registration.
+No employment type, employment semantics or substitute relationship is added.
+
+No application domain/Core/Graph Protocol v1.0.0, installer implementation,
+permission, Hermes plugin or transport implementation change. The candidate
+builder only selects this new tester checklist. No subagents, full regression,
+external review, live transfer or VM installation were run.
+
+Local verification
+------------------
+- 145 targeted tests passed in 30.10s:
+  tests/test_native_tools.py, tests/test_native_learning.py,
+  tests/test_native_projects.py, tests/test_native_contacts_companies.py,
+  tests/test_native_discoverability.py, tests/test_hermes_native_tools.py,
+  tests/test_graph_relationship_storage.py, tests/protocol_v1/,
+  tests/test_next_candidate.py.
+- Focused Ruff checks passed for cerebro/application/, changed native tests and
+  scripts/next_candidate.py. git diff --check passed.
+- Installed-wheel and final candidate verification are pending at this snapshot.
+  Finalize this report after those checks and rebuild without changing the tested
+  runtime payload. VM acceptance remains independent and OPEN.
+
+Independent VM acceptance (all OPEN)
+------------------------------------
+1. From this authoritative repository, run ./copy_to_vm.sh --print. Record the
+   candidate, source commit and SHA256SUMS digest. Transfer manually using
+   ./copy_to_vm.sh and follow docs/testing/NEXT_DELIVERY.md for the existing
+   verified installer command. Record candidate.json and the installed version.
+2. With the owner's local model, select Contacts and Companies independently,
+   then together. Verify the existing operations still work. Inspect native
+   create/get/search/update responses and reuse entity_ref verbatim; confirm the
+   model no longer constructs contact:1. Verify duplicate names remain separate.
+3. Discover cerebro_companies_relationships(company_id=ID, detail="types").
+   Confirm the model sees actual names, directions and source/target constraints.
+   Verify the default call still lists existing relationships.
+4. Create a user-intended supported relationship using returned references and a
+   discovered type. Verify directed company -> target semantics and symmetric
+   traversal; record exact arguments and returned edge IDs. Do not relabel a
+   generic link as employment or create a new type to pass this test.
+5. Ask about employment. Confirm the model reports no built-in employment type,
+   instead of guessing employs, employment or works_at. Invalid guesses must not
+   write an edge. A custom type is usable only if explicitly registered already.
+6. Verify Contacts free-text relationships remain bidirectional and separate from
+   Graph types. Check get/replacement target_ref and group member entity_ref.
+7. Spot-check Notes, Projects and Learning concept references using existing
+   native get/search/context calls. Do not expect Graph references on Learning
+   areas/sessions/evidence or project records/revisions.
+8. Record PASS/FAIL/BLOCKED with exact calls, responses and candidate identity.
+   Keep personal data and credentials out of reports. Report confirmed failures
+   separately; local verification does not certify model behavior on the VM.

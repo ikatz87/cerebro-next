@@ -2,6 +2,7 @@
 
 from cerebro.modules.notes import queries, service, validation
 
+from .references import entity_references
 from .operations import Effect, Operation, OperationRegistry, Parameter
 
 
@@ -27,15 +28,15 @@ def _search(root, **arguments):
 def register_notes(registry: OperationRegistry):
     registry.register(Operation(
         "cerebro_notes_create", "Create a note and return its ID and preview.", "notes", Effect.WRITE,
-        service.create_note, _NOTE_FIELDS, ("title", "content"),
+        entity_references(service.create_note, "notes", "note"), _NOTE_FIELDS, ("title", "content"),
     ))
     registry.register(Operation(
         "cerebro_notes_get", "Get the full text and metadata of a visible note by ID.", "notes", Effect.READ,
-        queries.get_note, {"note_id": _NOTE_ID}, ("note_id",),
+        entity_references(queries.get_note, "notes", "note"), {"note_id": _NOTE_ID}, ("note_id",),
     ))
     registry.register(Operation(
         "cerebro_notes_search", "Find visible notes by case-insensitive literal text. Returns ranked previews.",
-        "notes", Effect.READ, _search, {
+        "notes", Effect.READ, entity_references(_search, "notes", "note"), {
             "query": _text("Literal text in title, content, category, or tags.", validation.QUERY_LIMIT),
             "limit": Parameter("integer", f"Page size. Defaults to {queries.DEFAULT_LIMIT}.",
                                minimum=1, maximum=queries.MAX_LIMIT),
@@ -44,6 +45,6 @@ def register_notes(registry: OperationRegistry):
     ))
     registry.register(Operation(
         "cerebro_notes_update", "Update selected fields of a visible note. Omitted fields are preserved.",
-        "notes", Effect.WRITE, service.update_note, {"note_id": _NOTE_ID, **_NOTE_FIELDS}, ("note_id",),
+        "notes", Effect.WRITE, entity_references(service.update_note, "notes", "note"), {"note_id": _NOTE_ID, **_NOTE_FIELDS}, ("note_id",),
         min_properties=2,
     ))

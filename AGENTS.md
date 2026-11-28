@@ -13,6 +13,9 @@
   uncertain material. Keep tool calls, output, plans, and reports focused.
 
 ## Implementation and verification
+- Native tools must follow `docs/NATIVE_TOOL_STANDARDS.md`: return canonical
+  Graph references, publish static enums, and discover dynamic relationship types
+  with explicit direction and endpoint constraints.
 - Every module must use the shared module installation authorization gate.
   In an unregistered workspace, installation must require explicit `--yes`/`-y`
   or manual `Y`/`yes` confirmation; absent input returns `confirmation_required`

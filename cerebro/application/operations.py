@@ -229,6 +229,8 @@ _STORAGE_ERRORS = {"notes_database_error", "learning_database_error", "projects_
 
 
 def _committed_entity(exc, group):
+    if group == "contacts":
+        return None  # The service exposes no safe local ID on pending synchronization.
     if group == "learning":
         identifier = getattr(exc, "concept_id", None)
     else:
@@ -240,7 +242,8 @@ def _committed_entity(exc, group):
         except ValueError:
             return None
         if parsed.version == 4 and str(parsed) == identifier:
-            return {"id": identifier}
+            entity_type = {"learning": "concept", "projects": "project", "companies": "company", "notes": "note"}[group]
+            return {"id": identifier, "entity_ref": f"{group}:{entity_type}:{identifier}"}
     return None
 
 
@@ -273,6 +276,9 @@ def _domain_result(exc, effect, group):
             note = _json_data((exc.details or {}).get("note"))
         except (AttributeError, TypeError, ValueError, RecursionError):
             note = None
+        identity = _committed_entity(exc, "notes")
+        if identity is not None and isinstance(note, dict) and note.get("id") == identity["id"]:
+            note = {**note, "entity_ref": identity["entity_ref"]}
         return _error("committed_pending_sync", exc.code, "The note committed. Graph synchronization is pending.",
                       data=note)
     if exc.code in _DOMAIN_REJECTIONS:

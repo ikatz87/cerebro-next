@@ -4,6 +4,7 @@ from cerebro.module_sdk import ModuleError
 from cerebro.modules.projects import records, retrieval, revisions, service
 from cerebro.modules.projects.fields import ProjectStatus, ProjectType, RecordType
 
+from .references import entity_references
 from .operations import Effect, Operation, OperationRegistry, Parameter
 
 
@@ -134,6 +135,10 @@ def _rollback(root, record_id, *, confirmed, **change):
 
 def register_projects(registry: OperationRegistry):
     def register(name, description, effect, handler, parameters, required=(), *, min_properties=0):
+        if name in {"create", "get", "search", "update", "lifecycle"}:
+            handler = entity_references(handler, "projects", "project")
+        elif name in {"overview", "context"}:
+            handler = entity_references(handler, "projects", "project", paths=(("project",),))
         registry.register(Operation(f"cerebro_projects_{name}", description, "projects", effect,
                                     handler, parameters, required, min_properties=min_properties))
 

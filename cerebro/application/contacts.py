@@ -3,6 +3,7 @@
 from cerebro.module_sdk import ModuleError
 from cerebro.modules import contacts as service, contacts_groups as groups
 
+from .references import entity_references
 from .operations import Effect, Operation, Parameter
 
 
@@ -22,8 +23,10 @@ _FIELDS["is_favorite"] = Parameter("boolean", "Favorite status.")
 
 
 def _brief(record):
-    return {key: record[key] for key in ("id", "name", "surname", "phone", "email", "city", "company",
-                                       "is_favorite", "updated_at", "deleted_at") if key in record}
+    fields = ("id", "name", "surname", "phone", "email", "city", "company",
+              "is_favorite", "updated_at", "deleted_at")
+    return {"entity_ref": f"contacts:contact:{record['id']}",
+            **{key: record[key] for key in fields if key in record}}
 
 
 def _create(root, **fields):
@@ -39,7 +42,11 @@ def _search(root, **arguments):
 
 
 def _get(root, contact_id, include_deleted=False):
-    return service.get_contact(root, contact_id, include_deleted=include_deleted, readonly=True)
+    record = service.get_contact(root, contact_id, include_deleted=include_deleted, readonly=True)
+    record["entity_ref"] = f"contacts:contact:{record['id']}"
+    record["relations"] = [{**item, "target_ref": f"contacts:contact:{item['target_id']}"}
+                           for item in record["relations"]]
+    return record
 
 
 def _lifecycle(root, contact_id, action, expected_updated_at=None):
@@ -57,7 +64,10 @@ def _relations(root, contact_id, target_ids, relation_types):
     record = service.update_contact(root, contact_id, relations=[
         {"target_id": target, "type": kind} for target, kind in zip(target_ids, relation_types, strict=True)
     ])
-    return {"id": record["id"], "relations": record["relations"], "updated_at": record["updated_at"]}
+    return {"id": record["id"], "entity_ref": f"contacts:contact:{record['id']}",
+            "updated_at": record["updated_at"],
+            "relations": [{**item, "target_ref": f"contacts:contact:{item['target_id']}"}
+                          for item in record["relations"]]}
 
 
 def _read(root, handler, **arguments):
@@ -72,7 +82,11 @@ def _overview(root, detail="statistics", limit=50):
                 "trash": service.trash_contacts, "audit": service.contacts_audit}
     result = _read(root, handlers[detail], **({"limit": limit} if detail == "recent" else {}))
     if isinstance(result, list):
-        return [_brief(item) for item in result[:limit]] if detail == "recent" else result[:limit]
+        if detail == "recent":
+            return [_brief(item) for item in result[:limit]]
+        if detail == "trash":
+            return [{**item, "entity_ref": f"contacts:contact:{item['id']}"} for item in result[:limit]]
+        return result[:limit]
     return result
 
 
@@ -109,13 +123,13 @@ def register_contacts(registry):
         }, minimum=1)
     add("get", "Read a contact and resolved relationships by ID.", Effect.READ, _get,
         {"contact_id": _ID, "include_deleted": Parameter("boolean", "Include Trash.")}, ("contact_id",))
-    add("create", "Create a contact; return its local ID.", Effect.WRITE, _create, _FIELDS, ("name",))
+    add("create", "Create a contact; return its local ID and canonical entity_ref.", Effect.WRITE, _create, _FIELDS, ("name",))
     add("update", "Change supplied fields by ID; omitted fields stay unchanged.", Effect.WRITE, _update,
         {"contact_id": _ID, **_FIELDS}, ("contact_id",), 2)
-    add("relations_replace", "Replace all typed contact relationships. Parallel target/type arrays; empty clears.",
+    add("relations_replace", "Replace symmetric Contact-to-Contact domain relationships; free-text types (not Graph types). No self links. Parallel arrays; empty clears.",
         Effect.WRITE, _relations, {"contact_id": _ID,
             "target_ids": Parameter("array", "Related Contact IDs.", items=_ID, max_items=1000),
-            "relation_types": Parameter("array", "One relation type per target, in order.", items=_NAME, max_items=1000),
+            "relation_types": Parameter("array", "Free-text domain label per Contact target, in order; no finite registry. Symmetric, not a Graph type.", items=_NAME, max_items=1000),
         }, ("contact_id", "target_ids", "relation_types"))
     add("relations_remove", "Remove every relation type between two contacts.", Effect.WRITE, service.remove_relation,
         {"contact_id": _ID, "target_id": _ID}, ("contact_id", "target_id"))
@@ -126,7 +140,7 @@ def register_contacts(registry):
     add("overview", "Contact statistics, recent edits, Trash or audit history.", Effect.READ, _overview,
         {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit")),
          "limit": _LIMIT})
-    add("groups", "List registered groups, or members of one named group.", Effect.READ, _group_read, {"name": _NAME})
+    add("groups", "List registered groups, or members of one named group.", Effect.READ, entity_references(_group_read, "contacts", "contact", paths=(("members",),)), {"name": _NAME})
     add("group_update", "Create/delete a group or add/remove membership. Delete requires confirm=true.",
         Effect.WRITE, _group_write, {"name": _NAME, "contact_id": _ID,
             "action": Parameter("string", "Group action.", choices=("create", "delete", "add", "remove")),

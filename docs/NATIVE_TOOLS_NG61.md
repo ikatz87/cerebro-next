@@ -1,5 +1,9 @@
 # NG6.1 native tool inventory
 
+NG6.1.1 adds canonical `entity_ref` responses and Graph type discovery via
+`cerebro_companies_relationships` with `detail="types"`. The 67-tool inventory
+is unchanged. See [the native tool standard and audit](NATIVE_TOOL_STANDARDS.md).
+
 Two independently selectable groups; every name starts with `cerebro_`.
 All operations use the host-selected workspace. The host must grant `read` or
 `write` explicitly. A write grant does not implicitly grant reads or install modules.

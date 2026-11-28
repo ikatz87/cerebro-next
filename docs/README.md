@@ -1,5 +1,7 @@
 # Documentation map
 
+Native tool authors: [discoverability standard and 67-tool audit](NATIVE_TOOL_STANDARDS.md).
+
 Read only the subsystem needed for the current task. Start with the root
 [README](../README.md) for setup and commands, [PRODUCT](../PRODUCT.md) for
 requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
