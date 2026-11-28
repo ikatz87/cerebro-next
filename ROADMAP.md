@@ -692,6 +692,8 @@ The initial NG6.2.1 candidate passed 139 source and 96 installed-wheel tests.
 A subsequent VM finding identified stale references after manual plugin removal.
 The correction always verifies profile cleanup, removes exact registry/receipt
 identities and both plugin-list entries, and preserves unrelated names and all
-workspace data. Updated candidate verification is recorded in the VM procedure.
+workspace data. Updated verification: 140 targeted source tests and 109 offline
+installed-wheel tests passed, with focused Ruff/diff/shell checks. The VM procedure
+records the tested wheel and exact absent-directory regression.
 Actual Hermes startup and local-model VM acceptance remain open.
 Development stops at NG6.2.1.

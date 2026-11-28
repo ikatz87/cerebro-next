@@ -42,8 +42,21 @@ Current uninstall correction verification
   toolset lists, unrelated cerebro-prefixed entries and cerebro-review:9b model
   values, unchanged workspace bytes, repeated cleanup without config writes,
   unsupported shapes, partial write rollback and incomplete final verification.
-- Updated installed-wheel verification is pending; the final report will be
-  committed and included in a freshly rebuilt candidate before selection.
+- 109 targeted tests passed in 30.13s against the hash-verified, offline-installed
+  wheel in a disposable Python 3.12 venv outside the checkout: runtime cleanup,
+  tool-manager lifecycle and Hermes native integration. Imports were confirmed
+  under site-packages; pip check and installed next_cli.main --version passed.
+  Disposable test-only installer/reference assets came from the candidate/wheel.
+- Verified implementation commit: f3d3aac901070e1820e8d2a4e0d51b43f87a102d.
+  Installed/tested wheel SHA-256:
+  9894f83faec8405e5aa556a2dc77323c7fc06bfdea30de25bc147c10dd2186f9
+- No unresolved local check failures. The first focused runtime/manager run also
+  passed (87 tests); updated final source and wheel counts are recorded above.
+- The final report is committed before rebuilding a new immutable Next candidate.
+  Its wheel must match the tested hash above; bundled context and checksums are
+  verified before root copy_to_vm.sh --print selects the updated candidate.
+  Previous candidates are retained. Next documentation refresh is a committed
+  rebuild, not the legacy build_bundle.py context writer.
 - The earlier candidate's 139 source / 96 installed-wheel tests are historical
   results and do not certify this correction.
 Exact final source, candidate and wheel identities: candidate.json / SHA256SUMS.
