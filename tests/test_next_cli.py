@@ -2,7 +2,9 @@
 
 import io
 import json
+import os
 import sqlite3
+import subprocess
 import sys
 
 from click.testing import CliRunner
@@ -362,3 +364,18 @@ def test_version_is_human_or_json_independent_of_flag_order(workspace, monkeypat
     for arguments in (("--json", "--version"), ("--version", "--json")):
         payload = json.loads(success(workspace, *arguments))
         assert payload == {"status": "success", "version": "0.4.28"}
+
+
+@pytest.mark.parametrize("options", [(), ("--json",)])
+def test_closed_output_pipe_has_no_traceback(workspace, options):
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    with os.fdopen(write_end, "wb") as pipe:
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import sys; from pathlib import Path; from cerebro.next_cli import main; "
+             "main(Path(sys.argv[1]), sys.argv[2:])",
+             str(workspace), "modules", "list", *options],
+            stdout=pipe, stderr=subprocess.PIPE, text=True, timeout=10,
+        )
+    assert result.returncode == 1 and not result.stderr

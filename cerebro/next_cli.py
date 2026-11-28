@@ -146,5 +146,9 @@ def main(workspace, arguments):
     finally:
         try:
             stdout.finish()
+        except BrokenPipeError:
+            # The deferred JSON write runs outside Typer's broken pipe handler.
+            sys.stdout = click.utils.PacifyFlushWrapper(sys.stdout)
+            raise SystemExit(1) from None
         finally:
             managed_workspace.reset(token)
