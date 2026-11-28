@@ -26,7 +26,18 @@ interactive confirmation, read-only defaults, all-group module setup, profile
 isolation, legacy adoption, idempotency, backup and mode/grant preservation,
 unsafe paths/files, ordinary I/O rollback and integration-only uninstall.
 System ownership is modeled only for sandbox-mapped / and /tmp.
-Disposable installed-wheel acceptance is pending.
+Disposable offline installation of the built wheel passed outside the checkout.
+The installed package supplied its own plugin and template, generated all 50
+declarations and enforced approval/read-only defaults. Repeated installation,
+grant-preserving update, project/profile Doctor command fixtures, uninstall,
+control-profile/config preservation, a persisted Note and its Graph UID passed.
+The actual installed launcher also listed the registry outside the checkout.
+Hermes CLI responses were fixtures, not a live Hermes installation. The test
+modeled only / and /tmp ownership; package files were not patched.
+
+The final documentation is sealed by rebuilding from its committed Git snapshot
+before selecting the candidate. The previous build is retained without overwrite.
+Use ./copy_to_vm.sh --print to verify the final selector and complete inventory.
 
 Independent VM acceptance (pending)
 ------------------------------------

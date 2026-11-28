@@ -600,8 +600,9 @@ Earlier delivery paths are superseded by REAL_TEST.txt.
 
 ## NG5.1 tool installation manager
 
-Local implementation adds packaged Hermes v0.22.2 integration management to
-Cerebro Next. Scope and pending VM checks are recorded in
+Locally verified implementation adds packaged Hermes v0.22.2 integration
+management to Cerebro Next. The 130-case combined targeted suite, 38-case
+affected rerun, static checks and disposable installed-wheel acceptance passed. Scope and pending VM checks are recorded in
 [NG5.1](docs/TOOL_MANAGER_NG51.md) and the
 [current checklist](docs/testing/NG51_REAL_TEST.txt). Native domain tools and
 managed workspace architecture remain unchanged. Independent VM acceptance
