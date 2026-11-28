@@ -54,10 +54,12 @@ def tools_command(workspace, install_prefix, mode):
                 if state["installed"]:
                     state["missing_modules"] = manager.missing_modules(workspace, state["binding"]["groups"])
                     state.update(manager.activation(target, profile))
+                    if profile:
+                        state.update(manager.hermes_runtime.status(manager.runtime_hermes, profile, state["binding"]["groups"]))
                 if action == "doctor":
                     if not state["installed"]:
                         raise manager.IntegrationError("The integration is not installed.", "not_installed")
-                    if state["modified_files"] or state["missing_modules"]:
+                    if state["modified_files"] or state["missing_modules"] or profile and state.get("runtime_ready") is False:
                         emit({**state, "code": "integration_unhealthy"}, status="error")
                         raise click.exceptions.Exit(1)
                     if profile is None and not trust_project:
@@ -78,7 +80,7 @@ def tools_command(workspace, install_prefix, mode):
                 emit(state)
                 return
             if action == "uninstall":
-                emit(manager.uninstall(target, prefix))
+                emit(manager.uninstall(target, prefix, profile=profile))
                 return
             if allow_write and read_only:
                 raise manager.IntegrationError("Choose --allow-write or --read-only.", "invalid_arguments")
@@ -93,11 +95,13 @@ def tools_command(workspace, install_prefix, mode):
                     (f"{item['name']} · {item['tools']} tools ({item['read']} read, {item['write']} write)", item['name'])
                     for item in available
                 ], multi=True, defaults=(item["name"] for item in available))
-                groups = ",".join(selected_groups)
+                groups = "all" if set(selected_groups) == {item["name"] for item in available} else ",".join(selected_groups)
                 if not selected_groups:
                     raise manager.IntegrationError("Select at least one tool group.", "unknown_group")
+            prior_receipt = manager._receipt(target, prefix) if target.exists() and manager.inspect(target, prefix).get("managed") else {}
+            selection = groups or ("all" if prior_receipt.get("group_selection") == "all" else None)
             selected = manager.select_groups(
-                workspace, groups if groups is not None else ",".join(previous["groups"]) if previous else "all",
+                workspace, selection if selection is not None else ",".join(previous["groups"]) if previous else "all",
             )
             effects = list(previous["allowed_effects"]) if previous else ["read"]
             if read_only:
@@ -116,17 +120,10 @@ def tools_command(workspace, install_prefix, mode):
             if missing:
                 manager.initialize_modules(workspace, missing)
             config = {"install_prefix": str(prefix), "groups": selected, "allowed_effects": effects}
-            result = manager.install(target, prefix, config, update=action == "update")
+            result = manager.install(target, prefix, config, update=action == "update", profile=profile,
+                                     selection="all" if selection == "all" or previous is None and groups is None else "explicit")
             activation = manager.activation(target, profile)
-            if action == "install" and profile and interactive():
-                activation["activation_approved"] = confirm("Enable cerebro-notes in this Hermes profile now?")
-                if activation["activation_approved"]:
-                    manager.hermes(["-p", profile, "plugins", "enable", "cerebro-notes"])
-                    activation["activated"] = True
-                activation["launch_command"] = f"hermes -p {profile} chat --toolsets " + ",".join(
-                    f"cerebro-{group.replace('_', '-')}" for group in selected
-                )
-            emit({**result, **activation})
+            emit({**result, **activation, **({"runtime_ready": True} if profile else {})})
         except click.exceptions.Exit:
             raise
         except (OSError, ValueError, ProfileError, RuntimeError, subprocess.SubprocessError) as exc:

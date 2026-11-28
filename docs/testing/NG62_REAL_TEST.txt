@@ -54,7 +54,7 @@ Local verification
   candidate or overwriting prior bundles.
 Exact candidate/source/wheel identities are in candidate.json and SHA256SUMS.
 
-Owner VM acceptance: OPEN
+Owner VM acceptance: functionally accepted within the verified VM scenario
 -------------------------
 The owner manually transfers with the canonical root ./copy_to_vm.sh, installs
 with the bundled cerebro-next-install, and tests using the local model.
@@ -84,5 +84,7 @@ with the bundled cerebro-next-install, and tests using the local model.
    For committed_pending_sync inspect the returned identity before retrying.
 
 Record candidate ID, tool calls, exit/status codes and PASS/FAIL/BLOCKED evidence.
-No NG6.2 live transfer, VM install, local-model acceptance or independent external
-review is claimed by local verification. Stop after NG6.2.
+The owner subsequently functionally accepted Tasks and Calendar within the
+verified VM scenario. The local checks above do not independently certify VM
+operations or broader acceptance. The Hermes normal-session discovery issue is
+tracked separately in NG6.2.1.

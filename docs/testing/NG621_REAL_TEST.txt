@@ -1,0 +1,127 @@
+NG6.2.1 Zero-Configuration Hermes Integration
+===========================================
+
+Acceptance baseline
+-------------------
+The owner functionally accepted NG6.2 Tasks and Calendar within the verified VM
+scenario. This does not extend to untested domain paths or NG6.2.1 acceptance.
+NG6.1.1 remains accepted in its previously recorded VM scope.
+
+NG6.2.1 modifies only the Hermes integration adapter/manager and delivery context.
+Engine still exposes 84 tools across seven groups. Domain services, Native Tool
+Registry/Engine, native schemas, authorization, storage and Graph v1 are unchanged.
+No Docker, MCP, new modules, subagents, additional repositories or full regression.
+
+Root cause and public CLI investigation
+--------------------------------------
+See docs/HERMES_INTEGRATION_NG621.md. Supplied runtime: Hermes 0.22.2 stable
+(2026.9.24), Git d923a5eb487a, Python 3.14.7, profile cerebro_next. The saved
+platform_toolsets.cli includes only cerebro-notes, file, terminal and
+cerebro-companies; registration and normal session selection were not synchronized.
+The observed --toolsets workaround bypasses that selection. Actual VM discovery
+snapshot/timing was not captured locally. known_plugin_toolsets.cli=[a2a] is
+bookkeeping, not a Cerebro deny list; the adapter never modifies it.
+
+Public plugins install requires catalog/Git source, not a generated directory.
+Existing safe offline file publication is retained without creating another repo.
+Public plugins enable activates the generated plugin, plugins doctor verifies it,
+and public config get/set/unset performs only bounded selection/ownership changes.
+Public tools enable saves/reconciles other selection bookkeeping and is unsuitable
+for preserving it unchanged. No direct YAML writer or Hermes dependency is added.
+
+Local verification
+------------------
+- 139 targeted source tests passed in 44.92s:
+  tests/test_hermes_runtime.py, tests/test_tool_manager.py,
+  tests/test_hermes_native_tools.py, tests/test_next_cli.py,
+  tests/test_installation_menu.py, tests/test_next_candidate.py.
+- Focused Ruff checks, git diff --check and sh -n copy_to_vm.sh passed.
+- Isolated installed-wheel verification is pending; final results will be committed
+  before rebuilding and selecting the immutable candidate.
+- Hermes itself is unavailable in this local development environment. The public
+  CLI contract was checked against upstream source and the supplied VM config;
+  local tests use disposable profiles and modeled Hermes subprocesses. No actual
+  Hermes process, VM local-model run or independent external review is claimed.
+Exact source, candidate and wheel identities: candidate.json and SHA256SUMS.
+
+Exact VM acceptance procedure (owner run; OPEN)
+-----------------------------------------------
+1. Preview from the canonical develop repository:
+     ./copy_to_vm.sh --print
+   Confirm the new candidate identifies NG6.2.1 context, then manually transfer:
+     ./copy_to_vm.sh
+   Install using the unchanged bundled cerebro-next-install procedure in
+   docs/testing/NEXT_DELIVERY.md. Record candidate.json's source and wheel hashes.
+
+2. On the VM, close old Hermes sessions. Use an ordinary user, never sudo.
+   Record only these nonsecret diagnostic fields before update:
+     hermes --version
+     cerebro-next --version
+     cerebro-next tools status --profile cerebro_next --json
+     hermes -p cerebro_next config get platform_toolsets.cli --json
+     hermes -p cerebro_next config get known_plugin_toolsets.cli --json
+     hermes -p cerebro_next config get plugins.enabled --json
+     hermes -p cerebro_next config get plugins.disabled --json
+     hermes -p cerebro_next config get agent.disabled_toolsets --json
+   A missing optional config key is acceptable. Keep a private profile backup if
+   exercising uninstall/reinstall. Never paste provider credentials or full .env.
+
+3. Upgrade the existing integration, retaining its current write grants:
+     cerebro-next tools update --profile cerebro_next --groups all --json
+   Existing modules are already installed in this scenario. If a future group
+   needs a module, the normal shared gate requires manual approval or --yes;
+   --yes never grants write tool effects. No manual Hermes config edits,
+   plugins enable step, tools picker or --toolsets session flag should be needed.
+   Expected: successful update, runtime_ready=true, launch_command naming normal
+   hermes -p cerebro_next chat. The generated manifest still lists 84 tools.
+   Automatic Plugin Doctor must succeed. If Hermes lacks the required public
+   commands or refuses dependency admission offline, record BLOCKED and the error;
+   do not bypass it or modify configuration by hand.
+
+4. Verify effective state and idempotence:
+     cerebro-next tools status --profile cerebro_next --json
+     cerebro-next tools doctor --profile cerebro_next --json
+     hermes -p cerebro_next config get platform_toolsets.cli --json
+     hermes -p cerebro_next config get known_plugin_toolsets.cli --json
+     cerebro-next tools update --profile cerebro_next --json
+   All seven registry-selected Cerebro names must appear explicitly in the CLI
+   list alongside original file/terminal/other entries. known_plugin_toolsets,
+   model/provider values, other platforms/profiles and native grants must retain
+   their prior meaning. The repeated update reports unchanged, creates no new
+   backup and does not duplicate toolset names. Doctor verifies readiness and
+   delegates plugin registration diagnostics to Hermes.
+
+5. Launch the actual normal session from an ordinary neutral working directory:
+     hermes -p cerebro_next chat
+   No --toolsets, project trust environment flag, manual activation or settings
+   edits. Ask the model to invoke native tools directly (not shell/CLI fallback):
+     cerebro_calendar_now(timezone="Europe/Belgrade")
+     cerebro_tasks_search(status="all", limit=2)
+     cerebro_calendar_search(kind="upcoming", days=7, limit=2)
+   Verify actual tool-call traces and valid results. Also retrieve a known record
+   from Notes and another selected group using IDs/references returned by tools.
+   Do not guess IDs. Test write operations only if the preserved binding already
+   explicitly grants write; otherwise expect not_authorized with no data change.
+   Restart again and repeat at least the Tasks search and Calendar clock calls.
+
+6. Lifecycle checks on a disposable testing profile/workspace only:
+   Install a subset with --profile PROFILE --groups notes --read-only; normal
+   Hermes sessions must expose Notes while the binding excludes other groups.
+   Update to --groups all, verify all current groups and unchanged read-only grants.
+   Uninstall and repeat uninstall; expected uninstalled then absent. Unrelated
+   settings, pre-existing selections and workspace data survive; only owned runtime
+   additions are removed. Reinstall through the normal command and retry a fresh
+   session without extra flags. The application never creates profiles itself.
+   Restore the intended binding/permissions before returning to regular use.
+
+7. Future-group selection is covered locally by a synthetic registry discovery
+   fixture, not a new domain module. When a real future group ships, update an
+   all-selection without --groups; it must rediscover that group and honor module
+   initialization approval. Explicit subsets must remain fixed. Do not add a
+   dummy production module or expand this phase for the VM check.
+
+Record commands, status/exit codes, relevant nonsecret values and actual tool-call
+traces as PASS/FAIL/BLOCKED. Local mocks do not certify real Hermes startup,
+package-manager admission, the local model or VM acceptance. No live transfer,
+VM installation, external review or production deployment is claimed here.
+Stop after NG6.2.1.

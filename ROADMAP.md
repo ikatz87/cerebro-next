@@ -673,7 +673,19 @@ Adds 10 Tasks and 7 Calendar tools backed by existing services. See
 [tool inventory](docs/NATIVE_TOOLS_NG62.md) and
 [local verification / VM checklist](docs/testing/NG62_REAL_TEST.txt).
 Native discovery is automatic; installer, CLI, domain storage and Graph v1 remain
-unchanged. Local verification is separate from owner VM acceptance, which remains
-pending for NG6.2. Local checks: 213 targeted source tests and 22 installed-wheel
+unchanged. The owner functionally accepted NG6.2 Tasks and Calendar within the
+verified VM scenario; this does not extend to untested domain paths. Local checks: 213 targeted source tests and 22 installed-wheel
 tests passed; the supplemental managed-prefix install was blocked by local
 ancestor permissions. Development stops at NG6.2.
+
+
+## NG6.2.1 zero-configuration Hermes integration
+
+Profile install/update now synchronize the selected registry-derived Cerebro
+names with Hermes CLI selection and plugin enablement. Unrelated entries,
+known-plugin bookkeeping, other profile settings and native grants are preserved.
+All-selection is retained for future registry groups; explicit subsets stay fixed.
+Ownership-aware runtime cleanup accompanies idempotent update/uninstall.
+See [root cause and behavior](docs/HERMES_INTEGRATION_NG621.md) and
+[verification / VM procedure](docs/testing/NG621_REAL_TEST.txt).
+NG6.2.1 VM acceptance remains open. Development stops at NG6.2.1.

@@ -14,7 +14,16 @@ from cerebro.native_tools import NativeToolEngine
 from click.testing import CliRunner
 
 from cerebro import next_cli, tool_manager as manager
+from tests.hermes_runtime_support import HermesConfigAPI
 from tests.test_hermes_native_tools import integration  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def runtime_api(monkeypatch):
+    # Profile/file lifecycle tests model Hermes' separate config subprocess API.
+    api = HermesConfigAPI()
+    monkeypatch.setattr(manager, "runtime_hermes", api.run)
+    return api
 
 
 @pytest.fixture(autouse=True)
@@ -137,7 +146,7 @@ def test_profile_resolution_isolation_and_existing_config(installation, tmp_path
     home = tmp_path / "hermes/profiles/tester"
     home.mkdir(parents=True, mode=0o700)
     config = home / "config.yaml"
-    config.write_text("plugins:\n  disabled: [cerebro-notes]\nmodel: private-model\n")
+    config.write_text("plugins:\n  disabled: []\nmodel: private-model\n")
     calls = []
 
     def hermes(arguments, **kwargs):
@@ -348,6 +357,8 @@ def test_hermes_process_does_not_inherit_project_trust(monkeypatch, tmp_path):
     monkeypatch.setattr(manager.subprocess, "run", run)
     manager.hermes(["-p", "tester", "profile"])
     assert "HERMES_ENABLE_PROJECT_PLUGINS" not in calls[-1][1]["env"]
+    assert calls[-1][1]["env"]["UV_OFFLINE"] == "1"
+    assert calls[-1][1]["env"]["PIP_NO_INDEX"] == "1"
     manager.hermes(["plugins", "doctor", "plugin"], cwd=tmp_path, project=True)
     assert calls[-1][1]["env"]["HERMES_ENABLE_PROJECT_PLUGINS"] == "1"
 
@@ -425,9 +436,9 @@ def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch)
     assert exit_info.value.code == 0, result_output
     assert "↑/↓ navigate" in result_error
     assert manager.inspect(profile_home / "plugins/cerebro-notes", installation[0])["binding"]["groups"] == ["learning", "projects"]
-    assert json.loads(result_output)["activated"] is True
-    assert ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"] in calls
-    assert "hermes -p cerebro_next chat --toolsets cerebro-learning,cerebro-projects" in result_output
+    assert json.loads(result_output)["launch_command"] == "hermes -p cerebro_next chat"
+    assert not calls
+    assert "--toolsets" not in result_output
 
 
 def test_vm_profile_container_775_lifecycle(installation, monkeypatch):
@@ -507,8 +518,7 @@ def test_default_profile_uses_verified_canonical_home(tmp_path, monkeypatch):
     assert manager.destination(profile="default") == home / "plugins/cerebro-notes"
 
 
-@pytest.mark.parametrize("activate", [False, True])
-def test_exact_vm_layout_interactive_installation_and_activation(installation, monkeypatch, activate):
+def test_exact_vm_layout_interactive_installation_and_activation(installation, monkeypatch):
     from cerebro import tool_manager_cli
 
     prefix, workspace, project = installation
@@ -551,7 +561,7 @@ def test_exact_vm_layout_interactive_installation_and_activation(installation, m
         if args == ["-p", "cerebro_next", "profile"]:
             return f"Active profile: Cerebro Next (cerebro_next)\nPath: {home}\n"
         if args == ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"]:
-            assert activate
+            pytest.fail("Profile installation configures activation without a separate command")
             # Activation must occur only after successful creation and validation.
             assert_plugin()
             return "enabled"
@@ -578,9 +588,7 @@ def test_exact_vm_layout_interactive_installation_and_activation(installation, m
         approvals.append(message)
         if message == "Allow Cerebro write operations?":
             return False
-        assert message == "Enable cerebro-notes in this Hermes profile now?"
-        assert_plugin()
-        return activate
+        pytest.fail("No separate activation prompt is needed after profile installation")
 
     monkeypatch.setattr(tool_manager_cli.click, "confirm", confirm)
     assert not target.exists()
@@ -589,8 +597,8 @@ def test_exact_vm_layout_interactive_installation_and_activation(installation, m
     assert "Installation: installed" in output
     assert_plugin()
     enable = ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"]
-    assert calls.count(enable) == int(activate)
-    assert len(approvals) == 2
+    assert calls.count(enable) == 0
+    assert len(approvals) == 1
     for title in ("Select AI integration", "Select destination type", "Select Hermes profile", "Select tool groups"):
         assert error.count(title) == 1
     assert command(installation, "status", "--profile", "cerebro_next")["binding"] == expected_binding
@@ -683,3 +691,150 @@ def test_vm_profile_install_rejects_unsafe_paths_without_writes(installation, mo
     assert json.loads(output)["code"] == "unsafe_path"
     assert before == (snapshot(project), snapshot(workspace))
     assert calls == [["--version"], ["-p", "cerebro_next", "profile"]]
+
+
+def configure_runtime_profile(installation, monkeypatch, api):
+    home = installation[2] / "profiles/tester"
+    home.mkdir(parents=True, mode=0o700)
+    monkeypatch.setattr(manager, "hermes", lambda args, **kw:
+        "Hermes Agent v0.22.2" if args == ["--version"] else f"Active profile: tester\nPath: {home}\n")
+    api.profiles["tester"] = {
+        "platform_toolsets": {"cli": ["cerebro-notes", "file", "terminal", "cerebro-companies"]},
+        "known_plugin_toolsets": {"cli": ["a2a"]},
+        "plugins": {"enabled": ["cerebro-notes"], "disabled": []},
+        "agent": {"disabled_toolsets": None}, "model": "keep-model",
+    }
+    return home / "plugins/cerebro-notes"
+
+
+def test_normal_session_has_all_selected_tools_without_flags(installation, monkeypatch, runtime_api):
+    import importlib.util
+    from copy import deepcopy
+    from tests.test_hermes_native_tools import PluginContext
+
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    before = deepcopy(runtime_api.config())
+    result = command(installation, "install", "hermes", "--profile", "tester", "--groups", "all", "--yes")
+    assert result["launch_command"] == "hermes -p tester chat"
+    assert result["binding"]["allowed_effects"] == ["read"]
+    groups = [group.name for group in NativeToolEngine(installation[1]).list_groups()]
+    assert result["binding"]["groups"] == groups
+    selected = runtime_api.config()["platform_toolsets"]["cli"]
+    assert {f"cerebro-{group.replace('_', '-')}" for group in groups} <= set(selected)
+    assert "file" in selected and "terminal" in selected
+    assert runtime_api.config()["known_plugin_toolsets"] == before["known_plugin_toolsets"]
+    assert runtime_api.config()["model"] == before["model"]
+    # Load the installed plugin, then apply the normal session's saved selection
+    # without --toolsets. The pre-fix snapshot exposed only Notes and Companies.
+    spec = importlib.util.spec_from_file_location("ng621_installed", target / "__init__.py")
+    plugin = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin)
+    ctx = PluginContext()
+    plugin.register(ctx)
+    assert len(ctx.tools) == 84
+    visible = {name for name, entry in ctx.tools.items() if entry[2] in selected}
+    assert visible == set(ctx.tools)
+    assert ctx.call("cerebro_calendar_now", {"timezone": "UTC"})["status"] == "ok"
+    assert ctx.call("cerebro_tasks_search", {})["status"] == "ok"
+    assert ctx.call("cerebro_tasks_create", {"title": "Denied"})["error"]["code"] == "not_authorized"
+    calls = len(runtime_api.calls)
+    assert command(installation, "update", "--profile", "tester")["installation"] == "unchanged"
+    assert all(args[2:4] == ["config", "get"] or args[2:4] == ["plugins", "doctor"]
+               for args in runtime_api.calls[calls:])
+    assert command(installation, "status", "--profile", "tester")["runtime_ready"]
+    command(installation, "uninstall", "--profile", "tester")
+    assert runtime_api.config() == before
+    assert command(installation, "uninstall", "--profile", "tester")["installation"] == "absent"
+
+
+def test_all_selection_discovers_future_registry_groups_on_update(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    command(installation, "install", "hermes", "--profile", "tester", "--groups", "all", "--yes")
+    existing = manager.catalog(installation[1])
+    monkeypatch.setattr(manager, "catalog", lambda _: [*existing, {"name": "future_group"}])
+    # Future domain modules are outside this phase. Model their installed module
+    # and discovery response at the adapter's trusted seams only.
+    monkeypatch.setattr(manager, "missing_modules", lambda *args: [])
+    old_render = manager.hermes_manifest.render
+    monkeypatch.setattr(manager.hermes_manifest, "render", lambda *args: old_render(*args) if
+        "future_group" not in json.loads((args[1] / "binding.json").read_text())["groups"] else "name: cerebro-notes\n# future registry fixture\n")
+    result = command(installation, "update", "--profile", "tester")
+    assert "future_group" in result["binding"]["groups"]
+    assert "cerebro-future-group" in runtime_api.config()["platform_toolsets"]["cli"]
+    assert manager._receipt(target, installation[0])["group_selection"] == "all"
+    result = command(installation, "update", "--profile", "tester", "--groups", "notes")
+    assert result["binding"]["groups"] == ["notes"]
+    assert "cerebro-future-group" not in runtime_api.config()["platform_toolsets"]["cli"]
+    assert command(installation, "update", "--profile", "tester")["binding"]["groups"] == ["notes"]
+
+
+def test_failed_runtime_publication_restores_plugin_and_configuration(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    command(installation, "install", "hermes", "--profile", "tester", "--groups", "notes")
+    before = {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()}
+    settings = runtime_api.snapshot()
+    runtime_api.fail_key = "platform_toolsets.cli"
+    runtime_api.fail_after_write = True
+    code, output, _ = invoke(installation, "tools", "update", "--profile", "tester", "--groups", "tasks", "--yes", "--json")
+    assert code == 1 and "Private diagnostic" not in output
+    assert {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()} == before
+    assert runtime_api.snapshot() == settings
+
+
+def test_profile_explicit_disable_is_preserved(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    runtime_api.config()["plugins"]["disabled"] = [manager.PLUGIN_ID]
+    before = runtime_api.snapshot()
+    code, output, _ = invoke(installation, "tools", "install", "hermes", "--profile", "tester", "--groups", "notes", "--json")
+    assert code == 1 and json.loads(output)["code"] == "hermes_runtime_configuration"
+    assert not target.exists() and runtime_api.snapshot() == before
+
+
+def test_profile_uninstall_failure_restores_settings_and_files(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    command(installation, "install", "hermes", "--profile", "tester", "--groups", "all", "--yes")
+    settings = runtime_api.snapshot()
+    before = {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()}
+    unlink = Path.unlink
+    failed = False
+    def fail_once(path, *args, **kwargs):
+        nonlocal failed
+        if path == target / "binding.json" and not failed:
+            failed = True
+            raise OSError("modeled unlink failure")
+        return unlink(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", fail_once)
+    code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
+    assert code == 1, output
+    assert runtime_api.snapshot() == settings
+    assert {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()} == before
+
+
+def test_public_activation_and_automatic_doctor_are_delegated(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    runtime_api.config()["plugins"]["enabled"] = ["other-plugin"]
+    result = command(installation, "install", "hermes", "--profile", "tester", "--groups", "notes")
+    assert result["runtime_ready"]
+    assert ["-p", "tester", "plugins", "enable", "cerebro-notes"] in runtime_api.calls
+    assert ["-p", "tester", "plugins", "doctor", str(target)] in runtime_api.calls
+    assert not any(args[2:5] == ["config", "set", "plugins.enabled"] for args in runtime_api.calls)
+    assert runtime_api.config()["plugins"]["enabled"] == ["cerebro-notes", "other-plugin"]
+
+
+def test_automatic_doctor_failure_compensates_publication(installation, monkeypatch, runtime_api):
+    import subprocess
+
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    runtime_api.config()["plugins"]["enabled"] = []
+    before = runtime_api.snapshot()
+    run = runtime_api.run
+    def fail_doctor(args):
+        if args[2:4] == ["plugins", "doctor"]:
+            raise subprocess.CalledProcessError(1, args, stderr="Private Doctor diagnostic")
+        return run(args)
+    monkeypatch.setattr(manager, "runtime_hermes", fail_doctor)
+    code, output, _ = invoke(installation, "tools", "install", "hermes", "--profile", "tester", "--groups", "notes", "--json")
+    assert code == 1 and json.loads(output)["code"] == "hermes_runtime_configuration"
+    assert "Private Doctor diagnostic" not in output
+    assert not target.exists()
+    assert runtime_api.snapshot() == before

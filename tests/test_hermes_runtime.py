@@ -1,0 +1,153 @@
+"""NG6.2.1 regression of normal-session selection, lifecycle and failure safety."""
+
+from copy import deepcopy
+import json
+
+import pytest
+
+from cerebro.integrations import hermes_runtime as runtime
+from tests.hermes_runtime_support import HermesConfigAPI
+
+
+@pytest.fixture
+def api():
+    result = HermesConfigAPI()
+    result.profiles["tester"] = {
+        "toolsets": None,
+        "platform_toolsets": {"cli": ["cerebro-notes", "file", "terminal", "cerebro-companies"],
+                              "telegram": ["web"]},
+        "known_plugin_toolsets": {"cli": ["a2a"]},
+        "agent": {"disabled_toolsets": None},
+        "plugins": {"enabled": ["cerebro-notes"], "disabled": [], "other": {"keep": True}},
+        "model": "private-model",
+    }
+    return result
+
+
+def apply(api, groups, previous=None):
+    plan = runtime.prepare(api.run, "tester", groups, previous)
+    with runtime.transaction(api.run, plan):
+        pass
+    return plan["receipt"]
+
+
+def test_vm_configuration_and_known_plugin_semantics(api):
+    original = deepcopy(api.config())
+    # Stale startup plugin-key snapshot: explicit names pass through even before
+    # newly registered plugin keys are visible to the normal session resolver.
+    selected = ["notes", "companies", "tasks", "calendar", "future_group"]
+    receipt = apply(api, selected)
+    expected = ["cerebro-notes", "file", "terminal", "cerebro-companies",
+                "cerebro-tasks", "cerebro-calendar", "cerebro-future-group"]
+    assert api.config()["platform_toolsets"]["cli"] == expected
+    assert {f"cerebro-{group.replace('_', '-')}" for group in selected} <= set(expected)
+    original["platform_toolsets"]["cli"] = expected
+    assert api.config() == original  # known_plugin_toolsets and every other setting survive.
+    calls = len(api.calls)
+    assert apply(api, selected, receipt) == receipt
+    assert all(args[3] == "get" for args in api.calls[calls:])
+    assert runtime.status(api.run, "tester", selected)["runtime_ready"]
+
+
+def test_future_groups_updates_selection_and_uninstall_preserve_user_edits(api):
+    original = deepcopy(api.config())
+    receipt = apply(api, ["notes", "tasks"])
+    receipt = apply(api, ["notes", "calendar", "future_module"], receipt)
+    names = api.config()["platform_toolsets"]["cli"]
+    assert "cerebro-tasks" not in names and "cerebro-future-module" in names
+    names.append("personal-tools")
+    api.config()["plugins"]["enabled"].append("personal-plugin")
+    plan = runtime.prepare(api.run, "tester", (), receipt, remove=True)
+    with runtime.transaction(api.run, plan):
+        pass
+    assert api.config()["platform_toolsets"]["cli"] == original["platform_toolsets"]["cli"] + ["personal-tools"]
+    assert api.config()["plugins"]["enabled"] == ["cerebro-notes", "personal-plugin"]
+    assert api.config()["known_plugin_toolsets"] == original["known_plugin_toolsets"]
+
+
+@pytest.mark.parametrize("value", [None, []])
+def test_defaults_empty_selection_enablement_and_exact_restore(value):
+    api = HermesConfigAPI()
+    api.profiles["tester"] = {"platform_toolsets": {"cli": value}, "plugins": {"enabled": []}}
+    original = api.snapshot()
+    receipt = apply(api, ["tasks"])
+    assert api.config()["platform_toolsets"]["cli"] == (["hermes-cli"] if value is None else []) + ["cerebro-tasks"]
+    assert api.config()["plugins"]["enabled"] == ["cerebro-notes"]
+    plan = runtime.prepare(api.run, "tester", (), receipt, remove=True)
+    with runtime.transaction(api.run, plan):
+        pass
+    if value is None:
+        original["tester"]["platform_toolsets"].pop("cli")
+    assert api.snapshot() == original
+
+
+@pytest.mark.parametrize("after_write", [False, True])
+def test_partial_failure_rolls_back_only_managed_fields(api, after_write):
+    api.config()["plugins"]["enabled"] = []
+    before = api.snapshot()
+    plan = runtime.prepare(api.run, "tester", ["tasks"])
+    api.fail_key = "plugins.enabled"
+    api.fail_after_write = after_write
+    with pytest.raises(Exception):
+        with runtime.transaction(api.run, plan):
+            pass
+    assert api.snapshot() == before
+
+
+def test_publication_failure_and_concurrent_edit_are_not_silently_accepted(api):
+    before = api.snapshot()
+    plan = runtime.prepare(api.run, "tester", ["tasks"])
+    with pytest.raises(OSError):
+        with runtime.transaction(api.run, plan):
+            raise OSError("Publication failure")
+    assert api.snapshot() == before
+    plan = runtime.prepare(api.run, "tester", ["tasks"])
+    api.config()["platform_toolsets"]["cli"].append("concurrent-toolset")
+    with pytest.raises(runtime.RuntimeConfigurationError, match="concurrently"):
+        with runtime.transaction(api.run, plan):
+            pass
+    assert "concurrent-toolset" in api.config()["platform_toolsets"]["cli"]
+
+
+@pytest.mark.parametrize("section,key,value", [
+    ("plugins", "disabled", ["cerebro-notes"]),
+    ("agent", "disabled_toolsets", ["cerebro-tasks"]),
+    ("agent", "disabled_toolsets", ["*"]),
+    ("platform_toolsets", "cli", "not-a-list"),
+])
+def test_unsupported_or_explicitly_disabled_environment_fails_without_writes(api, section, key, value):
+    api.config()[section][key] = value
+    before = api.snapshot()
+    with pytest.raises(runtime.RuntimeConfigurationError):
+        runtime.prepare(api.run, "tester", ["tasks"])
+    assert api.snapshot() == before
+    assert all(args[3] == "get" for args in api.calls)
+
+
+def test_invalid_receipt_profile_or_unrelated_ownership_is_rejected(api):
+    receipt = apply(api, ["tasks"])
+    for changed in (
+        {**receipt, "profile": "another-profile"},
+        {**receipt, "fields": {**receipt["fields"], "model": {}}},
+    ):
+        with pytest.raises(runtime.RuntimeConfigurationError):
+            runtime.prepare(api.run, "tester", ["tasks"], changed)
+    receipt["fields"]["platform_toolsets.cli"]["owned"] = ["terminal"]
+    with pytest.raises(runtime.RuntimeConfigurationError):
+        runtime.prepare(api.run, "tester", ["tasks"], receipt)
+
+
+def test_non_json_config_command_is_unsupported():
+    with pytest.raises(runtime.RuntimeConfigurationError, match="config get --json"):
+        runtime.prepare(lambda _: "Usage: hermes config", "tester", ["tasks"])
+
+
+def test_missing_keys_are_unset_on_removal():
+    api = HermesConfigAPI()
+    receipt = apply(api, ["tasks"])
+    plan = runtime.prepare(api.run, "tester", (), receipt, remove=True)
+    with runtime.transaction(api.run, plan):
+        pass
+    assert runtime._get(api.run, "tester", "platform_toolsets.cli")["exists"] is False
+    assert runtime._get(api.run, "tester", "plugins.enabled")["exists"] is False
+    assert not any("known_plugin_toolsets" in json.dumps(args) for args in api.calls)

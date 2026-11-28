@@ -33,7 +33,8 @@ The initial non-interactive default is all groups; a terminal offers selection.
 New installations default to read access. `--allow-write` explicitly grants read
 and write effects; `--read-only` explicitly resets grants to read only. Without
 either flag, repeated install and update preserve the current binding's grants,
-including an empty grant list. Group selection is also preserved when omitted.
+including an empty grant list. Explicit subsets are preserved when omitted. Since NG6.2.1, `all` selection is
+remembered and rediscovers new registry groups on update.
 
 Missing required modules are listed before any integration writes. The manager
 offers initialization in the managed workspace, using the existing shared module
@@ -53,20 +54,14 @@ or falls back to the default profile. An unavailable or unsupported Hermes
 version blocks profile operations; project file installation can be prepared
 without Hermes installed.
 
-Installing files preserves Hermes configuration, enable/disable lists, other
-plugin settings and toolset selections. The result prints the official command
-for explicit activation when needed, for example:
-
-```sh
-hermes -p tester plugins enable cerebro-notes
-```
-
-Restart that profile after activation or update. An existing intentional disable
-is never silently reversed. Status reports local installation and binding state;
-it does not certify Hermes enablement. Doctor checks managed files and required
-modules and runs the official `hermes plugins doctor PATH`, returning its actual
-output. Review that output for warnings; successful process exit alone does not
-constitute live agent acceptance.
+Since NG6.2.1, profile install/update automatically merge selected Cerebro groups
+into `platform_toolsets.cli` and enable this plugin. Start a fresh normal session
+with `hermes -p tester chat`; no `--toolsets` or separate activation step is needed.
+Unrelated configuration and grants are preserved. Existing intentional plugin or
+agent toolset disables are never silently reversed. Status reports runtime
+readiness; Doctor checks it before the managed files, modules, manifest and
+Plugin Doctor. A successful Doctor process is not local-model acceptance.
+See [the runtime contract and root cause](HERMES_INTEGRATION_NG621.md).
 
 For a project-local installation, review **all** plugins in that project before
 running these commands from its directory:
@@ -116,9 +111,9 @@ receipts fail closed. Modified managed files can be backed up and replaced by
 update; uninstall refuses to delete modified files.
 
 Uninstall removes only the four managed integration files. Unrelated files,
-other plugins, Hermes configuration and all Cerebro workspace data survive.
-A profile enable-list entry may remain after uninstall; this preserves existing
-configuration and does not load a missing plugin. Backups and incidental Python
+other plugins and all Cerebro workspace data survive. NG6.2.1 removes only its
+owned runtime additions or restores unchanged original values. Pre-existing
+Cerebro selection/enable entries survive; see the runtime contract above. Backups and incidental Python
 cache files remain available for manual inspection.
 
 

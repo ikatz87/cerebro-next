@@ -1,6 +1,6 @@
-"""Manage bounded integration files without owning agent configuration or workspace data."""
+"""Manage bounded integration files and profile-local Hermes tool selection."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import hashlib
 import json
@@ -15,7 +15,7 @@ import tempfile
 from uuid import uuid4
 
 from cerebro.core.modules import list_modules, install_new_workspace_module
-from cerebro.integrations import hermes_manifest
+from cerebro.integrations import hermes_manifest, hermes_runtime
 from cerebro.native_tools import NativeToolEngine
 
 PLUGIN_ID = "cerebro-notes"
@@ -123,12 +123,20 @@ def hermes(arguments, *, cwd=None, project=False):
         raise IntegrationError("Hermes v0.22.2 is required for profile operations and live diagnostics.", "hermes_unavailable")
     environment = dict(os.environ)
     environment["NO_COLOR"] = "1"
+    # Dependency admission must use installed/cached packages, never a package index.
+    environment["UV_OFFLINE"] = "1"
+    environment["PIP_NO_INDEX"] = "1"
     # Never inherit ambient project-plugin trust for management operations.
     environment.pop("HERMES_ENABLE_PROJECT_PLUGINS", None)
     if project:
         environment["HERMES_ENABLE_PROJECT_PLUGINS"] = "1"
     return subprocess.run([executable, *arguments], cwd=cwd, env=environment, input="",
                           text=True, capture_output=True, timeout=30, check=True).stdout
+
+
+def runtime_hermes(arguments):
+    """Use the same bounded, profile-aware Hermes subprocess for runtime configuration."""
+    return hermes(arguments)
 
 
 def check_hermes_version():
@@ -203,10 +211,17 @@ def _receipt(target, prefix):
     if (not isinstance(record, dict) or record.get("format") != 1
             or record.get("integration") != "hermes" or record.get("target") != str(target)
             or record.get("install_prefix") != str(prefix)
+            or record.get("group_selection", "explicit") not in ("all", "explicit")
             or not isinstance(record.get("files"), dict) or set(record["files"]) != set(FILES)
             or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
                    for value in record["files"].values())):
         raise IntegrationError("Invalid managed integration receipt.", "invalid_receipt")
+    if "runtime" in record:
+        runtime = record["runtime"]
+        if (not isinstance(runtime, dict) or not isinstance(runtime.get("profile"), str)
+                or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", runtime["profile"])):
+            raise IntegrationError("Invalid managed runtime profile receipt.", "invalid_receipt")
+        hermes_runtime.validate(runtime, runtime["profile"])
     return record
 
 
@@ -263,7 +278,7 @@ def _write(path, content, mode):
         os.fchmod(stream.fileno(), mode)
 
 
-def install(target, prefix, config, *, update=False):
+def install(target, prefix, config, *, update=False, profile=None, selection="explicit"):
     """Generate in staging, back up previous files, then publish with rollback on errors."""
     with _locked(target):
         present = target.exists()
@@ -273,6 +288,13 @@ def install(target, prefix, config, *, update=False):
             old = {name: _read(target / name) for name in (*FILES, RECEIPT) if name != RECEIPT or state["managed"]}
         elif update:
             raise IntegrationError("Install the integration before updating it.", "not_installed")
+        prior_receipt = _receipt(target, prefix) if present and state["managed"] else {}
+        if prior_receipt.get("runtime") and not profile:
+            raise IntegrationError("Update this profile-managed integration with --profile.", "profile_required")
+        if selection not in {"all", "explicit"}:
+            raise IntegrationError("Invalid managed group selection policy.", "invalid_arguments")
+        runtime = (hermes_runtime.prepare(runtime_hermes, profile, config["groups"], prior_receipt.get("runtime"))
+                   if profile else None)
         with tempfile.TemporaryDirectory(prefix=".cerebro-stage-", dir=target.parent.parent) as stage:
             staged = Path(stage)
             _write(staged / "__init__.py", (ASSETS / "__init__.py").read_bytes(), 0o600)
@@ -282,8 +304,14 @@ def install(target, prefix, config, *, update=False):
             contents = {name: (staged / name).read_bytes() for name in FILES}
             record = {"format": 1, "integration": "hermes", "target": str(target),
                       "install_prefix": str(prefix), "files": {name: _hash(data) for name, data in contents.items()}}
+            record["group_selection"] = selection
+            if runtime:
+                record["runtime"] = runtime["receipt"]
             contents[RECEIPT] = _json(record)
             if old.keys() == contents.keys() and all(old[name][0] == data for name, data in contents.items()):
+                if runtime:
+                    with hermes_runtime.transaction(runtime_hermes, runtime):
+                        hermes_runtime.verify_plugin(runtime_hermes, profile, target)
                 return {"installation": "unchanged", "target": str(target), "binding": config}
             backup = _backup(target, old) if old else None
             if not present:
@@ -295,7 +323,10 @@ def install(target, prefix, config, *, update=False):
                     _write(temporary, data, old[name][1] if name in old else 0o600)
                     os.replace(temporary, target / name)
                     replaced.append(name)
-            except OSError:
+                if runtime:
+                    with hermes_runtime.transaction(runtime_hermes, runtime):
+                        hermes_runtime.verify_plugin(runtime_hermes, profile, target)
+            except (OSError, ValueError, subprocess.SubprocessError):
                 for name in reversed(replaced):
                     if name in old:
                         temporary = staged / (name + ".rollback")
@@ -310,7 +341,7 @@ def install(target, prefix, config, *, update=False):
             "binding": config, "backup": backup}
 
 
-def uninstall(target, prefix):
+def uninstall(target, prefix, *, profile=None):
     if not inspect(target, prefix)["installed"]:
         return {"installation": "absent", "target": str(target)}
     with _locked(target):
@@ -319,13 +350,19 @@ def uninstall(target, prefix):
             raise IntegrationError("Update the recognized legacy plugin before managed uninstall.", "unmanaged_plugin")
         if state["modified_files"]:
             raise IntegrationError("Managed files were modified; update to back them up before uninstalling.", "modified_files")
+        record = _receipt(target, prefix)
+        previous = record.get("runtime")
+        if previous and not profile:
+            raise IntegrationError("Uninstall this profile-managed integration with --profile.", "profile_required")
+        runtime = hermes_runtime.prepare(runtime_hermes, profile, (), previous, remove=True) if previous else None
         backup = _backup(target, (*FILES, RECEIPT))
         removed = []
         try:
-            for name in (*FILES, RECEIPT):
-                (target / name).unlink()
-                removed.append(name)
-        except OSError:
+            with hermes_runtime.transaction(runtime_hermes, runtime) if runtime else nullcontext():
+                for name in (*FILES, RECEIPT):
+                    (target / name).unlink()
+                    removed.append(name)
+        except (OSError, ValueError, subprocess.SubprocessError):
             for name in removed:
                 _write(target / name, *_read(Path(backup) / name))
             raise
@@ -336,11 +373,11 @@ def uninstall(target, prefix):
 
 def activation(target, profile):
     if profile:
-        command = ["hermes", "-p", profile, "plugins", "enable", PLUGIN_ID]
-        return {"activation": "Enable explicitly if needed; restart Hermes. Existing configuration is preserved.",
-                "enable_command": shlex.join(command)}
+        return {"activation": "After successful install/update, start a fresh Hermes profile session.",
+                "launch_command": shlex.join(["hermes", "-p", profile, "chat"])}
     project = target.parents[2]
-    return {"activation": "Project plugins execute local Python code. Trust this project explicitly for each session.",
+    return {"runtime_ready": False, "runtime_scope": "project_staging_only",
+            "activation": "Zero-configuration sessions require --profile. Project plugins require explicit session trust.",
             "project_directory": str(project),
             "enable_command": f"cd {shlex.quote(str(project))} && HERMES_ENABLE_PROJECT_PLUGINS=1 hermes plugins enable {PLUGIN_ID}",
             "session_command": f"cd {shlex.quote(str(project))} && HERMES_ENABLE_PROJECT_PLUGINS=1 hermes chat",

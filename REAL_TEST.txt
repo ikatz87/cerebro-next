@@ -1,3 +1,13 @@
+Cerebro Next NG6.2.1 current acceptance context
+
+NG6.2 Tasks and Calendar are functionally accepted by the owner within the
+verified VM scenario. NG6.2.1 fixes profile-local Hermes session selection;
+its independent VM acceptance remains open.
+See docs/testing/NG621_REAL_TEST.txt for the exact procedure and local results.
+Use this canonical repository's root copy_to_vm.sh for manual transfer.
+
+Historical context follows:
+
 Cerebro Next NG6.2 current acceptance context
 
 NG6.1.1 is functionally accepted within the owner-verified VM scope:
