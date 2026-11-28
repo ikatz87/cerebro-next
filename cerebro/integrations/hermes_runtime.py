@@ -131,12 +131,21 @@ def transaction(run, plan):
     applied = []
     profile = plan["profile"]
     try:
-        for key, change in plan["changes"].items():
+        # Activation may add the plugin's primary toolset to the CLI selection.
+        # Publish the complete registry-derived selection first so that Hermes
+        # sees it already selected rather than changing our pending snapshot.
+        keys = sorted(plan["changes"], key=lambda key: plan["activate"] and key == "plugins.enabled")
+        for key in keys:
+            change = plan["changes"][key]
             if _get(run, profile, key) != change["before"]:
                 raise RuntimeConfigurationError("Hermes configuration changed concurrently; retry the operation.")
             # A failed process can still have committed the requested field.
             applied.append(key)
             _put(run, profile, key, change["after"], activate=plan["activate"])
+        if plan["activate"]:
+            for key, field in plan["receipt"]["fields"].items():
+                if _get(run, profile, key) != field["applied"]:
+                    raise RuntimeConfigurationError("Hermes changed the selected integration settings during activation; configuration was not accepted.")
         yield
     except BaseException as exc:
         failures = []

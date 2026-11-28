@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import subprocess
 
 import pytest
 
@@ -47,6 +48,27 @@ def test_vm_configuration_and_known_plugin_semantics(api):
     assert apply(api, selected, receipt) == receipt
     assert all(args[3] == "get" for args in api.calls[calls:])
     assert runtime.status(api.run, "tester", selected)["runtime_ready"]
+
+
+@pytest.mark.parametrize("groups", [["tasks"], ["future_group", "calendar", "tasks"]])
+def test_selection_is_published_before_real_activation_side_effect(api, groups):
+    api.config()["plugins"]["enabled"] = []
+    api.activation_toolset = "cerebro-" + groups[0].replace("_", "-")
+    receipt = apply(api, groups)
+    writes = [args for args in api.calls if args[2:4] in (["config", "set"], ["plugins", "enable"])]
+    assert writes[0][2:5] == ["config", "set", "platform_toolsets.cli"]
+    assert writes[1][2:4] == ["plugins", "enable"]
+    assert api.config()["platform_toolsets"]["cli"] == receipt["fields"]["platform_toolsets.cli"]["applied"]["value"]
+    assert apply(api, groups, receipt) == receipt
+
+
+def test_unexpected_activation_selection_change_is_not_accepted(api):
+    api.config()["plugins"]["enabled"] = []
+    api.activation_toolset = "unrelated-concurrent-toolset"
+    with pytest.raises(runtime.RuntimeConfigurationError, match="rollback is incomplete"):
+        apply(api, ["tasks"])
+    assert "unrelated-concurrent-toolset" in api.config()["platform_toolsets"]["cli"]
+    assert api.config()["plugins"]["enabled"] == []
 
 
 def test_future_groups_updates_selection_and_uninstall_preserve_user_edits(api):
@@ -219,7 +241,7 @@ def test_cleanup_nonpersistent_official_command_is_an_error(api):
 
 
 def test_real_hermes_section_guard_and_leaf_cleanup(api):
-    with pytest.raises(Exception):
+    with pytest.raises(subprocess.CalledProcessError):
         api.run(["-p", "tester", "config", "set", "platform_toolsets", '{"cli":[]}'])
     plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-notes", "cerebro-companies"})
     assert "platform_toolsets.cli" in plan["changes"]
@@ -255,3 +277,13 @@ def test_cleanup_rolls_back_multiple_leaf_writes(api, after_write):
         with runtime.transaction(api.run, plan):
             pass
     assert api.snapshot() == before
+
+
+@pytest.mark.parametrize("platform", ["", " trailing ", "line\nbreak"])
+def test_cleanup_rejects_unsafe_platform_paths_before_writes(api, platform):
+    api.config()["platform_toolsets"][platform] = ["cerebro-tasks"]
+    before = api.snapshot()
+    with pytest.raises(runtime.RuntimeConfigurationError, match="platform keys are unsupported"):
+        runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks"})
+    assert api.snapshot() == before
+    assert all(args[2:4] == ["config", "get"] for args in api.calls)

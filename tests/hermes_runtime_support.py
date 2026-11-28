@@ -12,6 +12,7 @@ class HermesConfigAPI:
         self.calls = []
         self.fail_key = None
         self.fail_after_write = False
+        self.activation_toolset = None
 
     def config(self, profile="tester"):
         return self.profiles.setdefault(profile, {})
@@ -26,6 +27,10 @@ class HermesConfigAPI:
                 self.fail_key = None
                 raise subprocess.CalledProcessError(1, args, stderr="Private diagnostic")
             plugins["enabled"] = sorted(set(plugins.get("enabled") or []) | {args[4]})
+            if self.activation_toolset:
+                selected = self.config(args[1]).setdefault("platform_toolsets", {}).setdefault("cli", [])
+                if self.activation_toolset not in selected:
+                    selected.append(self.activation_toolset)
             if self.fail_key == "plugins.enabled":
                 self.fail_key = None
                 raise subprocess.CalledProcessError(1, args, stderr="Private diagnostic")
