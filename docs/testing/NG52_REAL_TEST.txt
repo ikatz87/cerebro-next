@@ -1,0 +1,8 @@
+NG5.2 Tool Installer Fix and UX
+
+Local targeted tests: 27 passed. Ruff passed. Hermes discovery and activation
+responses are mocked; tilde expansion uses temporary HOME. Production path
+validation remains enabled. Interactive installation exercises navigation,
+group selection, module initialization and explicit profile activation.
+Real Hermes and VM acceptance remain pending.
+Run ./copy_to_vm.sh --print from this authoritative checkout.

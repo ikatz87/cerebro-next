@@ -135,10 +135,23 @@ def profile_home(profile):
     if (len(labels) != 1 or len(paths) != 1
             or not (labels[0] == profile or labels[0].endswith(f" ({profile})"))):
         raise IntegrationError("Hermes did not verify the requested profile and its home.", "profile_mismatch")
-    home = Path(paths[0])
+    home = Path(paths[0]).expanduser()
     if not home.is_absolute() or not home.is_dir():
         raise IntegrationError("Hermes returned no existing absolute profile home.", "profile_mismatch")
-    return safe_path(home)
+    home = safe_path(home)
+    if home.name != profile:
+        raise IntegrationError("Hermes profile path does not match the requested profile.", "profile_mismatch")
+    return home
+
+
+def discover_profiles():
+    output = hermes(["profile", "list"])
+    found = []
+    for line in output.splitlines():
+        match = re.match(r"^\s*(?:◆\s*)?([a-z0-9][a-z0-9_-]{0,63})(?=\s{2,})", line)
+        if match and match.group(1) != "default":
+            found.append(match.group(1))
+    return sorted(set(found))
 
 
 def destination(*, directory=None, profile=None):

@@ -1,3 +1,4 @@
+Current acceptance: docs/testing/NG52_REAL_TEST.txt
 Current Next VM acceptance is tracked in docs/testing/NG51_REAL_TEST.txt.
 NG5 verification remains in docs/testing/NG5_REAL_TEST.txt.
 NG4 functional verification is recorded in docs/testing/NG4_REAL_TEST.txt.

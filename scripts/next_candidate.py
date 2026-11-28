@@ -113,7 +113,7 @@ def _package(source, output, wheel_source, commit):
                             + f"{DIST}=={version} --hash=sha256:{wheel_hash}\n", encoding="utf-8")
     for name in ("README.md", "PRODUCT.md", "ROADMAP.md", "WORKFLOW.md"):
         shutil.copyfile(source / name, output / name)
-    shutil.copyfile(source / "docs/testing/NG51_REAL_TEST.txt", output / "REAL_TEST.txt")
+    shutil.copyfile(source / "docs/testing/NG52_REAL_TEST.txt", output / "REAL_TEST.txt")
     shutil.copyfile(source / "docs/testing/NEXT_TESTER_README.md", output / "TESTER_README.md")
     shutil.copytree(source / "docs", output / "docs")
     shutil.copytree(source / "integrations/hermes", output / "hermes")

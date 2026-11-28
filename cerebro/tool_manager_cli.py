@@ -21,19 +21,60 @@ def tools_command(workspace, install_prefix, mode):
     def confirm(message):
         return interactive() and click.confirm(message, default=False, err=True)
 
+    def choose(title, options, *, multi=False, defaults=()):
+        if not options:
+            return [] if multi else None
+        selected = set(defaults)
+        cursor = 0
+        while True:
+            click.echo(f"\n{title}", err=True)
+            click.echo("↑/↓ navigate · Space select · Enter confirm · q cancel", err=True)
+            for index, (label, value) in enumerate(options):
+                marker = "▶" if index == cursor else " "
+                check = "[x]" if value in selected else "[ ]" if multi else " "
+                click.echo(f"{marker} {check} {label}", err=True)
+            key = click.getchar()
+            if key in {"\x1b[A", "k"}:
+                cursor = (cursor - 1) % len(options)
+            elif key in {"\x1b[B", "j"}:
+                cursor = (cursor + 1) % len(options)
+            elif key == " ":
+                if multi:
+                    value = options[cursor][1]
+                    if value in selected:
+                        selected.remove(value)
+                    else:
+                        selected.add(value)
+            elif key in {"\r", "\n"}:
+                return sorted(selected) if multi else options[cursor][1]
+            elif key in {"q", "\x03"}:
+                raise click.exceptions.Exit(1)
+
     def run(action, integration=None, directory=None, profile=None, groups=None,
             allow_write=None, read_only=False, yes=False, trust_project=False):
         try:
             if integration is None:
-                if interactive():
-                    integration = click.prompt("Integration", type=click.Choice(["hermes"]), default="hermes", err=True)
-                else:
-                    integration = "hermes"
+                integration = "hermes"
             if integration != "hermes":
                 raise manager.IntegrationError("Only the hermes integration is supported.", "unknown_integration")
             if install_prefix is None:
                 raise manager.IntegrationError("Run tools through the managed cerebro-next launcher.", "installation_required")
             prefix = Path(install_prefix)
+            if action == "install" and interactive() and directory is None and profile is None:
+                profiles = manager.discover_profiles()
+                options = [("Hermes profile (recommended)", "profile")] + [(f"Profile · {item}", item) for item in profiles]
+                options += [(f"Current directory · {Path.cwd()}", "cwd"), ("Choose another directory…", "custom")]
+                choice = choose("Install Cerebro tools for Hermes", options)
+                if choice == "profile":
+                    profile = choose("Select Hermes profile", [(name, name) for name in profiles]) if profiles else None
+                    if profile is None:
+                        raise manager.IntegrationError("No named Hermes profiles were discovered; choose a directory or provide --profile.", "profile_required")
+                elif choice not in {"cwd", "custom"}:
+                    profile = choice
+                elif choice == "custom":
+                    directory = Path(click.prompt("Project directory", type=str, err=True)).expanduser()
+                else:
+                    directory = Path.cwd()
             target = manager.destination(directory=directory, profile=profile)
             if action in {"status", "doctor"}:
                 state = manager.inspect(target, prefix)
@@ -74,9 +115,14 @@ def tools_command(workspace, install_prefix, mode):
             elif action == "update":
                 raise manager.IntegrationError("Install the integration before updating it.", "not_installed")
             if groups is None and previous is None and interactive():
-                for group in manager.catalog(workspace):
-                    click.echo(f"{group['name']}: {group['tools']} tools ({group['read']} read, {group['write']} write)", err=True)
-                groups = click.prompt("Groups (comma-separated or all)", default="all", err=True)
+                available = manager.catalog(workspace)
+                selected_groups = choose("Select tool groups", [
+                    (f"{item['name']} · {item['tools']} tools ({item['read']} read, {item['write']} write)", item['name'])
+                    for item in available
+                ], multi=True, defaults=(item["name"] for item in available))
+                groups = ",".join(selected_groups)
+                if not selected_groups:
+                    raise manager.IntegrationError("Select at least one tool group.", "unknown_group")
             selected = manager.select_groups(
                 workspace, groups if groups is not None else ",".join(previous["groups"]) if previous else "all",
             )
@@ -98,7 +144,16 @@ def tools_command(workspace, install_prefix, mode):
                 manager.initialize_modules(workspace, missing)
             config = {"install_prefix": str(prefix), "groups": selected, "allowed_effects": effects}
             result = manager.install(target, prefix, config, update=action == "update")
-            emit({**result, **manager.activation(target, profile)})
+            activation = manager.activation(target, profile)
+            if action == "install" and profile and interactive():
+                activation["activation_approved"] = confirm("Enable cerebro-notes in this Hermes profile now?")
+                if activation["activation_approved"]:
+                    manager.hermes(["-p", profile, "plugins", "enable", "cerebro-notes"])
+                    activation["activated"] = True
+                activation["launch_command"] = f"hermes -p {profile} chat --toolsets " + ",".join(
+                    f"cerebro-{group.replace('_', '-')}" for group in selected
+                )
+            emit({**result, **activation})
         except click.exceptions.Exit:
             raise
         except (OSError, ValueError, ProfileError, RuntimeError, subprocess.SubprocessError) as exc:

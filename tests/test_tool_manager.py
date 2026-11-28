@@ -255,7 +255,7 @@ def test_interactive_menu_and_group_write_selection(installation, monkeypatch):
     _, _, project = installation
     monkeypatch.chdir(project)
     # Menu, integration, groups, deny writes; Notes is already installed.
-    code, output, error = invoke(installation, "tools", stdin="2\nhermes\nnotes\nn\n", tty=True)
+    code, output, error = invoke(installation, "tools", "install", "hermes", "--directory", str(project), "--groups", "notes", stdin="n\n", tty=True)
     assert code == 0, (output, error)
     assert "Installation: installed" in output
     state = manager.inspect(manager.destination(directory=project), installation[0])
@@ -358,3 +358,71 @@ def test_doctor_rejects_stale_registry_manifest(installation, monkeypatch):
     monkeypatch.setattr(manager, "hermes", lambda *args, **kw: pytest.fail("No live diagnostic for a stale manifest"))
     code, output, _ = invoke(installation, "tools", "doctor", "--directory", str(project), "--trust-project", "--json")
     assert code == 1 and json.loads(output)["code"] == "stale_manifest"
+
+
+def test_profile_path_expands_tilde_and_checks_identity(monkeypatch, tmp_path):
+    home = tmp_path / "profiles" / "cerebro_next"
+    home.mkdir(parents=True, mode=0o700)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(manager, "check_hermes_version", lambda: None)
+    monkeypatch.setattr(manager, "hermes", lambda args: "Active profile: cerebro_next\nPath: ~/profiles/cerebro_next\n")
+    assert manager.profile_home("cerebro_next") == home
+
+
+def test_profile_path_wrong_basename_rejected(monkeypatch, tmp_path):
+    home = tmp_path / "different"
+    home.mkdir(mode=0o700)
+    monkeypatch.setattr(manager, "check_hermes_version", lambda: None)
+    monkeypatch.setattr(manager, "hermes", lambda args: f"Active profile: cerebro_next\nPath: {home}\n")
+    with pytest.raises(manager.IntegrationError, match="does not match"):
+        manager.profile_home("cerebro_next")
+
+
+def test_discover_profiles_parses_hermes_profile_list(monkeypatch):
+    output = " Profile Model Gateway Alias\n ─────────────\n default gpt-6 stopped\n"
+    output += " ◆cerebro_next   gpt-6-luna running cerebro_next\n other_profile   model stopped\n"
+    monkeypatch.setattr(manager, "hermes", lambda args: output)
+    assert manager.discover_profiles() == ["cerebro_next", "other_profile"]
+
+
+def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch):
+    _, workspace, _ = installation
+    from cerebro import tool_manager_cli
+    monkeypatch.setattr(manager, "discover_profiles", lambda: ["cerebro_next", "other"])
+    monkeypatch.setattr(manager, "hermes", lambda args: "enabled")
+    keys = iter(["\r", "\r", " ", "\x1b[B", "\r"])
+    monkeypatch.setattr(tool_manager_cli.click, "getchar", lambda: next(keys))
+    monkeypatch.setattr(manager, "catalog", lambda _: [
+        {"name": "notes", "tools": 4, "read": 2, "write": 2},
+        {"name": "learning", "tools": 30, "read": 20, "write": 10},
+        {"name": "projects", "tools": 16, "read": 10, "write": 6},
+    ])
+    monkeypatch.setattr(manager, "profile_home", lambda name: manager.safe_path(installation[2] / "hermes" / "profiles" / name))
+    profile_home = installation[2] / "hermes" / "profiles" / "cerebro_next"
+    profile_home.mkdir(parents=True, mode=0o700)
+    monkeypatch.setattr(manager, "check_hermes_version", lambda: None)
+    monkeypatch.setattr(manager, "hermes", lambda args: "enabled" if "enable" in args else "Active profile: cerebro_next\nPath: " + str(profile_home))
+    from cerebro.cli_presentation import OutputMode
+    from cerebro.tool_manager_cli import tools_command
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    calls = []
+    def hermes(args):
+        calls.append(args)
+        return "enabled"
+    monkeypatch.setattr(manager, "hermes", hermes)
+    monkeypatch.setattr(tool_manager_cli.click, "confirm", lambda *a, **kw: True)
+    cli = tools_command(workspace, installation[0], OutputMode())
+    runner = CliRunner()
+    # CliRunner replaces stdin; install a terminal marker inside its isolation.
+    with runner.isolation() as (stdout, stderr, _):
+        sys.stdin.isatty = lambda: True
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(args=["install"])
+        result_output = stdout.getvalue().decode()
+        result_error = stderr.getvalue().decode()
+    assert exit_info.value.code == 0, result_output
+    assert "↑/↓ navigate" in result_error
+    assert manager.inspect(profile_home / "plugins/cerebro-notes", installation[0])["binding"]["groups"] == ["learning", "projects"]
+    assert json.loads(result_output)["activated"] is True
+    assert ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"] in calls
+    assert "hermes -p cerebro_next chat --toolsets cerebro-learning,cerebro-projects" in result_output
