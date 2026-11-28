@@ -1,3 +1,16 @@
+Cerebro Next NG6.2 current acceptance context
+
+NG6.1.1 is functionally accepted within the owner-verified VM scope:
+canonical references, cross-module retrieval, relationship type discovery and
+correct handling of unsupported relationships. No broader VM acceptance is implied.
+
+NG6.2 adds independent Tasks (10) and Calendar (7) native tools; total 84.
+See docs/testing/NG62_REAL_TEST.txt for current checks and VM acceptance.
+Use the canonical repository root copy_to_vm.sh; --print selects the candidate
+without connecting. The owner performs transfer, installation and model testing.
+
+Previous context follows for historical reference:
+
 Cerebro Next NG6.1.1 current acceptance context
 ==============================================
 

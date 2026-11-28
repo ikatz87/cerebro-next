@@ -49,7 +49,7 @@ separately from the sealed package. See
 
 ## Next development VM delivery
 
-Commit on `feature/ai-interface`, then build and designate a fresh Next bundle
+Commit on `develop`, then build and designate a fresh Next bundle
 using [the Next delivery guide](docs/testing/NEXT_DELIVERY.md). The builder
 includes the tester context from the committed Git snapshot. Prior Next bundles
 remain available under `.artifacts/next/candidates/` and the private

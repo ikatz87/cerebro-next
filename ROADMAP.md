@@ -663,5 +663,15 @@ and endpoint constraints. All 67 schemas were audited; static finite choices
 already had enums. No employment type is built in; no Graph v1 or installer
 change is made. Future tools follow `docs/NATIVE_TOOL_STANDARDS.md`.
 Targeted checks and the fresh candidate are recorded in
-`docs/testing/NG611_REAL_TEST.txt`; independent NG6.1.1 VM acceptance remains open.
+`docs/testing/NG611_REAL_TEST.txt`; NG6.1.1 is functionally accepted by the owner within the verified VM scope: canonical references, cross-module retrieval, relationship type discovery and correct rejection of unsupported relationships. This does not extend acceptance to untested scenarios.
 No subagents or full regression are part of this correction.
+
+
+## NG6.2 Tasks and Calendar native groups
+
+Adds 10 Tasks and 7 Calendar tools backed by existing services. See
+[tool inventory](docs/NATIVE_TOOLS_NG62.md) and
+[local verification / VM checklist](docs/testing/NG62_REAL_TEST.txt).
+Native discovery is automatic; installer, CLI, domain storage and Graph v1 remain
+unchanged. Local verification is separate from owner VM acceptance, which remains
+pending for NG6.2. Development stops at NG6.2.

@@ -225,6 +225,14 @@ _REJECTIONS_BY_GROUP.update({
                            "graph_sync_required graph_module_unavailable graph_resolution_unsupported "
                            "graph_node_not_found relationship_type_not_found relationship_deleted".split()),
 })
+for _group, _entity in (("tasks", "task"), ("calendar", "event")):
+    _VALIDATION_BY_GROUP[_group] = frozenset({
+        "invalid_timestamp", "invalid_time_range", "invalid_timezone", "invalid_date", "invalid_stats_period",
+    })
+    _REJECTIONS_BY_GROUP[_group] = frozenset({
+        f"{_entity}_not_found", f"{_entity}_deleted", f"{_entity}_changed", "task_finished",
+        f"{_group}_profile_mismatch", f"{_group}_schema_unsupported", f"invalid_{_group}_schema",
+    })
 _STORAGE_ERRORS = {"notes_database_error", "learning_database_error", "projects_database_error", "unsafe_path"}
 
 
@@ -242,7 +250,10 @@ def _committed_entity(exc, group):
         except ValueError:
             return None
         if parsed.version == 4 and str(parsed) == identifier:
-            entity_type = {"learning": "concept", "projects": "project", "companies": "company", "notes": "note"}[group]
+            entity_type = {
+                "learning": "concept", "projects": "project", "companies": "company",
+                "notes": "note", "tasks": "task", "calendar": "event",
+            }[group]
             return {"id": identifier, "entity_ref": f"{group}:{entity_type}:{identifier}"}
     return None
 
@@ -266,7 +277,7 @@ def _json_data(data):
 
 def _domain_result(exc, effect, group):
     if exc.code == "graph_sync_pending" and effect is Effect.WRITE:
-        if group in {"contacts", "companies", "learning", "projects"}:
+        if group in {"contacts", "companies", "learning", "projects", "tasks", "calendar"}:
             return _error(
                 "committed_pending_sync", exc.code, "The write committed. Graph synchronization is pending.",
                 data=_committed_entity(exc, group),

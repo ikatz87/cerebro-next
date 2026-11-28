@@ -2,8 +2,10 @@ NG6.1.1 Native Tool Discoverability
 ==================================
 
 Status: targeted local source and installed-wheel verification passed.
-Independent NG6.1.1 VM acceptance OPEN.
-Authoritative repository: .artifacts/ng5-source in the parent workspace.
+Owner-confirmed functional VM acceptance: canonical references, cross-module
+retrieval, relationship type discovery and correct handling of unsupported
+relationships. Acceptance is limited to that verified VM scope.
+Authoritative repository: canonical Cerebro Next checkout on develop.
 Verified NG6.1 baseline: ce6bcb3095f10b154a3964f3b6e1a6dae2a5f175.
 Exact packaged source, candidate and wheel identities: candidate.json.
 Inventory: 67 native tools across five independently selectable groups.

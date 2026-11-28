@@ -20,7 +20,7 @@ from zipfile import ZipFile
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-BRANCH = "feature/ai-interface"
+BRANCH = "develop"
 NG1 = ("6f5a8b3f0896f6337f6a6960f4964b3923cf2df4", "a5c10e11d33ec3689d9330ad1a1c35ad11eed142")
 CHANNEL = "cerebro-next-development"
 DIST = "cerebro-next"
@@ -113,7 +113,7 @@ def _package(source, output, wheel_source, commit):
                             + f"{DIST}=={version} --hash=sha256:{wheel_hash}\n", encoding="utf-8")
     for name in ("README.md", "PRODUCT.md", "ROADMAP.md", "WORKFLOW.md"):
         shutil.copyfile(source / name, output / name)
-    shutil.copyfile(source / "docs/testing/NG611_REAL_TEST.txt", output / "REAL_TEST.txt")
+    shutil.copyfile(source / "docs/testing/NG62_REAL_TEST.txt", output / "REAL_TEST.txt")
     shutil.copyfile(source / "docs/testing/NEXT_TESTER_README.md", output / "TESTER_README.md")
     shutil.copytree(source / "docs", output / "docs")
     shutil.copytree(source / "integrations/hermes", output / "hermes")

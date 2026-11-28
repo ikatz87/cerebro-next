@@ -1,0 +1,58 @@
+NG6.2 Tasks and Calendar Native Tools
+===================================
+
+NG6.1.1 owner acceptance
+-----------------------
+Functionally accepted within the verified VM scope: canonical references,
+cross-module retrieval, relationship type discovery and correct handling of
+unsupported relationships. No acceptance beyond that scope is inferred.
+
+NG6.2 scope
+-----------
+Canonical Cerebro Next checkout, develop branch. 84 tools across seven groups:
+Tasks adds 10, Calendar adds 7. Inventory: docs/NATIVE_TOOLS_NG62.md.
+Schemas publish finite values, response views and bounded pagination; effects
+are explicit. Returned entity records carry canonical references. Existing
+services own validation, lifecycle, date/time/timezone and statistics semantics.
+Existing CLI, installer and Graph Protocol v1 contracts are unchanged.
+The candidate builder now uses develop and this checklist. No scheduler,
+background workers, additional repositories, subagents or full regression.
+
+Local verification
+------------------
+Targeted source checks and isolated installed-wheel checks are in progress.
+The final candidate must contain the finalized results before selection.
+Exact candidate/source/wheel identities are in candidate.json and SHA256SUMS.
+
+Owner VM acceptance: OPEN
+-------------------------
+The owner manually transfers with the canonical root ./copy_to_vm.sh, installs
+with the bundled cerebro-next-install, and tests using the local model.
+./copy_to_vm.sh --print must select this NG6.2 candidate without network access.
+
+1. Discover tasks and calendar independently, together, and with existing groups.
+   Verify plugin configuration, generated manifest and installed tool-manager
+   doctor list the selected schemas without manual tool registration.
+2. Tasks: create/get/search/update; active/finished filters, literal text,
+   activity keys, deadline bounds and pagination. Compare native and CLI data.
+3. Start/finish a task; retrieve its timestamps and finished activity history.
+   Check existing timezone-aware completion statistics. Reopen clears start and
+   completion; there is no retained cycle log. Trash/restore preserves identity.
+4. Calendar: now with Europe/Belgrade and UTC; inspect timezone_source. Create
+   timed events with explicit offsets and matching IANA zones and all-day events
+   with exclusive end dates. Get/search/update through native and CLI.
+5. Check inclusive date filters, event overlap, today/week/month and upcoming/
+   past windows; inspect returned period/reference metadata. Timed end must be
+   after start. No arbitrary timestamp-range query is supported by the service.
+6. Reject invalid enums, guessed IDs, naive timestamps, DST/offset mismatch,
+   invalid ranges, stale deletion guards and unsupported fields. Verify no
+   record was created by rejected writes. Respect read/write grants and modules.
+7. Reuse returned task/event entity_ref values in Graph resolution and existing
+   cross-module relationship calls. Discover types first; do not guess values.
+   Reject unsupported relationships without substituting generic semantics.
+8. Verify workspace isolation, soft deletion/restoration and stable references.
+   For committed_pending_sync inspect the returned identity before retrying.
+
+Record candidate ID, tool calls, exit/status codes and PASS/FAIL/BLOCKED evidence.
+No NG6.2 live transfer, VM install, local-model acceptance or independent external
+review is claimed by local verification. Stop after NG6.2.
