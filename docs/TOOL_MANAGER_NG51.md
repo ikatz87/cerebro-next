@@ -92,7 +92,8 @@ installation; no domain tool is executed. All discovered operations remain
 registered, while the existing bridge enforces the selected effect grants.
 
 The manager owns only `__init__.py`, `binding.json`, `plugin.yaml` and the bounded
-`cerebro-managed.json` receipt. It stages successful manifest generation before
+`cerebro-managed.json` receipt, plus the bounded profile fields described above.
+It stages successful manifest generation before
 replacing files, retains existing file modes, serializes lifecycle mutations,
 and restores replaced files after ordinary I/O failures. Before replacement or
 uninstall it saves a unique backup under

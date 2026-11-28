@@ -36,8 +36,26 @@ Local verification
   tests/test_hermes_native_tools.py, tests/test_next_cli.py,
   tests/test_installation_menu.py, tests/test_next_candidate.py.
 - Focused Ruff checks, git diff --check and sh -n copy_to_vm.sh passed.
-- Isolated installed-wheel verification is pending; final results will be committed
-  before rebuilding and selecting the immutable candidate.
+- 96 tests passed in 24.90s against the hash-verified offline-installed wheel
+  in a disposable Python 3.12 venv outside the checkout: runtime configuration,
+  tool-manager lifecycle and Hermes native-plugin integration tests. Both Cerebro
+  and hermes_runtime imports were verified under that venv's site-packages;
+  pip check passed; installed next_cli.main --version returned Cerebro Next 0.4.28.
+  Test-only installer harness and plugin references came from the delivered
+  candidate/wheel; no editable Cerebro import or Hermes dependency was used.
+- Verified implementation commit: 957858ab4b92c92749b0947ac7d40b4ea001a5da.
+  Installed/tested wheel SHA-256:
+  5a0898d1a13be88387265effbc4358c101d42438760ef11de795966d46b1f41c
+- Initial installed-test collection failed because isolated Python could not
+  locate the copied test-only scripts package. The harness path was corrected
+  to include only the disposable directory; all 96 tests then passed. Initial
+  source tests with obsolete activation expectations and project Doctor readiness
+  checks were corrected before the final 139-test run.
+- Final results are committed before rebuilding a new immutable Next candidate.
+  Its wheel must match the installed/tested hash above. Bundled tester context,
+  checksums and root copy_to_vm.sh --print are verified before completion; older
+  candidates remain intact. Next context is refreshed by a new committed build,
+  rather than the legacy build_bundle.py documentation writer.
 - Hermes itself is unavailable in this local development environment. The public
   CLI contract was checked against upstream source and the supplied VM config;
   local tests use disposable profiles and modeled Hermes subprocesses. No actual

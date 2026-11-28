@@ -688,4 +688,6 @@ All-selection is retained for future registry groups; explicit subsets stay fixe
 Ownership-aware runtime cleanup accompanies idempotent update/uninstall.
 See [root cause and behavior](docs/HERMES_INTEGRATION_NG621.md) and
 [verification / VM procedure](docs/testing/NG621_REAL_TEST.txt).
-NG6.2.1 VM acceptance remains open. Development stops at NG6.2.1.
+Local verification: 139 targeted source tests and 96 offline installed-wheel
+tests passed; focused Ruff/diff/shell checks passed. Actual Hermes startup and
+local-model VM acceptance remain open. Development stops at NG6.2.1.
