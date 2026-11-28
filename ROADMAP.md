@@ -607,3 +607,16 @@ affected rerun, static checks and disposable installed-wheel acceptance passed. 
 [current checklist](docs/testing/NG51_REAL_TEST.txt). Native domain tools and
 managed workspace architecture remain unchanged. Independent VM acceptance
 is pending; no external review is claimed.
+
+
+## NG5.3 confirmed VM installer fixes
+
+Local targeted verification passed: 69 tests, Ruff, and 64 tests against an
+isolated installed wheel outside the checkout, including controlling-PTY
+navigation and profile lifecycle tests. The installer separates AI integration,
+destination type, profile and group selection. Profile discovery includes default,
+display-name and long-ID rows. The confirmed Hermes layout (private `.hermes`,
+group-writable `profiles`, private named home) is supported without changing
+permissions or admitting unsafe plugin write directories. See the
+[NG5.3 acceptance checklist](docs/testing/NG53_REAL_TEST.txt). Live Hermes and
+independent VM acceptance remain pending. No subagents or external review were used.

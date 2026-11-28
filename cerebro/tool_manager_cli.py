@@ -9,6 +9,7 @@ import click
 
 from cerebro import tool_manager as manager
 from cerebro.core.profiles import ProfileError
+from cerebro.installation_menu import choose
 
 
 def tools_command(workspace, install_prefix, mode):
@@ -21,56 +22,28 @@ def tools_command(workspace, install_prefix, mode):
     def confirm(message):
         return interactive() and click.confirm(message, default=False, err=True)
 
-    def choose(title, options, *, multi=False, defaults=()):
-        if not options:
-            return [] if multi else None
-        selected = set(defaults)
-        cursor = 0
-        while True:
-            click.echo(f"\n{title}", err=True)
-            click.echo("↑/↓ navigate · Space select · Enter confirm · q cancel", err=True)
-            for index, (label, value) in enumerate(options):
-                marker = "▶" if index == cursor else " "
-                check = "[x]" if value in selected else "[ ]" if multi else " "
-                click.echo(f"{marker} {check} {label}", err=True)
-            key = click.getchar()
-            if key in {"\x1b[A", "k"}:
-                cursor = (cursor - 1) % len(options)
-            elif key in {"\x1b[B", "j"}:
-                cursor = (cursor + 1) % len(options)
-            elif key == " ":
-                if multi:
-                    value = options[cursor][1]
-                    if value in selected:
-                        selected.remove(value)
-                    else:
-                        selected.add(value)
-            elif key in {"\r", "\n"}:
-                return sorted(selected) if multi else options[cursor][1]
-            elif key in {"q", "\x03"}:
-                raise click.exceptions.Exit(1)
-
     def run(action, integration=None, directory=None, profile=None, groups=None,
             allow_write=None, read_only=False, yes=False, trust_project=False):
         try:
             if integration is None:
-                integration = "hermes"
+                integration = (choose("Select AI integration", [("Hermes", "hermes")])
+                               if action == "install" and interactive() else "hermes")
             if integration != "hermes":
                 raise manager.IntegrationError("Only the hermes integration is supported.", "unknown_integration")
             if install_prefix is None:
                 raise manager.IntegrationError("Run tools through the managed cerebro-next launcher.", "installation_required")
             prefix = Path(install_prefix)
             if action == "install" and interactive() and directory is None and profile is None:
-                profiles = manager.discover_profiles()
-                options = [("Hermes profile (recommended)", "profile")] + [(f"Profile · {item}", item) for item in profiles]
-                options += [(f"Current directory · {Path.cwd()}", "cwd"), ("Choose another directory…", "custom")]
-                choice = choose("Install Cerebro tools for Hermes", options)
+                choice = choose("Select destination type", [
+                    ("Hermes profile (recommended)", "profile"),
+                    (f"Current directory · {Path.cwd()}", "cwd"),
+                    ("Choose another directory…", "custom"),
+                ])
                 if choice == "profile":
+                    profiles = manager.discover_profiles()
                     profile = choose("Select Hermes profile", [(name, name) for name in profiles]) if profiles else None
                     if profile is None:
-                        raise manager.IntegrationError("No named Hermes profiles were discovered; choose a directory or provide --profile.", "profile_required")
-                elif choice not in {"cwd", "custom"}:
-                    profile = choice
+                        raise manager.IntegrationError("No Hermes profiles were discovered; choose a directory or provide --profile.", "profile_required")
                 elif choice == "custom":
                     directory = Path(click.prompt("Project directory", type=str, err=True)).expanduser()
                 else:
@@ -167,10 +140,10 @@ def tools_command(workspace, install_prefix, mode):
     def tools(ctx):
         if ctx.invoked_subcommand is None:
             if interactive():
-                click.echo("1. List integrations\n2. Install\n3. Status\n4. Update\n5. Uninstall\n6. Doctor", err=True)
-                choice = click.prompt("Action", type=click.IntRange(1, 6), default=1, err=True)
-                if choice > 1:
-                    run(("list", "install", "status", "update", "uninstall", "doctor")[choice - 1])
+                choice = choose("Select tools action", [(name.capitalize(), name) for name in
+                                ("list", "install", "status", "update", "uninstall", "doctor")])
+                if choice != "list":
+                    run(choice)
                     return
             show_list()
 

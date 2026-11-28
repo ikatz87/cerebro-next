@@ -1,0 +1,61 @@
+NG5.3 Confirmed VM Installer Fixes
+=================================
+
+Status: local targeted checks passed; live Hermes and VM acceptance pending.
+Authoritative source: .artifacts/ng5-source, branch feature/ai-interface.
+Candidate identity and wheel SHA-256: bundled candidate.json.
+Run ./copy_to_vm.sh --print from this checkout to verify the selected candidate.
+
+Confirmed NG5.2 failure and correction
+-------------------------------------
+The owner supplied VM stat output: .hermes 0700, .hermes/profiles 0775,
+.hermes/profiles/cerebro_next 0700, all uid/gid 1000. The old safe_path rejected
+0775 on the profiles ancestor before reaching the existing canonical home.
+The correction distinguishes a traversed container protected by a private
+ancestor from the profile and plugin write directories. It preserves ownership,
+symlink, unsafe-write and operator-confirmation protections; it changes no modes.
+Discovery previously excluded default, display-name rows and long profile IDs.
+
+Local verification
+------------------
+- 69 targeted tests passed: test_tool_manager.py, test_installation_menu.py,
+  test_hermes_native_tools.py and test_next_candidate.py.
+- 64 integration/menu/native tests passed against an offline-installed Next
+  wheel in an isolated venv, outside the source checkout. pip check passed.
+- Controlling-PTY tests send 72 arrow presses across the integration, destination
+  and profile screens, checking one title per screen, fixed-row updates, bounded
+  newline output, cursor cleanup and unchanged termios after Enter, q, Ctrl+C
+  and Ctrl+D. Additional tests cover multi-selection, batched and fragmented
+  arrow input, EOF and exception restoration on an actual terminal descriptor.
+- A disposable 0700/0775/0700 layout passes install, update and uninstall,
+  preserving configuration and existing directory permissions. World-write,
+  exposed containers, symlinks, foreign owners and unsafe write directories fail.
+- Ruff and Git whitespace checks passed. No full regression, subagents,
+  specialist review or external Hermes review was requested or performed.
+- Hermes service responses are mocked. Synthetic sandbox uid 65534 for / and
+  /tmp is modeled as root in lifecycle tests only; runtime validation is intact.
+  Installed-wheel checks do not certify real VM installation or live Hermes.
+
+Owner VM acceptance
+-------------------
+1. Transfer manually using ./copy_to_vm.sh, then run the bundled
+   cerebro-next-install as described in docs/testing/NEXT_DELIVERY.md.
+2. Run cerebro-next tools install with no arguments. Verify the separate AI
+   integration screen is shown even though Hermes is the only integration.
+3. Verify destination type choices contain profile, current directory and custom
+   directory, without mixing individual profiles into that screen.
+4. Choose profile. Compare all listed canonical IDs with hermes profile list,
+   including display-name rows, long IDs and default when Hermes reports it.
+5. Press Up/Down repeatedly on every selection screen and Space on groups.
+   There must be no duplicate menus in terminal scrollback. Confirm selections.
+   Repeat with q and Ctrl+C; verify the cursor is visible and shell echo works.
+6. Select cerebro_next at /home/ilija/.hermes/profiles/cerebro_next without
+   chmod or path changes. Install read-only Notes first. Verify no unsafe_path
+   error, no workspace initialization without approval, and unchanged profile
+   configuration and directory modes. Enable the plugin only when approved.
+7. Verify tools status --profile cerebro_next --json, update and doctor as
+   applicable. Compare default profile and unrelated profiles/projects before
+   and after. Confirm explicit --directory/--profile, --groups, grants and --yes
+   retain their meanings, and JSON output contains no prompts or ANSI controls.
+8. Record candidate ID, wheel hash, actual commands, exit codes and PASS/FAIL.
+   Preserve workspace data and unrelated Hermes configuration throughout.

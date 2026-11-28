@@ -120,3 +120,28 @@ other plugins, Hermes configuration and all Cerebro workspace data survive.
 A profile enable-list entry may remain after uninstall; this preserves existing
 configuration and does not load a missing plugin. Backups and incidental Python
 cache files remain available for manual inspection.
+
+
+## NG5.3 interactive installer corrections
+
+`cerebro-next tools install` first selects the AI integration, then destination
+type, then the Hermes profile when requested, and finally tool groups. Explicit
+CLI arguments skip their corresponding selections; JSON mode never prompts.
+Profile discovery accepts Hermes display labels, long canonical IDs and the
+default profile. Each selected home is still verified through Hermes status.
+
+All selection screens share a bounded alternate terminal screen. Arrow keys and
+Space update existing rows, long labels are clipped, and long lists scroll within
+the screen. Confirmation, cancellation, Ctrl+C, EOF and exceptions restore cursor
+visibility and terminal attributes before subsequent prompts or output.
+
+The confirmed VM layout is `.hermes` mode 0700, `profiles` mode 0775, and
+`profiles/cerebro_next` mode 0700, all owned by the operator. The old ancestor
+check rejected the group-write bit on `profiles`. A profile container can now be
+group-writable only behind an operator-owned private ancestor, with an existing
+operator-owned private profile child. Other users cannot traverse that ancestor.
+This exception never admits world-writable containers, symlinks, foreign owners,
+or group-writable profile homes or plugin write directories. No permissions are
+changed. Unsafe-path errors include the failing ancestor's mode and owner.
+
+See [NG5.3 VM checks](testing/NG53_REAL_TEST.txt).

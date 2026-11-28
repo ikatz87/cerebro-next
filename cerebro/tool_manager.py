@@ -42,19 +42,44 @@ def _ancestor_stat(path):
     return path.lstat()
 
 
+def _trusted_profile_container(part, path, info, private_ancestor):
+    """Allow a group-writable container only behind an operator-private ancestor.
+
+    Other users cannot traverse the private ancestor to replace a profile. The
+    existing profile itself and all plugin write directories remain protected.
+    """
+    if (not private_ancestor or part.name != "profiles" or part == path
+            or info.st_uid != os.getuid() or info.st_mode & 0o002):
+        return False
+    relative = path.relative_to(part)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", relative.parts[0]):
+        return False
+    child = part / relative.parts[0]
+    if not child.exists():
+        return False
+    child_info = child.lstat()
+    return (stat.S_ISDIR(child_info.st_mode) and child_info.st_uid == os.getuid()
+            and not child_info.st_mode & 0o077)
+
+
 def safe_path(path):
     """Reject symlinks and writable foreign ancestors before touching a destination."""
     path = Path(path).absolute()
     if path != path.resolve() or any(char in str(path) for char in "\n\r"):
         raise IntegrationError("Use a canonical path without symbolic links.", "unsafe_path")
+    private_ancestor = False
     for part in reversed((path, *path.parents)):
         if not part.exists():
             continue
         info = _ancestor_stat(part)
         sticky_root = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, os.getuid()}
-                or info.st_mode & 0o022 and not sticky_root):
-            raise IntegrationError(f"Unsafe integration directory: {part}", "unsafe_path")
+                or info.st_mode & 0o022 and not sticky_root
+                and not _trusted_profile_container(part, path, info, private_ancestor)):
+            raise IntegrationError(f"Unsafe integration directory: {part} (mode {stat.S_IMODE(info.st_mode):04o}, uid {info.st_uid}); "
+                                   "use an operator-owned directory protected from writes by other users.", "unsafe_path")
+        if info.st_uid == os.getuid() and not info.st_mode & 0o077:
+            private_ancestor = True
     if path.exists() and path.stat().st_uid != os.getuid():
         raise IntegrationError("The integration directory must belong to the operator.", "unsafe_path")
     return path
@@ -139,7 +164,7 @@ def profile_home(profile):
     if not home.is_absolute() or not home.is_dir():
         raise IntegrationError("Hermes returned no existing absolute profile home.", "profile_mismatch")
     home = safe_path(home)
-    if home.name != profile:
+    if profile != "default" and home.name != profile:
         raise IntegrationError("Hermes profile path does not match the requested profile.", "profile_mismatch")
     return home
 
@@ -148,9 +173,12 @@ def discover_profiles():
     output = hermes(["profile", "list"])
     found = []
     for line in output.splitlines():
-        match = re.match(r"^\s*(?:◆\s*)?([a-z0-9][a-z0-9_-]{0,63})(?=\s{2,})", line)
-        if match and match.group(1) != "default":
-            found.append(match.group(1))
+        match = re.match(
+            r"^\s*(?:◆\s*)?(?:(.+) \(([a-z0-9][a-z0-9_-]{0,63})\)|([a-z0-9][a-z0-9_-]{0,63}))"
+            r"\s+\S+\s+(?:running|stopped)(?:\s|$)", line,
+        )
+        if match:
+            found.append(match.group(2) or match.group(3))
     return sorted(set(found))
 
 

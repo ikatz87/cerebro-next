@@ -382,7 +382,7 @@ def test_discover_profiles_parses_hermes_profile_list(monkeypatch):
     output = " Profile Model Gateway Alias\n ─────────────\n default gpt-6 stopped\n"
     output += " ◆cerebro_next   gpt-6-luna running cerebro_next\n other_profile   model stopped\n"
     monkeypatch.setattr(manager, "hermes", lambda args: output)
-    assert manager.discover_profiles() == ["cerebro_next", "other_profile"]
+    assert manager.discover_profiles() == ["cerebro_next", "default", "other_profile"]
 
 
 def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch):
@@ -390,7 +390,7 @@ def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch)
     from cerebro import tool_manager_cli
     monkeypatch.setattr(manager, "discover_profiles", lambda: ["cerebro_next", "other"])
     monkeypatch.setattr(manager, "hermes", lambda args: "enabled")
-    keys = iter(["\r", "\r", " ", "\x1b[B", "\r"])
+    keys = iter(["\r", "\r", "\r", " ", "\x1b[B", "\r"])
     monkeypatch.setattr(tool_manager_cli.click, "getchar", lambda: next(keys))
     monkeypatch.setattr(manager, "catalog", lambda _: [
         {"name": "notes", "tools": 4, "read": 2, "write": 2},
@@ -426,3 +426,75 @@ def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch)
     assert json.loads(result_output)["activated"] is True
     assert ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"] in calls
     assert "hermes -p cerebro_next chat --toolsets cerebro-learning,cerebro-projects" in result_output
+
+
+def test_vm_profile_container_775_lifecycle(installation, monkeypatch):
+    prefix, _, project = installation
+    hermes_home = project / ".hermes"
+    home = hermes_home / "profiles/cerebro_next"
+    home.mkdir(parents=True, mode=0o700)
+    hermes_home.chmod(0o700)
+    home.parent.chmod(0o775)
+    (home / "config.yaml").write_text("# preserve profile\n")
+    monkeypatch.setattr(manager, "hermes", lambda args: "v0.22.2" if args == ["--version"]
+                        else f"Active profile: Cerebro Next (cerebro_next)\nPath: {home}\n")
+    target = home / "plugins/cerebro-notes"
+    result = command(installation, "install", "hermes", "--profile", "cerebro_next", "--groups", "notes", "--read-only")
+    assert result["target"] == str(target)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o700
+    assert stat.S_IMODE(home.parent.stat().st_mode) == 0o775
+    command(installation, "update", "--profile", "cerebro_next")
+    command(installation, "uninstall", "--profile", "cerebro_next")
+    assert (home / "config.yaml").read_text() == "# preserve profile\n"
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("unsafe", ["world", "foreign", "symlink", "home", "plugins", "target", "exposed"])
+def test_profile_container_exception_is_bounded(tmp_path, monkeypatch, unsafe):
+    root = tmp_path / ".hermes"
+    home = root / "profiles/cerebro_next"
+    target = home / "plugins/cerebro-notes"
+    target.mkdir(parents=True, mode=0o700)
+    home.chmod(0o700)
+    root.chmod(0o700)
+    home.parent.chmod(0o775)
+    original = manager._ancestor_stat
+    if unsafe == "world":
+        home.parent.chmod(0o777)
+    elif unsafe == "foreign":
+        monkeypatch.setattr(manager, "_ancestor_stat", lambda path: SimpleNamespace(
+            st_mode=original(path).st_mode, st_uid=os.getuid() + 1,
+        ) if path == home.parent else original(path))
+    elif unsafe == "symlink":
+        renamed = home.parent.with_name("real-profiles")
+        home.parent.rename(renamed)
+        home.parent.symlink_to(renamed, target_is_directory=True)
+    elif unsafe in {"home", "plugins", "target"}:
+        {"home": home, "plugins": target.parent, "target": target}[unsafe].chmod(0o775)
+    else:
+        def exposed(path):
+            info = original(path)
+            return SimpleNamespace(st_uid=info.st_uid, st_mode=stat.S_IFDIR | 0o755) if path in home.parent.parents else info
+        monkeypatch.setattr(manager, "_ancestor_stat", exposed)
+    with pytest.raises(manager.IntegrationError, match="Unsafe|canonical"):
+        manager.safe_path(target)
+
+
+def test_discovery_display_names_long_ids_and_default(monkeypatch):
+    long_id = "a" * 64
+    output = (" Profile          Model                        Gateway      Alias\n"
+              " ◆Personal Assistant (personal) gpt-6                        stopped      —\n"
+              "  default         —                            stopped      —\n"
+              f"  {long_id} model                        running      alias\n"
+              "  Work (Research) (research) model                        stopped      —\n"
+              "Warning: unrelated text\n")
+    monkeypatch.setattr(manager, "hermes", lambda args: output)
+    assert manager.discover_profiles() == [long_id, "default", "personal", "research"]
+
+
+def test_default_profile_uses_verified_canonical_home(tmp_path, monkeypatch):
+    home = tmp_path / ".hermes"
+    home.mkdir(mode=0o700)
+    monkeypatch.setattr(manager, "hermes", lambda args: "v0.22.2" if args == ["--version"]
+                        else f"Active profile: default\nPath: {home}\n")
+    assert manager.destination(profile="default") == home / "plugins/cerebro-notes"
