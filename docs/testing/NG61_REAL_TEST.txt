@@ -27,11 +27,16 @@ Local verification
   candidate selection/verification/transfer tests. Seven NG6.1 cases overlap
   the first run. Supplemental cases verify every new write is denied before
   workspace access, cross-workspace IDs and invalid Graph endpoints/types.
+- Final compact Contacts responses: nine NG6.1 tests passed again.
+- 21 existing Learning, Projects and installation-menu tests passed.
+- Nine NG6.1 tests passed against the offline-installed Next wheel in an
+  isolated venv outside the checkout (python -I); pip check passed.
 - Ruff on all changed Python files and Git whitespace checks passed.
 - No full regression, subagents, specialist review or external Hermes review.
   Hermes integration checks use the existing mocked host; local results do not
-  establish real local-LLM acceptance. Candidate integrity and installed-wheel
-  checks are verified during local delivery preparation; retain their output.
+  establish real local-LLM acceptance. Candidate payload and tester context are
+  validated by next_candidate.py verify and copy_to_vm.sh --print.
+  The final documentation-only rebuild must preserve the tested wheel SHA-256.
 
 Independent VM acceptance (all NG6.1 checks OPEN)
 ------------------------------------------------
