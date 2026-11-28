@@ -1,7 +1,7 @@
 NG6.1.1 Native Tool Discoverability
 ==================================
 
-Status: targeted local source verification passed; artifact verification pending.
+Status: targeted local source and installed-wheel verification passed.
 Independent NG6.1.1 VM acceptance OPEN.
 Authoritative repository: .artifacts/ng5-source in the parent workspace.
 Verified NG6.1 baseline: ce6bcb3095f10b154a3964f3b6e1a6dae2a5f175.
@@ -55,9 +55,22 @@ Local verification
   tests/test_next_candidate.py.
 - Focused Ruff checks passed for cerebro/application/, changed native tests and
   scripts/next_candidate.py. git diff --check passed.
-- Installed-wheel and final candidate verification are pending at this snapshot.
-  Finalize this report after those checks and rebuild without changing the tested
-  runtime payload. VM acceptance remains independent and OPEN.
+- 15 tests passed in 5.98s against the offline-installed wheel in a disposable
+  Python 3.12 venv outside the checkout (python -I):
+  tests/test_native_contacts_companies.py and tests/test_native_discoverability.py.
+  The import path was confirmed under that venv's site-packages; pip check passed.
+- Tested wheel SHA-256:
+  dbc2b9e4387eb3521148fe23069a3918a72dc73e62036f4d9ff06bcb9444b63b
+  Runtime/test implementation commit: db02a49fc1270668cc7eb04824038e01c0829842.
+- The final report is committed before the immutable Next candidate is rebuilt.
+  Delivery gates: the rebuilt wheel must have the tested SHA-256; bundled tester
+  context and the complete docs tree must match the committed source; the full
+  candidate manifest verification must pass before selection. Verify selection
+  with next_candidate.py verify and ./copy_to_vm.sh --print.
+  Prior candidates are retained; only the new current.json selection is active.
+- No full regression or independent reviewer was used, as requested. No live
+  transfer, VM install or owner-model acceptance was performed. These remain
+  manual checks; NG5.4/NG6.1 results do not certify NG6.1.1 VM behavior.
 
 Independent VM acceptance (all OPEN)
 ------------------------------------
