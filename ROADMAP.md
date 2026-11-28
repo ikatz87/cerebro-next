@@ -674,4 +674,6 @@ Adds 10 Tasks and 7 Calendar tools backed by existing services. See
 [local verification / VM checklist](docs/testing/NG62_REAL_TEST.txt).
 Native discovery is automatic; installer, CLI, domain storage and Graph v1 remain
 unchanged. Local verification is separate from owner VM acceptance, which remains
-pending for NG6.2. Development stops at NG6.2.
+pending for NG6.2. Local checks: 213 targeted source tests and 22 installed-wheel
+tests passed; the supplemental managed-prefix install was blocked by local
+ancestor permissions. Development stops at NG6.2.

@@ -20,8 +20,38 @@ background workers, additional repositories, subagents or full regression.
 
 Local verification
 ------------------
-Targeted source checks and isolated installed-wheel checks are in progress.
-The final candidate must contain the finalized results before selection.
+- 213 targeted source tests passed in 69.95s:
+  tests/test_native_tasks_calendar.py, tests/test_native_discoverability.py,
+  tests/test_hermes_native_tools.py, tests/test_native_contacts_companies.py,
+  tests/test_native_tools.py, tests/test_tasks.py, tests/test_calendar.py,
+  tests/test_calendar_storage.py, tests/protocol_v1/, tests/test_next_candidate.py.
+- Focused Ruff checks passed for cerebro/application/, cerebro/native_tools.py,
+  changed native tests and scripts/next_candidate.py. git diff --check and
+  sh -n copy_to_vm.sh passed.
+- 22 tests passed in 8.82s against the offline-installed wheel in a disposable
+  Python 3.12 venv outside the checkout (python -I): new Tasks/Calendar tests,
+  native discoverability and Contacts/Companies interoperability. Import path
+  was verified under that venv's site-packages; pip check passed. Installed
+  next_cli.main --version returned Cerebro Next 0.4.28. Next wheels intentionally
+  have no console entry points; the managed installer supplies the launcher.
+- Verified implementation commit: 38f0d18f5d7ba900fda3834fd5ebb9f74a197a50.
+  Installed/tested wheel SHA-256:
+  c722538f811b498b9c35a3f0da039d7f7912c645051d524721670a601b0c9756
+- A supplemental managed-prefix installation in /tmp was rejected by the
+  existing installer: Unsafe Cerebro Next installation ancestor: /. This local
+  environment limitation was not bypassed; no installer changes were made.
+  Native installed-wheel checks above passed independently. Actual VM launcher
+  installation remains an owner-run check.
+- Initial test fixture failures (installation helper signature, missing test
+  directory, directory permissions) and the old enum-count expectation were
+  corrected before the successful final targeted run.
+- No subagents, full regression, external review or live VM operations.
+- Final tester context is committed before rebuilding the immutable Next
+  candidate. The final wheel must match the tested wheel above; bundled context
+  and root copy_to_vm.sh --print are checked before completion. The legacy
+  build_bundle.py documentation refresh targets legacy installer bundles;
+  Next context refresh uses a new committed candidate without mutating an old
+  candidate or overwriting prior bundles.
 Exact candidate/source/wheel identities are in candidate.json and SHA256SUMS.
 
 Owner VM acceptance: OPEN

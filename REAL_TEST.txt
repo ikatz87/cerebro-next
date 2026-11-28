@@ -5,7 +5,8 @@ canonical references, cross-module retrieval, relationship type discovery and
 correct handling of unsupported relationships. No broader VM acceptance is implied.
 
 NG6.2 adds independent Tasks (10) and Calendar (7) native tools; total 84.
-See docs/testing/NG62_REAL_TEST.txt for current checks and VM acceptance.
+Local verification: 213 targeted source tests and 22 installed-wheel tests passed.
+See docs/testing/NG62_REAL_TEST.txt for checks, environment limits and VM acceptance.
 Use the canonical repository root copy_to_vm.sh; --print selects the candidate
 without connecting. The owner performs transfer, installation and model testing.
 
