@@ -1,0 +1,25 @@
+FROM docker.io/library/python:3.14.7@sha256:608322fe51a9b889eee5ed6015c854e77dc44d00c116435f56b69bf6f14c88f4
+
+ARG HERMES_COMMIT=d923a5eb487a17c0a68801bba9ef0f56c81040a8
+RUN python -m pip install --no-cache-dir uv==0.13.10
+WORKDIR /lab
+RUN mkdir /opt/lab-seed && chmod 1777 /lab /opt/lab-seed \
+    && python -c "from pathlib import Path; p=Path('/etc/passwd'); p.write_text(p.read_text()+'lab:x:1000:1000:Integration Lab:/lab/home:/bin/sh\\n'); p=Path('/etc/group'); p.write_text(p.read_text()+'lab:x:1000:\\n')"
+ENV PATH="/lab/hermes/.venv/bin:/usr/local/bin:/usr/bin:/bin" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/lab/home HERMES_HOME=/lab/home/.hermes NO_COLOR=1
+WORKDIR /lab
+USER 1000:1000
+RUN mkdir -m 700 /lab/home \
+    && git clone --filter=blob:none --no-checkout https://github.com/NousResearch/hermes-agent.git /lab/hermes \
+    && git -C /lab/hermes checkout --detach "$HERMES_COMMIT" \
+    && git -C /lab/hermes rev-parse HEAD > /opt/lab-seed/hermes-commit
+WORKDIR /lab/hermes
+RUN uv sync --frozen --no-dev --python /usr/local/bin/python \
+    && /lab/hermes/.venv/bin/hermes pm install python uv \
+    && /lab/hermes/.venv/bin/python -c "from pm.client import sync_venv; sync_venv(explicit=True)" \
+    && cp -a /lab/home /opt/lab-seed/home \
+    && cp -a /lab/hermes /opt/lab-seed/hermes
+ENV UV_OFFLINE=1 PIP_NO_INDEX=1
+WORKDIR /lab
+ENTRYPOINT ["python", "/fixtures/runtime_test.py"]

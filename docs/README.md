@@ -32,6 +32,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Links | [Usage](../README.md#links-bookmarks), `cerebro links skill` | `modules/links/`, `catalog/links/`; `test_links.py` |
 | Installation / workspace | Root README.md, WORKFLOW.md | `core/modules.py`, `profiles.py`, `scripts/install_cli.py`; `test_module*.py`, `test_workspace*.py`, `test_packaging.py` |
 | NG5 native tools and CLI | [Native inventory](NATIVE_TOOLS_NG5.md), [CLI output](CLI_OUTPUT.md), [Hermes binding](testing/NG5_HERMES.md) | `cerebro/application/`, `cerebro/next_cli.py` |
+| Hermes real-runtime compatibility | [NG6.2.1 adapter](HERMES_INTEGRATION_NG621.md), [isolated Podman lab](testing/HERMES_INTEGRATION_LAB.md) | `cerebro/integrations/hermes_runtime.py`, `integrations/hermes/lab/` |
 | Next VM acceptance | [Delivery and installation](testing/NEXT_DELIVERY.md), [NG5.4 profile installation acceptance](testing/NG54_REAL_TEST.txt), [NG5 acceptance checklist](testing/NG5_REAL_TEST.txt), [NG4 acceptance](testing/NG4_REAL_TEST.txt), [NG3 acceptance](testing/NG3_REAL_TEST.txt), [Hermes plugin migration](testing/NG4_HERMES.md) | `scripts/next_candidate.py`, `copy_to_vm.sh` |
 | Legacy VM acceptance | [Historical candidate reports](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [legacy transfer notes](testing/kopiranje-vm.txt) | `codex-cli` checkout |
 

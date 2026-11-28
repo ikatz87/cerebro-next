@@ -3,12 +3,19 @@ Cerebro Next NG6.2.1 current acceptance context
 NG6.2 Tasks and Calendar are functionally accepted by the owner within the
 verified VM scenario. NG6.2.1 fixes profile-local Hermes session selection;
 its independent VM acceptance remains open.
-Current correction: verified configuration cleanup also runs when the plugin
-directory is absent; only exact registry/receipt identities are removed.
-Local correction checks passed: 140 targeted source tests, 109 installed-wheel
-tests, focused Ruff, diff and shell syntax checks. The NG6.2.1 procedure records
-the tested wheel hash and exact absent-directory VM regression steps. See docs/testing/NG621_REAL_TEST.txt for the exact
-VM procedure, public CLI decisions and local verification limits.
+Current correction: real Hermes rejects whole-section configuration writes.
+Cleanup now uses verified dotted list writes for each affected platform, even
+when the plugin directory is absent. Only exact registry/receipt identities
+are removed; no --force, prefix sweep or direct YAML writer is used.
+Installation now publishes the registry-derived CLI selection before plugin
+activation, avoiding false concurrent-change errors from Hermes' own selection
+update. All selection and verification remains dynamic; inventory counts are
+observations, not architectural limits.
+Local source checks: 150 targeted tests passed, plus focused Ruff and diff checks.
+Final essential real-runtime lifecycle gate: PASS.
+See docs/testing/NG621_REAL_TEST.txt for current real-runtime results, the exact
+VM procedure, tested wheel hash and verification limits. Reusable rootless lab:
+docs/testing/HERMES_INTEGRATION_LAB.md. No LLM inference or VM transfer is performed.
 Use this canonical repository's root copy_to_vm.sh for manual transfer.
 
 Historical context follows:

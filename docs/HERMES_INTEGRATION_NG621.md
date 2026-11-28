@@ -170,3 +170,47 @@ plugin still reports `installation=absent`, but only after configuration was
 checked and cleaned. A repeated uninstall performs reads only, reports no
 configuration change, and preserves workspace data. Project-file staging has
 no profile runtime configuration to clean and retains its existing behavior.
+
+## Confirmed real-runtime compatibility correction
+
+The isolated rootless Podman lab reproduced candidate `b0d7ce7`'s absent-plugin
+failure on unmodified Hermes 0.22.2, commit
+`d923a5eb487a17c0a68801bba9ef0f56c81040a8`, Python 3.14.7. Hermes' official
+`config get --json` works; the ordinary YAML-style display is not the cause.
+The failing adapter operation was `config set platform_toolsets JSON_MAPPING`.
+Hermes' [section overwrite guard](https://github.com/NousResearch/hermes-agent/blob/d923a5eb487a/hermes_cli/config_section_guard.py)
+rejects replacement of an existing top-level mapping without `--force`, including
+a mapping-valued replacement. The earlier mock accepted this unsupported write.
+
+Cleanup now reads and validates the parent mappings, then plans one verified
+list write per affected platform: `platform_toolsets.cli`,
+`platform_toolsets.telegram`, `known_plugin_toolsets.cli`, and any other actual
+platform keys. Literal dots in platform names are escaped using Hermes' public
+key syntax. No fixed platform list, direct YAML write, `--force`, or registry-based
+`tools disable` command is used. `cleaned_fields` reports these precise leaf keys.
+Compensation restores only changed lists and preserves concurrent changes to
+other platforms. Final verification still rereads all six cleanup surfaces.
+
+Install/update use the supported `platform_toolsets.cli` list interface.
+Real activation also exposed a second defect: `plugins enable` can append its
+primary toolset to the CLI selection. Activating first changed the pending
+selection snapshot and was incorrectly reported as a concurrent edit. The
+adapter now publishes the complete registry-derived selection before activation,
+then verifies both managed fields again. Unexpected changes still fail and use
+the existing ownership-aware compensation; unrelated concurrent edits survive.
+Authorization and ownership behavior is retained.
+The corrected mock enforces the section guard and regressions cover multiple
+platforms, escaped names, partial failure and rollback with unrelated edits.
+
+The reusable [Integration Lab](testing/HERMES_INTEGRATION_LAB.md) keeps network
+access in image construction only and runs tests without host mounts, secrets or
+inference. Its normal-selection harness follows Hermes' coding-context fallback
+and actual platform resolver without an explicit `--toolsets` argument, then
+checks real tool schemas and dispatch. This does not certify conversational model
+behavior or independent VM acceptance.
+
+Inventory size is not a compatibility contract. Tool/group names and schemas
+come from the Universal Native Tool Registry, `all` intent is rediscovered on
+update, and runtime verification compares the selected Hermes inventory with
+the installed registry. The currently observed 84 tools in seven groups are
+only this candidate's acceptance baseline, never adapter selection constants.

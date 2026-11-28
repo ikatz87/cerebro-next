@@ -30,8 +30,40 @@ and public config get/set/unset performs only bounded selection/ownership change
 Public tools enable saves/reconciles other selection bookkeeping and is unsuitable
 for preserving it unchanged. No direct YAML writer or Hermes dependency is added.
 
-Current uninstall correction verification
------------------------------------------
+Current real-runtime correction and delivery gate
+------------------------------------------------
+Implementation commits: 477a319 (supported leaf-list cleanup) and 6e0f8c3
+(publish complete registry selection before plugin activation; verify afterward).
+The original b0d7ce7 failure was reproduced against the pinned real Hermes CLI.
+
+- Focused source verification: 119 runtime/manager/native tests and 31 Next CLI /
+  candidate tests passed (150 total). Focused Ruff, diff and shell syntax passed.
+- Final essential real-runtime gate: PASS.
+  Scope: install, automatic inventory, update, uninstall, reinstall, final
+  cleanup and exact preservation of unrelated configuration and workspace bytes.
+  The final report is committed only after this gate passes.
+- Hermes 0.22.2, d923a5eb487a17c0a68801bba9ef0f56c81040a8, Python 3.14.7.
+  Existing rootless Podman image, ordinary container UID 1000, network none,
+  private PID/IPC, no capabilities, no-new-privileges, no host mounts or secrets.
+- Expected tools/groups are read from the installed Universal Native Tool
+  Registry and compared with the actual Hermes resolver/inventory without
+  --toolsets. The observed acceptance baseline is 84 tools in seven groups;
+  these are not adapter constants. Synthetic future-group update coverage passes.
+- Read-only grants remain enforced. Native read dispatch succeeds and a native
+  write is rejected without changing workspace bytes. No inference is performed.
+- Hermes activation can add its primary Cerebro toolset to other configured
+  platform lists. Those are integration references, not unrelated entries;
+  final uninstall removes them and restores the exact unrelated lists.
+- Tested payload wheel SHA-256:
+  ee74966b90e82393821cc4cda47e090137b24a86db73befc60bfa063820132a2
+  The standard final builder must produce this identical wheel before selection.
+  Candidate/source/context identities are in candidate.json and SHA256SUMS.
+  Historical and current runtime traces remain under the dedicated lab/evidence/.
+- No subagents, full regression, new domain features, VM transfer or interactive
+  model acceptance. Actual conversational VM acceptance remains owner-run/OPEN.
+
+Historical mock-based uninstall correction (b0d7ce7; VM acceptance failed)
+------------------------------------------------------------------------
 - 140 targeted source tests passed in 47.86s:
   tests/test_hermes_runtime.py, tests/test_tool_manager.py,
   tests/test_hermes_native_tools.py, tests/test_next_cli.py,
@@ -60,8 +92,11 @@ Current uninstall correction verification
 - The earlier candidate's 139 source / 96 installed-wheel tests are historical
   results and do not certify this correction.
 Exact final source, candidate and wheel identities: candidate.json / SHA256SUMS.
-Hermes is unavailable locally; tests model its official configuration commands
-against disposable profiles. Actual VM/Hermes acceptance remains OPEN.
+Those checks modeled the official configuration commands against disposable
+profiles. They did not certify real Hermes CLI compatibility; independent VM
+acceptance subsequently failed. The real-runtime correction is documented in
+docs/HERMES_INTEGRATION_NG621.md and docs/testing/HERMES_INTEGRATION_LAB.md.
+Conversational model/VM acceptance remains OPEN.
 
 Exact VM acceptance procedure (owner run; OPEN)
 -----------------------------------------------

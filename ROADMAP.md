@@ -695,5 +695,12 @@ identities and both plugin-list entries, and preserves unrelated names and all
 workspace data. Updated verification: 140 targeted source tests and 109 offline
 installed-wheel tests passed, with focused Ruff/diff/shell checks. The VM procedure
 records the tested wheel and exact absent-directory regression.
-Actual Hermes startup and local-model VM acceptance remain open.
+Real-runtime compatibility correction: supported per-platform list writes fix
+the absent-plugin uninstall failure; publishing the dynamic registry selection
+before activation fixes the false concurrent-change installation failure.
+Focused checks: 150 source tests passed. Essential real-runtime delivery gate:
+PASS. The current observed inventory is 84 tools in seven groups,
+not a fixed contract. Final selection requires the same hash-verified wheel as
+the runtime test. No model inference or VM transfer is performed; conversational
+local-model VM acceptance remains open.
 Development stops at NG6.2.1.
