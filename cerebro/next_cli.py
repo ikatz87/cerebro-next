@@ -123,13 +123,16 @@ def _command_name():
     return command
 
 
-def main(workspace, arguments):
+def main(workspace, arguments, *, install_prefix=None):
     mode = OutputMode()
     root = get_command(app)
     for name in ("service", "ps", "uninstall"):
         del root.commands[name]
     root.add_command(_workspace_command(workspace, mode))
     root.add_command(_setup_notes_command())
+    from cerebro.tool_manager_cli import tools_command
+
+    root.add_command(tools_command(workspace, install_prefix, mode))
     options = {param.name: param for param in root.params}
     options["version"].callback = _version_callback(mode)
     options["directory"].callback = _directory_option(workspace)

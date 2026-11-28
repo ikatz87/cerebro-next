@@ -1290,3 +1290,13 @@ Legacy service control and removal remain for old installations; the repository
 no longer provides the former sudo/systemd installer. The old service template
 and daemon entry point are absent. Real systemd lifecycle acceptance and service
 security remain unverified; none is required by the user Engine installation.
+
+### NG5.1 tool integration manager
+
+Use `cerebro-next tools` for the terminal menu or `cerebro-next tools list --json`
+for integrations and active registry counts. Install with `cerebro-next tools
+install hermes --directory PATH` or `--profile PROFILE`. Read access is the
+default; `--allow-write` explicitly grants writes and `--yes` authorizes missing
+module initialization. Existing groups and grants survive updates. See
+[NG5.1 installation, trust and lifecycle](docs/TOOL_MANAGER_NG51.md) and the
+[VM checklist](docs/testing/NG51_REAL_TEST.txt).

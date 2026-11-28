@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 
@@ -17,7 +18,12 @@ def render(template: Path, plugin_directory: Path) -> str:
     if spec is None or spec.loader is None:
         raise ValueError("The configured Cerebro Hermes plugin could not be loaded.")
     plugin = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(plugin)
+    previous = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(plugin)
+    finally:
+        sys.dont_write_bytecode = previous
 
     names = set()
 
@@ -35,7 +41,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin_directory", type=Path, help="Installed Cerebro plugin with its local binding.")
     options = parser.parse_args()
-    template = Path(__file__).resolve().with_name("cerebro-notes") / "plugin.yaml"
+    sibling = Path(__file__).resolve().parent
+    template = sibling / ("hermes_plugin" if (sibling / "hermes_plugin").is_dir() else "cerebro-notes") / "plugin.yaml"
     try:
         manifest = render(template, options.plugin_directory)
     except (OSError, ValueError, RuntimeError) as exc:

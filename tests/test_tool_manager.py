@@ -1,0 +1,360 @@
+"""Verify integration lifecycle and authorization using disposable agent homes."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+from types import SimpleNamespace
+
+import pytest
+from click.testing import CliRunner
+
+from cerebro import next_cli, tool_manager as manager
+from tests.test_hermes_native_tools import integration  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def system_ownership(monkeypatch):
+    previous_umask = os.umask(0o077)
+    original = manager._ancestor_stat
+
+    def modeled(path):
+        info = original(path)
+        if path in {Path("/"), Path("/tmp")} and info.st_uid == 65534:
+            return SimpleNamespace(st_mode=info.st_mode, st_uid=0)
+        return info
+
+    monkeypatch.setattr(manager, "_ancestor_stat", modeled)
+    yield
+    os.umask(previous_umask)
+
+
+@pytest.fixture
+def installation(request, tmp_path):
+    _, _, prefix, workspace, _ = request.getfixturevalue("integration")
+    project = tmp_path / "project"
+    project.mkdir(mode=0o700)
+    return prefix, workspace, project
+
+
+def invoke(installation, *args, stdin="", tty=False):
+    prefix, workspace, _ = installation
+    runner = CliRunner()
+    with runner.isolation(input=stdin) as (stdout, stderr, _):
+        if tty:
+            sys.stdin.isatty = lambda: True
+        with pytest.raises(SystemExit) as exc:
+            next_cli.main(workspace, list(args), install_prefix=prefix)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        return exc.value.code, stdout.getvalue().decode(), stderr.getvalue().decode()
+
+
+def command(installation, action, *args):
+    code, output, error = invoke(installation, "tools", action, "--json", *args)
+    assert not code, (output, error)
+    return json.loads(output)
+
+
+def test_project_lifecycle_preserves_grants_modes_and_workspace(installation):
+    prefix, workspace, project = installation
+    target = manager.destination(directory=project)
+    result = command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes", "--allow-write")
+    assert result["installation"] == "installed"
+    assert result["binding"]["allowed_effects"] == ["read", "write"]
+    assert "HERMES_ENABLE_PROJECT_PLUGINS=1" in result["session_command"]
+    manifest = (target / "plugin.yaml").read_text()
+    assert manifest.count('  - "cerebro_notes_') == 4
+    before = {name: (target / name).read_bytes() for name in (*manager.FILES, manager.RECEIPT)}
+    (target / "binding.json").chmod(0o640)
+    unrelated = target / "personal.txt"
+    unrelated.write_text("keep")
+    other = target.parent / "unrelated"
+    other.mkdir()
+    (other / "__init__.py").write_text("keep")
+    workspace_before = {p: p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
+    result = command(installation, "install", "hermes", "--directory", str(project))
+    assert result["installation"] == "unchanged"
+    assert all((target / name).read_bytes() == value for name, value in before.items())
+    assert not (target.parent.parent / ".cerebro-tools-backups").exists()
+    # A managed code modification is backed up before update; grants and modes survive.
+    (target / "__init__.py").write_bytes(before["__init__.py"] + b"\n# local change\n")
+    result = command(installation, "update", "--directory", str(project))
+    assert result["installation"] == "updated"
+    assert (Path(result["backup"]) / "__init__.py").read_bytes().endswith(b"# local change\n")
+    assert result["binding"]["allowed_effects"] == ["read", "write"]
+    assert stat.S_IMODE((target / "binding.json").stat().st_mode) == 0o640
+    result = command(installation, "uninstall", "--directory", str(project))
+    assert result["installation"] == "uninstalled"
+    assert unrelated.read_text() == "keep" and (other / "__init__.py").read_text() == "keep"
+    assert all(p.read_bytes() == data for p, data in workspace_before.items())
+    # Remaining unrelated files are preserved; a fully absent integration is idempotent.
+    assert not (target / "binding.json").exists()
+
+
+def test_read_only_default_and_explicit_revoke(installation):
+    _, _, project = installation
+    result = command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    assert result["binding"]["allowed_effects"] == ["read"]
+    command(installation, "update", "--directory", str(project), "--allow-write")
+    result = command(installation, "update", "--directory", str(project), "--read-only")
+    assert result["binding"]["allowed_effects"] == ["read"]
+    command(installation, "uninstall", "--directory", str(project))
+    assert command(installation, "uninstall", "--directory", str(project))["installation"] == "absent"
+
+
+def test_no_approval_no_registration_or_integration_writes(installation, tmp_path):
+    prefix, _, project = installation
+    empty = tmp_path / "empty-workspace"
+    empty.mkdir(mode=0o700)
+    args = (prefix, empty, project)
+    code, output, _ = invoke(args, "tools", "install", "hermes", "--directory", str(project), "--json")
+    assert code == 1 and json.loads(output)["status"] == "confirmation_required", output
+    assert list(empty.iterdir()) == [] and list(project.iterdir()) == []
+    result = command(args, "install", "hermes", "--directory", str(project), "--groups", "all", "--yes")
+    assert result["installation"] == "installed"
+    assert len((manager.destination(directory=project) / "plugin.yaml").read_text().split('  - "')) - 1 == 50
+    assert result["binding"]["allowed_effects"] == ["read"]
+
+
+def test_cwd_and_registry_inventory(installation, monkeypatch):
+    _, _, project = installation
+    monkeypatch.chdir(project)
+    code, output, _ = invoke(installation, "tools", "--json")
+    assert not code and sum(g["tools"] for g in json.loads(output)["integrations"][0]["groups"]) == 50
+    result = command(installation, "install", "hermes", "--groups", "notes")
+    assert result["target"] == str(project / ".hermes/plugins/cerebro-notes")
+    human_code, output, _ = invoke(installation, "tools", "list")
+    assert not human_code and "hermes" in output and not output.lstrip().startswith("{")
+
+
+def test_profile_resolution_isolation_and_existing_config(installation, tmp_path, monkeypatch):
+    _, _, project = installation
+    home = tmp_path / "hermes/profiles/tester"
+    home.mkdir(parents=True, mode=0o700)
+    config = home / "config.yaml"
+    config.write_text("plugins:\n  disabled: [cerebro-notes]\nmodel: private-model\n")
+    calls = []
+
+    def hermes(arguments, **kwargs):
+        calls.append((arguments, kwargs))
+        if arguments == ["--version"]:
+            return "Hermes Agent v0.22.2"
+        assert arguments[:3] == ["-p", "tester", "profile"]
+        return f"\nActive profile: Friendly (tester)\nPath:           {home}\n"
+
+    monkeypatch.setattr(manager, "hermes", hermes)
+    before = config.read_bytes()
+    result = command(installation, "install", "hermes", "--profile", "tester", "--groups", "all", "--allow-write", "--yes")
+    assert result["target"] == str(home / "plugins/cerebro-notes")
+    assert not (home.parent.parent / "plugins").exists() and not list(project.iterdir())
+    assert config.read_bytes() == before
+    command(installation, "update", "--profile", "tester")
+    assert command(installation, "status", "--profile", "tester")["binding"]["allowed_effects"] == ["read", "write"]
+    command(installation, "uninstall", "--profile", "tester")
+    assert config.read_bytes() == before
+    assert all(call[0] in (["--version"], ["-p", "tester", "profile"]) for call in calls)
+
+
+def test_invalid_profile_and_unsupported_version(installation, monkeypatch):
+    for profile in ("../default", "UPPER", ""):
+        with pytest.raises(manager.IntegrationError):
+            manager.profile_home(profile)
+    monkeypatch.setattr(manager, "hermes", lambda *args, **kw: "Hermes Agent v0.23.0")
+    with pytest.raises(manager.IntegrationError, match="v0.22.2"):
+        manager.profile_home("tester")
+    monkeypatch.setattr(manager, "hermes", lambda args, **kw: "v0.22.2" if args == ["--version"] else "Active profile: other\nPath: /tmp\n")
+    with pytest.raises(manager.IntegrationError, match="verify"):
+        manager.profile_home("tester")
+
+
+@pytest.mark.parametrize("name", ["binding.json", "__init__.py", "plugin.yaml", manager.RECEIPT])
+def test_links_and_foreign_binding_rejected(installation, tmp_path, name):
+    prefix, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    external = tmp_path / "external"
+    external.write_bytes((target / name).read_bytes())
+    before = external.read_bytes()
+    (target / name).unlink()
+    (target / name).symlink_to(external)
+    with pytest.raises((OSError, ValueError)):
+        manager.inspect(target, prefix)
+    assert external.read_bytes() == before
+
+
+def test_unknown_groups_unmanaged_plugin_and_foreign_prefix(installation):
+    prefix, workspace, project = installation
+    for selection in ("missing", "notes,notes", ""):
+        with pytest.raises(manager.IntegrationError):
+            manager.select_groups(workspace, selection)
+    target = manager.destination(directory=project)
+    target.mkdir(parents=True)
+    (target / "__init__.py").write_text("raise RuntimeError('must not execute')")
+    (target / "plugin.yaml").write_text("name: unrelated")
+    (target / "binding.json").write_text(json.dumps({"install_prefix": str(prefix), "groups": ["notes"]}))
+    with pytest.raises(manager.IntegrationError, match="not recognized"):
+        manager.inspect(target, prefix)
+    (target / "binding.json").write_text(json.dumps({"install_prefix": "/other", "groups": ["notes"]}))
+    with pytest.raises(manager.IntegrationError, match="binding"):
+        manager.inspect(target, prefix)
+
+
+def test_legacy_plugin_adoption_preserves_empty_grants(installation):
+    prefix, _, project = installation
+    target = manager.destination(directory=project)
+    shutil.copytree(manager.ASSETS, target)
+    target.chmod(0o700)
+    for file in target.iterdir():
+        if file.is_file():
+            file.chmod(0o600)
+    (target / "binding.json").write_text(json.dumps({"install_prefix": str(prefix), "groups": ["notes"]}))
+    result = command(installation, "update", "--directory", str(project))
+    assert result["binding"]["allowed_effects"] == []
+    assert (Path(result["backup"]) / "binding.json").is_file()
+    assert manager.inspect(target, prefix)["managed"]
+
+
+def test_doctor_project_requires_explicit_trust(installation, monkeypatch):
+    _, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    code, output, _ = invoke(installation, "tools", "doctor", "--directory", str(project), "--json")
+    assert code == 1 and json.loads(output)["status"] == "confirmation_required", output
+    calls = []
+    def hermes(arguments, **kwargs):
+        calls.append((arguments, kwargs))
+        return "Hermes v0.22.2" if arguments == ["--version"] else "Doctor: PASS"
+    monkeypatch.setattr(manager, "hermes", hermes)
+    assert command(installation, "doctor", "--directory", str(project), "--trust-project")["hermes_doctor"] == "Doctor: PASS"
+    assert calls[-1][1] == {"cwd": project, "project": True}
+
+
+def test_generation_failure_preserves_existing_installation(installation, monkeypatch):
+    prefix, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    before = {p.name: p.read_bytes() for p in target.iterdir()}
+    def fail(*args):
+        raise RuntimeError("discovery failed")
+    monkeypatch.setattr(manager.hermes_manifest, "render", fail)
+    code, _, _ = invoke(installation, "tools", "update", "--directory", str(project), "--json")
+    assert code == 1 and before == {p.name: p.read_bytes() for p in target.iterdir()}
+    assert manager.inspect(target, prefix)["modified_files"] == []
+
+
+def test_packaged_assets_match_existing_universal_plugin():
+    original = Path(__file__).resolve().parents[1] / "integrations/hermes"
+    assert (original / "cerebro-notes/__init__.py").read_bytes() == (manager.ASSETS / "__init__.py").read_bytes()
+    assert (original / "cerebro-notes/plugin.yaml").read_bytes() == (manager.ASSETS / "plugin.yaml").read_bytes()
+    assert (original / "render_manifest.py").read_bytes() == Path(manager.hermes_manifest.__file__).read_bytes()
+
+
+def test_interactive_menu_and_group_write_selection(installation, monkeypatch):
+    _, _, project = installation
+    monkeypatch.chdir(project)
+    # Menu, integration, groups, deny writes; Notes is already installed.
+    code, output, error = invoke(installation, "tools", stdin="2\nhermes\nnotes\nn\n", tty=True)
+    assert code == 0, (output, error)
+    assert "Installation: installed" in output
+    state = manager.inspect(manager.destination(directory=project), installation[0])
+    assert state["binding"]["groups"] == ["notes"]
+    assert state["binding"]["allowed_effects"] == ["read"]
+
+
+def test_interactive_module_confirmation_initializes_only_selected_group(installation, tmp_path):
+    prefix, _, project = installation
+    empty = tmp_path / "interactive-workspace"
+    empty.mkdir(mode=0o700)
+    code, output, error = invoke((prefix, empty, project), "tools", "install", "hermes", "--directory", str(project),
+                                 "--groups", "notes", stdin="n\ny\n", tty=True)
+    assert code == 0, (output, error)
+    assert [row["name"] for row in manager.list_modules(empty) if row["status"] == "installed"] == ["notes"]
+
+
+@pytest.mark.parametrize("action", ["update", "uninstall"])
+def test_io_failure_rolls_back_managed_files(installation, monkeypatch, action):
+    prefix, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    before = {p.name: p.read_bytes() for p in target.iterdir()}
+    if action == "update":
+        original = manager.os.replace
+        def replace(source, destination):
+            if Path(destination) == target / "binding.json" and str(source).endswith(".publish"):
+                raise OSError("injected publish failure")
+            return original(source, destination)
+        monkeypatch.setattr(manager.os, "replace", replace)
+        args = ("--allow-write",)
+    else:
+        original = Path.unlink
+        def unlink(path, *args, **kwargs):
+            if path == target / "binding.json":
+                raise OSError("injected unlink failure")
+            return original(path, *args, **kwargs)
+        monkeypatch.setattr(Path, "unlink", unlink)
+        args = ()
+    code, output, _ = invoke(installation, "tools", action, "--directory", str(project), "--json", *args)
+    assert code == 1, output
+    assert before == {p.name: p.read_bytes() for p in target.iterdir()}
+    assert manager.inspect(target, prefix)["modified_files"] == []
+
+
+def test_malformed_binding_and_modified_uninstall_fail_closed(installation):
+    prefix, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    before = (target / "binding.json").read_bytes()
+    for value in ([], {}, {"install_prefix": str(prefix), "groups": ["notes"], "allowed_effects": [{}]}):
+        (target / "binding.json").write_text(json.dumps(value))
+        with pytest.raises(manager.IntegrationError):
+            manager.binding(target, prefix)
+    (target / "binding.json").write_bytes(before + b"\n")
+    with pytest.raises(manager.IntegrationError, match="modified"):
+        manager.uninstall(target, prefix)
+    assert (target / "binding.json").is_file()
+
+
+def test_directory_links_hardlinks_and_world_write_fail_closed(installation, tmp_path):
+    _, _, project = installation
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    (project / ".hermes").symlink_to(elsewhere)
+    with pytest.raises(manager.IntegrationError):
+        manager.destination(directory=project)
+    assert list(elsewhere.iterdir()) == []
+    (project / ".hermes").unlink()
+    project.chmod(0o777)
+    with pytest.raises(manager.IntegrationError):
+        manager.destination(directory=project)
+    project.chmod(0o700)
+    file = elsewhere / "file"
+    file.write_text("data")
+    (elsewhere / "alias").hardlink_to(file)
+    with pytest.raises(manager.IntegrationError):
+        manager._read(file)
+
+
+def test_hermes_process_does_not_inherit_project_trust(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setenv("HERMES_ENABLE_PROJECT_PLUGINS", "1")
+    monkeypatch.setattr(manager.shutil, "which", lambda _: "/usr/bin/hermes")
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(stdout="done")
+    monkeypatch.setattr(manager.subprocess, "run", run)
+    manager.hermes(["-p", "tester", "profile"])
+    assert "HERMES_ENABLE_PROJECT_PLUGINS" not in calls[-1][1]["env"]
+    manager.hermes(["plugins", "doctor", "plugin"], cwd=tmp_path, project=True)
+    assert calls[-1][1]["env"]["HERMES_ENABLE_PROJECT_PLUGINS"] == "1"
+
+
+def test_doctor_rejects_stale_registry_manifest(installation, monkeypatch):
+    _, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    original = manager.hermes_manifest.render
+    monkeypatch.setattr(manager.hermes_manifest, "render", lambda *args: original(*args) + "# new registry\n")
+    monkeypatch.setattr(manager, "hermes", lambda *args, **kw: pytest.fail("No live diagnostic for a stale manifest"))
+    code, output, _ = invoke(installation, "tools", "doctor", "--directory", str(project), "--trust-project", "--json")
+    assert code == 1 and json.loads(output)["code"] == "stale_manifest"

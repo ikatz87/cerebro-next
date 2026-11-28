@@ -67,7 +67,7 @@ def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
     monkeypatch.setattr(next_cli, "get_command", capture)
     success(workspace, "--help")
     assert captured[0].commands.keys() == (
-        baseline.commands.keys() - {"service", "ps", "uninstall"} | {"workspace", "setup-notes"}
+        baseline.commands.keys() - {"service", "ps", "uninstall"} | {"workspace", "setup-notes", "tools"}
     )
     for name in MODULES | {"graph", "modules", "entity", "search"}:
         assert "Usage: cerebro-next " + name in success(workspace, name, "--help")

@@ -604,7 +604,7 @@ def _launch(prefix, arguments):
 
     from cerebro.next_cli import main
 
-    main(workspace, arguments)
+    main(workspace, arguments, install_prefix=prefix)
 
 
 def main():

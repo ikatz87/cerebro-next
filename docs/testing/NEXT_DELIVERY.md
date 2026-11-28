@@ -1,5 +1,12 @@
 # Cerebro Next development delivery
 
+The repository at `.artifacts/ng5-source` in the parent workspace is the
+authoritative development location from NG5.1 onward. Build, select and run
+`./copy_to_vm.sh` here; preserve the parent checkout and its pending changes.
+
+NG5.1 provides the installed [tool integration manager](../TOOL_MANAGER_NG51.md).
+The package contains all Hermes integration assets.
+
 NG1.1 builds candidates from a clean `feature/ai-interface` checkout containing
 both reviewed NG1 commits. The builder reads the Git snapshot, applies the
 `cerebro-next` development distribution name in a temporary build tree and

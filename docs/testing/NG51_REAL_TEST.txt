@@ -1,0 +1,54 @@
+Cerebro Next NG5.1 Tool Installation Manager
+===========================================
+
+Baseline: 6814bdc69b6a0b346b55a2221967e0ad2c68b5e7.
+The authoritative Next development checkout is .artifacts/ng5-source in the
+parent workspace. The parent NG1 checkout and its pending changes are preserved.
+Use candidate.json for the exact candidate source and wheel hash.
+Use ./copy_to_vm.sh --print in this checkout for the selected verified bundle.
+
+Scope
+-----
+Packaged universal Hermes v0.22.2 plugin, generated binding and manifest,
+registry-driven selection, explicit effects and module initialization,
+project/profile destinations, backup, update, integration-only uninstall,
+status, doctor, human/JSON output and a lightweight interactive menu.
+No additional native tools, MCP, workspace redesign or other integrations.
+No subagents, external review, VM execution, merge, push or publication.
+
+Local verification
+------------------
+Combined targeted suite: 130 passed (manager, Next CLI, Hermes bridge, native
+tools, installation, candidate selection and transfer). After the final Doctor
+manifest check, the affected manager/Hermes tests were rerun: 38 passed.
+Ruff, shell syntax and git diff --check passed. The manager tests include
+interactive confirmation, read-only defaults, all-group module setup, profile
+isolation, legacy adoption, idempotency, backup and mode/grant preservation,
+unsafe paths/files, ordinary I/O rollback and integration-only uninstall.
+System ownership is modeled only for sandbox-mapped / and /tmp.
+Disposable installed-wheel acceptance is pending.
+
+Independent VM acceptance (pending)
+------------------------------------
+1. Transfer using ./copy_to_vm.sh from the authoritative checkout. Install
+   using the bundled TESTER_README.md and NEXT_DELIVERY.md instructions.
+   Verify cerebro-next --version, workspace, tools and tools list --json.
+2. In a disposable project run tools install hermes --groups notes.
+   If required, approve initialization only in the managed Next workspace.
+   Inspect .hermes/plugins/cerebro-notes/binding.json and plugin.yaml.
+   Confirm read-only defaults and four Notes manifest declarations.
+3. Run hermes -p PROFILE profile, then tools install hermes --profile PROFILE
+   --groups all --allow-write --yes. Confirm the verified profile home,
+   50 declarations, the selected grants and unchanged control profile/config.
+   Enable the plugin explicitly with the reported Hermes command and restart.
+4. Repeat install and update without permission flags. Confirm grant/mode
+   preservation, idempotency and no unnecessary backup for unchanged files.
+   Use --read-only explicitly, then verify writes are rejected in Hermes.
+5. In the project, review all plugins before using the printed per-session
+   HERMES_ENABLE_PROJECT_PLUGINS=1 commands. Confirm there was no global trust
+   change. Run tools doctor --directory PATH --trust-project and profile
+   Doctor, inspect actual diagnostics, and test a native read through Hermes.
+6. Update modified managed files and inspect retained unique backups.
+   Uninstall each integration; confirm workspace data, Graph identities,
+   unrelated plugins, configurations and backups survive. Reinstall and read
+   the same records. Never remove or migrate workspace data for this test.

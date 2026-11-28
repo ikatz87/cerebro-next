@@ -1,0 +1,122 @@
+# NG5.1 tool integration manager
+
+Run the installed `cerebro-next` launcher from any directory. `tools` offers a
+small numbered menu on an interactive terminal and lists integrations otherwise.
+Every command accepts `--json`; JSON mode never prompts. No new TUI dependency
+is required. The first integration supports Hermes Agent v0.22.2.
+
+```sh
+cerebro-next tools
+cerebro-next tools list --json
+cerebro-next tools install hermes
+cerebro-next tools install hermes --directory /absolute/project
+cerebro-next tools install hermes --profile tester
+cerebro-next tools install hermes --profile tester --groups all --allow-write --yes
+cerebro-next tools status --profile tester --json
+cerebro-next tools update --profile tester
+cerebro-next tools doctor --profile tester
+cerebro-next tools uninstall --profile tester
+```
+
+`--directory` selects the plugin's project directory, never the Cerebro
+workspace. It defaults to CWD and is mutually exclusive with `--profile`.
+The binding always names the running managed Next installation. The managed
+workspace architecture, native schemas and existing domain tools are unchanged.
+The plugin code, manifest template and generator are shipped in the wheel;
+installation requires neither this checkout nor a testing bundle.
+
+## Selection and authorization
+
+Groups and read/write tool counts come from the active native registry.
+Select comma-separated groups with `--groups notes,learning` or `--groups all`.
+The initial non-interactive default is all groups; a terminal offers selection.
+New installations default to read access. `--allow-write` explicitly grants read
+and write effects; `--read-only` explicitly resets grants to read only. Without
+either flag, repeated install and update preserve the current binding's grants,
+including an empty grant list. Group selection is also preserved when omitted.
+
+Missing required modules are listed before any integration writes. The manager
+offers initialization in the managed workspace, using the existing shared module
+installation/registration gate only after manual confirmation or `--yes`.
+Without approval it returns `confirmation_required`, exit 1, and creates no
+integration or workspace files. `--yes` does not grant write tool permissions.
+Invalid or unsafe module installations require operator repair.
+
+## Hermes discovery, profile isolation and trust
+
+Hermes v0.22.2 discovers `<profile-home>/plugins/cerebro-notes/` and, with its
+explicit opt-in, `<project>/.hermes/plugins/cerebro-notes/`. Before profile-local
+operations the manager checks `hermes --version`, then reads
+`hermes -p PROFILE profile`, verifying the reported profile ID and existing
+canonical `Path:`. It never guesses a named profile's home, creates a profile,
+or falls back to the default profile. An unavailable or unsupported Hermes
+version blocks profile operations; project file installation can be prepared
+without Hermes installed.
+
+Installing files preserves Hermes configuration, enable/disable lists, other
+plugin settings and toolset selections. The result prints the official command
+for explicit activation when needed, for example:
+
+```sh
+hermes -p tester plugins enable cerebro-notes
+```
+
+Restart that profile after activation or update. An existing intentional disable
+is never silently reversed. Status reports local installation and binding state;
+it does not certify Hermes enablement. Doctor checks managed files and required
+modules and runs the official `hermes plugins doctor PATH`, returning its actual
+output. Review that output for warnings; successful process exit alone does not
+constitute live agent acceptance.
+
+For a project-local installation, review **all** plugins in that project before
+running these commands from its directory:
+
+```sh
+HERMES_ENABLE_PROJECT_PLUGINS=1 hermes plugins enable cerebro-notes
+HERMES_ENABLE_PROJECT_PLUGINS=1 hermes chat
+cerebro-next tools doctor --directory /absolute/project --trust-project
+```
+
+The environment flag trusts all project plugins for that invocation. Cerebro
+never writes it to shell configuration, `.env`, or global Hermes configuration.
+The manager strips ambient project-plugin trust from its own Hermes management
+calls. Project Doctor requires its own explicit `--trust-project` option.
+A project copy can shadow a profile copy with the same ID; use the intended CWD.
+
+The implementation follows the official v0.22.2
+[discovery contract](https://github.com/NousResearch/hermes-agent/blob/v0.22.2/hermes_cli/plugins_discovery.py),
+[profile status command](https://github.com/NousResearch/hermes-agent/blob/v0.22.2/hermes_cli/profile_cmd.py),
+[profile API](https://github.com/NousResearch/hermes-agent/blob/v0.22.2/hermes_cli/profiles.py),
+and [enablement API](https://github.com/NousResearch/hermes-agent/blob/v0.22.2/hermes_cli/plugins_cmd.py).
+
+## Updates, backups and uninstall
+
+The existing universal plugin ID, binding format and manifest generator are
+reused. Manifest declarations come from plugin discovery against the active
+installation; no domain tool is executed. All discovered operations remain
+registered, while the existing bridge enforces the selected effect grants.
+
+The manager owns only `__init__.py`, `binding.json`, `plugin.yaml` and the bounded
+`cerebro-managed.json` receipt. It stages successful manifest generation before
+replacing files, retains existing file modes, serializes lifecycle mutations,
+and restores replaced files after ordinary I/O failures. Before replacement or
+uninstall it saves a unique backup under
+`<profile-home-or-project-.hermes>/.cerebro-tools-backups/`. Backups are never
+silently overwritten or deleted. Repeating an unchanged installation makes no
+backup and leaves managed file contents unchanged. There is no claim of atomic
+multi-file recovery after process termination or power loss: retained backups
+allow operator recovery in that case. Same-UID hostile races are outside the
+local CLI security boundary.
+
+A previous hand-installed plugin is adopted only if its code exactly matches the
+shipped universal plugin and its binding belongs to this installation. Its files
+are backed up before adding the management receipt. Unknown plugins, foreign
+bindings, symbolic links, hardlinked files, unsafe permissions and invalid
+receipts fail closed. Modified managed files can be backed up and replaced by
+update; uninstall refuses to delete modified files.
+
+Uninstall removes only the four managed integration files. Unrelated files,
+other plugins, Hermes configuration and all Cerebro workspace data survive.
+A profile enable-list entry may remain after uninstall; this preserves existing
+configuration and does not load a missing plugin. Backups and incidental Python
+cache files remain available for manual inspection.

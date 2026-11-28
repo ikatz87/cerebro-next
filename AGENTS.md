@@ -1,6 +1,9 @@
 # Cerebro agent instructions
 
 ## Scope and references
+- This repository at `.artifacts/ng5-source` is the authoritative development
+  location for NG5.1 and subsequent Cerebro Next phases. Preserve pending changes
+  in the parent NG1 checkout; do not create another development repository.
 - Python 3.12+ Linux CLI. Use README.md for usage, setup, commands, and layout;
   PRODUCT.md for requirements/design; ROADMAP.md for status; WORKFLOW.md for
   development/release procedures; REAL_TEST.txt only for current VM acceptance.
