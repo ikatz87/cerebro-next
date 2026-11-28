@@ -6,9 +6,10 @@ installation and rollback, follow `docs/testing/NEXT_DELIVERY.md`.
 
 Run application checks with the isolated Next launcher and interpreter under
 `/home/ilija/profiles/ilija/cerebro_next/testing/install`. Use the workspace
-reported by `cerebro-next workspace` for native Notes, Learning, and Projects tests. Record the
+reported by `cerebro-next workspace` for native Notes, Learning, Projects, Contacts and Companies tests. Record the
 candidate ID, commands, exit codes and PASS, FAIL or BLOCKED with evidence.
 
 Use `cerebro-next` for commands in the frozen CLI help and bundled skills
 that show the original `cerebro` executable. For Hermes plugin configuration
-and the remaining independent checks, see `docs/TOOL_MANAGER_NG51.md` and `docs/testing/NG54_REAL_TEST.txt`.
+and the remaining independent checks, see `docs/TOOL_MANAGER_NG51.md` and `docs/testing/NG54_REAL_TEST.txt`. NG6.1 domain acceptance is in
+`docs/testing/NG61_REAL_TEST.txt`; inventory: `docs/NATIVE_TOOLS_NG61.md`.

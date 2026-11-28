@@ -199,6 +199,8 @@ _VALIDATION_BY_GROUP = {
         invalid_content_revision invalid_verifier empty_search
     """.split()),
     "projects": frozenset({"invalid_url", "invalid_path"}),
+    "contacts": frozenset({"invalid_contact", "invalid_relation", "invalid_group"}),
+    "companies": frozenset({"invalid_email", "invalid_url", "invalid_entity_reference", "invalid_relationship_type"}),
 }
 _REJECTIONS_BY_GROUP = {
     "learning": frozenset("""
@@ -215,6 +217,14 @@ _REJECTIONS_BY_GROUP = {
         projects_profile_mismatch projects_schema_unsupported projects_schema_upgrade_required invalid_projects_schema
     """.split()),
 }
+_REJECTIONS_BY_GROUP.update({
+    "contacts": frozenset("contact_not_found contact_deleted duplicate_contact contact_changed already_deleted "
+                          "already_active group_not_found group_already_exists group_changed confirmation_required".split()),
+    "companies": frozenset("company_not_found company_deleted company_changed companies_profile_mismatch "
+                           "companies_schema_unsupported invalid_companies_schema graph_entity_not_found graph_node_inactive "
+                           "graph_sync_required graph_module_unavailable graph_resolution_unsupported "
+                           "graph_node_not_found relationship_type_not_found relationship_deleted".split()),
+})
 _STORAGE_ERRORS = {"notes_database_error", "learning_database_error", "projects_database_error", "unsafe_path"}
 
 
@@ -253,7 +263,7 @@ def _json_data(data):
 
 def _domain_result(exc, effect, group):
     if exc.code == "graph_sync_pending" and effect is Effect.WRITE:
-        if group in {"learning", "projects"}:
+        if group in {"contacts", "companies", "learning", "projects"}:
             return _error(
                 "committed_pending_sync", exc.code, "The write committed. Graph synchronization is pending.",
                 data=_committed_entity(exc, group),

@@ -9,6 +9,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+
+from cerebro.native_tools import NativeToolEngine
 from click.testing import CliRunner
 
 from cerebro import next_cli, tool_manager as manager
@@ -115,7 +117,7 @@ def test_no_approval_no_registration_or_integration_writes(installation, tmp_pat
     assert list(empty.iterdir()) == [] and list(project.iterdir()) == []
     result = command(args, "install", "hermes", "--directory", str(project), "--groups", "all", "--yes")
     assert result["installation"] == "installed"
-    assert len((manager.destination(directory=project) / "plugin.yaml").read_text().split('  - "')) - 1 == 50
+    assert len((manager.destination(directory=project) / "plugin.yaml").read_text().split('  - "')) - 1 == len(NativeToolEngine(installation[1]).list_tools())
     assert result["binding"]["allowed_effects"] == ["read"]
 
 
@@ -123,7 +125,7 @@ def test_cwd_and_registry_inventory(installation, monkeypatch):
     _, _, project = installation
     monkeypatch.chdir(project)
     code, output, _ = invoke(installation, "tools", "--json")
-    assert not code and sum(g["tools"] for g in json.loads(output)["integrations"][0]["groups"]) == 50
+    assert not code and sum(g["tools"] for g in json.loads(output)["integrations"][0]["groups"]) == len(NativeToolEngine(installation[1]).list_tools())
     result = command(installation, "install", "hermes", "--groups", "notes")
     assert result["target"] == str(project / ".hermes/plugins/cerebro-notes")
     human_code, output, _ = invoke(installation, "tools", "list")

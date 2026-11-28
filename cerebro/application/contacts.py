@@ -1,0 +1,133 @@
+"""Native Contacts operations over the existing workspace domain services."""
+
+from cerebro.module_sdk import ModuleError
+from cerebro.modules import contacts as service, contacts_groups as groups
+
+from .operations import Effect, Operation, Parameter
+
+
+_ID = Parameter("integer", "Workspace-local Contact ID; never a name.", minimum=1, maximum=9223372036854775807)
+_TEXT = Parameter("string", "Text value.", min_length=1, max_length=10000)
+_NAME = Parameter("string", "Registered group name.", min_length=1, max_length=100)
+_LIMIT = Parameter("integer", "Maximum results; defaults to 50.", minimum=1, maximum=1000)
+_FIELDS = {
+    field: Parameter("string", "Text; null clears the field.", nullable=field != "name",
+                     min_length=1, max_length=100 if field in {"name", "surname"} else
+                     64 if field in service.PHONE_FIELDS else 10000)
+    for field in sorted(service.EDITABLE_FIELDS - set(service.JSON_FIELDS) - {"is_favorite"})
+}
+_FIELDS.update({field: Parameter("array", "Replace values; empty list clears.", items=_NAME, max_items=1000)
+                for field in ("groups", "tags")})
+_FIELDS["is_favorite"] = Parameter("boolean", "Favorite status.")
+
+
+def _brief(record):
+    return {key: record[key] for key in ("id", "name", "surname", "phone", "email", "city", "company",
+                                       "is_favorite", "updated_at", "deleted_at") if key in record}
+
+
+def _create(root, **fields):
+    return _brief(service.create_contact(root, **fields))
+
+
+def _update(root, contact_id, **fields):
+    return _brief(service.update_contact(root, contact_id, **fields))
+
+
+def _search(root, **arguments):
+    return [_brief(item) for item in service.find_contacts(root, readonly=True, **arguments)]
+
+
+def _get(root, contact_id, include_deleted=False):
+    return service.get_contact(root, contact_id, include_deleted=include_deleted, readonly=True)
+
+
+def _lifecycle(root, contact_id, action, expected_updated_at=None):
+    if action == "restore":
+        return _brief(service.change_trash_state(root, contact_id))
+    preview = service.deletion_preview(root, contact_id)
+    if expected_updated_at is None or preview["updated_at"] != expected_updated_at:
+        raise ModuleError("Review the current contact before deleting.", "contact_changed")
+    return _brief(service.change_trash_state(root, contact_id, delete=True, expected=preview))
+
+
+def _relations(root, contact_id, target_ids, relation_types):
+    if len(target_ids) != len(relation_types):
+        raise ModuleError("Supply one type for each target ID.", "invalid_contact")
+    record = service.update_contact(root, contact_id, relations=[
+        {"target_id": target, "type": kind} for target, kind in zip(target_ids, relation_types, strict=True)
+    ])
+    return {"id": record["id"], "relations": record["relations"], "updated_at": record["updated_at"]}
+
+
+def _read(root, handler, **arguments):
+    # Validate the current schema without permitting a read to migrate storage.
+    with service._read_database(root):
+        pass
+    return handler(root, **arguments)
+
+
+def _overview(root, detail="statistics", limit=50):
+    handlers = {"statistics": service.contacts_stats, "recent": service.recent_contacts,
+                "trash": service.trash_contacts, "audit": service.contacts_audit}
+    result = _read(root, handlers[detail], **({"limit": limit} if detail == "recent" else {}))
+    if isinstance(result, list):
+        return [_brief(item) for item in result[:limit]] if detail == "recent" else result[:limit]
+    return result
+
+
+def _group_read(root, name=None):
+    return _read(root, groups.list_groups if name is None else groups.group_members,
+                 **({} if name is None else {"name": name}))
+
+
+def _group_write(root, action, name, contact_id=None, confirm=False):
+    if action in {"add", "remove"}:
+        if contact_id is None or confirm:
+            raise ModuleError("Membership requires a contact ID.", "invalid_contact")
+        return groups.change_membership(root, name, contact_id, remove=action == "remove")
+    if contact_id is not None:
+        raise ModuleError("Contact ID is only for membership changes.", "invalid_contact")
+    if action == "create":
+        return groups.create_group(root, name)
+    if not confirm:
+        raise ModuleError("Group deletion requires explicit confirmation.", "confirmation_required")
+    return groups.delete_group(root, name, expected=groups.group_deletion_preview(root, name))
+
+
+def register_contacts(registry):
+    def add(name, description, effect, handler, parameters, required=(), minimum=0):
+        registry.register(Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
+                                    handler, parameters, required, minimum))
+
+    add("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name.",
+        Effect.READ, _search, {
+            **{key: Parameter("string", "Search filter.", min_length=1, max_length=200) for key in
+               ("query", "name", "first_name", "surname", "email", "phone", "city", "country", "company",
+                "category", "tag", "group", "relation_type")},
+            "favorite": Parameter("boolean", "Filter favorite status."), "relation": _ID, "limit": _LIMIT,
+        }, minimum=1)
+    add("get", "Read a contact and resolved relationships by ID.", Effect.READ, _get,
+        {"contact_id": _ID, "include_deleted": Parameter("boolean", "Include Trash.")}, ("contact_id",))
+    add("create", "Create a contact; return its local ID.", Effect.WRITE, _create, _FIELDS, ("name",))
+    add("update", "Change supplied fields by ID; omitted fields stay unchanged.", Effect.WRITE, _update,
+        {"contact_id": _ID, **_FIELDS}, ("contact_id",), 2)
+    add("relations_replace", "Replace all typed contact relationships. Parallel target/type arrays; empty clears.",
+        Effect.WRITE, _relations, {"contact_id": _ID,
+            "target_ids": Parameter("array", "Related Contact IDs.", items=_ID, max_items=1000),
+            "relation_types": Parameter("array", "One relation type per target, in order.", items=_NAME, max_items=1000),
+        }, ("contact_id", "target_ids", "relation_types"))
+    add("relations_remove", "Remove every relation type between two contacts.", Effect.WRITE, service.remove_relation,
+        {"contact_id": _ID, "target_id": _ID}, ("contact_id", "target_id"))
+    add("lifecycle", "Move to Trash or restore. Delete requires updated_at from get; never permanently deletes.",
+        Effect.WRITE, _lifecycle, {"contact_id": _ID,
+            "action": Parameter("string", "Lifecycle action.", choices=("delete", "restore")),
+            "expected_updated_at": _TEXT}, ("contact_id", "action"))
+    add("overview", "Contact statistics, recent edits, Trash or audit history.", Effect.READ, _overview,
+        {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit")),
+         "limit": _LIMIT})
+    add("groups", "List registered groups, or members of one named group.", Effect.READ, _group_read, {"name": _NAME})
+    add("group_update", "Create/delete a group or add/remove membership. Delete requires confirm=true.",
+        Effect.WRITE, _group_write, {"name": _NAME, "contact_id": _ID,
+            "action": Parameter("string", "Group action.", choices=("create", "delete", "add", "remove")),
+            "confirm": Parameter("boolean", "Explicit approval to delete the group and its memberships.")}, ("name", "action"))

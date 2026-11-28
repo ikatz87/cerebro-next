@@ -4,6 +4,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
+from cerebro.application.contacts import register_contacts
+from cerebro.application.companies import register_companies
 from cerebro.application.learning import register_learning
 from cerebro.application.notes import register_notes
 from cerebro.application.projects import register_projects
@@ -70,6 +72,10 @@ def _production_registry():
     registry.register_group(ToolGroup("learning", "Manage knowledge, study activity, and learning progress."))
     registry.register_group(ToolGroup("projects", "Manage projects, records, context, and revisions."))
     registry.register_group(ToolGroup("notes", "Create, retrieve, search and update workspace notes."))
+    registry.register_group(ToolGroup("contacts", "Manage people, contact groups and relationships."))
+    registry.register_group(ToolGroup("companies", "Manage organizations, contact details and relationships."))
+    register_contacts(registry)
+    register_companies(registry)
     register_learning(registry)
     register_notes(registry)
     register_projects(registry)

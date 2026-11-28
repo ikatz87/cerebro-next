@@ -319,12 +319,12 @@ def test_binding_is_read_from_the_installed_profile(integration, tmp_path, monke
 
 
 @pytest.mark.parametrize("groups", [
-    ("notes",), ("learning",), ("projects",), ("learning", "projects"), ("notes", "learning", "projects"),
+    ("contacts",), ("companies",), ("contacts", "companies"), ("notes",), ("learning",), ("projects",), ("learning", "projects"), ("notes", "learning", "projects"),
 ])
 def test_production_groups_and_generated_doctor_manifest(integration, groups):
     plugin, configure, _, workspace, _ = integration
     engine = NativeToolEngine(workspace)
-    assert [group.name for group in engine.list_groups()] == ["learning", "notes", "projects"]
+    assert [group.name for group in engine.list_groups()] == ["companies", "contacts", "learning", "notes", "projects"]
     ctx = configure(["read"], groups)
     selected = {tool.name: tool for tool in engine.list_tools() if tool.group in groups}
     assert {tool.group for tool in selected.values()} == set(groups)

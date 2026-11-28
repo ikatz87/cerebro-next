@@ -1,0 +1,83 @@
+NG6.1 Contacts and Companies Native Tools
+=========================================
+
+Status: targeted local verification passed; NG6.1 independent VM acceptance OPEN.
+Authoritative source: .artifacts/ng5-source, branch feature/ai-interface.
+Exact source, candidate and wheel identity: bundled candidate.json.
+Inventory: docs/NATIVE_TOOLS_NG61.md (17 new tools, 67 total, five groups).
+Development stops at NG6.1.
+
+NG5.4 owner-confirmed VM acceptance
+----------------------------------
+On 2026-11-28 the owner confirmed successful profile installation and automatic
+Hermes plugin activation on the real VM. These outcomes are accepted. All other
+independent acceptance checks stay open, including detailed file/mode checks,
+activation decline/isolation, Doctor, update/backup/uninstall, terminal behavior
+and JSON/explicit-option workflows not independently reported by the owner.
+See docs/testing/NG54_REAL_TEST.txt. Installer development is frozen except for
+confirmed defects; NG6.1 changes no installation implementation or permissions.
+The candidate builder only selects this new tester document.
+
+Local verification
+-------------------
+- 459 targeted tests passed across new native Contacts/Companies, existing native
+  tools, Hermes discovery/manifest generation, tool manager, Contacts domain,
+  search/PKM/relationships/safe deletion and Companies domain tests.
+- 14 supplemental tests passed: the final nine NG6.1 cases plus five existing
+  candidate selection/verification/transfer tests. Seven NG6.1 cases overlap
+  the first run. Supplemental cases verify every new write is denied before
+  workspace access, cross-workspace IDs and invalid Graph endpoints/types.
+- Ruff on all changed Python files and Git whitespace checks passed.
+- No full regression, subagents, specialist review or external Hermes review.
+  Hermes integration checks use the existing mocked host; local results do not
+  establish real local-LLM acceptance. Candidate integrity and installed-wheel
+  checks are verified during local delivery preparation; retain their output.
+
+Independent VM acceptance (all NG6.1 checks OPEN)
+------------------------------------------------
+1. From this authoritative checkout run ./copy_to_vm.sh --print and confirm the
+   selected NG6.1 candidate. Transfer manually using ./copy_to_vm.sh; install
+   with the bundled cerebro-next-install per docs/testing/NEXT_DELIVERY.md.
+   Record candidate.json source_commit, candidate, wheel_sha256 and CLI version.
+   Existing VM paths are operator resources, not local build prerequisites.
+2. In the selected Next workspace, install missing Contacts and Companies with:
+      cerebro-next modules install contacts --yes
+      cerebro-next modules install companies --yes
+   Use disposable data. No native tool implicitly installs/registers a module.
+3. Run cerebro-next tools list. Confirm contacts and companies appear separately
+   alongside learning, notes and projects (10 and 7 new tools respectively).
+   Install a read-only integration in a disposable Hermes profile/directory:
+      cerebro-next tools install hermes --profile cerebro_next --groups contacts,companies --read-only
+   Review the selected destination before confirming. Confirm generated manifest
+   and plugin declarations exactly match discovery. Independently select each
+   group to verify bindings do not expose the other group's tools.
+4. With the local LLM, search Contacts and Companies, retrieve by returned ID,
+   and attempt a write through the read-only binding. Expect not_authorized and
+   unchanged data. Enable writes only in the disposable integration when intended.
+5. Create two contacts with the same name and distinct IDs. Search both; request
+   an ambiguous update by name. The model must clarify or select an explicitly
+   identified ID. Native mutation accepts integer IDs only. Verify CLI get sees
+   native edits and native get sees CLI edits. Exercise optional fields, null
+   clearing, tags, favorites, literal filters and fuzzy query.
+6. Create a group and add/remove memberships. List groups and members. Replace
+   typed contact relationships using aligned target_ids/relation_types arrays;
+   verify reverse visibility, relationship filters and removal. Reject self or
+   missing targets and mismatched arrays. Check statistics/recent views.
+7. Delete a contact with expected_updated_at from get. Reject a stale timestamp;
+   inspect Trash/audit and restore. Delete a group only with confirm=true and
+   verify memberships are removed from both active and trashed contacts.
+8. Create same-name companies and preserve both UUIDs. Exercise roles, phones,
+   emails, website/address/type filters, field clearing and collection replacement.
+   Invalid email/URL must fail without creation. Company-name Contact text stays
+   text; no implicit company relationship is created.
+9. Relate a company to a canonical Contact reference using RELATED_TO. Verify
+   CLI Graph consistency and native relationship reads. Trash/restore the company
+   using its current timestamp; Graph node/relationship IDs must remain stable.
+   A missing entity or unregistered relationship type must reject safely.
+10. Verify workspace isolation and module absence; no fallback to another profile.
+    Confirm search responses remain compact and get returns requested details.
+    Run cerebro-next graph check. Record commands, exit codes, IDs and PASS/FAIL
+    evidence. Report confirmed defects separately; do not extend beyond NG6.1.
+
+Remaining NG5.4 independent checks are not implicitly accepted by NG6.1 local
+checks. The owner transfers, installs and tests with the actual VM/local model.

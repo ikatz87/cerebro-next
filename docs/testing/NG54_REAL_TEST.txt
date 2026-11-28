@@ -1,7 +1,8 @@
 NG5.4 Effective Integration Path Permissions
 ===========================================
 
-Status: local targeted checks passed; live Hermes and VM acceptance pending.
+Status: owner verified profile installation and automatic plugin activation on the real VM.
+Remaining independent acceptance checks stay open.
 Authoritative source: .artifacts/ng5-source, branch feature/ai-interface.
 Exact candidate/source/wheel identity: bundled candidate.json.
 Verify the selected candidate with ./copy_to_vm.sh --print in this checkout.
@@ -48,8 +49,15 @@ Local verification
   65534 for / and /tmp as root; runtime ownership validation remains intact.
   Local results do not certify live Hermes or real VM acceptance.
 
-Owner VM acceptance
--------------------
+Owner-confirmed VM result (2026-11-28)
+--------------------------------------
+The owner confirmed NG5.4 profile installation and automatic Hermes plugin
+activation succeeded on the real VM. This confirms only these two outcomes;
+no additional commands, hashes, or independent results were supplied.
+Installer development is frozen except for confirmed defects.
+
+Independent acceptance checklist (remaining checks open)
+-------------------------------------------------------
 1. From the authoritative checkout, verify ./copy_to_vm.sh --print selects the
    NG5.4 candidate. Transfer manually, then run the bundled cerebro-next-install
    following docs/testing/NEXT_DELIVERY.md.
@@ -72,4 +80,4 @@ Owner VM acceptance
 7. Confirm repeated arrow navigation remains in place, q/Ctrl+C restore the
    terminal, JSON contains no prompts/ANSI, and explicit CLI options still work.
 8. Record actual commands, exit codes and PASS/FAIL with evidence. Live Hermes
-   activation, Doctor behavior and independent VM acceptance remain owner tests.
+   Doctor behavior and remaining independent VM acceptance remain owner tests.

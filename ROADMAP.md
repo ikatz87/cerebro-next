@@ -634,5 +634,19 @@ The exact 0700/0775/0700/0775 layout passes the interactive installation,
 binding/manifest validation, optional activation, status, Doctor, update/backup
 and uninstall workflow with profile/workspace isolation checks. Local results:
 87 targeted tests, 82 isolated installed-wheel tests, Ruff and pip check passed.
-See [NG5.4 VM acceptance](docs/testing/NG54_REAL_TEST.txt). Live Hermes and VM
-acceptance remain pending; no full regression, subagents or external review.
+The owner confirmed profile installation and automatic Hermes plugin activation
+on the real VM. Other independent checks remain open; see
+[NG5.4 VM acceptance](docs/testing/NG54_REAL_TEST.txt). Installer development is
+frozen except for confirmed defects. No full regression, subagents or external review.
+
+
+## NG6.1 Contacts and Companies native groups
+
+Independent `contacts` and `companies` groups use the existing operation registry,
+domain services, validation and Graph integration. Hermes, manifest generation
+and tool installation discover both through the unchanged universal architecture.
+CLI, schemas, installers and existing native operation contracts are preserved.
+See the [compact inventory](docs/NATIVE_TOOLS_NG61.md) and
+[NG6.1 acceptance checklist](docs/testing/NG61_REAL_TEST.txt).
+NG5.4 profile installation/automatic activation are owner-verified; other
+independent checks remain open. Development stops at NG6.1.
