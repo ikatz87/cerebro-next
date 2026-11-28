@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 import subprocess
+import re
 
 
 class HermesConfigAPI:
@@ -34,7 +35,7 @@ class HermesConfigAPI:
         assert args[2] == "config", args
         profile, operation, key = args[1], args[3], args[4]
         section = self.config(profile)
-        parts = key.split(".")
+        parts = [part.replace("\\.", ".") for part in re.split(r"(?<!\\)\.", key)]
         for part in parts[:-1]:
             if operation == "set":
                 section = section.setdefault(part, {})
@@ -50,7 +51,12 @@ class HermesConfigAPI:
             self.fail_key = None
             raise subprocess.CalledProcessError(1, args, stderr="Private diagnostic")
         if operation == "set":
-            section[name] = json.loads(args[5])
+            value = json.loads(args[5])
+            # Real Hermes 0.22.2 rejects replacing a mapping section unless
+            # explicitly forced. Cerebro must use individual dotted list keys.
+            if key in {"platform_toolsets", "known_plugin_toolsets"}:
+                raise subprocess.CalledProcessError(1, args, stderr="Cannot replace a config section without --force")
+            section[name] = value
         else:
             assert operation == "unset"
             section.pop(name, None)

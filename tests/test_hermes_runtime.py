@@ -216,3 +216,42 @@ def test_cleanup_nonpersistent_official_command_is_an_error(api):
         with runtime.transaction(no_write, plan):
             runtime.verify_cleanup(no_write, plan)
     assert runtime.PLUGIN in api.config()["plugins"]["enabled"]
+
+
+def test_real_hermes_section_guard_and_leaf_cleanup(api):
+    with pytest.raises(Exception):
+        api.run(["-p", "tester", "config", "set", "platform_toolsets", '{"cli":[]}'])
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-notes", "cerebro-companies"})
+    assert "platform_toolsets.cli" in plan["changes"]
+    with runtime.transaction(api.run, plan):
+        runtime.verify_cleanup(api.run, plan)
+    writes = [args[4] for args in api.calls if args[2:4] == ["config", "set"]]
+    assert writes.count("platform_toolsets") == 1  # Only the deliberate rejected probe.
+    assert "platform_toolsets.cli" in writes
+    assert api.config()["platform_toolsets"]["telegram"] == ["web"]
+
+
+def test_cleanup_escaped_platform_names_and_concurrent_other_platform(api):
+    api.config()["platform_toolsets"]["custom.platform"] = ["cerebro-tasks", "unrelated"]
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks"})
+    assert "platform_toolsets.custom\\.platform" in plan["changes"]
+    with pytest.raises(OSError):
+        with runtime.transaction(api.run, plan):
+            api.config()["platform_toolsets"]["telegram"].append("concurrent-toolset")
+            raise OSError("Publication failed")
+    assert api.config()["platform_toolsets"]["custom.platform"] == ["cerebro-tasks", "unrelated"]
+    assert api.config()["platform_toolsets"]["telegram"] == ["web", "concurrent-toolset"]
+
+
+@pytest.mark.parametrize("after_write", [False, True])
+def test_cleanup_rolls_back_multiple_leaf_writes(api, after_write):
+    api.config()["platform_toolsets"]["telegram"] = ["cerebro-tasks", "web"]
+    api.config()["known_plugin_toolsets"]["cli"].append("cerebro-tasks")
+    before = api.snapshot()
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks", "cerebro-notes"})
+    api.fail_key = "known_plugin_toolsets.cli"
+    api.fail_after_write = after_write
+    with pytest.raises(runtime.RuntimeConfigurationError):
+        with runtime.transaction(api.run, plan):
+            pass
+    assert api.snapshot() == before

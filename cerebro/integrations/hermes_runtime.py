@@ -191,8 +191,23 @@ def prepare_cleanup(run, profile, toolsets):
             removed.update(name for name in items if name in names)
             return [name for name in items if name not in names]
 
-        desired = ({platform: clean(items) for platform, items in value.items()}
-                   if key in _MAPPING_KEYS and value is not None else clean(value))
+        if key in _MAPPING_KEYS:
+            # Hermes refuses whole-section replacement without --force, even
+            # for mappings. Use its public dotted list API instead; this also
+            # preserves concurrent edits to unrelated platforms during rollback.
+            for platform, items in (value or {}).items():
+                if (not isinstance(platform, str) or not platform or platform != platform.strip()
+                        or any(char in platform for char in "\x00\n\r")):
+                    raise RuntimeConfigurationError("Hermes platform keys are unsupported; no cleanup was accepted.")
+                desired = clean(items)
+                if desired != items:
+                    leaf = key + "." + platform.replace(".", "\\.")
+                    changes[leaf] = {
+                        "before": {"exists": items is not None, "value": items},
+                        "after": {"exists": True, "value": desired},
+                    }
+            continue
+        desired = clean(value)
         after = {**before, "value": desired}
         if after != before:
             changes[key] = {"before": before, "after": after}

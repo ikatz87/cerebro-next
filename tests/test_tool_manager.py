@@ -914,7 +914,7 @@ def test_uninstall_cleans_retired_toolset_with_explicit_receipt_provenance(insta
 def test_absent_uninstall_reports_unsupported_and_partial_failure(installation, monkeypatch, runtime_api):
     configure_runtime_profile(installation, monkeypatch, runtime_api)
     before = runtime_api.snapshot()
-    runtime_api.fail_key = "platform_toolsets"
+    runtime_api.fail_key = "platform_toolsets.cli"
     runtime_api.fail_after_write = True
     code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
     assert code == 1 and "Private diagnostic" not in output
