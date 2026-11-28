@@ -31,7 +31,7 @@ mode. For text-only output without a preexisting schema, JSON returns
 The default applies to Contacts, Companies, Bills, Calendar, Tasks, Shopping,
 Assets, Projects, Learning, Notes, Links, Graph, global search, entity
 retrieval, module management, and workspace management. The Next launcher
-owns the presentation. The legacy `cerebro` entry point and standalone legacy
-installer tooling follow their own contracts. `cerebro-next native-tools`
+owns the presentation. The legacy `cerebro` entry point, offline candidate installer and
+transfer helper follow their existing contracts. `cerebro-next native-tools`
 and the older JSON Notes transport remain structured and separate from the
 interactive CLI.

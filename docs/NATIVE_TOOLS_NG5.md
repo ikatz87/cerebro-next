@@ -46,6 +46,6 @@ active JSON Schemas, descriptions, effects, and definition revisions. See
 - CLI aliases, skills, module installation and upgrades, database or Graph
   administration, filesystem recovery, and diagnostic probes remain operator
   operations. Learning installation status is an infrastructure diagnostic.
-  Concept context provides the existing domain summary; a workspace-wide
-  Learning aggregate is outside the existing public domain queries. The tools
+  Concept context provides the existing domain summary. The existing public
+  domain queries cover individual concepts and their activity. The tools
   do not shell out to run stored commands or load local artifacts.

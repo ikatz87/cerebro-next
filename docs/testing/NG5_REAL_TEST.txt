@@ -17,6 +17,29 @@ registration and failure recovery remain open for independent acceptance.
 The four missing provides_tools declarations are covered by the NG5
 manifest generator.
 
+Local verification
+------------------
+
+The full regression suite collected 2,227 cases. The final outcomes were
+2,224 passed and three skipped. Three legacy installer cases were skipped because the sandbox maps
+system owners to an overflow UID. The package-source comparison was rerun after
+the CLI edits settled. The two historical B5.2 transition cases passed with
+the archived wheel, after their first run skipped for a missing fixture.
+
+Local QA reviewed domain and CLI changes and checked both output modes for
+all 11 modules, Graph, global search, canonical entity retrieval, module
+management, and workspace management. Ruff, shell syntax, and Git diff
+checks passed. The four Notes function schemas match NG4 byte for byte.
+
+A disposable offline installation upgraded NG4 to NG5, retaining the
+workspace, Notes record and Graph UID. It registered the three production
+groups in the Hermes API fixture and generated declarations for the active
+binding. Native Learning and Projects interoperate with the managed CLI.
+Read-only authorization, Graph consistency, rollback and reactivation
+passed locally. This run modeled system ownership and used a disposable
+transfer destination. The independent VM and live Hermes checks below
+remain open.
+
 Independent VM acceptance
 -------------------------
 

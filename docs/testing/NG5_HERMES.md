@@ -12,8 +12,7 @@ then create the local binding.
 Stop the dedicated profile and privately back up its plugin and binding.
 Use `hermes -p cerebro_next profile` to confirm the profile home before
 editing `plugins/cerebro-notes/binding.json`. The bundle includes
-`hermes/cerebro-notes/binding.json.example`. A read-only binding for all three
-production groups looks like this:
+`hermes/cerebro-notes/binding.json.example`. The example below grants read access to all three production groups.
 
 ```json
 {
@@ -25,8 +24,8 @@ production groups looks like this:
 
 Set mode `0600` on the binding. Use any nonempty subset of the three groups.
 Add `"write"` only when the operator explicitly grants it. The grant applies
-to the selected groups. Each is available as a separate Hermes toolset:
-`cerebro-notes`, `cerebro-learning`, and `cerebro-projects`.
+to the selected groups. Hermes offers the `cerebro-notes`, `cerebro-learning`,
+and `cerebro-projects` toolsets independently.
 
 Hermes v0.22.2 Doctor compares literal names from `provides_tools` with the
 names recorded during registration, in both directions. This accounts for the
@@ -38,7 +37,7 @@ authorization stay registry-driven. [Hermes Doctor comparison](https://github.co
 
 Set `profile_home` to the verified dedicated Hermes profile directory and
 `bundle` to the verified NG5 bundle. Generate in a private temporary file and
-replace the profile-local manifest only after successful discovery:
+replace the profile-local manifest only after successful discovery.
 
 ```sh
 plugin="$profile_home/plugins/cerebro-notes"
@@ -60,7 +59,7 @@ the dedicated profile if it was disabled or newly installed. Use, for example,
 `hermes -p cerebro_next chat --toolsets cerebro-learning` for a session
 restricted to Learning.
 
-Inspect registration directly through the managed launcher:
+Inspect registration directly through the managed launcher.
 
 ```sh
 printf '%s\n' '{"protocol":1,"action":"discover"}' |

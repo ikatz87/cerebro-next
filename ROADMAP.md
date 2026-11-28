@@ -48,7 +48,7 @@ backup/recovery, legacy isolation and control-profile isolation remain open for
 independent VM acceptance. See [the NG3 checkpoint](docs/testing/NG3_REAL_TEST.txt).
 
 NG4 is **FUNCTIONALLY VERIFIED** within the independently tested VM scope.
-Hermes Plugin Doctor registered all four Notes tools. Native creation, CLI
+Hermes Plugin Doctor confirmed all four Notes registrations. Native creation, CLI
 interoperability and Graph integrity passed. Independent multi-group
 registration, upgrade persistence, authorization and failure recovery remain
 open. See the [NG4 record](docs/testing/NG4_REAL_TEST.txt).
