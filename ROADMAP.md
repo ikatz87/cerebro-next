@@ -620,3 +620,19 @@ group-writable `profiles`, private named home) is supported without changing
 permissions or admitting unsafe plugin write directories. See the
 [NG5.3 acceptance checklist](docs/testing/NG53_REAL_TEST.txt). Live Hermes and
 independent VM acceptance remain pending. No subagents or external review were used.
+
+
+## NG5.4 effective integration path permissions
+
+NG5.3 still rejected an existing mode-0775 profile `plugins` directory behind
+private mode-0700 ancestors. NG5.4 replaces the directory-name exception with
+whole-path effective traversal validation. Operator-owned, group-writable
+intermediate directories are accepted only after an operator-owned ancestor
+blocks group and other search access. Destination, ownership, symlink and
+world-write protections remain strict; existing Hermes modes are never changed.
+The exact 0700/0775/0700/0775 layout passes the interactive installation,
+binding/manifest validation, optional activation, status, Doctor, update/backup
+and uninstall workflow with profile/workspace isolation checks. Local results:
+87 targeted tests, 82 isolated installed-wheel tests, Ruff and pip check passed.
+See [NG5.4 VM acceptance](docs/testing/NG54_REAL_TEST.txt). Live Hermes and VM
+acceptance remain pending; no full regression, subagents or external review.

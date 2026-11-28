@@ -42,28 +42,14 @@ def _ancestor_stat(path):
     return path.lstat()
 
 
-def _trusted_profile_container(part, path, info, private_ancestor):
-    """Allow a group-writable container only behind an operator-private ancestor.
-
-    Other users cannot traverse the private ancestor to replace a profile. The
-    existing profile itself and all plugin write directories remain protected.
-    """
-    if (not private_ancestor or part.name != "profiles" or part == path
-            or info.st_uid != os.getuid() or info.st_mode & 0o002):
-        return False
-    relative = path.relative_to(part)
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", relative.parts[0]):
-        return False
-    child = part / relative.parts[0]
-    if not child.exists():
-        return False
-    child_info = child.lstat()
-    return (stat.S_ISDIR(child_info.st_mode) and child_info.st_uid == os.getuid()
-            and not child_info.st_mode & 0o077)
-
-
 def safe_path(path):
-    """Reject symlinks and writable foreign ancestors before touching a destination."""
+    """Check effective traversal access while keeping the write destination strict.
+
+    An operator-owned ancestor without group/other search permission prevents
+    other accounts from reaching later directories. Group-write bits on owned
+    intermediate directories are safe only behind that barrier. Never relax
+    ownership, canonical-path, world-write, or destination permission checks.
+    """
     path = Path(path).absolute()
     if path != path.resolve() or any(char in str(path) for char in "\n\r"):
         raise IntegrationError("Use a canonical path without symbolic links.", "unsafe_path")
@@ -73,12 +59,13 @@ def safe_path(path):
             continue
         info = _ancestor_stat(part)
         sticky_root = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+        protected_ancestor = (private_ancestor and part != path and info.st_uid == os.getuid()
+                              and not info.st_mode & 0o002)
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, os.getuid()}
-                or info.st_mode & 0o022 and not sticky_root
-                and not _trusted_profile_container(part, path, info, private_ancestor)):
+                or info.st_mode & 0o022 and not sticky_root and not protected_ancestor):
             raise IntegrationError(f"Unsafe integration directory: {part} (mode {stat.S_IMODE(info.st_mode):04o}, uid {info.st_uid}); "
                                    "use an operator-owned directory protected from writes by other users.", "unsafe_path")
-        if info.st_uid == os.getuid() and not info.st_mode & 0o077:
+        if info.st_uid == os.getuid() and not info.st_mode & 0o011:
             private_ancestor = True
     if path.exists() and path.stat().st_uid != os.getuid():
         raise IntegrationError("The integration directory must belong to the operator.", "unsafe_path")

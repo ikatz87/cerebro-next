@@ -1,0 +1,75 @@
+NG5.4 Effective Integration Path Permissions
+===========================================
+
+Status: local targeted checks passed; live Hermes and VM acceptance pending.
+Authoritative source: .artifacts/ng5-source, branch feature/ai-interface.
+Exact candidate/source/wheel identity: bundled candidate.json.
+Verify the selected candidate with ./copy_to_vm.sh --print in this checkout.
+
+Confirmed failure and correction
+-------------------------------
+NG5.3 admitted the profiles directory but still rejected the plugins directory.
+Verified VM hierarchy, all owned by ilija (uid/gid 1000):
+  0700 /home/ilija/.hermes
+  0775 /home/ilija/.hermes/profiles
+  0700 /home/ilija/.hermes/profiles/cerebro_next
+  0775 /home/ilija/.hermes/profiles/cerebro_next/plugins
+
+NG5.4 removes the directory-name exception. It validates the complete path and
+tracks operator-owned ancestors denying search access to both group and others.
+Only later operator-owned intermediate directories may have group-write bits.
+Unsafe earlier ancestors cannot be justified by a later private directory.
+Final destinations, foreign owners, symlinks and world-writable user directories
+remain rejected as before. Existing root-owned sticky system ancestor handling
+is preserved. Existing Hermes modes and configuration are never modified.
+
+Local verification
+------------------
+- 87 targeted tests passed: test_tool_manager.py, test_installation_menu.py,
+  test_hermes_native_tools.py and test_next_candidate.py.
+- 82 menu/profile/native tests passed against an offline-installed Next wheel
+  in an isolated venv outside the checkout. pip check passed.
+- Exact hierarchy tests run the no-argument interactive tools install flow,
+  selecting Hermes, destination type, cerebro_next and read-only Notes.
+  They verify plugin creation, binding, manifest tool declarations, managed file
+  modes/receipt and both approved and declined activation. Activation can occur
+  only after successful plugin creation and validation.
+- Status, Doctor, update with backup and uninstall pass for the same hierarchy.
+  Existing directory modes, selected/default/sibling profile configuration and
+  workspace bytes remain unchanged. Only the intended profile is activated.
+- Twelve adversarial install cases reject world-write, foreign ownership and
+  symlinks at profiles, profile home, plugins and final plugin directory, without
+  writes or activation. Additional tests exercise exposed ancestors, multiple
+  protected group-writable intermediates, search barriers and strict leaf modes.
+- Existing PTY navigation, JSON, CLI arguments and authorization tests pass.
+- Ruff and Git whitespace checks passed. No full regression or subagents.
+  No specialist or external Hermes review is claimed.
+- Hermes responses are mocked. Lifecycle tests model synthetic sandbox uid
+  65534 for / and /tmp as root; runtime ownership validation remains intact.
+  Local results do not certify live Hermes or real VM acceptance.
+
+Owner VM acceptance
+-------------------
+1. From the authoritative checkout, verify ./copy_to_vm.sh --print selects the
+   NG5.4 candidate. Transfer manually, then run the bundled cerebro-next-install
+   following docs/testing/NEXT_DELIVERY.md.
+2. Record candidate.json identity and wheel SHA-256. Preserve the existing
+   0700/0775/0700/0775 Hermes layout; do not run chmod as a workaround.
+3. Run cerebro-next tools install. Select Hermes, profile destination,
+   cerebro_next, then read-only Notes. Confirm the complete path succeeds:
+   /home/ilija/.hermes/profiles/cerebro_next/plugins/cerebro-notes.
+4. Verify __init__.py, binding.json, plugin.yaml and cerebro-managed.json exist
+   in that plugin directory. Check tool declarations match the selected group.
+   New plugin directory/files should be 0700/0600; original Hermes modes stay
+   unchanged. Verify the binding names the intended Next installation.
+5. Approve activation only when intended. Verify Hermes enables cerebro-notes
+   for cerebro_next and not for another profile. Separately decline activation
+   and confirm no enable command runs. Existing configuration remains preserved
+   except for the independently approved Hermes enable operation.
+6. Run tools status --profile cerebro_next --json and tools doctor --profile
+   cerebro_next. Exercise update and, only for the disposable test integration,
+   uninstall. Preserve backups, workspace data and unrelated profile plugins.
+7. Confirm repeated arrow navigation remains in place, q/Ctrl+C restore the
+   terminal, JSON contains no prompts/ANSI, and explicit CLI options still work.
+8. Record actual commands, exit codes and PASS/FAIL with evidence. Live Hermes
+   activation, Doctor behavior and independent VM acceptance remain owner tests.

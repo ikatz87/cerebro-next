@@ -435,6 +435,8 @@ def test_vm_profile_container_775_lifecycle(installation, monkeypatch):
     home.mkdir(parents=True, mode=0o700)
     hermes_home.chmod(0o700)
     home.parent.chmod(0o775)
+    (home / "plugins").mkdir(mode=0o775)
+    (home / "plugins").chmod(0o775)
     (home / "config.yaml").write_text("# preserve profile\n")
     monkeypatch.setattr(manager, "hermes", lambda args: "v0.22.2" if args == ["--version"]
                         else f"Active profile: Cerebro Next (cerebro_next)\nPath: {home}\n")
@@ -443,6 +445,7 @@ def test_vm_profile_container_775_lifecycle(installation, monkeypatch):
     assert result["target"] == str(target)
     assert stat.S_IMODE(target.stat().st_mode) == 0o700
     assert stat.S_IMODE(home.parent.stat().st_mode) == 0o775
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o775
     command(installation, "update", "--profile", "cerebro_next")
     command(installation, "uninstall", "--profile", "cerebro_next")
     assert (home / "config.yaml").read_text() == "# preserve profile\n"
@@ -477,7 +480,9 @@ def test_profile_container_exception_is_bounded(tmp_path, monkeypatch, unsafe):
             return SimpleNamespace(st_uid=info.st_uid, st_mode=stat.S_IFDIR | 0o755) if path in home.parent.parents else info
         monkeypatch.setattr(manager, "_ancestor_stat", exposed)
     with pytest.raises(manager.IntegrationError, match="Unsafe|canonical"):
-        manager.safe_path(target)
+        # A protected intermediate directory may be group-writable, but a
+        # directly selected profile home or installation destination may not.
+        manager.safe_path({"home": home, "plugins": target.parent}.get(unsafe, target))
 
 
 def test_discovery_display_names_long_ids_and_default(monkeypatch):
@@ -498,3 +503,181 @@ def test_default_profile_uses_verified_canonical_home(tmp_path, monkeypatch):
     monkeypatch.setattr(manager, "hermes", lambda args: "v0.22.2" if args == ["--version"]
                         else f"Active profile: default\nPath: {home}\n")
     assert manager.destination(profile="default") == home / "plugins/cerebro-notes"
+
+
+@pytest.mark.parametrize("activate", [False, True])
+def test_exact_vm_layout_interactive_installation_and_activation(installation, monkeypatch, activate):
+    from cerebro import tool_manager_cli
+
+    prefix, workspace, project = installation
+    root = project / ".hermes"
+    home = root / "profiles/cerebro_next"
+    plugins = home / "plugins"
+    plugins.mkdir(parents=True)
+    layout = {root: 0o700, home.parent: 0o775, home: 0o700, plugins: 0o775}
+    for path, mode in layout.items():
+        path.chmod(mode)
+    sibling = home.parent / "personal"
+    sibling.mkdir(mode=0o700)
+    preserved = {root / "config.yaml": b"# default configuration\n",
+                 home / "config.yaml": b"# selected profile configuration\n",
+                 sibling / "config.yaml": b"# sibling profile configuration\n"}
+    for path, content in preserved.items():
+        path.write_bytes(content)
+    workspace_before = {p.relative_to(workspace): p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
+    target = plugins / manager.PLUGIN_ID
+    expected_binding = {"install_prefix": str(prefix), "groups": ["notes"], "allowed_effects": ["read"]}
+    calls = []
+
+    def assert_plugin():
+        assert manager.binding(target, prefix) == expected_binding
+        assert (target / "__init__.py").read_bytes() == (manager.ASSETS / "__init__.py").read_bytes()
+        manifest = (target / "plugin.yaml").read_text()
+        assert manifest == manager.hermes_manifest.render(manager.ASSETS / "plugin.yaml", target)
+        assert manifest.count('  - "cerebro_notes_') == 4
+        assert manager.inspect(target, prefix)["modified_files"] == []
+        assert stat.S_IMODE(target.stat().st_mode) == 0o700
+        for name in (*manager.FILES, manager.RECEIPT):
+            assert stat.S_IMODE((target / name).stat().st_mode) == 0o600
+
+    def hermes(args, **kwargs):
+        calls.append(args)
+        if args == ["--version"]:
+            return "Hermes Agent v0.22.2"
+        if args == ["profile", "list"]:
+            return " ◆Cerebro Next (cerebro_next) model stopped\n personal model stopped\n"
+        if args == ["-p", "cerebro_next", "profile"]:
+            return f"Active profile: Cerebro Next (cerebro_next)\nPath: {home}\n"
+        if args == ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"]:
+            assert activate
+            # Activation must occur only after successful creation and validation.
+            assert_plugin()
+            return "enabled"
+        if args == ["-p", "cerebro_next", "plugins", "doctor", str(target)]:
+            assert kwargs["cwd"] == home
+            assert not kwargs["project"]
+            assert_plugin()
+            return "healthy"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(manager, "hermes", hermes)
+    available = manager.catalog(workspace)
+    keys = ["\r", "\r", "\r"]
+    for group in available:
+        if group["name"] != "notes":
+            keys.append(" ")
+        keys.append("\x1b[B")
+    keys.append("\r")
+    inputs = iter(keys)
+    monkeypatch.setattr(tool_manager_cli.click, "getchar", lambda: next(inputs))
+    approvals = []
+
+    def confirm(message, **kwargs):
+        approvals.append(message)
+        if message == "Allow Cerebro write operations?":
+            return False
+        assert message == "Enable cerebro-notes in this Hermes profile now?"
+        assert_plugin()
+        return activate
+
+    monkeypatch.setattr(tool_manager_cli.click, "confirm", confirm)
+    assert not target.exists()
+    code, output, error = invoke(installation, "tools", "install", tty=True)
+    assert code == 0, (output, error)
+    assert "Installation: installed" in output
+    assert_plugin()
+    enable = ["-p", "cerebro_next", "plugins", "enable", "cerebro-notes"]
+    assert calls.count(enable) == int(activate)
+    assert len(approvals) == 2
+    for title in ("Select AI integration", "Select destination type", "Select Hermes profile", "Select tool groups"):
+        assert error.count(title) == 1
+    assert command(installation, "status", "--profile", "cerebro_next")["binding"] == expected_binding
+    assert command(installation, "doctor", "--profile", "cerebro_next")["hermes_doctor"] == "healthy"
+    (target / "__init__.py").write_bytes((target / "__init__.py").read_bytes() + b"\n# local change\n")
+    result = command(installation, "update", "--profile", "cerebro_next")
+    assert (Path(result["backup"]) / "__init__.py").read_bytes().endswith(b"# local change\n")
+    assert_plugin()
+    command(installation, "uninstall", "--profile", "cerebro_next")
+    assert not target.exists()
+    assert {p.name for p in plugins.iterdir()} == set()
+    assert {p.name for p in sibling.iterdir()} == {"config.yaml"}
+    assert not (root / "plugins").exists()
+    for path, mode in layout.items():
+        assert stat.S_IMODE(path.stat().st_mode) == mode
+    for path, content in preserved.items():
+        assert path.read_bytes() == content
+    assert workspace_before == {p.relative_to(workspace): p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("barrier_mode,allowed", [(0o700, True), (0o744, True), (0o710, False), (0o755, False)])
+def test_effective_search_permission_applies_to_all_intermediate_directories(tmp_path, monkeypatch, barrier_mode, allowed):
+    barrier = tmp_path / "private"
+    container = barrier / "container/nested"
+    target = container / "plugin"
+    container.mkdir(parents=True)
+    barrier.chmod(barrier_mode)
+    container.parent.chmod(0o775)
+    container.chmod(0o775)
+    original = manager._ancestor_stat
+
+    def ancestors(path):
+        info = original(path)
+        if path in barrier.parents:
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=info.st_uid)
+        return info
+
+    monkeypatch.setattr(manager, "_ancestor_stat", ancestors)
+    if allowed:
+        assert manager.safe_path(target) == target
+    else:
+        with pytest.raises(manager.IntegrationError, match="Unsafe integration directory"):
+            manager.safe_path(target)
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("location", ["profiles", "home", "plugins", "target"])
+@pytest.mark.parametrize("problem", ["world_write", "foreign_owner", "symlink"])
+def test_vm_profile_install_rejects_unsafe_paths_without_writes(installation, monkeypatch, location, problem):
+    _, workspace, project = installation
+    root = project / ".hermes"
+    home = root / "profiles/cerebro_next"
+    plugins = home / "plugins"
+    target = plugins / manager.PLUGIN_ID
+    target.mkdir(parents=True, mode=0o700)
+    for path, mode in ((root, 0o700), (home.parent, 0o775), (home, 0o700), (plugins, 0o775)):
+        path.chmod(mode)
+    selected = {"profiles": home.parent, "home": home, "plugins": plugins, "target": target}[location]
+    if problem == "world_write":
+        selected.chmod(0o777)
+    elif problem == "foreign_owner":
+        original = manager._ancestor_stat
+        monkeypatch.setattr(manager, "_ancestor_stat", lambda path: SimpleNamespace(
+            st_mode=original(path).st_mode, st_uid=os.getuid() + 1,
+        ) if path == selected else original(path))
+    else:
+        real = selected.with_name(selected.name + "-real")
+        selected.rename(real)
+        selected.symlink_to(real, target_is_directory=True)
+    calls = []
+
+    def hermes(args):
+        calls.append(args)
+        if args == ["--version"]:
+            return "Hermes Agent v0.22.2"
+        assert args == ["-p", "cerebro_next", "profile"]
+        return f"Active profile: cerebro_next\nPath: {home}\n"
+
+    monkeypatch.setattr(manager, "hermes", hermes)
+
+    def snapshot(path):
+        return {str(p.relative_to(path)): (p.lstat().st_mode,
+                os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None)
+                for p in path.rglob("*")}
+
+    before = snapshot(project), snapshot(workspace)
+    code, output, error = invoke(installation, "tools", "install", "hermes", "--profile", "cerebro_next",
+                                 "--groups", "notes", "--read-only", "--yes", "--json")
+    assert code == 1, (output, error)
+    assert json.loads(output)["code"] == "unsafe_path"
+    assert before == (snapshot(project), snapshot(workspace))
+    assert calls == [["--version"], ["-p", "cerebro_next", "profile"]]

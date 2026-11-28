@@ -135,13 +135,27 @@ Space update existing rows, long labels are clipped, and long lists scroll withi
 the screen. Confirmation, cancellation, Ctrl+C, EOF and exceptions restore cursor
 visibility and terminal attributes before subsequent prompts or output.
 
-The confirmed VM layout is `.hermes` mode 0700, `profiles` mode 0775, and
-`profiles/cerebro_next` mode 0700, all owned by the operator. The old ancestor
-check rejected the group-write bit on `profiles`. A profile container can now be
-group-writable only behind an operator-owned private ancestor, with an existing
-operator-owned private profile child. Other users cannot traverse that ancestor.
-This exception never admits world-writable containers, symlinks, foreign owners,
-or group-writable profile homes or plugin write directories. No permissions are
-changed. Unsafe-path errors include the failing ancestor's mode and owner.
+NG5.3 handled the group-writable `profiles` container but still rejected a
+mode-0775 `plugins` container. NG5.4 supersedes that path-specific exception.
 
-See [NG5.3 VM checks](testing/NG53_REAL_TEST.txt).
+## NG5.4 effective integration path permissions
+
+The confirmed operator-owned layout is `.hermes` mode 0700, `profiles` mode
+0775, `profiles/cerebro_next` mode 0700 and its `plugins` directory mode 0775.
+Validation walks every ancestor from the filesystem root to the destination.
+An operator-owned directory denying both group and other search permission
+prevents other accounts from reaching subsequent directories. Behind that
+barrier, operator-owned intermediate directories may be group-writable,
+regardless of their names. A later private directory cannot justify an unsafe
+earlier ancestor. This rule also covers the existing plugin container during
+locking, staging, update, backup and uninstall; it does not change any modes.
+
+Canonical paths and ownership checks remain mandatory at every level. Foreign
+owners and world-writable user directories remain rejected even behind a private
+ancestor. Existing root-owned sticky system ancestors retain their original
+handling. Directly selected profile homes and final installation/backup
+destinations retain strict permissions; new plugin directories are mode 0700
+and managed files are mode 0600. File symlink/hardlink and receipt checks remain
+in place. Activation still requires separate approval for the selected profile.
+
+See [NG5.4 VM checks](testing/NG54_REAL_TEST.txt).
