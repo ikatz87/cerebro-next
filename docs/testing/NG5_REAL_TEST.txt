@@ -1,0 +1,74 @@
+Cerebro Next NG5 native Learning, Projects and CLI output
+=======================================================
+
+Use candidate.json for the exact source commit and wheel checksum. Preview
+the designated candidate and SHA-256 of SHA256SUMS with ./copy_to_vm.sh --print.
+Use docs/NATIVE_TOOLS_NG5.md for the complete operation inventory,
+docs/CLI_OUTPUT.md for the CLI contract, and docs/testing/NG5_HERMES.md for
+the binding and generated Plugin Doctor declarations.
+
+NG4 baseline
+------------
+
+The owner independently verified four Notes registrations with Hermes
+Plugin Doctor plus native note creation, CLI interoperability and Graph
+integrity on the VM. Upgrade persistence, authorization, multi-group
+registration and failure recovery remain open for independent acceptance.
+The four missing provides_tools declarations are covered by the NG5
+manifest generator.
+
+Independent VM acceptance
+-------------------------
+
+Record the candidate ID and SHA-256, Python and Hermes versions, active
+model, operation IDs, and each result as PASS, FAIL, BLOCKED or UNEXECUTED.
+Use the dedicated Next Hermes profile and disposable domain records.
+
+1. Before upgrade record the active NG4 release, the workspace reported by
+   cerebro-next workspace, and the UUID and Graph node UID of an existing
+   test note. Back up the dedicated binding and use the existing workspace
+   backup procedure. Install NG5 offline per docs/testing/NEXT_DELIVERY.md.
+   Verify the same managed workspace, old Notes UUID/content and Graph UID.
+2. Install any missing modules with cerebro-next modules install learning
+   --yes and cerebro-next modules install projects --yes. Check that
+   independent group discovery returns 4 Notes, 30 Learning and 16 Projects
+   tools. Use the generic bridge command for each group from NG5_HERMES.md.
+3. Configure all three groups with read-only grants. Generate the local
+   manifest and run Hermes Plugin Doctor in the dedicated profile. Compare
+   registered tools and schemas with bridge discovery. Confirm no
+   provides_tools drift warnings. Repeat with each group selected alone,
+   regenerating the manifest and starting a new session for each binding.
+   Check the unrelated control profile for isolation.
+4. With read grants, read a record and attempt a write in each group.
+   Expect not_authorized and confirm there is no new record. Try an extra
+   workspace argument, a wrong UUID, and an invalid enum or record type.
+   Verify rejection and check that search cannot create records. Enable
+   the write grant explicitly, restart Hermes, and repeat authorized calls.
+5. Through Hermes, create a Knowledge Area and concept, attach the
+   concept to the area, add a session and evidence, set progress and verify
+   the reviewed concept revision. Cross-check with cerebro-next learning concepts
+   show CONCEPT_ID --json and cerebro-next learning context CONCEPT_ID.
+   Change a domain field from CLI and fetch it natively. Confirm the
+   canonical concept and Graph IDs plus progress and verification history.
+   Test authorized Trash and restore with the reviewed version where
+   required. Confirm the IDs and existing memberships survive.
+6. Create two Projects with the same name from separate interfaces. Find
+   their distinct IDs, choose one explicitly, and store a decision and a
+   command as structured records. Verify the content, recent records,
+   summary, context and statistics in the CLI and native tools. Update a
+   record once, compare revision history, preview rollback, and confirm a
+   guarded rollback with an explicit reason. Verify stable identities and
+   a new revision. Exercise Trash and restore for the selected record.
+7. Repeat Notes create/get/search/update with the original schemas. Run
+   cerebro-next graph check in human and JSON modes. Verify canonical entity
+   retrieval and global search. Verify the same results from outside the
+   workspace. Compare human and --json output across the installed modules,
+   including a narrow display, redirected output and non-ASCII data.
+8. Restart the dedicated profile and call the tools again. Verify the
+   records and Graph IDs persisted. In a disposable installation only,
+   exercise missing and restored launcher state, then verify that tool
+   registration and operations recover after restarting the profile. For
+   an ambiguous write result, inspect state before submitting a new write.
+   When exercising rollback, retain the initial release and use the
+   compatible Notes-only binding before reverting to NG4. Reactivate NG5
+   and verify the IDs and Graph integrity again.

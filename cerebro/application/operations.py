@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 from types import MappingProxyType
+from uuid import UUID
 
 from cerebro.core.profiles import resolve_workspace
 from cerebro.module_sdk import ModuleError
@@ -45,6 +46,7 @@ class Parameter:
     maximum: int | None = None
     items: "Parameter | None" = None
     max_items: int | None = None
+    choices: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.type not in ("string", "integer", "boolean", "array"):
@@ -60,6 +62,8 @@ class Parameter:
                 schema[key] = value
         if self.items is not None:
             schema["items"] = self.items.schema()
+        if self.choices:
+            schema["enum"] = [*self.choices, None] if self.nullable else list(self.choices)
         return schema
 
     def accepts(self, value):
@@ -71,7 +75,8 @@ class Parameter:
             return False
         if self.type == "string":
             return ((self.min_length is None or len(value) >= self.min_length)
-                    and (self.max_length is None or len(value) <= self.max_length))
+                    and (self.max_length is None or len(value) <= self.max_length)
+                    and (not self.choices or value in self.choices))
         if self.type == "integer":
             return ((self.minimum is None or value >= self.minimum)
                     and (self.maximum is None or value <= self.maximum))
@@ -182,6 +187,53 @@ _DOMAIN_REJECTIONS = {
 _VALIDATION_CODES = {"invalid_arguments", "invalid_uuid", "invalid_pagination"}
 
 
+# Expected pre-commit rejections from the public Learning and Projects services.
+# Publish codes with fixed messages. Domain exception text can include local data.
+_VALIDATION_BY_GROUP = {
+    "learning": frozenset("""
+        invalid_concept_id invalid_area_id invalid_parent_id invalid_session_id invalid_evidence_id
+        invalid_concept invalid_area invalid_session invalid_evidence_title invalid_evidence_type
+        invalid_evidence_field invalid_search_query invalid_source_kind invalid_source_ref
+        invalid_request_id invalid_activity_at invalid_occurred_at invalid_duration_minutes
+        invalid_actor_kind invalid_actor_ref invalid_progress_reason invalid_progress_status
+        invalid_content_revision invalid_verifier empty_search
+    """.split()),
+    "projects": frozenset({"invalid_url", "invalid_path"}),
+}
+_REJECTIONS_BY_GROUP = {
+    "learning": frozenset("""
+        concept_not_found area_not_found parent_not_found session_not_found evidence_not_found
+        concept_deleted area_deleted parent_deleted session_deleted evidence_deleted
+        name_conflict area_changed concept_changed content_revision_conflict idempotency_conflict
+        already_active area_cycle area_hierarchy_limit area_has_active_children area_has_active_concepts
+        invalid_area_hierarchy inconsistent_progress learning_upgrade_required learning_profile_mismatch
+        invalid_learning_schema confirmation_required
+    """.split()),
+    "projects": frozenset("""
+        project_not_found project_deleted project_changed record_not_found record_deleted record_not_deleted
+        record_changed revision_not_found revision_record_mismatch revision_conflict confirmation_required
+        projects_profile_mismatch projects_schema_unsupported projects_schema_upgrade_required invalid_projects_schema
+    """.split()),
+}
+_STORAGE_ERRORS = {"notes_database_error", "learning_database_error", "projects_database_error", "unsafe_path"}
+
+
+def _committed_entity(exc, group):
+    if group == "learning":
+        identifier = getattr(exc, "concept_id", None)
+    else:
+        details = exc.details
+        identifier = details.get("id") if isinstance(details, dict) and details.get("committed") is True else None
+    if isinstance(identifier, str):
+        try:
+            parsed = UUID(identifier)
+        except ValueError:
+            return None
+        if parsed.version == 4 and str(parsed) == identifier:
+            return {"id": identifier}
+    return None
+
+
 def _error(status, code, message, *, stage="execution", data=None):
     result = {"status": status, "error": {"code": code, "message": message, "stage": stage}}
     if data is not None:
@@ -199,8 +251,13 @@ def _json_data(data):
     return json.loads(json.dumps(data, allow_nan=False))
 
 
-def _domain_result(exc, effect):
+def _domain_result(exc, effect, group):
     if exc.code == "graph_sync_pending" and effect is Effect.WRITE:
+        if group in {"learning", "projects"}:
+            return _error(
+                "committed_pending_sync", exc.code, "The write committed. Graph synchronization is pending.",
+                data=_committed_entity(exc, group),
+            )
         # Only the committed Notes record is public, never arbitrary exception details.
         try:
             note = _json_data((exc.details or {}).get("note"))
@@ -210,8 +267,24 @@ def _domain_result(exc, effect):
                       data=note)
     if exc.code in _DOMAIN_REJECTIONS:
         stage = "validation" if exc.code in _VALIDATION_CODES else "execution"
-        return _error("rejected", exc.code, _DOMAIN_REJECTIONS[exc.code], stage=stage)
-    if exc.code in {"notes_database_error", "unsafe_path"}:
+        message = _DOMAIN_REJECTIONS[exc.code]
+        if group != "notes":
+            message = {
+                "invalid_arguments": "One or more arguments violate domain rules.",
+                "invalid_uuid": "A valid entity UUID is required.",
+                "module_not_installed": "The module is not installed in this workspace.",
+                "invalid_module": "Module configuration is invalid.",
+                "unsafe_module": "Module storage is unsafe.",
+                "unsafe_database": "Database storage is unsafe.",
+                "modified_module": "A managed module file was modified.",
+            }.get(exc.code, message)
+        return _error("rejected", exc.code, message, stage=stage)
+    if exc.code in _VALIDATION_BY_GROUP.get(group, ()):
+        return _error("rejected", exc.code, "One or more arguments violate domain rules.", stage="validation")
+    if exc.code in _REJECTIONS_BY_GROUP.get(group, ()):
+        message = f"{exc.code.replace('_', ' ').capitalize()}."
+        return _error("rejected", exc.code, message)
+    if exc.code in _STORAGE_ERRORS:
         return _failure(effect, exc.code)
     return _failure(effect)
 
@@ -227,11 +300,11 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
     except ModuleError as exc:
         if exc.code == "unsafe_path":
             return _error("rejected", "unsafe_path", "The configured workspace cannot be accessed.")
-        return _domain_result(exc, Effect.READ)
+        return _domain_result(exc, Effect.READ, operation.group)
     try:
         fields = {name: operation.parameters[name].normalize(value) for name, value in arguments.items()}
         return {"status": "ok", "data": _json_data(operation.handler(root, **fields))}
     except ModuleError as exc:
-        return _domain_result(exc, operation.effect)
+        return _domain_result(exc, operation.effect, operation.group)
     except Exception:
         return _failure(operation.effect)

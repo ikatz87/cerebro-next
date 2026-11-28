@@ -49,14 +49,13 @@ def assert_error(result, status, code, stage):
 
 def test_registry_and_function_definitions(tmp_path):
     engine = NativeToolEngine(tmp_path)
-    definitions = engine.list_tools()
+    definitions = engine.list_tools(group="notes")
     assert [tool.name for tool in definitions] == [CREATE, GET, SEARCH, UPDATE]
     assert [tool.effect for tool in definitions] == [Effect.WRITE, Effect.READ, Effect.READ, Effect.WRITE]
-    assert engine.list_tools(group="notes") == definitions
     assert engine.list_tools(group="other") == ()
     assert engine.get_tool("unregistered") is None
     assert engine.get_tool(GET) == definitions[1]
-    assert NativeToolEngine(tmp_path).list_tools() == definitions
+    assert NativeToolEngine(tmp_path).list_tools(group="notes") == definitions
     for tool in definitions:
         definition = tool.as_function_tool()
         assert definition == {"type": "function", "function": {

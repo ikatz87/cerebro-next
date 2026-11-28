@@ -10,6 +10,19 @@ Its independent upgrade persistence, Graph relationship creation,
 backup/recovery, legacy isolation and control-profile isolation checks
 remain open.
 
+Independent VM checkpoint
+-------------------------
+
+Functionally verified within the owner-reported VM scope. Hermes Plugin Doctor
+confirmed registration of the four Notes tools. Native note creation,
+CLI interoperability and Graph integrity passed on the actual VM. Doctor
+warned that all four registered names were absent from provides_tools.
+See NG5_HERMES.md for the generated manifest and the diagnostic explanation.
+
+Independent multi-group registration, upgrade persistence, authorization and
+failure recovery remain open. The second group in NG4 local checks was
+test-only.
+
 Local verification
 ------------------
 

@@ -2,10 +2,12 @@
 
 import io
 import json
+import sqlite3
 import sys
 
 from click.testing import CliRunner
 import pytest
+from rich.cells import cell_len
 from typer.main import get_command
 
 from cerebro import next_cli
@@ -78,9 +80,9 @@ def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
         success(workspace, "modules", "install", name, "-y")
     installed = json.loads(success(workspace, "modules", "list", "--json"))
     assert {entry["name"] for entry in installed["modules"] if entry["status"] == "installed"} == MODULES
-    capabilities = json.loads(success(workspace, "capabilities"))
+    capabilities = json.loads(success(workspace, "capabilities", "--json"))
     assert capabilities["workspace"]["directory"] == str(workspace)
-    assert json.loads(success(workspace, "graph", "check"))["status"] == "success"
+    assert json.loads(success(workspace, "graph", "check", "--json"))["status"] == "success"
 
 
 def test_managed_workspace_rejects_external_selection(workspace, tmp_path, monkeypatch):
@@ -107,12 +109,12 @@ def test_managed_workspace_rejects_external_selection(workspace, tmp_path, monke
     assert not list(workspace.iterdir())
 
     success(workspace, "-d", str(workspace), "modules", "install", "notes", stdin="Y\n")
-    assert json.loads(success(workspace, "notes", "list"))["data"]["items"] == []
+    assert json.loads(success(workspace, "notes", "list", "--json"))["data"]["items"] == []
     output = tmp_path / "workspace-backup"
-    assert json.loads(success(workspace, "workspace", "backup", "--output", str(output), "--offline"))[
+    assert json.loads(success(workspace, "workspace", "backup", "--output", str(output), "--offline", "--json"))[
         "workspace"
     ] == str(workspace)
-    restored = success(workspace, "workspace", "restore", "--backup", str(output), "--replace", "--offline")
+    restored = success(workspace, "workspace", "restore", "--backup", str(output), "--replace", "--offline", "--json")
     assert json.loads(restored)["workspace"] == str(workspace)
     assert {path: path.read_bytes() for path in legacy.rglob("*") if path.is_file()} == before
 
@@ -122,7 +124,7 @@ def test_native_bridge_and_cli_share_notes_and_graph(workspace, monkeypatch, cap
     prefix = workspace.parent / "prefix"
     monkeypatch.setattr(next_install, "_validate_prefix", lambda _: workspace)
     native = NativeToolEngine(workspace)
-    names = [tool.name for tool in native.list_tools()]
+    names = [tool.name for tool in native.list_tools(group="notes")]
 
     def bridge(request):
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(request)))
@@ -140,21 +142,21 @@ def test_native_bridge_and_cli_share_notes_and_graph(workspace, monkeypatch, cap
 
     created = execute("create", title="Native note", content="native-to-CLI")
     note_id = created["id"]
-    listing = json.loads(success(workspace, "notes", "list"))["data"]["items"]
+    listing = json.loads(success(workspace, "notes", "list", "--json"))["data"]["items"]
     assert [item["id"] for item in listing] == [note_id]
     reference = f"notes:note:{note_id}"
-    entity = json.loads(success(workspace, "entity", "get", reference))
+    entity = json.loads(success(workspace, "entity", "get", reference, "--json"))
     assert entity["data"]["reference"] == reference
-    hits = json.loads(success(workspace, "search", "--query", "native-to-CLI"))
+    hits = json.loads(success(workspace, "search", "--query", "native-to-CLI", "--json"))
     assert hits["data"]["items"][0]["reference"] == reference
-    node = json.loads(success(workspace, "graph", "nodes", "resolve", reference))["data"]["node_uid"]
+    node = json.loads(success(workspace, "graph", "nodes", "resolve", reference, "--json"))["data"]["node_uid"]
     success(workspace, "notes", "update", note_id, "--content", "CLI-to-native")
     assert execute("get", note_id=note_id)["content"] == "CLI-to-native"
-    second = json.loads(success(workspace, "notes", "create", "--title", "CLI note", "--content", "Second"))
+    second = json.loads(success(workspace, "notes", "create", "--title", "CLI note", "--content", "Second", "--json"))
     assert execute("get", note_id=second["data"]["id"])["content"] == "Second"
     success(workspace, "graph", "sync")
-    assert json.loads(success(workspace, "graph", "nodes", "resolve", reference))["data"]["node_uid"] == node
-    assert json.loads(success(workspace, "graph", "check"))["status"] == "success"
+    assert json.loads(success(workspace, "graph", "nodes", "resolve", reference, "--json"))["data"]["node_uid"] == node
+    assert json.loads(success(workspace, "graph", "check", "--json"))["status"] == "success"
 
 
 def test_launcher_restores_missing_managed_workspace(tmp_path, monkeypatch):
@@ -164,12 +166,199 @@ def test_launcher_restores_missing_managed_workspace(tmp_path, monkeypatch):
     next_install._init(prefix, workspace)
     success(workspace, "setup-notes", "--yes")
     output = tmp_path / "backup"
-    success(workspace, "workspace", "backup", "--output", str(output), "--offline")
+    human = success(workspace, "workspace", "backup", "--output", str(output), "--offline")
+    assert "Backup:" in human and not human.lstrip().startswith("{")
     workspace.rename(tmp_path / "original")
     with pytest.raises(FileNotFoundError):
         next_install._launch(prefix, ["notes", "list"])
-    args = ["workspace", "restore", "--backup", str(output), "--offline"]
+    args = ["--json", "workspace", "restore", "--backup", str(output), "--offline"]
     code, stdout, stderr = run_command(lambda: next_install._launch(prefix, args))
     assert code == 0, stderr
     assert json.loads(stdout)["workspace"] == str(workspace)
-    assert json.loads(success(workspace, "notes", "list"))["data"]["items"] == []
+    assert json.loads(success(workspace, "notes", "list", "--json"))["data"]["items"] == []
+
+
+def legacy(workspace, monkeypatch, *arguments):
+    monkeypatch.chdir(workspace)
+    return CliRunner().invoke(get_command(app), list(arguments), prog_name="cerebro")
+
+
+def assert_json_parity(workspace, monkeypatch, *arguments, legacy_options=()):
+    expected = legacy(workspace, monkeypatch, *arguments, *legacy_options)
+    code, stdout, stderr = invoke(workspace, *arguments, "--json")
+    assert code == expected.exit_code, (arguments, stdout, stderr)
+    for actual, original in ((stdout, expected.stdout), (stderr, expected.stderr)):
+        assert "\x1b" not in actual
+        if original:
+            assert json.loads(actual) == json.loads(original)
+        else:
+            assert actual == ""
+    return code, stdout, stderr
+
+
+@pytest.mark.parametrize(("module", "subgroup", "create_options"), [
+    ("contacts", (), ("--name", "Žar")),
+    ("companies", (), ("--name", "Žar")),
+    ("bills", (), ("--name", "Žar")),
+    ("calendar", (), ("--title", "Žar", "--all-day", "--start-date", "2026-12-01",
+                      "--end-date", "2026-12-02")),
+    ("tasks", (), ("--title", "Žar")),
+    ("shopping", (), ("--name", "Žar")),
+    ("assets", (), ("--name", "Žar", "--type", "Device")),
+    ("projects", (), ("--name", "Žar")),
+    ("learning", ("concepts",), ("--name", "Žar")),
+    ("notes", (), ("--title", "Žar", "--content", "First line\nSecond line")),
+    ("links", (), ("--title", "Žar", "--url", "https://example.org")),
+])
+def test_module_lists_have_human_output_and_frozen_json(workspace, monkeypatch, module, subgroup, create_options):
+    monkeypatch.setenv("COLUMNS", "120")
+    success(workspace, "modules", "install", module, "-y")
+    listing = (module, *subgroup, "list")
+    empty = success(workspace, *listing)
+    assert "No results." in empty
+    if module == "assets":
+        success(workspace, "assets", "types", "create", "Device")
+    created = json.loads(success(workspace, module, *subgroup, "create", *create_options, "--json"))
+    entity_id = str((created.get("contact") or created["data"])["id"])
+
+    assert_json_parity(workspace, monkeypatch, *listing)
+    human = success(workspace, *listing)
+    assert not human.lstrip().startswith("{")
+    assert "\x1b" not in human
+    assert "Žar" in human and entity_id in human
+
+
+def test_search_retrieval_and_inventory_output(workspace, monkeypatch):
+    success(workspace, "setup-notes", "-y")
+    created = json.loads(success(workspace, "--json", "notes", "create", "--title", "Svetlo", "--content", "Žar"))
+    note_id = created["data"]["id"]
+    reference = f"notes:note:{note_id}"
+    for args in (
+        ("search", "--query", "Svetlo"),
+        ("entity", "get", reference),
+    ):
+        assert_json_parity(workspace, monkeypatch, *args)
+        output = success(workspace, *args)
+        assert "Svetlo" in output and reference in output
+        assert not output.lstrip().startswith("{")
+
+    assert_json_parity(workspace, monkeypatch, "modules", "list", legacy_options=("--json",))
+    modules = success(workspace, "modules", "list")
+    assert "installed" in modules and all(name in modules for name in MODULES)
+    assert not modules.lstrip().startswith("{")
+    assert success(workspace, "workspace").strip() == str(workspace)
+    workspace_json = json.loads(success(workspace, "workspace", "--json"))
+    assert workspace_json["status"] == "success"
+    assert str(workspace) in workspace_json.values()
+
+
+def test_graph_integrity_report_in_both_modes(workspace, monkeypatch):
+    success(workspace, "setup-notes", "-y")
+    assert "Integrity: ok" in success(workspace, "graph", "check")
+    with sqlite3.connect(workspace / ".cerebro" / "graph.sqlite3") as db:
+        db.execute("DROP TABLE graph_relationships")
+    code, report, stderr = invoke(workspace, "graph", "check")
+    assert code == 1 and not stderr
+    assert "Integrity: error" in report and "MISSING_GRAPH_TABLE" in report
+    assert not report.lstrip().startswith("{")
+    code, stdout, stderr = assert_json_parity(workspace, monkeypatch, "graph", "check")
+    assert code == 1 and not stderr and json.loads(stdout)["data"]["integrity"] == "error"
+
+
+def test_redirected_unicode_and_pagination(workspace, monkeypatch):
+    success(workspace, "setup-notes", "-y")
+    title = "Čvor [red]日本語[/red]"
+    content = "Žuta mreža.\n" + ("long-text-" * 10) + "\nTail sentence."
+    created = json.loads(success(workspace, "--json", "notes", "create", "--title", title, "--content", content))
+    note_id = created["data"]["id"]
+    success(workspace, "notes", "create", "--title", "Another", "--content", "Another note")
+    monkeypatch.setenv("COLUMNS", "36")
+    detail = success(workspace, "notes", "get", note_id)
+    assert not detail.lstrip().startswith("{")
+    assert "\x1b" not in detail
+    assert "日本語" in detail and "[red]" in detail and "Tail sentence." in detail
+    assert note_id in "".join(detail.split())
+    assert "long-text-" * 10 in "".join(detail.split())
+    assert json.loads(success(workspace, "notes", "get", note_id, "--json"))["data"]["content"] == content
+
+    listing = success(workspace, "notes", "list", "--limit", "1", "--offset", "1")
+    assert "offset" in listing.lower() and not listing.lstrip().startswith("{")
+    assert all(cell_len(line) <= 36 for line in listing.splitlines())
+    payload = json.loads(success(workspace, "notes", "list", "--limit", "1", "--offset", "1", "--json"))["data"]
+    assert payload["offset"] == 1 and payload["limit"] == 1 and payload["matching_count"] == 2
+    stats = success(workspace, "notes", "stats")
+    assert "2" in stats and not stats.lstrip().startswith("{")
+    assert_json_parity(workspace, monkeypatch, "notes", "stats")
+
+
+def test_human_errors_and_json_exit_codes(workspace, monkeypatch):
+    success(workspace, "setup-notes", "-y")
+    for args, expected_code in (
+        (("notes", "get", "bad-id"), "invalid_uuid"),
+        (("notes", "list", "--limit", "0"), "invalid_arguments"),
+        (("notes", "list", "--invalid-option"), "invalid_arguments"),
+    ):
+        code, stdout, stderr = invoke(workspace, *args)
+        assert code == 1 and stdout == ""
+        assert expected_code in stderr and not stderr.lstrip().startswith("{")
+        expected = legacy(workspace, monkeypatch, *args)
+        for json_args in (("--json", *args), (*args, "--json")):
+            json_code, json_stdout, json_stderr = invoke(workspace, *json_args)
+            assert json_code == expected.exit_code and json_stdout == expected.stdout == ""
+            assert "\x1b" not in json_stderr
+            assert json.loads(json_stderr) == json.loads(expected.stderr)
+    code, stdout, stderr = invoke(workspace, "--json", "modules", "install", "links", "-d", "/")
+    assert code == 1 and not stdout and json.loads(stderr)["code"] == "unsafe_path"
+
+
+def test_json_token_can_be_a_literal_argument(workspace):
+    success(workspace, "modules", "install", "bills", "-y")
+    output = success(workspace, "bills", "create", "--", "--json")
+    assert "--json" in output and not output.lstrip().startswith("{")
+    data = json.loads(success(workspace, "--json", "bills", "list"))["data"]
+    assert [bill["name"] for bill in data["items"]] == ["--json"]
+
+
+def test_human_output_does_not_emit_stored_terminal_controls(workspace):
+    success(workspace, "modules", "install", "companies", "-y")
+    description = "\x1b[31mBlood Orange\x1b[0m"
+    created = json.loads(success(workspace, "companies", "create", "--name", "Example",
+                                 "--description", description, "--json"))
+    company_id = created["data"]["id"]
+    detail = success(workspace, "companies", "get", company_id)
+    assert "\x1b" not in detail and "Blood Orange" in detail
+    original = json.loads(success(workspace, "companies", "get", company_id, "--json"))
+    assert original["data"]["description"] == description
+
+
+def test_skill_markdown_output_and_legacy_json_parity(workspace, monkeypatch):
+    success(workspace, "setup-notes", "-y")
+    _, original, _ = assert_json_parity(workspace, monkeypatch, "notes", "skill")
+    markdown = json.loads(original)["data"]["markdown"]
+    assert success(workspace, "notes", "skill").strip() == markdown.strip()
+
+    application_skill = success(workspace, "skill")
+    assert application_skill == legacy(workspace, monkeypatch, "skill").stdout
+    structured = json.loads(success(workspace, "skill", "--json"))
+    assert structured["status"] == "success"
+    assert structured["data"]["text"] == application_skill
+
+
+def test_interactive_confirmation_keeps_json_stdout_clean(workspace):
+    args = ("modules", "install", "notes", "--json")
+    code, stdout, stderr = invoke(workspace, *args)
+    assert code == 1 and not stdout and "confirmation_required" in stderr
+    assert not list(workspace.iterdir())
+
+    code, stdout, stderr = invoke(workspace, *args, stdin="Y\n")
+    assert code == 0 and json.loads(stdout)["status"] == "success"
+    assert "Register this directory and install notes?" in stderr
+    assert "\x1b" not in stdout
+
+
+def test_version_is_human_or_json_independent_of_flag_order(workspace, monkeypatch):
+    monkeypatch.setattr(next_cli, "version", lambda _: "0.4.28")
+    assert success(workspace, "--version").strip() == "Cerebro Next 0.4.28"
+    for arguments in (("--json", "--version"), ("--version", "--json")):
+        payload = json.loads(success(workspace, *arguments))
+        assert payload == {"status": "success", "version": "0.4.28"}

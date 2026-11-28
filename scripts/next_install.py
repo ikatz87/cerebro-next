@@ -582,7 +582,8 @@ def uninstall(prefix):
 
 
 def _launch(prefix, arguments):
-    if arguments[:2] == ["workspace", "restore"]:
+    command = arguments[1:] if arguments[:1] == ["--json"] else arguments
+    if command[:2] == ["workspace", "restore"] or command[:3] == ["workspace", "--json", "restore"]:
         workspace = _validate_prefix(prefix, allow_missing_workspace=True)
     else:
         workspace = _validate_prefix(prefix)

@@ -4,7 +4,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
+from cerebro.application.learning import register_learning
 from cerebro.application.notes import register_notes
+from cerebro.application.projects import register_projects
 from cerebro.application.operations import (
     Effect, Operation, OperationRegistry, WorkspaceContext, execute, valid_identifier,
 )
@@ -65,8 +67,12 @@ class ToolRegistry(OperationRegistry):
 
 def _production_registry():
     registry = ToolRegistry()
+    registry.register_group(ToolGroup("learning", "Manage knowledge, study activity, and learning progress."))
+    registry.register_group(ToolGroup("projects", "Manage projects, records, context, and revisions."))
     registry.register_group(ToolGroup("notes", "Create, retrieve, search and update workspace notes."))
+    register_learning(registry)
     register_notes(registry)
+    register_projects(registry)
     return registry
 
 

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import runpy
 import shutil
 import site
 import subprocess
@@ -102,7 +103,7 @@ def integration(tmp_path, monkeypatch):
 def test_exact_registry_and_notes_lifecycle(integration, tmp_path, monkeypatch):
     _, configure, prefix, workspace, installer = integration
     ctx = configure(["read", "write"])
-    schema = {tool.name: tool.as_function_tool()["function"] for tool in NativeToolEngine(workspace).list_tools()}
+    schema = {tool.name: tool.as_function_tool()["function"] for tool in NativeToolEngine(workspace).list_tools(group="notes")}
     assert {name: entry[0] for name, entry in ctx.tools.items()} == schema
     assert set(ctx.tools) == {CREATE, GET, SEARCH, UPDATE}
 
@@ -315,3 +316,29 @@ def test_binding_is_read_from_the_installed_profile(integration, tmp_path, monke
     values = {"title": "Primary only", "content": "Write permission"}
     assert isolated.call(CREATE, values)["error"]["code"] == "not_authorized"
     assert primary.call(CREATE, values)["status"] == "ok"
+
+
+@pytest.mark.parametrize("groups", [
+    ("notes",), ("learning",), ("projects",), ("learning", "projects"), ("notes", "learning", "projects"),
+])
+def test_production_groups_and_generated_doctor_manifest(integration, groups):
+    plugin, configure, _, workspace, _ = integration
+    engine = NativeToolEngine(workspace)
+    assert [group.name for group in engine.list_groups()] == ["learning", "notes", "projects"]
+    ctx = configure(["read"], groups)
+    selected = {tool.name: tool for tool in engine.list_tools() if tool.group in groups}
+    assert {tool.group for tool in selected.values()} == set(groups)
+    assert set(ctx.tools) == set(selected)
+    for name, (schema, _, toolset) in ctx.tools.items():
+        tool = selected[name]
+        assert schema == tool.as_function_tool()["function"]
+        assert toolset == f"cerebro-{tool.group}"
+
+    render = runpy.run_path(str(PLUGIN.parent / "render_manifest.py"))["render"]
+    directory = Path(plugin.__file__).parent
+    manifest = render(PLUGIN / "plugin.yaml", directory)
+    base, names = manifest.split("provides_tools:\n")
+    assert base == (PLUGIN / "plugin.yaml").read_text()
+    assert [json.loads(line.removeprefix("  - ")) for line in names.splitlines()] == sorted(ctx.tools)
+    assert "allowed_effects" not in manifest
+    assert str(workspace) not in manifest

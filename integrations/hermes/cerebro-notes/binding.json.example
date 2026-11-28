@@ -1,0 +1,5 @@
+{
+  "install_prefix": "/path/to/managed/cerebro-next/install",
+  "groups": ["notes", "learning", "projects"],
+  "allowed_effects": ["read"]
+}

@@ -47,10 +47,16 @@ defects were confirmed. Upgrade persistence, Graph relationship creation,
 backup/recovery, legacy isolation and control-profile isolation remain open for
 independent VM acceptance. See [the NG3 checkpoint](docs/testing/NG3_REAL_TEST.txt).
 
-NG4 uses a universal JSON bridge and a single registry-driven Hermes plugin.
-Notes remains the only production native tool group. See the
-[NG4 VM checklist](docs/testing/NG4_REAL_TEST.txt) and
-[plugin migration guide](docs/testing/NG4_HERMES.md).
+NG4 is **FUNCTIONALLY VERIFIED** within the independently tested VM scope.
+Hermes Plugin Doctor registered all four Notes tools. Native creation, CLI
+interoperability and Graph integrity passed. Independent multi-group
+registration, upgrade persistence, authorization and failure recovery remain
+open. See the [NG4 record](docs/testing/NG4_REAL_TEST.txt).
+
+NG5 adds Learning and Projects to the production registry and standardizes
+Next CLI presentation. See the [native inventory](docs/NATIVE_TOOLS_NG5.md),
+[CLI output convention](docs/CLI_OUTPUT.md), and
+[NG5 acceptance procedure](docs/testing/NG5_REAL_TEST.txt).
 
 ## AI-Native Architecture roadmap
 

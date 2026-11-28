@@ -1237,9 +1237,10 @@ PATH setup to take effect.
 
 Use `cerebro-next modules list` for the full workspace module catalog,
 `cerebro-next MODULE --help` for module commands, and
-`cerebro-next capabilities` for machine-readable discovery. Graph, global
+`cerebro-next capabilities --json` for machine-readable discovery. Graph, global
 search and canonical entity retrieval use the same managed workspace as the
-Hermes Notes plugin. Run `cerebro-next workspace` to see that path or
+Hermes tool groups. See the [Next CLI output convention](docs/CLI_OUTPUT.md)
+for human-readable and JSON output. Run `cerebro-next workspace` to see that path or
 `cerebro-next workspace --help` for offline backup and restore.
 
 See the [Next delivery guide](docs/testing/NEXT_DELIVERY.md) for candidate
