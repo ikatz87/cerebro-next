@@ -688,6 +688,10 @@ All-selection is retained for future registry groups; explicit subsets stay fixe
 Ownership-aware runtime cleanup accompanies idempotent update/uninstall.
 See [root cause and behavior](docs/HERMES_INTEGRATION_NG621.md) and
 [verification / VM procedure](docs/testing/NG621_REAL_TEST.txt).
-Local verification: 139 targeted source tests and 96 offline installed-wheel
-tests passed; focused Ruff/diff/shell checks passed. Actual Hermes startup and
-local-model VM acceptance remain open. Development stops at NG6.2.1.
+The initial NG6.2.1 candidate passed 139 source and 96 installed-wheel tests.
+A subsequent VM finding identified stale references after manual plugin removal.
+The correction always verifies profile cleanup, removes exact registry/receipt
+identities and both plugin-list entries, and preserves unrelated names and all
+workspace data. Updated candidate verification is recorded in the VM procedure.
+Actual Hermes startup and local-model VM acceptance remain open.
+Development stops at NG6.2.1.

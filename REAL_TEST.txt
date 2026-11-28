@@ -3,8 +3,9 @@ Cerebro Next NG6.2.1 current acceptance context
 NG6.2 Tasks and Calendar are functionally accepted by the owner within the
 verified VM scenario. NG6.2.1 fixes profile-local Hermes session selection;
 its independent VM acceptance remains open.
-Local checks passed: 139 targeted source tests, 96 installed-wheel tests, Ruff,
-diff and shell syntax checks. See docs/testing/NG621_REAL_TEST.txt for the exact
+Current correction: verified configuration cleanup also runs when the plugin
+directory is absent; only exact registry/receipt identities are removed.
+Updated local verification results are recorded in the NG6.2.1 procedure. See docs/testing/NG621_REAL_TEST.txt for the exact
 VM procedure, public CLI decisions and local verification limits.
 Use this canonical repository's root copy_to_vm.sh for manual transfer.
 

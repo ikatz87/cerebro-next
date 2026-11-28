@@ -20,7 +20,8 @@ platform_toolsets.cli includes only cerebro-notes, file, terminal and
 cerebro-companies; registration and normal session selection were not synchronized.
 The observed --toolsets workaround bypasses that selection. Actual VM discovery
 snapshot/timing was not captured locally. known_plugin_toolsets.cli=[a2a] is
-bookkeeping, not a Cerebro deny list; the adapter never modifies it.
+bookkeeping, not a Cerebro deny list; install/update preserve it. Explicit
+uninstall removes only identified Cerebro references from that bookkeeping.
 
 Public plugins install requires catalog/Git source, not a generated directory.
 Existing safe offline file publication is retained without creating another repo.
@@ -29,38 +30,25 @@ and public config get/set/unset performs only bounded selection/ownership change
 Public tools enable saves/reconciles other selection bookkeeping and is unsuitable
 for preserving it unchanged. No direct YAML writer or Hermes dependency is added.
 
-Local verification
-------------------
-- 139 targeted source tests passed in 44.92s:
+Current uninstall correction verification
+-----------------------------------------
+- 140 targeted source tests passed in 47.86s:
   tests/test_hermes_runtime.py, tests/test_tool_manager.py,
   tests/test_hermes_native_tools.py, tests/test_next_cli.py,
-  tests/test_installation_menu.py, tests/test_next_candidate.py.
-- Focused Ruff checks, git diff --check and sh -n copy_to_vm.sh passed.
-- 96 tests passed in 24.90s against the hash-verified offline-installed wheel
-  in a disposable Python 3.12 venv outside the checkout: runtime configuration,
-  tool-manager lifecycle and Hermes native-plugin integration tests. Both Cerebro
-  and hermes_runtime imports were verified under that venv's site-packages;
-  pip check passed; installed next_cli.main --version returned Cerebro Next 0.4.28.
-  Test-only installer harness and plugin references came from the delivered
-  candidate/wheel; no editable Cerebro import or Hermes dependency was used.
-- Verified implementation commit: 957858ab4b92c92749b0947ac7d40b4ea001a5da.
-  Installed/tested wheel SHA-256:
-  5a0898d1a13be88387265effbc4358c101d42438760ef11de795966d46b1f41c
-- Initial installed-test collection failed because isolated Python could not
-  locate the copied test-only scripts package. The harness path was corrected
-  to include only the disposable directory; all 96 tests then passed. Initial
-  source tests with obsolete activation expectations and project Doctor readiness
-  checks were corrected before the final 139-test run.
-- Final results are committed before rebuilding a new immutable Next candidate.
-  Its wheel must match the installed/tested hash above. Bundled tester context,
-  checksums and root copy_to_vm.sh --print are verified before completion; older
-  candidates remain intact. Next context is refreshed by a new committed build,
-  rather than the legacy build_bundle.py documentation writer.
-- Hermes itself is unavailable in this local development environment. The public
-  CLI contract was checked against upstream source and the supplied VM config;
-  local tests use disposable profiles and modeled Hermes subprocesses. No actual
-  Hermes process, VM local-model run or independent external review is claimed.
-Exact source, candidate and wheel identities: candidate.json and SHA256SUMS.
+  tests/test_next_candidate.py. No full regression or subagents.
+- Focused Ruff, git diff --check and sh -n copy_to_vm.sh passed.
+- Coverage includes present/absent plugin trees, absent receipt/plugins container,
+  exact registry and recorded retired identities, both plugin lists, all supported
+  toolset lists, unrelated cerebro-prefixed entries and cerebro-review:9b model
+  values, unchanged workspace bytes, repeated cleanup without config writes,
+  unsupported shapes, partial write rollback and incomplete final verification.
+- Updated installed-wheel verification is pending; the final report will be
+  committed and included in a freshly rebuilt candidate before selection.
+- The earlier candidate's 139 source / 96 installed-wheel tests are historical
+  results and do not certify this correction.
+Exact final source, candidate and wheel identities: candidate.json / SHA256SUMS.
+Hermes is unavailable locally; tests model its official configuration commands
+against disposable profiles. Actual VM/Hermes acceptance remains OPEN.
 
 Exact VM acceptance procedure (owner run; OPEN)
 -----------------------------------------------
@@ -126,9 +114,10 @@ Exact VM acceptance procedure (owner run; OPEN)
    Install a subset with --profile PROFILE --groups notes --read-only; normal
    Hermes sessions must expose Notes while the binding excludes other groups.
    Update to --groups all, verify all current groups and unchanged read-only grants.
-   Uninstall and repeat uninstall; expected uninstalled then absent. Unrelated
-   settings, pre-existing selections and workspace data survive; only owned runtime
-   additions are removed. Reinstall through the normal command and retry a fresh
+   Uninstall and repeat uninstall; expected uninstalled then absent, both with
+   configuration_cleanup=verified. Identified Cerebro selections/plugin references
+   are removed, including pre-existing ones. Unrelated settings and workspace data
+   survive. The second call reports configuration_changed=false. Reinstall through the normal command and retry a fresh
    session without extra flags. The application never creates profiles itself.
    Restore the intended binding/permissions before returning to regular use.
 
@@ -137,6 +126,34 @@ Exact VM acceptance procedure (owner run; OPEN)
    all-selection without --groups; it must rediscover that group and honor module
    initialization approval. Explicit subsets must remain fixed. Do not add a
    dummy production module or expand this phase for the VM check.
+
+8. Reproduce the absent-directory finding in that disposable testing profile:
+   a. Install the integration normally and record its tools status target path.
+      Keep an unrelated configured model named cerebro-review:9b and unrelated
+      plugins/toolsets, including an unrelated cerebro-prefixed name. Record
+      the nonsecret model and toolset values; never copy provider secrets.
+   b. Move that plugin directory to a private backup OUTSIDE the profile's plugins
+      tree, using the exact reported path. Do not move/delete workspace data.
+      This deliberately removes the plugin and its receipt before uninstall.
+   c. Run:
+        cerebro-next tools uninstall --profile PROFILE --json
+      Expect installation=absent, configuration_cleanup=verified and
+      configuration_changed=true when stale references existed. Check cleaned_fields.
+   d. Read back these public config keys with hermes -p PROFILE config get KEY
+      --json: plugins.enabled, plugins.disabled, platform_toolsets,
+      known_plugin_toolsets, toolsets, agent.disabled_toolsets. Missing optional
+      keys are fine. No identified registered/recorded Cerebro toolset may remain;
+      cerebro-notes must be absent from both plugin lists. Unrelated names and
+      the model cerebro-review:9b must retain their exact values. Check workspace
+      data independently. Uninstall must not recreate the missing plugin directory.
+   e. Repeat the uninstall. It must verify configuration again, report no change,
+      and preserve the same unrelated settings/data. Missing/unsupported CLI APIs,
+      malformed config or remaining identified references must yield an explicit
+      error, never a false successful cleanup. Unrecognized retired names without
+      receipt/registry provenance are preserved; there is no prefix-based deletion.
+   f. Keep the private backup for recovery. Reinstall if desired through normal
+      tools install; do not restore the stale backup into plugin discovery while
+      evaluating the cleaned state. Restore intended grants before regular use.
 
 Record commands, status/exit codes, relevant nonsecret values and actual tool-call
 traces as PASS/FAIL/BLOCKED. Local mocks do not certify real Hermes startup,

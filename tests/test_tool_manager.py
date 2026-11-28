@@ -743,6 +743,8 @@ def test_normal_session_has_all_selected_tools_without_flags(installation, monke
                for args in runtime_api.calls[calls:])
     assert command(installation, "status", "--profile", "tester")["runtime_ready"]
     command(installation, "uninstall", "--profile", "tester")
+    before["platform_toolsets"]["cli"] = ["file", "terminal"]
+    before["plugins"]["enabled"] = []
     assert runtime_api.config() == before
     assert command(installation, "uninstall", "--profile", "tester")["installation"] == "absent"
 
@@ -838,3 +840,99 @@ def test_automatic_doctor_failure_compensates_publication(installation, monkeypa
     assert "Private Doctor diagnostic" not in output
     assert not target.exists()
     assert runtime_api.snapshot() == before
+
+
+@pytest.mark.parametrize("directory_present", [False, True])
+def test_uninstall_cleans_exact_references_even_after_manual_directory_removal(
+    installation, monkeypatch, runtime_api, directory_present,
+):
+    from copy import deepcopy
+
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    command(installation, "install", "hermes", "--profile", "tester", "--groups", "all", "--yes")
+    groups = [group.name for group in NativeToolEngine(installation[1]).list_groups()]
+    owned = [f"cerebro-{group.replace('_', '-')}" for group in groups]
+    settings = runtime_api.config()
+    settings.update({"model": {"default": "cerebro-review:9b", "provider": "local"},
+                     "custom_providers": [{"name": "cerebro-review:9b", "base_url": "http://localhost:1234"}],
+                     "toolsets": [*owned, "file", "cerebro-unrelated"]})
+    settings["plugins"]["enabled"] += ["personal-plugin", "cerebro-unrelated"]
+    settings["plugins"]["disabled"] = ["cerebro-notes", "personal-disabled", "cerebro-unrelated"]
+    settings["platform_toolsets"]["cli"] += ["cerebro-unrelated"]
+    settings["platform_toolsets"]["telegram"] = [*owned, "web"]
+    settings["known_plugin_toolsets"]["cli"] = ["a2a", *owned]
+    settings["agent"]["disabled_toolsets"] = [*owned, "terminal"]
+    expected = deepcopy(settings)
+    for key in ("enabled", "disabled"):
+        expected["plugins"][key] = [name for name in expected["plugins"][key] if name != "cerebro-notes"]
+    for mapping in ("platform_toolsets", "known_plugin_toolsets"):
+        for key, value in expected[mapping].items():
+            expected[mapping][key] = [name for name in value if name not in owned]
+    expected["toolsets"] = ["file", "cerebro-unrelated"]
+    expected["agent"]["disabled_toolsets"] = ["terminal"]
+    workspace = installation[1]
+    data_before = {p.relative_to(workspace): p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
+    if not directory_present:
+        shutil.rmtree(target)  # Disposable plugin fixture only; reproduce the VM finding.
+    result = command(installation, "uninstall", "--profile", "tester")
+    assert result["installation"] == ("uninstalled" if directory_present else "absent")
+    assert result["configuration_cleanup"] == "verified" and result["configuration_changed"]
+    assert runtime_api.config() == expected
+    assert data_before == {p.relative_to(workspace): p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
+    calls = len(runtime_api.calls)
+    again = command(installation, "uninstall", "--profile", "tester")
+    assert again["installation"] == "absent" and again["configuration_cleanup"] == "verified"
+    assert not again["configuration_changed"]
+    assert all(args[2:4] == ["config", "get"] for args in runtime_api.calls[calls:])
+    assert runtime_api.config() == expected
+
+
+def test_absent_uninstall_no_receipt_or_plugins_directory(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    assert not target.parent.exists()
+    runtime_api.config()["model"] = "cerebro-review:9b"
+    result = command(installation, "uninstall", "--profile", "tester")
+    assert result["configuration_cleanup"] == "verified" and result["configuration_changed"]
+    assert not target.parent.exists()  # Cleanup must not recreate plugin directories.
+    assert runtime_api.config()["platform_toolsets"]["cli"] == ["file", "terminal"]
+    assert runtime_api.config()["plugins"]["enabled"] == []
+    assert runtime_api.config()["model"] == "cerebro-review:9b"
+
+
+def test_uninstall_cleans_retired_toolset_with_explicit_receipt_provenance(installation, monkeypatch, runtime_api):
+    target = configure_runtime_profile(installation, monkeypatch, runtime_api)
+    command(installation, "install", "hermes", "--profile", "tester", "--groups", "notes")
+    path = target / manager.RECEIPT
+    receipt = json.loads(path.read_text())
+    receipt["runtime"]["fields"]["platform_toolsets.cli"]["owned"].append("cerebro-retired-group")
+    path.write_text(json.dumps(receipt))
+    runtime_api.config()["platform_toolsets"]["cli"] += ["cerebro-retired-group", "cerebro-unrelated"]
+    command(installation, "uninstall", "--profile", "tester")
+    assert runtime_api.config()["platform_toolsets"]["cli"] == ["file", "terminal", "cerebro-unrelated"]
+
+
+def test_absent_uninstall_reports_unsupported_and_partial_failure(installation, monkeypatch, runtime_api):
+    configure_runtime_profile(installation, monkeypatch, runtime_api)
+    before = runtime_api.snapshot()
+    runtime_api.fail_key = "platform_toolsets"
+    runtime_api.fail_after_write = True
+    code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
+    assert code == 1 and "Private diagnostic" not in output
+    assert runtime_api.snapshot() == before
+    runtime_api.config()["platform_toolsets"]["cli"] = "not-a-list"
+    before = runtime_api.snapshot()
+    code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
+    assert code == 1 and json.loads(output)["code"] == "hermes_runtime_configuration"
+    assert "unsupported" in output and runtime_api.snapshot() == before
+
+
+def test_absent_uninstall_reports_incomplete_final_verification(installation, monkeypatch, runtime_api):
+    configure_runtime_profile(installation, monkeypatch, runtime_api)
+    verify = manager.hermes_runtime.verify_cleanup
+    def reintroduce_reference(run, plan):
+        runtime_api.config()["toolsets"] = ["cerebro-tasks"]
+        return verify(run, plan)
+    monkeypatch.setattr(manager.hermes_runtime, "verify_cleanup", reintroduce_reference)
+    code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
+    assert code == 1 and json.loads(output)["code"] == "hermes_cleanup_incomplete"
+    assert "incomplete" in output and "configuration_cleanup" not in json.loads(output)

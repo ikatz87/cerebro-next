@@ -151,3 +151,68 @@ def test_missing_keys_are_unset_on_removal():
     assert runtime._get(api.run, "tester", "platform_toolsets.cli")["exists"] is False
     assert runtime._get(api.run, "tester", "plugins.enabled")["exists"] is False
     assert not any("known_plugin_toolsets" in json.dumps(args) for args in api.calls)
+
+
+def test_cleanup_exact_identities_across_all_tool_lists_and_plugin_lists(api):
+    api.config().update({
+        "model": {"default": "cerebro-review:9b", "provider": "local"},
+        "toolsets": ["cerebro-tasks", "file", "cerebro-review:9b"],
+        "platform_toolsets": {"cli": ["cerebro-tasks", "terminal", "cerebro-unrelated"],
+                              "telegram": ["cerebro-calendar", "web"]},
+        "known_plugin_toolsets": {"cli": ["cerebro-tasks", "a2a"], "telegram": ["cerebro-calendar"]},
+        "plugins": {"enabled": ["cerebro-notes", "cerebro-unrelated", "other"],
+                    "disabled": ["cerebro-notes", "cerebro-unrelated"], "entries": {"other": {"keep": True}}},
+        "agent": {"disabled_toolsets": ["cerebro-calendar", "terminal"], "keep": "value"},
+    })
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks", "cerebro-calendar"})
+    with runtime.transaction(api.run, plan):
+        result = runtime.verify_cleanup(api.run, plan)
+    assert result["configuration_cleanup"] == "verified" and result["configuration_changed"]
+    assert api.config() == {
+        "model": {"default": "cerebro-review:9b", "provider": "local"},
+        "toolsets": ["file", "cerebro-review:9b"],
+        "platform_toolsets": {"cli": ["terminal", "cerebro-unrelated"], "telegram": ["web"]},
+        "known_plugin_toolsets": {"cli": ["a2a"], "telegram": []},
+        "plugins": {"enabled": ["cerebro-unrelated", "other"], "disabled": ["cerebro-unrelated"],
+                    "entries": {"other": {"keep": True}}},
+        "agent": {"disabled_toolsets": ["terminal"], "keep": "value"},
+    }
+    calls = len(api.calls)
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks", "cerebro-calendar"})
+    with runtime.transaction(api.run, plan):
+        assert not runtime.verify_cleanup(api.run, plan)["configuration_changed"]
+    assert all(args[2:4] == ["config", "get"] for args in api.calls[calls:])
+
+
+@pytest.mark.parametrize("key,value", [
+    ("platform_toolsets", {"cli": "not-a-list"}),
+    ("known_plugin_toolsets", ["wrong-container"]),
+    ("toolsets", "not-a-list"),
+    ("plugins", {"enabled": [], "disabled": "not-a-list"}),
+])
+def test_cleanup_unsupported_config_is_rejected_before_any_write(api, key, value):
+    api.config()[key] = value
+    before = api.snapshot()
+    with pytest.raises(runtime.RuntimeConfigurationError, match="unsupported"):
+        runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks"})
+    assert api.snapshot() == before
+    assert all(args[2:4] == ["config", "get"] for args in api.calls)
+
+
+def test_cleanup_detects_references_added_to_previously_clean_fields(api):
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-tasks"})
+    with pytest.raises(runtime.CleanupIncompleteError, match="incomplete"):
+        with runtime.transaction(api.run, plan):
+            api.config()["plugins"]["disabled"] = [runtime.PLUGIN]
+            runtime.verify_cleanup(api.run, plan)
+    assert runtime.PLUGIN in api.config()["plugins"]["disabled"]
+
+
+def test_cleanup_nonpersistent_official_command_is_an_error(api):
+    plan = runtime.prepare_cleanup(api.run, "tester", {"cerebro-notes"})
+    def no_write(args):
+        return "Saved" if args[2:4] == ["config", "set"] else api.run(args)
+    with pytest.raises(runtime.RuntimeConfigurationError, match="did not persist"):
+        with runtime.transaction(no_write, plan):
+            runtime.verify_cleanup(no_write, plan)
+    assert runtime.PLUGIN in api.config()["plugins"]["enabled"]

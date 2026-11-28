@@ -112,10 +112,12 @@ receipts fail closed. Modified managed files can be backed up and replaced by
 update; uninstall refuses to delete modified files.
 
 Uninstall removes only the four managed integration files. Unrelated files,
-other plugins and all Cerebro workspace data survive. NG6.2.1 removes only its
-owned runtime additions or restores unchanged original values. Pre-existing
-Cerebro selection/enable entries survive; see the runtime contract above. Backups and incidental Python
-cache files remain available for manual inspection.
+other plugins and all Cerebro workspace data survive. The NG6.2.1 lifecycle
+correction removes exactly identified Cerebro toolset references and this plugin from enabled/disabled lists, even after the plugin
+directory was removed manually. It verifies cleanup and never deletes entries
+by prefix. Unrelated settings and workspace data survive; see the runtime
+contract above. Missing directory alone no longer certifies cleanup. Backups
+and incidental Python cache files remain available for manual inspection.
 
 
 ## NG5.3 interactive installer corrections

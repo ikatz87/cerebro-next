@@ -1,7 +1,9 @@
 """Synchronize profile-local Hermes CLI selection through its configuration API.
 
-Never write YAML directly, import Hermes, or change known_plugin_toolsets.
-Only plugin enablement and the selected Cerebro CLI entries are managed.
+Never write YAML directly or import Hermes. Installation preserves known-plugin
+bookkeeping; explicit uninstall cleans only identified integration references.
+Installation manages plugin enablement and selected CLI entries. Uninstall
+removes exact, independently identified integration references from tool lists.
 """
 
 from contextlib import contextmanager
@@ -10,6 +12,9 @@ import subprocess
 
 PLUGIN = "cerebro-notes"
 KEYS = ("plugins.enabled", "platform_toolsets.cli")
+_MAPPING_KEYS = {"platform_toolsets", "known_plugin_toolsets"}
+_CLEANUP_KEYS = ("plugins.enabled", "plugins.disabled", "platform_toolsets",
+                 "known_plugin_toolsets", "toolsets", "agent.disabled_toolsets")
 
 
 class RuntimeConfigurationError(ValueError):
@@ -28,8 +33,14 @@ def _get(run, profile, key):
         value = json.loads(output)
     except (ValueError, TypeError):
         raise RuntimeConfigurationError("Hermes must support config get --json; no configuration was accepted.") from None
-    if value is not None and (not isinstance(value, list) or any(not isinstance(item, str) for item in value)):
-        raise RuntimeConfigurationError(f"Hermes {key} must be null or a list of toolset/plugin names.")
+    def name_list(item):
+        return item is None or isinstance(item, list) and all(isinstance(name, str) for name in item)
+
+    valid = (value is None or isinstance(value, dict) and all(name_list(item) for item in value.values())
+             if key in _MAPPING_KEYS else name_list(value))
+    if not valid:
+        shape = "a platform mapping of name lists" if key in _MAPPING_KEYS else "a list of names"
+        raise RuntimeConfigurationError(f"Hermes {key} must be null or {shape}; cleanup/configuration is unsupported.")
     # Hermes treats null as the default. Restore via unset: config set rejects
     # null when a field has become list-typed. Other null settings are untouched.
     return {"exists": value is not None, "value": value}
@@ -155,3 +166,45 @@ def verify_plugin(run, profile, target):
         return run(["-p", profile, "plugins", "doctor", str(target)])
     except subprocess.SubprocessError:
         raise RuntimeConfigurationError("Hermes Plugin Doctor failed for the generated plugin; check that profile locally.") from None
+
+
+class CleanupIncompleteError(RuntimeConfigurationError):
+    code = "hermes_cleanup_incomplete"
+
+
+def prepare_cleanup(run, profile, toolsets):
+    """Plan exact-name removal, independent of plugin-directory presence.
+
+    The caller supplies identities from the native registry, the bound groups,
+    or an explicit ownership receipt. Prefix matching is never ownership proof.
+    """
+    owned = frozenset(toolsets)
+    changes, removed = {}, set()
+    for key in _CLEANUP_KEYS:
+        before = _get(run, profile, key)
+        value = before["value"]
+        names = {PLUGIN} if key in {"plugins.enabled", "plugins.disabled"} else owned
+
+        def clean(items):
+            if items is None:
+                return None
+            removed.update(name for name in items if name in names)
+            return [name for name in items if name not in names]
+
+        desired = ({platform: clean(items) for platform, items in value.items()}
+                   if key in _MAPPING_KEYS and value is not None else clean(value))
+        after = {**before, "value": desired}
+        if after != before:
+            changes[key] = {"before": before, "after": after}
+    return {"profile": profile, "changes": changes, "activate": False, "toolsets": sorted(owned),
+            "removed_references": sorted(removed)}
+
+
+def verify_cleanup(run, plan):
+    """Re-read every cleanup surface, including fields that needed no initial write."""
+    remaining = prepare_cleanup(run, plan["profile"], plan["toolsets"])
+    if remaining["changes"]:
+        raise CleanupIncompleteError("Cerebro integration references remain in Hermes; cleanup is incomplete. Inspect the selected profile before retrying.")
+    return {"configuration_cleanup": "verified", "configuration_changed": bool(plan["changes"]),
+            "cleanup_scope": "registered_and_recorded_toolsets", "cleaned_fields": sorted(plan["changes"]),
+            "removed_references": plan["removed_references"]}

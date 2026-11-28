@@ -76,15 +76,17 @@ The adapter uses the official [configuration API](https://github.com/NousResearc
 `hermes -p PROFILE config get KEY --json`, `config set KEY JSON_VALUE`, and
 `config unset KEY`. Plugin enablement uses the dedicated activation command;
 cleanup/rollback use the narrow config API because `plugins disable` adds an
-intentional deny entry and `plugins remove` also deletes plugin settings. Reads are bounded to the two owned fields plus the plugin
-and agent disable lists. CLI-selection writes are read back and verified; successful process
+intentional deny entry and `plugins remove` requires an installed directory and
+also deletes plugin settings. Install/update reads are bounded to two managed
+fields plus the plugin and agent disable lists. CLI-selection writes are read back and verified; successful process
 exit alone is insufficient. No YAML parser, Hermes Python dependency, external
 service, domain change or direct configuration-file writer is introduced.
 Hermes may normalize configuration formatting through its own writer.
 
-`known_plugin_toolsets`, top-level `toolsets`, model/provider configuration,
-other platforms, other plugins' configuration, and native effect grants are not
-edited. Explicit Cerebro plugin/toolset disables block installation/update with
+Install/update preserve `known_plugin_toolsets`, top-level `toolsets`, model/
+provider configuration, other platforms, other plugins' configuration and native
+effect grants. Explicit uninstall removes only identified integration names from
+toolset lists across platforms; it never inspects or edits model/provider values. Explicit Cerebro plugin/toolset disables block installation/update with
 an error; they are never silently cleared. Read-only remains the default and
 updates preserve grants unless the operator explicitly changes them.
 
@@ -95,12 +97,12 @@ lack selection intent and preserve their explicit binding until `--groups all`
 is supplied. Newly required workspace modules still use the existing approval
 gate: group selection never authorizes module installation or write effects.
 
-The receipt records original/applied runtime values and owned additions.
-Unselected additions owned by Cerebro are removed on update. Uninstall restores
-original runtime values if still unchanged, or removes only owned additions from
-subsequently edited lists. Pre-existing Cerebro entries and unrelated edits
-survive. Null and absent CLI values both mean defaults; a managed null field is
-restored by unsetting it because Hermes rejects null writes to list-typed fields.
+The receipt records original/applied runtime values and owned additions for
+install/update compensation. Unselected additions owned by Cerebro are removed
+on update. Explicit uninstall now removes all identified Cerebro references,
+including pre-existing selections and enable/disable entries, rather than
+restoring stale originals. This supersedes the first NG6.2.1 cleanup behavior.
+
 An initially absent CLI selection retains the `hermes-cli` default composite;
 an explicitly empty selection gains only the chosen Cerebro groups.
 
@@ -123,3 +125,48 @@ Status checks runtime readiness as well as the binding. Doctor rejects a stale
 runtime selection before its usual manifest/module/Plugin Doctor checks. Neither
 command certifies local-model behavior; see the exact
 [VM acceptance procedure](testing/NG621_REAL_TEST.txt).
+
+
+## NG6.2.1 uninstall lifecycle correction
+
+The VM finding exposed an early return when the plugin directory was absent.
+That discarded runtime cleanup altogether; a present-directory uninstall could
+also restore pre-existing stale Cerebro selections from the old receipt.
+
+Profile uninstall now always plans cleanup, even without the plugin directory
+or its receipt. Exact toolset identities come from the live native registry,
+existing binding groups, and explicitly recorded ownership names when available.
+There is no prefix sweep or fixed seven-group list. Unrecognized names, including
+unrelated `cerebro-…` toolsets/plugins, survive. Without an old receipt, obsolete
+identities no longer present in the registry cannot be inferred safely and are
+outside the reported `registered_and_recorded_toolsets` scope.
+
+The only cleanup surfaces are `plugins.enabled`, `plugins.disabled`,
+`platform_toolsets`, `known_plugin_toolsets`, top-level `toolsets` and
+`agent.disabled_toolsets`. The two plugin lists lose exactly `cerebro-notes`;
+tool lists lose only identified toolset names. Other map/list entries retain
+their values and order. Model/provider configuration (including a model named
+`cerebro-review:9b`), plugin-specific settings, other plugins and all workspace
+data are untouched. No missing plugin directory is recreated just to clean up.
+
+The official
+[remove command](https://github.com/NousResearch/hermes-agent/blob/v0.22.2/hermes_cli/plugins_cmd_remove.py)
+requires an installed plugin tree and cannot repair the confirmed absent-tree
+case. `plugins disable` deliberately leaves a deny entry. The public
+`config get/set/unset` API therefore performs the bounded, verified cleanup;
+no direct configuration-file writer or dependency is introduced.
+
+All supported cleanup fields are read before mutation; malformed/unsupported
+shapes fail without a partial cleanup. Each write is read back, and a final
+scan checks even fields that initially needed no change. Remaining identified
+references produce `hermes_cleanup_incomplete`; unsupported APIs and failed
+writes report errors instead of claiming absence means cleanup succeeded.
+Ordinary failures compensate runtime writes and managed-file deletion, while
+concurrent changes are preserved and incomplete compensation is reported.
+
+Success includes `configuration_cleanup=verified`, `configuration_changed`,
+`cleaned_fields`, `removed_references` and the exact ownership scope. A missing
+plugin still reports `installation=absent`, but only after configuration was
+checked and cleaned. A repeated uninstall performs reads only, reports no
+configuration change, and preserves workspace data. Project-file staging has
+no profile runtime configuration to clean and retains its existing behavior.

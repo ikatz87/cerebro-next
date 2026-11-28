@@ -241,10 +241,11 @@ def inspect(target, prefix):
 
 
 @contextmanager
-def _locked(target):
+def _locked(target, *, create_parent=True):
     safe_path(target)
-    target.parent.parent.mkdir(mode=0o700, exist_ok=True)
-    target.parent.mkdir(mode=0o700, exist_ok=True)
+    if create_parent:
+        target.parent.parent.mkdir(mode=0o700, exist_ok=True)
+        target.parent.mkdir(mode=0o700, exist_ok=True)
     lock = target.parent.parent / ".cerebro-tools.lock"
     fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
@@ -341,34 +342,59 @@ def install(target, prefix, config, *, update=False, profile=None, selection="ex
             "binding": config, "backup": backup}
 
 
+def _cleanup_plan(target, prefix, profile, state):
+    # Discovery is metadata-only: no workspace is resolved or opened.
+    groups = {group.name for group in NativeToolEngine(prefix).list_groups()}
+    recorded = set()
+    if state["installed"]:
+        groups.update(state["binding"]["groups"])
+        record = _receipt(target, prefix)
+        previous = record.get("runtime")
+        if previous:
+            hermes_runtime.validate(previous, profile)
+            recorded.update(previous["fields"]["platform_toolsets.cli"]["owned"])
+    if any(not isinstance(group, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", group) for group in groups):
+        raise IntegrationError("Invalid bound group identity; runtime cleanup cannot be verified.", "invalid_receipt")
+    toolsets = recorded | {f"cerebro-{group.replace('_', '-')}" for group in groups}
+    return hermes_runtime.prepare_cleanup(runtime_hermes, profile, toolsets)
+
+
 def uninstall(target, prefix, *, profile=None):
-    if not inspect(target, prefix)["installed"]:
+    if not profile and not inspect(target, prefix)["installed"]:
         return {"installation": "absent", "target": str(target)}
-    with _locked(target):
+    with _locked(target, create_parent=target.exists()):
         state = inspect(target, prefix)
+        if not state["installed"]:
+            if not profile:
+                return {"installation": "absent", "target": str(target)}
+            runtime = _cleanup_plan(target, prefix, profile, state)
+            with hermes_runtime.transaction(runtime_hermes, runtime):
+                cleanup = hermes_runtime.verify_cleanup(runtime_hermes, runtime)
+            return {"installation": "absent", "target": str(target), **cleanup}
         if not state["managed"]:
             raise IntegrationError("Update the recognized legacy plugin before managed uninstall.", "unmanaged_plugin")
         if state["modified_files"]:
             raise IntegrationError("Managed files were modified; update to back them up before uninstalling.", "modified_files")
         record = _receipt(target, prefix)
-        previous = record.get("runtime")
-        if previous and not profile:
+        if record.get("runtime") and not profile:
             raise IntegrationError("Uninstall this profile-managed integration with --profile.", "profile_required")
-        runtime = hermes_runtime.prepare(runtime_hermes, profile, (), previous, remove=True) if previous else None
+        runtime = _cleanup_plan(target, prefix, profile, state) if profile else None
         backup = _backup(target, (*FILES, RECEIPT))
-        removed = []
+        removed, cleanup = [], {}
         try:
             with hermes_runtime.transaction(runtime_hermes, runtime) if runtime else nullcontext():
                 for name in (*FILES, RECEIPT):
                     (target / name).unlink()
                     removed.append(name)
+                if runtime:
+                    cleanup = hermes_runtime.verify_cleanup(runtime_hermes, runtime)
         except (OSError, ValueError, subprocess.SubprocessError):
             for name in removed:
                 _write(target / name, *_read(Path(backup) / name))
             raise
         if not any(target.iterdir()):
             target.rmdir()
-    return {"installation": "uninstalled", "target": str(target), "backup": backup}
+    return {"installation": "uninstalled", "target": str(target), "backup": backup, **cleanup}
 
 
 def activation(target, profile):
