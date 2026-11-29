@@ -31,6 +31,18 @@ Local evidence:
   empty/retained-directory rollback cases and exact lifecycle: 3 passed.
   This covers 69 distinct manager tests (one lifecycle case was repeated).
 - Focused Ruff and git diff --check passed. No full regression or subagents.
+- Implementation commit: 64580cd207332fa5929abf26f69daf63d79e2954.
+  Offline Next build verified all packaged source bytes and bundle integrity.
+  Hash-checked offline wheel installation into a disposable /tmp venv passed;
+  the exact interactive lifecycle and two rollback cases passed there (3 tests).
+  Application imports were confirmed under that venv's site-packages, outside
+  checkout; Hermes configuration operations remain modeled in these tests.
+  pip check passed. Tested wheel SHA-256:
+  07f2ea577c855552ac16bfb2f2dbee980fde737e0a1709f9ca59291dfe560a08
+  The final documentation candidate must retain this wheel fingerprint.
+  Disposable standard Next installation was also attempted, but the sandbox's
+  root ownership mapping caused "Unsafe Cerebro Next installation ancestor: /".
+  No installed-launcher acceptance is claimed from that blocked attempt.
 - Existing lab invocation against b2fc00d with --mode session was attempted.
   Rootless preflight failed: mkdir /run/user/1000/libpod: read-only file system.
   No container test started. The updated fixture cannot be staged into the
@@ -41,6 +53,9 @@ Local evidence:
 
 Candidate source/wheel/context identities are recorded in candidate.json and
 SHA256SUMS. The local selector identifies a prepared candidate, not VM acceptance.
+Final context uses a new committed Next snapshot/build (as required for this
+channel), not the legacy build_bundle.py --refresh-test-docs writer, which would
+invalidate the immutable Next manifest. Verify with copy_to_vm.sh --print only.
 
 Acceptance baseline
 -------------------
