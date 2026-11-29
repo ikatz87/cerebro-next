@@ -84,8 +84,11 @@ Use `--print` to verify and display the candidate without connecting to the VM.
 NG9.1.1 adds a local MCP stdio entry point through the managed Next launcher:
 `cerebro-next mcp serve`. It defaults to read access; module selection and explicit
 write grants are described in [the MCP guide](docs/MCP_STDIO_NG911.md).
-Local offline VM candidate preparation is authorized; VM/client acceptance is
-pending. Use the selected candidate's `candidate.json` for its exact identity.
+NG9.2 is **ACCEPTED / VERIFIED** following independent VM and Hermes functional
+acceptance with `gemma4:26b` on candidate
+`ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`.
+See [the acceptance checkpoint](docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md).
+The sealed candidate is retained unchanged; NG9.3 is not started.
 
 ## Install and start
 

@@ -1,9 +1,13 @@
 # Cerebro Next candidate testing
 
-Current NG9.1.1 MCP stdio procedure: bundled `REAL_TEST.txt` and
-`docs/MCP_STDIO_NG911.md`. VM acceptance is pending. NG6.2.1 acceptance remains
-frozen in `docs/testing/NG621_REAL_TEST.txt`; its root-cause and configuration
-contract are in `docs/HERMES_INTEGRATION_NG621.md`.
+NG9.2 is ACCEPTED / VERIFIED after owner-confirmed independent VM and Hermes
+functional acceptance with `gemma4:26b`. Current checkpoint:
+`docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md`; usage: `docs/MCP_STDIO_NG911.md`.
+The accepted sealed candidate is `ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`.
+Its bundled pre-acceptance tester context remains unchanged; the later checkpoint
+in the development repository supersedes that context. NG9.3 is NOT STARTED.
+NG6.2.1 acceptance remains frozen in `docs/testing/NG621_REAL_TEST.txt`; its
+root-cause and configuration contract are in `docs/HERMES_INTEGRATION_NG621.md`.
 
 Start with `REAL_TEST.txt` in the bundle for the acceptance checklist and
 `candidate.json` for the exact build identity. For transfer, offline

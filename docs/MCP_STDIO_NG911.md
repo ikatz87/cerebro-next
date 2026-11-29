@@ -3,9 +3,11 @@
 The managed Next launcher exposes the existing `NativeToolEngine` and
 `ToolRegistry` through the official `mcp==2.3.0` SDK. The adapter runs locally
 over stdin/stdout; it starts no HTTP listener and requires no background service.
-This development implementation does not change NG6.2.1 acceptance. The owner
-authorized a new local offline VM candidate; VM/client acceptance remains pending.
-Use the selected candidate's `candidate.json` for its exact identity.
+NG9.2 is **ACCEPTED / VERIFIED** following owner-confirmed independent VM and
+Hermes functional acceptance with `gemma4:26b` on candidate
+`ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`. See the
+[acceptance checkpoint](testing/NG92_ACCEPTANCE_CHECKPOINT.md). The sealed
+candidate is unchanged; NG6.2.1 acceptance remains frozen in its own scope.
 
 ## Start and select modules
 

@@ -4,6 +4,12 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+Current Next checkpoint: **NG9.2 ACCEPTED / VERIFIED**, following owner-confirmed
+independent VM acceptance and Hermes functional acceptance with `gemma4:26b`.
+Accepted candidate: `ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`.
+See [the NG9.2 checkpoint](docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md).
+NG9.3 is NOT STARTED; this closure authorizes no further implementation.
+
 ## Application freeze and AI interface development
 
 Cerebro Engine 0.4.28 is **ACCEPTED / FROZEN**. The annotated tag
@@ -736,12 +742,36 @@ workspace isolation, and a fresh hash-verified offline installed launcher.
 Another 81 focused Next CLI/native tools/Hermes native-tools tests passed.
 Focused Ruff and diff checks passed. AnyIO's pytest plugin emits one existing
 pytest deprecation warning per test run; it is not suppressed.
-No full regression, independent reviewer, external model/client acceptance,
-or VM test was performed for NG9.1.1.
+Those local NG9.1.1 checks did not include full regression, independent review,
+external model/client acceptance, or a VM test. Subsequent independent NG9.2
+acceptance below closes the VM/client gate within the owner-reported scope.
 
 The owner authorized local offline candidate preparation after focused NG9.1.1
-verification. Tester context is updated before sealing; `candidate.json` and
-`SHA256SUMS` identify the resulting artifact. VM/client acceptance remains pending;
-no transfer is authorized. The prior accepted candidate
+verification. Tester context was updated before sealing; `candidate.json` and
+`SHA256SUMS` identify the artifact. The prior accepted candidate
 `ng-825c2960b0167bbabe6a9de443b28bdbe2742439` is retained for rollback.
 NG6.2.1 remains ACCEPTED / FEATURE FROZEN; NG6.3 follows MCP stdio.
+
+## NG9.2 MCP independent acceptance — ACCEPTED / VERIFIED
+
+The owner confirmed independent VM acceptance of candidate
+`ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`: FINAL_ACCEPTANCE PASS,
+6 PASS, 0 FAIL, 0 SKIP; disposable cleanup PASS. Hermes functional acceptance
+with `gemma4:26b` also passed.
+
+Accepted scope: MCP stdio and discovery (38 read-only / 84 read/write tools),
+authorized create/search/get/update, identity and persistence, managed workspace
+binding, bidirectional isolation across two private managed installations,
+module filtering, direct unauthorized write protection and workspace integrity.
+Counts describe this artifact, not a fixed Registry limit.
+
+The initial cwd-based isolation test was an incorrect test assumption, not an
+application defect. CLI discovery and onboarding inconsistencies remain
+[separate non-blocking usability findings](docs/testing/NG92_USABILITY_FINDINGS.md).
+The [acceptance checkpoint](docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md) records
+artifact hashes, evidence attribution and limitations. Preserve the sealed
+candidate and its selector; its bundled pre-acceptance context remains unchanged.
+
+Remaining roadmap: NG9.3 NOT STARTED, with scope to be authorized separately;
+the existing NG6.3 follow-up remains pending; NG11 retains final branding and
+repository consolidation. This documentation closure starts none of that work.

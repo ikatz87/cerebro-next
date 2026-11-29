@@ -1,3 +1,39 @@
+Cerebro Next NG9.2 independent MCP acceptance
+===========================================
+
+Status: ACCEPTED / VERIFIED
+Accepted candidate: ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086
+Source commit: 0b97ef2fa0f4cb574f062d78f4a91fc4ac643086
+SHA256SUMS SHA-256: e29bd2f817245bf791ae40ac47378c35fe7ff5c8d42725f25d9231d0bed470cf
+Wheel SHA-256: 526a23ed250b9598a987a0fa6d322973471bfcc7f6ede176e3cd67ea52ca42f2
+Evidence: owner-confirmed successful independent VM acceptance.
+FINAL_ACCEPTANCE: PASS; PASS: 6; FAIL: 0; SKIP: 0.
+Disposable cleanup: PASS.
+Hermes functional acceptance using gemma4:26b: PASS.
+
+Verified: MCP stdio transport and discovery; 38 read-only and 84 read/write
+tools; authorized create/search/get/update; identity preservation and persistence;
+managed workspace binding; bidirectional isolation through two separate managed
+installations and private MCP launchers; module filtering; direct unauthorized
+write protection; workspace integrity. Counts describe this accepted candidate.
+
+The initial cwd-based isolation test used an incorrect test assumption, not an
+application defect. Each managed installation intentionally binds one workspace;
+cwd does not select it, and explicit selection of another workspace is rejected.
+The corrected two-installation isolation acceptance passed.
+
+Full checkpoint: docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md.
+CLI discovery/onboarding inconsistencies are separate non-blocking usability
+findings: docs/testing/NG92_USABILITY_FINDINGS.md.
+
+The accepted sealed candidate and selector are preserved. This later acceptance
+record supersedes the pre-acceptance context bundled in that candidate without
+rewriting it. No rebuild, regression tests, transfer or application changes are
+part of closure. NG9.3 is NOT STARTED.
+
+Historical NG9.1.1 pre-acceptance context follows unchanged. Its pending VM gate
+is superseded by the independent acceptance above within the reported scope.
+
 Cerebro Next NG9.1.1 MCP stdio candidate context
 ===============================================
 
