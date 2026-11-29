@@ -282,10 +282,11 @@ def _write(path, content, mode):
 def install(target, prefix, config, *, update=False, profile=None, selection="explicit"):
     """Generate in staging, back up previous files, then publish with rollback on errors."""
     with _locked(target):
-        present = target.exists()
+        directory_present = target.exists()
+        state = inspect(target, prefix)
+        present = state["installed"]
         old = {}
         if present:
-            state = inspect(target, prefix)
             old = {name: _read(target / name) for name in (*FILES, RECEIPT) if name != RECEIPT or state["managed"]}
         elif update:
             raise IntegrationError("Install the integration before updating it.", "not_installed")
@@ -315,7 +316,7 @@ def install(target, prefix, config, *, update=False, profile=None, selection="ex
                         hermes_runtime.verify_plugin(runtime_hermes, profile, target)
                 return {"installation": "unchanged", "target": str(target), "binding": config}
             backup = _backup(target, old) if old else None
-            if not present:
+            if not directory_present:
                 target.mkdir(mode=0o700)
             replaced = []
             try:
@@ -335,7 +336,7 @@ def install(target, prefix, config, *, update=False, profile=None, selection="ex
                         os.replace(temporary, target / name)
                     else:
                         (target / name).unlink()
-                if not present:
+                if not directory_present:
                     target.rmdir()
                 raise
     return {"installation": "updated" if present else "installed", "target": str(target),

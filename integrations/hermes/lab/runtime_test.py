@@ -1,12 +1,17 @@
 """Real Hermes CLI lifecycle checks. Runs only inside the offline lab container."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import pty
+import select
 import shutil
+import signal
 import subprocess
+import time
 
 
 def command(*args, check=True):
@@ -19,6 +24,58 @@ def command(*args, check=True):
     if check:
         result.check_returncode()
     return result
+
+
+def interactive_install(cli):
+    """Exercise the exact public reinstall command through its real terminal menus."""
+    print(f"$ {cli} tools install", flush=True)
+    prompts = iter((
+        (b"Select AI integration", b"\r"),
+        (b"Select destination type", b"\r"),
+        # cerebro_lab sorts before the default profile in this disposable home.
+        (b"Select Hermes profile", b"\r"),
+        (b"Select tool groups", b"\r"),
+        (b"Allow Cerebro write operations?", b"n\n"),
+    ))
+    expected = next(prompts, None)
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execv(cli, [cli, "tools", "install"])
+    output = bytearray()
+    pending = bytearray()
+    finished = False
+    try:
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            if not select.select([terminal], [], [], 1)[0]:
+                continue
+            try:
+                chunk = os.read(terminal, 65536)
+            except OSError as exc:
+                if exc.errno != errno.EIO:
+                    raise
+                break
+            if not chunk:
+                break
+            output.extend(chunk)
+            pending.extend(chunk)
+            if expected and expected[0] in pending:
+                os.write(terminal, expected[1])
+                pending.clear()
+                expected = next(prompts, None)
+        else:
+            raise TimeoutError("Interactive reinstall did not finish within 240 seconds.")
+        _, status = os.waitpid(pid, 0)
+        finished = True
+        assert os.waitstatus_to_exitcode(status) == 0, "Interactive reinstall failed."
+        assert expected is None, "Interactive reinstall skipped a required menu/prompt."
+        assert b"Installation: installed" in output
+    finally:
+        print(output.decode(errors="replace"), flush=True)
+        os.close(terminal)
+        if not finished:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
 
 
 def main():
@@ -171,7 +228,13 @@ sys.exit(result.returncode)
     doctor = tools("doctor")
     assert doctor["runtime_ready"] is True
     print(f"PASS: clean install, automatic activation, {len(expected_groups)} registry groups and Plugin Doctor", flush=True)
+    # The image suppresses bytecode globally. Normal VM imports leave cache
+    # files behind; exercise that lifecycle without changing the lab image.
+    os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
     command("python", "/fixtures/inventory.py")
+    cache = target / "__pycache__"
+    assert cache.is_dir() and any(cache.iterdir()), "Real plugin import must leave bytecode."
+    retained = {path: path.read_bytes() for path in cache.iterdir() if path.is_file()}
     updated = tools("update")
     assert updated["installation"] == "unchanged"
     assert updated["runtime_ready"] is True and updated["binding"]["allowed_effects"] == ["read"]
@@ -184,12 +247,16 @@ sys.exit(result.returncode)
 
     data_before = workspace_state()
     uninstalled = tools("uninstall")
-    assert uninstalled["configuration_cleanup"] == "verified" and not target.exists()
+    assert uninstalled["configuration_cleanup"] == "verified"
+    assert target.is_dir() and not (target / "binding.json").exists()
+    assert all(path.read_bytes() == data for path, data in retained.items())
     assert workspace_state() == data_before
     command("python", "/fixtures/inventory.py", "--empty")
-    reinstalled = tools("install", "--groups", "all", "--read-only", "--yes")
+    interactive_install(cli)
+    reinstalled = tools("doctor")
     assert reinstalled["runtime_ready"] is True
-    tools("doctor")
+    assert set(reinstalled["binding"]["groups"]) == expected_groups
+    assert reinstalled["binding"]["allowed_effects"] == ["read"]
     command("python", "/fixtures/inventory.py")
     assert workspace_state() == data_before
     assert get_value("model.default") == "cerebro-review:9b"

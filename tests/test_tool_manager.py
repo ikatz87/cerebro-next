@@ -116,6 +116,33 @@ def test_read_only_default_and_explicit_revoke(installation):
     assert command(installation, "uninstall", "--directory", str(project))["installation"] == "absent"
 
 
+@pytest.mark.parametrize("retained_file", [None, "personal.txt"])
+def test_install_into_uninstalled_directory_preserves_state_on_failure(installation, monkeypatch, retained_file):
+    prefix, _, project = installation
+    target = manager.destination(directory=project)
+    target.mkdir(parents=True, mode=0o700)
+    if retained_file:
+        (target / retained_file).write_bytes(b"preserve")
+    before = {p.name: p.read_bytes() for p in target.iterdir()}
+    original = manager.os.replace
+
+    def replace(source, destination):
+        if Path(destination) == target / "binding.json" and str(source).endswith(".publish"):
+            raise OSError("injected publish failure")
+        return original(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manager.os, "replace", replace)
+        code, output, _ = invoke(installation, "tools", "install", "--directory", str(project),
+                                 "--groups", "notes", "--json")
+    assert code == 1 and "injected publish failure" in output
+    assert target.is_dir() and before == {p.name: p.read_bytes() for p in target.iterdir()}
+    assert not manager.inspect(target, prefix)["installed"]
+    result = command(installation, "install", "--directory", str(project), "--groups", "notes")
+    assert result["installation"] == "installed" and result["binding"]["allowed_effects"] == ["read"]
+    assert all((target / name).read_bytes() == value for name, value in before.items())
+
+
 def test_no_approval_no_registration_or_integration_writes(installation, tmp_path):
     prefix, _, project = installation
     empty = tmp_path / "empty-workspace"
@@ -607,9 +634,25 @@ def test_exact_vm_layout_interactive_installation_and_activation(installation, m
     result = command(installation, "update", "--profile", "cerebro_next")
     assert (Path(result["backup"]) / "__init__.py").read_bytes().endswith(b"# local change\n")
     assert_plugin()
+    cache = target / "__pycache__/__init__.cpython-312.pyc"
+    cache.parent.mkdir()
+    cache.write_bytes(b"disposable bytecode fixture")
+    unrelated = target / "personal.txt"
+    unrelated.write_text("preserve")
     command(installation, "uninstall", "--profile", "cerebro_next")
-    assert not target.exists()
-    assert {p.name for p in plugins.iterdir()} == set()
+    assert not manager.inspect(target, prefix)["installed"]
+    assert cache.read_bytes() == b"disposable bytecode fixture"
+    assert unrelated.read_text() == "preserve"
+    inputs = iter(keys)
+    code, output, error = invoke(installation, "tools", "install", tty=True)
+    assert code == 0, (output, error)
+    assert "Installation: installed" in output
+    assert_plugin()
+    assert cache.read_bytes() == b"disposable bytecode fixture"
+    assert unrelated.read_text() == "preserve"
+    command(installation, "uninstall", "--profile", "cerebro_next")
+    code, output, error = invoke(installation, "tools", "update", "--profile", "cerebro_next", "--json")
+    assert code == 1 and json.loads(output)["code"] == "not_installed", (output, error)
     assert {p.name for p in sibling.iterdir()} == {"config.yaml"}
     assert not (root / "plugins").exists()
     for path, mode in layout.items():

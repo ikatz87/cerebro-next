@@ -84,10 +84,9 @@ def tools_command(workspace, install_prefix, mode):
                 return
             if allow_write and read_only:
                 raise manager.IntegrationError("Choose --allow-write or --read-only.", "invalid_arguments")
-            previous = manager.binding(target, prefix) if target.exists() else None
-            if target.exists():
-                manager.inspect(target, prefix)
-            elif action == "update":
+            state = manager.inspect(target, prefix)
+            previous = state["binding"] if state["installed"] else None
+            if not state["installed"] and action == "update":
                 raise manager.IntegrationError("Install the integration before updating it.", "not_installed")
             if groups is None and previous is None and interactive():
                 available = manager.catalog(workspace)
@@ -98,7 +97,7 @@ def tools_command(workspace, install_prefix, mode):
                 groups = "all" if set(selected_groups) == {item["name"] for item in available} else ",".join(selected_groups)
                 if not selected_groups:
                     raise manager.IntegrationError("Select at least one tool group.", "unknown_group")
-            prior_receipt = manager._receipt(target, prefix) if target.exists() and manager.inspect(target, prefix).get("managed") else {}
+            prior_receipt = manager._receipt(target, prefix) if state.get("managed") else {}
             selection = groups or ("all" if prior_receipt.get("group_selection") == "all" else None)
             selected = manager.select_groups(
                 workspace, selection if selection is not None else ",".join(previous["groups"]) if previous else "all",

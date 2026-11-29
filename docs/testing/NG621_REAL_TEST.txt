@@ -1,6 +1,47 @@
 NG6.2.1 Zero-Configuration Hermes Integration
 ===========================================
 
+Current reinstall correction (b2fc00d VM rejection)
+-------------------------------------------------
+Status: IMPLEMENTED; real-runtime verification BLOCKED by the execution sandbox.
+The owner reports that candidate b2fc00d fails after uninstall when reinstalling
+with exactly `cerebro-next tools install` and selecting the Hermes profile.
+
+Cause: CLI preparation and locked publication used target.exists() as the
+installed-state predicate. Uninstall intentionally preserves unrelated files,
+including Python __pycache__, leaving a directory without binding.json. Both
+paths now use the existing inspect() contract. A retained directory is reused;
+unrelated files and the pre-existing directory survive failed publication.
+Partial/malformed managed installations still fail closed. Update still requires
+an installed integration, and authorization/grants retain their existing rules.
+
+The previous real-runtime test missed this because the existing image sets
+PYTHONDONTWRITEBYTECODE=1, asserted complete directory removal, and reinstalled
+with --profile/--groups/--read-only/--yes/--json instead of terminal menus.
+Only its existing runtime fixture is corrected: enable normal bytecode for the
+real inventory import, require/preserve that cache after uninstall, then run
+exactly `cerebro-next tools install` in a PTY with actual menu input. Doctor,
+inventory and workspace/configuration preservation assertions remain required.
+No lab infrastructure/image changes, new environment or rebuild were made.
+
+Local evidence:
+- Exact argument-free interactive install -> update -> uninstall -> reinstall
+  regression reproduced the reported missing binding.json failure before fixing.
+- tests/test_tool_manager.py: 67 passed after the fix; the subsequently added
+  empty/retained-directory rollback cases and exact lifecycle: 3 passed.
+  This covers 69 distinct manager tests (one lifecycle case was repeated).
+- Focused Ruff and git diff --check passed. No full regression or subagents.
+- Existing lab invocation against b2fc00d with --mode session was attempted.
+  Rootless preflight failed: mkdir /run/user/1000/libpod: read-only file system.
+  No container test started. The updated fixture cannot be staged into the
+  existing lab outside the writable workspace under this sandbox. No permission
+  bypass, new infrastructure, image rebuild, VM transfer or inference attempted.
+  Real Hermes reproduction and corrected real-runtime lifecycle remain BLOCKED;
+  the prior PASS below does not certify this correction. VM acceptance is OPEN.
+
+Candidate source/wheel/context identities are recorded in candidate.json and
+SHA256SUMS. The local selector identifies a prepared candidate, not VM acceptance.
+
 Acceptance baseline
 -------------------
 The owner functionally accepted NG6.2 Tasks and Calendar within the verified VM
@@ -30,8 +71,8 @@ and public config get/set/unset performs only bounded selection/ownership change
 Public tools enable saves/reconciles other selection bookkeeping and is unsuitable
 for preserving it unchanged. No direct YAML writer or Hermes dependency is added.
 
-Current real-runtime correction and delivery gate
-------------------------------------------------
+Previous real-runtime correction and delivery gate (superseded by VM rejection)
+-----------------------------------------------------------------------------
 Implementation commits: 477a319 (supported leaf-list cleanup) and 6e0f8c3
 (publish complete registry selection before plugin activation; verify afterward).
 The original b0d7ce7 failure was reproduced against the pinned real Hermes CLI.

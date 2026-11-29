@@ -1,5 +1,13 @@
 Cerebro Next NG6.2.1 current acceptance context
 
+Candidate b2fc00d failed independent VM reinstall acceptance: after uninstall,
+`cerebro-next tools install` could read a missing binding.json from a retained
+plugin directory. The correction distinguishes installed managed files from
+directory existence and preserves cache/unrelated files, including on rollback.
+The exact argument-free interactive reinstall regression failed before the fix
+and passed afterward. See docs/testing/NG621_REAL_TEST.txt for current checks
+and the blocked real-runtime gate; earlier lifecycle PASS is historical only.
+
 NG6.2 Tasks and Calendar are functionally accepted by the owner within the
 verified VM scenario. NG6.2.1 fixes profile-local Hermes session selection;
 its independent VM acceptance remains open.
@@ -12,7 +20,7 @@ activation, avoiding false concurrent-change errors from Hermes' own selection
 update. All selection and verification remains dynamic; inventory counts are
 observations, not architectural limits.
 Local source checks: 150 targeted tests passed, plus focused Ruff and diff checks.
-Final essential real-runtime lifecycle gate: PASS.
+Previous candidate's real-runtime lifecycle gate: PASS within its narrower fixture.
 See docs/testing/NG621_REAL_TEST.txt for current real-runtime results, the exact
 VM procedure, tested wheel hash and verification limits. Reusable rootless lab:
 docs/testing/HERMES_INTEGRATION_LAB.md. No LLM inference or VM transfer is performed.

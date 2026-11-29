@@ -75,6 +75,13 @@ separate stale-cleanup fixture, for focused development. Transparent CLI tracing
 is confined to these synthetic, credential-free profiles; it forwards the actual
 CLI streams and exit codes and never substitutes results.
 
+The lifecycle/session fixture enables normal Python bytecode generation for
+inventory imports, checks that uninstall preserves the resulting plugin cache,
+and reinstalls using exactly `cerebro-next tools install` in a PTY. It selects
+Hermes, the profile destination and cerebro_lab, accepts all registry groups,
+and declines write grants. This covers the argument-free public menu path and
+a retained directory without binding.json; the image itself is unchanged.
+
 Each run writes a private `evidence/cerebro-hermes-lab-TIMESTAMP/` containing the
 container inspection, pinned relevant upstream source, complete command/exit
 trace and candidate/result metadata. Test containers are removed in `finally`;
