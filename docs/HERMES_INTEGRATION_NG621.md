@@ -1,9 +1,27 @@
 # NG6.2.1 zero-configuration Hermes profile integration
 
-## Confirmed scenario and cause
+## Acceptance and maintenance boundary
+
+NG6.2.1 is **ACCEPTED / FEATURE FROZEN** following owner-confirmed independent
+VM functional acceptance of candidate `825c296`. The verified scope includes
+argument-free interactive installation, automatic activation, normal Hermes
+sessions without explicit toolsets, full current Registry coverage (84/84 native
+tools), read/write operations, update/uninstall/reinstall, configuration cleanup,
+preservation of unrelated settings, and persistent workspace data.
+See [the acceptance record](testing/NG621_REAL_TEST.txt).
+
+The **Tool Installation Manager** and **Hermes adapter** are **FEATURE FROZEN**:
+only confirmed defects, security fixes and necessary compatibility maintenance
+are permitted. The [Integration Lab](testing/HERMES_INTEGRATION_LAB.md) is
+**MAINTENANCE ONLY**. MCP stdio integration is planned before NG6.3 and has not
+started. This documentation update retains the accepted candidate without a
+rebuild or application changes.
+
+## Historical confirmed scenario and cause
 
 The owner functionally accepted NG6.2 Tasks and Calendar within the verified VM
-scenario. This does not certify every domain path or NG6.2.1 VM acceptance.
+scenario. That earlier acceptance did not certify every domain path or NG6.2.1;
+the subsequent NG6.2.1 acceptance is recorded above.
 
 Reported Hermes runtime: stable 0.22.2 (2026.9.24), Git commit `d923a5eb487a`,
 Git installation, Python 3.14.7, profile `cerebro_next`. Engine and Plugin Doctor

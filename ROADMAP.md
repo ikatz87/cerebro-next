@@ -681,6 +681,22 @@ ancestor permissions. Development stops at NG6.2.
 
 ## NG6.2.1 zero-configuration Hermes integration
 
+Status: **ACCEPTED / FEATURE FROZEN**. The owner confirmed independent VM
+functional acceptance of candidate `825c296`
+(`825c2960b0167bbabe6a9de443b28bdbe2742439`). Verified scope: interactive
+installation without arguments, automatic toolset activation, normal Hermes
+sessions without explicit toolsets, full current Registry coverage (84/84 native
+tools), read/write operations, update/uninstall/reinstall, configuration cleanup
+with unrelated settings preserved, and workspace data persistence across
+uninstall and reinstall. See [the acceptance record](docs/testing/NG621_REAL_TEST.txt).
+
+The **Tool Installation Manager** and **Hermes adapter** are **FEATURE FROZEN**.
+Future changes are limited to confirmed defects, security fixes and necessary
+compatibility maintenance. The [Integration Lab](docs/testing/HERMES_INTEGRATION_LAB.md)
+is **MAINTENANCE ONLY**; no feature expansion is planned.
+
+Implementation and historical local verification:
+
 Profile install/update now synchronize the selected registry-derived Cerebro
 names with Hermes CLI selection and plugin enablement. Unrelated entries,
 known-plugin bookkeeping, other profile settings and native grants are preserved.
@@ -701,6 +717,14 @@ before activation fixes the false concurrent-change installation failure.
 Focused checks: 150 source tests passed. Essential real-runtime delivery gate:
 PASS. The current observed inventory is 84 tools in seven groups,
 not a fixed contract. Final selection requires the same hash-verified wheel as
-the runtime test. No model inference or VM transfer is performed; conversational
-local-model VM acceptance remains open.
-Development stops at NG6.2.1.
+the runtime test. These local checks did not perform model inference or VM
+transfer. The owner's subsequent independent VM acceptance above closes the
+functional acceptance gate for candidate `825c296` within the reported scope.
+
+## Next integration priority: MCP stdio before NG6.3
+
+Sequence: accepted/frozen NG6.2.1 -> **MCP stdio integration** -> **NG6.3**.
+MCP stdio integration is **PLANNED / NOT STARTED** and takes priority over NG6.3.
+This ordering does not authorize implementation; NG6.3 follows MCP stdio.
+The acceptance update is documentation only: the accepted candidate is retained
+without rebuilding, and no MCP implementation begins in this change.

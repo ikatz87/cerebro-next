@@ -1,9 +1,40 @@
 NG6.2.1 Zero-Configuration Hermes Integration
 ===========================================
 
-Current reinstall correction (b2fc00d VM rejection)
--------------------------------------------------
-Status: IMPLEMENTED; real-runtime verification BLOCKED by the execution sandbox.
+Independent VM acceptance — candidate 825c296
+--------------------------------------------
+Status: ACCEPTED / FEATURE FROZEN
+Accepted candidate: 825c2960b0167bbabe6a9de443b28bdbe2742439 (825c296)
+Evidence: owner-confirmed independent VM functional acceptance.
+
+Verified:
+- Interactive installation without arguments.
+- Automatic toolset activation.
+- Normal Hermes session without explicit toolsets.
+- Full current Registry coverage: 84/84 native tools.
+- Read/write operations.
+- Update, uninstall and reinstall.
+- Configuration cleanup and preservation of unrelated settings.
+- Workspace data persistence across uninstall and reinstall.
+
+The Tool Installation Manager and Hermes adapter are FEATURE FROZEN. Future
+changes are limited to confirmed defects, security fixes and necessary
+compatibility maintenance. The Integration Lab is MAINTENANCE ONLY.
+This acceptance closes the previous open VM gate within the reported scope;
+it does not claim that sandbox-blocked local checks were rerun or passed.
+84/84 is the accepted candidate's observed Registry coverage, not a fixed limit.
+
+MCP stdio integration is PLANNED / NOT STARTED, ahead of NG6.3. This is a
+documentation-only acceptance update: retain candidate 825c296 without rebuilding
+and do not begin MCP implementation.
+
+Historical investigation, local evidence and VM procedure follow. Their former
+BLOCKED/OPEN statuses describe the pre-acceptance state and are superseded by the
+independent VM result above. Local test results retain their original scope.
+
+Historical reinstall correction (b2fc00d VM rejection)
+----------------------------------------------------
+Historical status: IMPLEMENTED; real-runtime verification BLOCKED by the execution sandbox.
 The owner reports that candidate b2fc00d fails after uninstall when reinstalling
 with exactly `cerebro-next tools install` and selecting the Hermes profile.
 
@@ -60,7 +91,8 @@ invalidate the immutable Next manifest. Verify with copy_to_vm.sh --print only.
 Acceptance baseline
 -------------------
 The owner functionally accepted NG6.2 Tasks and Calendar within the verified VM
-scenario. This does not extend to untested domain paths or NG6.2.1 acceptance.
+scenario. That earlier acceptance did not extend to untested domain paths or
+NG6.2.1; the later NG6.2.1 acceptance is recorded at the top of this document.
 NG6.1.1 remains accepted in its previously recorded VM scope.
 
 NG6.2.1 modifies only the Hermes integration adapter/manager and delivery context.

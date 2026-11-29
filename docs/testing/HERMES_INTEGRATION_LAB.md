@@ -1,5 +1,12 @@
 # Offline real Hermes integration lab
 
+Status: **MAINTENANCE ONLY** following owner-confirmed independent VM acceptance
+of NG6.2.1 candidate `825c296`. No feature expansion is planned. Maintain the lab
+only as needed to verify confirmed defects, security fixes and necessary
+compatibility maintenance of the frozen Tool Installation Manager and Hermes
+adapter. See [the acceptance record](NG621_REAL_TEST.txt). The procedures below
+are retained for maintenance; this documentation update runs no lab operations.
+
 This is test infrastructure, separate from Cerebro runtime dependencies. Stage it
 in `/home/ilija/codex/integration-lab/hermes/`; do not install Hermes on the host.
 No inference, credentials or model downloads are used. `cerebro-review:9b` is only

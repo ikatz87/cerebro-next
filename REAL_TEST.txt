@@ -1,30 +1,32 @@
 Cerebro Next NG6.2.1 current acceptance context
 
-Candidate b2fc00d failed independent VM reinstall acceptance: after uninstall,
-`cerebro-next tools install` could read a missing binding.json from a retained
-plugin directory. The correction distinguishes installed managed files from
-directory existence and preserves cache/unrelated files, including on rollback.
-The exact argument-free interactive reinstall regression failed before the fix
-and passed afterward. See docs/testing/NG621_REAL_TEST.txt for current checks
-and the blocked real-runtime gate; earlier lifecycle PASS is historical only.
+Status: ACCEPTED / FEATURE FROZEN
+Accepted candidate: 825c2960b0167bbabe6a9de443b28bdbe2742439 (825c296)
+Evidence: owner-confirmed independent VM functional acceptance.
 
-NG6.2 Tasks and Calendar are functionally accepted by the owner within the
-verified VM scenario. NG6.2.1 fixes profile-local Hermes session selection;
-its independent VM acceptance remains open.
-Current correction: real Hermes rejects whole-section configuration writes.
-Cleanup now uses verified dotted list writes for each affected platform, even
-when the plugin directory is absent. Only exact registry/receipt identities
-are removed; no --force, prefix sweep or direct YAML writer is used.
-Installation now publishes the registry-derived CLI selection before plugin
-activation, avoiding false concurrent-change errors from Hermes' own selection
-update. All selection and verification remains dynamic; inventory counts are
-observations, not architectural limits.
-Local source checks: 150 targeted tests passed, plus focused Ruff and diff checks.
-Previous candidate's real-runtime lifecycle gate: PASS within its narrower fixture.
-See docs/testing/NG621_REAL_TEST.txt for current real-runtime results, the exact
-VM procedure, tested wheel hash and verification limits. Reusable rootless lab:
-docs/testing/HERMES_INTEGRATION_LAB.md. No LLM inference or VM transfer is performed.
-Use this canonical repository's root copy_to_vm.sh for manual transfer.
+Verified:
+- Interactive installation without arguments.
+- Automatic toolset activation.
+- Normal Hermes session without explicit toolsets.
+- Full current Registry coverage: 84/84 native tools.
+- Read/write operations.
+- Update, uninstall and reinstall.
+- Configuration cleanup and preservation of unrelated settings.
+- Workspace data persistence across uninstall and reinstall.
+
+The Tool Installation Manager and Hermes adapter are FEATURE FROZEN. Future
+changes are limited to confirmed defects, security fixes and necessary
+compatibility maintenance. The Integration Lab is MAINTENANCE ONLY.
+
+This acceptance supersedes the previous open VM gate for this candidate; local
+sandbox-blocked checks remain historical evidence, not newly executed tests.
+Acceptance is limited to the owner-reported scope. Inventory counts describe
+this candidate, not a fixed Registry or adapter limit.
+See docs/testing/NG621_REAL_TEST.txt for acceptance and historical evidence.
+
+MCP stdio integration is PLANNED / NOT STARTED and precedes NG6.3. This update
+changes documentation only; no application code, candidate rebuild, transfer or
+MCP implementation is performed. Candidate 825c296 remains the accepted artifact.
 
 Historical context follows:
 
