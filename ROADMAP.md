@@ -739,6 +739,9 @@ pytest deprecation warning per test run; it is not suppressed.
 No full regression, independent reviewer, external model/client acceptance,
 or VM test was performed for NG9.1.1.
 
-VM candidate preparation is explicitly deferred. The accepted candidate
-`ng-825c2960b0167bbabe6a9de443b28bdbe2742439` remains unchanged and does not
-contain MCP. NG6.2.1 remains ACCEPTED / FEATURE FROZEN; NG6.3 follows MCP stdio.
+The owner authorized local offline candidate preparation after focused NG9.1.1
+verification. Tester context is updated before sealing; `candidate.json` and
+`SHA256SUMS` identify the resulting artifact. VM/client acceptance remains pending;
+no transfer is authorized. The prior accepted candidate
+`ng-825c2960b0167bbabe6a9de443b28bdbe2742439` is retained for rollback.
+NG6.2.1 remains ACCEPTED / FEATURE FROZEN; NG6.3 follows MCP stdio.

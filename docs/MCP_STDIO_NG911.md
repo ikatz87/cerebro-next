@@ -3,9 +3,9 @@
 The managed Next launcher exposes the existing `NativeToolEngine` and
 `ToolRegistry` through the official `mcp==2.3.0` SDK. The adapter runs locally
 over stdin/stdout; it starts no HTTP listener and requires no background service.
-This development implementation does not change NG6.2.1 acceptance. The retained
-VM candidate does not contain it; a new candidate and VM/client acceptance are
-deferred until separately requested.
+This development implementation does not change NG6.2.1 acceptance. The owner
+authorized a new local offline VM candidate; VM/client acceptance remains pending.
+Use the selected candidate's `candidate.json` for its exact identity.
 
 ## Start and select modules
 

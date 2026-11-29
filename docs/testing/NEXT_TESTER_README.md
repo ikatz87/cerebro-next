@@ -1,7 +1,9 @@
 # Cerebro Next candidate testing
 
-Current NG6.2.1 procedure: `docs/testing/NG621_REAL_TEST.txt`; root-cause and
-configuration contract: `docs/HERMES_INTEGRATION_NG621.md`.
+Current NG9.1.1 MCP stdio procedure: bundled `REAL_TEST.txt` and
+`docs/MCP_STDIO_NG911.md`. VM acceptance is pending. NG6.2.1 acceptance remains
+frozen in `docs/testing/NG621_REAL_TEST.txt`; its root-cause and configuration
+contract are in `docs/HERMES_INTEGRATION_NG621.md`.
 
 Start with `REAL_TEST.txt` in the bundle for the acceptance checklist and
 `candidate.json` for the exact build identity. For transfer, offline

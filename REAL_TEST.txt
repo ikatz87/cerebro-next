@@ -1,3 +1,51 @@
+Cerebro Next NG9.1.1 MCP stdio candidate context
+===============================================
+
+Status: VERIFIED LOCALLY / VM ACCEPTANCE PENDING
+Implementation: ef65347bee789e653ffd465dbeacebd478abe214.
+The candidate source includes this delivery-context update. Use candidate.json
+for its exact source/candidate ID and wheel hash; SHA256SUMS covers the bundle.
+NG6.2.1 remains ACCEPTED / FEATURE FROZEN in its independently verified scope.
+Its historical acceptance below does not certify MCP.
+
+Local MCP verification: tests/test_mcp_server.py, 24 passed. Covers dynamic
+Registry discovery and schemas, module selection, READ defaults, explicit WRITE,
+denied direct writes, bound-workspace isolation, structured errors and uncertain
+writes without retries, clean protocol stdout, stderr diagnostics and EOF,
+official SDK clients, and a fresh hash-checked offline installed launcher.
+The implementation also passed 81 focused CLI/native/Hermes compatibility tests.
+No full regression or independent reviewer was requested for this delivery.
+
+AnyIO's pytest plugin imports pytest's deprecated CallSpec2 alias. This warning
+affects test integration compatibility with future pytest 10, not the MCP runtime:
+normal runtime imports do not load pytest or the plugin. Runtime initialization
+with warnings treated as errors passed. No dependency versions were changed.
+
+VM acceptance is pending. No transfer, VM installation, model inference or
+external client acceptance is claimed. The local candidate is prepared using
+the standard offline workflow; predecessors remain available for rollback.
+Offline wheel inventory: Linux x86_64, CPython 3.12, glibc 2.34+ for the included
+native wheels. Other platforms/Python versions are not certified.
+
+Owner-run acceptance after separately authorized transfer and installation:
+1. Record candidate.json, SHA256SUMS digest and installed candidate identity.
+2. Configure a stdio client with the absolute managed cerebro-next launcher,
+   args ["mcp", "serve"]. Follow docs/MCP_STDIO_NG911.md.
+3. Verify discovery matches the current Registry READ tools dynamically;
+   omitted selection and --module all agree. Select two Registry modules with
+   repeated --module; tools from other modules must be inaccessible.
+4. Confirm a direct write call without --allow-write is denied without writes.
+5. In a disposable workspace with the required module already installed, start
+   with --module notes --allow-write and create/read a Unicode note. A second
+   workspace must not see it; client cwd must not change the bound workspace.
+6. Confirm complete structuredContent and equivalent JSON TextContent; non-ok
+   envelopes set isError. Never automatically retry uncertain/partial writes.
+7. Capture diagnostics on stderr; stdout must contain only MCP. Complete the
+   handshake and await responses before closing stdin; verify clean shutdown.
+Report PASS, FAIL or BLOCKED with evidence; do not repeat frozen NG6.2.1 acceptance.
+
+Historical NG6.2.1 acceptance context follows unchanged:
+
 Cerebro Next NG6.2.1 current acceptance context
 
 Status: ACCEPTED / FEATURE FROZEN
