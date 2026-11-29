@@ -724,7 +724,21 @@ functional acceptance gate for candidate `825c296` within the reported scope.
 ## Next integration priority: MCP stdio before NG6.3
 
 Sequence: accepted/frozen NG6.2.1 -> **MCP stdio integration** -> **NG6.3**.
-MCP stdio integration is **PLANNED / NOT STARTED** and takes priority over NG6.3.
-This ordering does not authorize implementation; NG6.3 follows MCP stdio.
-The acceptance update is documentation only: the accepted candidate is retained
-without rebuilding, and no MCP implementation begins in this change.
+NG9.1.1 minimal local MCP stdio integration is **VERIFIED (local development)**
+and takes priority over NG6.3. The managed launcher exposes the existing Engine
+and Registry using the official MCP SDK, with dynamic `--module` selection,
+READ by default, explicit `--allow-write`, one bound workspace, serialized worker
+calls and unchanged Engine result envelopes. See [the MCP guide](docs/MCP_STDIO_NG911.md).
+
+Local verification: 24 focused MCP tests passed, including real SDK stdio clients,
+stdout/stderr separation, EOF shutdown, unauthorized and uncertain writes,
+workspace isolation, and a fresh hash-verified offline installed launcher.
+Another 81 focused Next CLI/native tools/Hermes native-tools tests passed.
+Focused Ruff and diff checks passed. AnyIO's pytest plugin emits one existing
+pytest deprecation warning per test run; it is not suppressed.
+No full regression, independent reviewer, external model/client acceptance,
+or VM test was performed for NG9.1.1.
+
+VM candidate preparation is explicitly deferred. The accepted candidate
+`ng-825c2960b0167bbabe6a9de443b28bdbe2742439` remains unchanged and does not
+contain MCP. NG6.2.1 remains ACCEPTED / FEATURE FROZEN; NG6.3 follows MCP stdio.

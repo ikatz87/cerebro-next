@@ -81,6 +81,12 @@ and `docs/`. Tester models should start with `TESTER_README.md`. The root
 `copy_to_vm.sh` in this checkout delivers the designated Cerebro Next candidate.
 Use `--print` to verify and display the candidate without connecting to the VM.
 
+NG9.1.1 adds a local MCP stdio entry point through the managed Next launcher:
+`cerebro-next mcp serve`. It defaults to read access; module selection and explicit
+write grants are described in [the MCP guide](docs/MCP_STDIO_NG911.md).
+VM candidate preparation for this development change is deferred; the retained
+candidate does not include MCP.
+
 ## Install and start
 
 Requires Linux and Python 3.12+ with `venv`/pip support. Run as an ordinary

@@ -11,6 +11,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | --- | --- | --- |
 | AI-Native Architecture | [Roadmap and contracts](AI_NATIVE_ARCHITECTURE.md) | AI-G retrieval, AI-H cross-module search, and AI-D syntax |
 | NG1 native tools | [Python API, Notes tools, and result contract](NATIVE_TOOLS_NG1.md) | `native_tools.py`, `application/`, `test_native_tools.py` |
+| NG9.1.1 MCP stdio | [Commands, client configuration and runtime limits](MCP_STDIO_NG911.md) | `integrations/mcp_server.py`, `scripts/next_install.py`; `test_mcp_server.py` |
 | Public CLI navigation | [Discovery and preferred syntax](CLI_DISCOVERY.md), [Graph skill](skills/GRAPH.md) | Capabilities, retrieval hints, error recovery and migration |
 | Agent workflows across Cerebro | [Cerebro Application Skill](skills/cerebro-application/SKILL.md) | Workspace selection, module routing, prerequisites, Graph, and result verification |
 | Graph integrity / recovery | [Integrity](graph/INTEGRITY.md), [Recovery](graph/RECOVERY.md) | `core/graph/integrity.py`, `reconcile.py`, `repair.py`; focused maintenance tests |

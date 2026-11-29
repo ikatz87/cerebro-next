@@ -1,0 +1,98 @@
+# NG9.1.1: local MCP stdio
+
+The managed Next launcher exposes the existing `NativeToolEngine` and
+`ToolRegistry` through the official `mcp==2.3.0` SDK. The adapter runs locally
+over stdin/stdout; it starts no HTTP listener and requires no background service.
+This development implementation does not change NG6.2.1 acceptance. The retained
+VM candidate does not contain it; a new candidate and VM/client acceptance are
+deferred until separately requested.
+
+## Start and select modules
+
+Use an already installed managed launcher with its configured workspace:
+
+```sh
+cerebro-next mcp serve
+cerebro-next mcp serve --module all
+cerebro-next mcp serve --module notes
+cerebro-next mcp serve --module notes --module tasks
+cerebro-next mcp serve --allow-write
+cerebro-next mcp serve --module notes --allow-write
+```
+
+Omitting `--module` or selecting `all` includes all Registry modules dynamically.
+Repeat `--module NAME` to select several modules. `all` cannot be combined with
+individual modules; unknown modules fail startup. Names above are examples,
+not a fixed adapter inventory. New trusted Registry operations need no adapter
+changes. Discovery reuses Registry names, descriptions and JSON input schemas.
+Module selection is enforced again on every call, including direct calls to
+tools absent from discovery.
+
+The default grant is READ. `--allow-write` explicitly adds WRITE for this
+process. Discovery hides operations outside the granted effects. Direct calls
+to ungranted writes still go through Engine validation and authorization and
+cannot perform the write. Selecting a module does not install it or authorize
+workspace registration. Existing module availability rules remain in force.
+
+The managed installation binds one workspace for the process lifetime,
+independently of the client's working directory. There is no MCP `--workspace`
+option, and tool arguments cannot change the workspace or expand grants.
+Startup does not prompt, install modules, register workspaces, or run migrations.
+
+## Configure a client
+
+For clients that use an `mcpServers` configuration, use an absolute path to the
+managed launcher for the intended installation. Replace this example path with
+your actual launcher; do not point at the source checkout or a release's Python.
+
+```json
+{
+  "mcpServers": {
+    "cerebro": {
+      "command": "/absolute/path/to/managed/bin/cerebro-next",
+      "args": ["mcp", "serve", "--module", "notes"]
+    }
+  }
+}
+```
+
+Add `--allow-write` to `args` only when this client should be allowed to write.
+Clients with another configuration format should use the same command and
+argument array in their stdio server settings. This is independent of the
+existing Hermes native-tools adapter and does not configure Hermes automatically.
+
+## Results, diagnostics and shutdown
+
+Each call preserves the complete Engine result envelope in both
+`structuredContent` and a JSON `TextContent`. `isError` is true whenever the
+Engine status is not `ok`, including `rejected`, `commit_unknown`, and
+`committed_pending_sync`. Validation, authorization, domain errors, canonical
+Graph references and partial-commit details retain their existing meanings.
+See [the native result contract](NATIVE_TOOLS_NG1.md).
+
+Do not automatically retry uncertain or partially committed writes. Inspect the
+returned state and follow the existing recovery instructions for the operation.
+The adapter never retries writes. Synchronous Engine calls run serially in an
+AnyIO worker; cancellation does not abandon an executing worker call. Client
+disconnection is not proof that a write rolled back.
+
+Stdout belongs exclusively to the MCP protocol. Help, argument errors and
+ordinary handler diagnostics go to stderr; configure clients to capture stderr
+separately. Complete the MCP initialization handshake before calling tools.
+Wait for required responses before closing stdin; EOF ends the connection.
+
+## Offline runtime and verification
+
+Install the complete pinned runtime from `scripts/requirements-runtime.txt`,
+using the existing offline Next installation workflow. The current wheel
+inventory and hashes cover Linux x86_64 / CPython 3.12. Native wheels also impose
+platform constraints, including the bundled cryptography wheel's glibc 2.34
+minimum. This inventory does not certify other Python versions, architectures,
+or older glibc. HTTP libraries are SDK dependencies; no HTTP transport is exposed.
+
+Focused verification uses `tests/test_mcp_server.py`: real SDK stdio clients,
+module/effect filtering, bound workspace isolation, errors and uncertain writes,
+diagnostic output, EOF, and a fresh hash-verified offline installation with an
+installed launcher outside the checkout. Adapter unit tests are separately
+identified and do not substitute for transport checks. Local tests do not
+certify a VM installation or an external model/client acceptance run.

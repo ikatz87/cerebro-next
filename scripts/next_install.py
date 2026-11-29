@@ -588,6 +588,11 @@ def _launch(prefix, arguments):
     else:
         workspace = _validate_prefix(prefix)
     os.environ.pop("HERMES_SKILLS_DIR", None)
+    if arguments[:1] == ["mcp"]:
+        from cerebro.integrations.mcp_server import serve
+
+        serve(workspace, arguments[1:])
+        return
     if arguments[:1] == ["native-tools"]:
         from cerebro.integrations.native_bridge import serve
 
