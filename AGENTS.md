@@ -1,9 +1,16 @@
 # Cerebro agent instructions
 
 ## Scope and references
-- This repository at `.artifacts/ng5-source` is the authoritative development
-  location for NG5.1 and subsequent Cerebro Next phases. Preserve pending changes
-  in the parent NG1 checkout; do not create another development repository.
+- The canonical development repository is
+  `/home/ilija/codex/projects/cerebro-next`, on the active development branch
+  `develop`. Preserve unrelated changes and do not create another development
+  repository. Explicit task instructions may authorize commits on `develop`.
+- References to `.artifacts/ng5-source`, the parent NG1 checkout,
+  `feature/ai-interface`, and the separate `codex-cli` release checkout describe
+  historical development or legacy releases, not the active Next workflow.
+  Use WORKFLOW.md's Next development procedure and docs/testing/NEXT_DELIVERY.md.
+- Final Cerebro branding and repository consolidation are planned for NG11.
+  Do not rename or consolidate repositories as part of earlier phases.
 - Python 3.12+ Linux CLI. Use README.md for usage, setup, commands, and layout;
   PRODUCT.md for requirements/design; ROADMAP.md for status; WORKFLOW.md for
   development/release procedures; REAL_TEST.txt only for current VM acceptance.
@@ -29,13 +36,21 @@
   Documentation-only work needs content/diff checks, no application tests.
 - Standing user instruction: after changes affecting the application, installation,
   or delivered bundle contents, prepare and verify a fresh local VM candidate before
-  reporting completion. Follow WORKFLOW.md's VM delivery procedure; keep exactly
-  one current bundle in dist/, archive predecessors without overwriting, update
-  REAL_TEST.txt, and confirm copy_to_vm.sh --print selects the new candidate.
+  reporting completion, unless the user explicitly defers candidate preparation.
+  Follow WORKFLOW.md's Next development VM delivery procedure: commit reviewed
+  changes on `develop`, then build with `scripts/next_candidate.py build` using
+  an existing offline wheelhouse. Candidates live in
+  `.artifacts/next/candidates/ng-<full-source-commit>/`; never overwrite them.
+  Verify and select the new candidate with `scripts/next_candidate.py` and its
+  expected SHA-256. `.artifacts/next/current.json` designates exactly one current
+  candidate; retain predecessors for explicit rollback. Update tester context
+  before building, and confirm `./copy_to_vm.sh --print` selects the candidate.
   Every bundle must include REAL_TEST.txt, TESTER_README.md, README.md, PRODUCT.md,
-  ROADMAP.md, WORKFLOW.md and docs/. Finalize the report, refresh the new candidate
-  with build_bundle.py --refresh-test-docs, then verify bundled context.
-  copy_to_vm.sh refreshes tester context before actual transfer; --print is read-only.
+  ROADMAP.md, WORKFLOW.md and docs/. The builder packages tester context from the
+  committed Git snapshot; verify bundled context without modifying a sealed
+  candidate. `./copy_to_vm.sh --print` verifies the selected candidate locally
+  without transferring or refreshing it. The `dist/` selector and
+  `build_bundle.py --refresh-test-docs` belong to the legacy release workflow.
   Documentation-only workflow changes do not require rebuilding unchanged payloads.
   The user manually transfers, installs, and tests on the VM with their local model.
   VM installation/profile paths are not local development resources; do not probe
