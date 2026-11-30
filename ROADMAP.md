@@ -807,12 +807,15 @@ The automation task was integrated into `develop` by fast-forward, preserving
 history and all accepted artifacts/selectors. This supersedes earlier pending
 PORT-4 Pi acceptance notes; sealed pre-acceptance artifacts remain unchanged.
 
-## DIST-1 private runtime lifecycle
+## DIST-1 private runtime lifecycle — VERIFIED (focused local lifecycle)
 
 Unified Linux x86_64/aarch64 lifecycle implementation adds versioned, verified
 offline CPython storage, atomic installation/activation, upgrade/rollback, runtime
 references and leases, journaled cleanup/recovery, and workspace-preserving
 uninstall. New format-4 bundles are separate from all accepted artifacts and
 selectors. [Lifecycle and recovery guide](docs/testing/DIST1_RUNTIME_LIFECYCLE.md).
-Focused lifecycle verification and new candidate preparation are in progress;
-independent DIST-1 acceptance remains pending. No online bootstrap or later phase.
+81 focused tests and Ruff passed. Both architecture candidates were built and
+verified; real x86_64 baseline-to-final lifecycle acceptance returned OVERALL PASS
+with installed operations independent of Python on PATH and workspace preserved.
+[Artifact hashes, evidence and exact Pi acceptance](docs/testing/DIST1_VERIFICATION.md).
+Independent DIST-1 acceptance remains pending. No online bootstrap or later phase.
