@@ -784,12 +784,15 @@ provenance, runtime functionality, offline pip, native dependencies, installatio
 uninstallation and disposable cleanup all passed. See the
 [acceptance checkpoint](docs/testing/PORT3_ACCEPTANCE_CHECKPOINT.md).
 
-## PORT-4 multi-architecture bundle builder
+## PORT-4 multi-architecture bundle builder — VERIFIED (focused packaging)
 
 Unified offline packaging supports Linux x86_64 and aarch64 with one shared
 application wheel, per-architecture dependency provenance locks, explicit platform
 and ABI metadata, deterministic integrity inventories and pre-write rejection of
 incompatible hosts. Separate immutable artifacts preserve the accepted `0b97ef2`
 candidate and selector. See [build and independent Pi acceptance instructions](docs/testing/PORT4_MULTIARCH.md).
-Focused packaging verification is required; independent PORT-4 Pi acceptance is
-pending. Runtime lifecycle and online bootstrap remain outside this phase.
+Focused verification passed: 36 tests, Ruff, both offline builds, identical
+rebuild manifests, PyPI provenance checks and disposable x86_64 acceptance.
+[Verification receipt and exact artifact hashes](docs/testing/PORT4_VERIFICATION.md).
+Independent PORT-4 Pi acceptance is pending. Runtime lifecycle and online
+bootstrap remain outside this phase.
