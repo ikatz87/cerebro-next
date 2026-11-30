@@ -1,9 +1,13 @@
-# DIST-1 — VERIFIED (focused local lifecycle)
+# DIST-1 — ACCEPTED / VERIFIED
 
 Date: 2026-11-30. Implementation, focused failure/recovery tests, both offline
 architecture builds and real sealed-candidate x86_64 lifecycle acceptance passed.
-Independent Raspberry Pi DIST-1 acceptance remains pending. PORT-4/PORT-5 are
-separately [ACCEPTED / VERIFIED](PORT45_ACCEPTANCE_CHECKPOINT.md).
+The owner subsequently confirmed independent Raspberry Pi OVERALL PASS in
+`.artifacts/dist1/pi-acceptance/16da64185dcb4cc5b4127f49c8953654/`.
+[Reviewed acceptance and project checkpoint](DIST1_ACCEPTANCE_CHECKPOINT.md).
+The local verification below is historical execution evidence; no tests were
+rerun for this documentation-only closure. PORT-4/PORT-5 remain separately
+[ACCEPTED / VERIFIED](PORT45_ACCEPTANCE_CHECKPOINT.md).
 
 ## History and implementation
 
@@ -94,8 +98,10 @@ Next artifact. DIST-1 candidates are separate and are not selected through it.
 
 The actual delivered pair shares runtime 3.12.16; changing runtime patch versions
 was tested with modeled archives, not two independently executed upstream patch
-versions. No new Pi execution is claimed. There is no remaining local build or
-verification blocker within this scope.
+versions. The local checks did not execute on the Pi. The subsequent
+owner-supplied Pi execution is reviewed in [the acceptance checkpoint](DIST1_ACCEPTANCE_CHECKPOINT.md).
+No new execution was performed for closure, and no remaining acceptance blocker
+is recorded within the tested scope.
 
 ## Exact independent Raspberry Pi acceptance
 

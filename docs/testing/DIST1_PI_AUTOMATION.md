@@ -92,7 +92,7 @@ Success requires overall process exit 0, `OVERALL PASS`, acceptance exit 0 and
 confirmed remote cleanup. Expected deliberately rejected lifecycle operations
 may print structured errors in stderr while the acceptance overall still passes.
 
-## Preparation verification and current limitation
+## Preparation verification (historical)
 
 - 35 focused tests passed: 13 DIST-1 transport/profile tests and 22 existing
   PORT-4 transport safety/compatibility tests. These cover exact input selection,
@@ -109,10 +109,14 @@ may print structured errors in stderr while the acceptance overall still passes.
   `.artifacts/dist1/pi-acceptance/transport-preflight-54a5bbcbbbdb4b8f84a39752d270648e/`.
   A later read-only retry returned the same exit 255/error; its evidence is
   `.artifacts/dist1/pi-acceptance/transport-preflight-retry-7417156b40f54f2b804a47861628287b/`.
-  Network availability blocks remote verification/execution, not local payload
-  preparation. No routing, VPN, firewall or service settings were changed.
+  At preparation time, network availability blocked remote verification; local
+  payload preparation passed. This limitation is superseded by the successful
+  independent run below. No routing, VPN, firewall or service settings were changed.
 
-Independent DIST-1 acceptance has not been executed during preparation. Once the
-same SSH target is reachable again, the command above performs the complete
-transfer-and-run procedure. No candidates were rebuilt, application source was
-not modified, and no subsequent phase was started.
+Independent acceptance was not executed during preparation. The owner has now
+reported OVERALL PASS, with acceptance, SSH, SCP and cleanup exits 0, in
+`.artifacts/dist1/pi-acceptance/16da64185dcb4cc5b4127f49c8953654/`.
+DIST-1 is ACCEPTED / VERIFIED; see the
+[reviewed acceptance checkpoint](DIST1_ACCEPTANCE_CHECKPOINT.md).
+The task branch was consolidated into `develop` by fast-forward. Sealed
+candidates/selectors remain unchanged; no rebuild or subsequent phase was started.

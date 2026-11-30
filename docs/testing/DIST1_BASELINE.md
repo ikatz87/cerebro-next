@@ -32,7 +32,9 @@ installer, packaging, candidate and transport tests); focused Ruff/diff checks
 passed. Tests for changing Python patch versions use modeled runtime archives.
 The shipped baseline/final pair both use the verified 3.12.16 runtime and test
 real application-release upgrade/rollback and shared-runtime reuse. Independent
-Pi execution of DIST-1 remains pending until owner evidence is reported.
+Pi acceptance was pending when this baseline record was prepared.
+The subsequent owner-confirmed OVERALL PASS closes DIST-1 as ACCEPTED / VERIFIED;
+see [the reviewed checkpoint](DIST1_ACCEPTANCE_CHECKPOINT.md).
 
 Follow [the lifecycle guide](DIST1_RUNTIME_LIFECYCLE.md). On the Pi, use its system
 Python 3.11 only to start the independent disposable acceptance script; the

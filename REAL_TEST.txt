@@ -5,13 +5,17 @@ PORT-4 / PORT-5: ACCEPTED / VERIFIED. Owner-confirmed Pi OVERALL PASS.
 Evidence: .artifacts/port4/pi-acceptance/0e7d07baf3af410dbc1cf88b6d92d1d9/.
 Checkpoint: docs/testing/PORT45_ACCEPTANCE_CHECKPOINT.md.
 
-DIST-1: new format-4 private-runtime bundles, separate from accepted candidates.
-Guide: docs/testing/DIST1_RUNTIME_LIFECYCLE.md. Initial bootstrap uses Python
-3.11+ only; installed operations use private standalone CPython. Independent
-DIST-1 acceptance is pending. Baseline source: 05e627f376350615760bc86e52069b3508c05dac.
-Baseline hashes and executed local checks: docs/testing/DIST1_BASELINE.md.
-Use two separately sealed source candidates for independent upgrade/rollback
-acceptance. Preserve the accepted Next selector and workspace.
+DIST-1: ACCEPTED / VERIFIED. Owner-confirmed independent Raspberry Pi OVERALL PASS.
+Evidence: .artifacts/dist1/pi-acceptance/16da64185dcb4cc5b4127f49c8953654/.
+Checkpoint: docs/testing/DIST1_ACCEPTANCE_CHECKPOINT.md.
+Baseline source: 05e627f376350615760bc86e52069b3508c05dac.
+Final source: 9f3cb27d30ef35417123eff97b4dc4375d06e97b.
+System bootstrap Python 3.11.2; installed operations use private CPython 3.12.16.
+Acceptance, transfer and cleanup exits: 0. Workspace preservation and disposable
+cleanup: PASS. Earlier pending Pi/network notes are superseded by this evidence.
+The automation task was fast-forwarded into develop. Sealed candidates and
+selectors remain unchanged; no subsequent phase was started.
+Guide: docs/testing/DIST1_RUNTIME_LIFECYCLE.md.
 
 Previous testing context (historical; sealed artifacts remain unchanged)
 ---------------------------------------------------------------------

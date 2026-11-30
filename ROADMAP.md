@@ -4,8 +4,17 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-Current Next checkpoint: **NG9.2 ACCEPTED / VERIFIED**, following owner-confirmed
-independent VM acceptance and Hermes functional acceptance with `gemma4:26b`.
+Current project checkpoint: **DIST-1 ACCEPTED / VERIFIED**. Owner-confirmed
+independent Raspberry Pi lifecycle acceptance returned OVERALL PASS; PORT-3,
+PORT-4 and PORT-5 remain accepted. See the
+[DIST-1 checkpoint](docs/testing/DIST1_ACCEPTANCE_CHECKPOINT.md).
+The final DIST-1 source is `9f3cb27d30ef35417123eff97b4dc4375d06e97b`;
+sealed candidates and all delivery selectors are preserved. No subsequent phase
+has been started.
+
+Selected Next delivery checkpoint: **NG9.2 ACCEPTED / VERIFIED**, following
+owner-confirmed independent VM acceptance and Hermes functional acceptance with
+`gemma4:26b`.
 Accepted candidate: `ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`.
 See [the NG9.2 checkpoint](docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md).
 NG9.3 is NOT STARTED; this closure authorizes no further implementation.
@@ -807,7 +816,7 @@ The automation task was integrated into `develop` by fast-forward, preserving
 history and all accepted artifacts/selectors. This supersedes earlier pending
 PORT-4 Pi acceptance notes; sealed pre-acceptance artifacts remain unchanged.
 
-## DIST-1 private runtime lifecycle — VERIFIED (focused local lifecycle)
+## DIST-1 private runtime lifecycle — ACCEPTED / VERIFIED
 
 Unified Linux x86_64/aarch64 lifecycle implementation adds versioned, verified
 offline CPython storage, atomic installation/activation, upgrade/rollback, runtime
@@ -818,4 +827,12 @@ selectors. [Lifecycle and recovery guide](docs/testing/DIST1_RUNTIME_LIFECYCLE.m
 verified; real x86_64 baseline-to-final lifecycle acceptance returned OVERALL PASS
 with installed operations independent of Python on PATH and workspace preserved.
 [Artifact hashes, evidence and exact Pi acceptance](docs/testing/DIST1_VERIFICATION.md).
-Independent DIST-1 acceptance remains pending. No online bootstrap or later phase.
+Owner-confirmed independent Pi acceptance also returned OVERALL PASS: system
+Python 3.11.2 bootstrapped the aarch64 private runtime lifecycle; upgrade,
+rollback, recovery, GC, workspace preservation, offline reinstall and cleanup
+passed, with acceptance/overall/cleanup exits 0. Evidence:
+`.artifacts/dist1/pi-acceptance/16da64185dcb4cc5b4127f49c8953654/`.
+[Accepted project checkpoint](docs/testing/DIST1_ACCEPTANCE_CHECKPOINT.md).
+`task/dist1-pi-acceptance` was fast-forwarded into `develop`, preserving history,
+sealed artifacts and selectors. Earlier pending/network-blocker notes are
+superseded. No online bootstrap or later phase was started.
