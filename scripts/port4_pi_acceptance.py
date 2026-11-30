@@ -1,6 +1,8 @@
 """Transfer the pinned PORT-3 runtime and sealed PORT-4 bundles for disposable Pi acceptance."""
 
 import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -63,6 +65,18 @@ def package(destination):
     return archive, receiver.sha(archive)
 
 
+@dataclass(frozen=True)
+class TransportPlan:
+    validate: Callable
+    package: Callable
+    label: str = "PORT-4"
+    evidence_directory: str = ".artifacts/port4/pi-acceptance"
+    run_action: str = "run"
+    result_prefix: str = "PORT4_RESULT "
+    transfer_timeout: int = 300
+    run_timeout: int = 1200
+
+
 def command(arguments, *, payload=None, stdout=None, stderr=None, timeout=60):
     child = subprocess.Popen(arguments, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
                              stdout=stdout, stderr=stderr, start_new_session=True)
@@ -83,15 +97,16 @@ def ssh(host, action):
             shlex.join(["/usr/bin/python3", "-I", "-B", "-", *action])]
 
 
-def perform(host, *, check_only=False):
+def perform(host, *, check_only=False, plan=None):
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*", host):
         raise ValueError("Use user@hostname or user@IPv4 without SSH options")
+    plan = plan or TransportPlan(validate_local, package)
     token = uuid4().hex
-    evidence = PROJECT / ".artifacts/port4/pi-acceptance" / token
+    evidence = PROJECT / plan.evidence_directory / token
     evidence.mkdir(mode=0o700, parents=True)
     status = {"host": host, "run_id": token, "local_integrity": False, "archive_sha256": None,
               "scp_exit": None, "ssh_exit": None, "remote_result": None, "cleanup_exit": None,
-              "remote_directory": None, "exit_status": 1, "error": None, "check_only": check_only}
+              "remote_directory": None, "exit_status": 1, "error": None, "check_only": check_only, "scope": plan.label}
     helper = (PROJECT / "scripts/port4_pi_remote.py").read_bytes()
     created = False
 
@@ -101,11 +116,11 @@ def perform(host, *, check_only=False):
 
     print("EVIDENCE " + str(evidence), flush=True)
     try:
-        validate_local()
+        plan.validate()
         status["local_integrity"] = True
-        print("PASS local runtime and sealed bundle integrity", flush=True)
+        print("PASS local " + plan.label + " sealed artifact integrity", flush=True)
         with tempfile.TemporaryDirectory(prefix=".transport-", dir=evidence) as temporary:
-            archive, digest = package(Path(temporary))
+            archive, digest = plan.package(Path(temporary))
             status["archive_sha256"] = digest
             if check_only:
                 status["exit_status"] = 0
@@ -121,14 +136,14 @@ def perform(host, *, check_only=False):
                 status["remote_directory"] = remote
                 print("TRANSFER " + remote, flush=True)
                 status["scp_exit"] = invoke("transfer", ["scp", *SSH_OPTIONS, "--", str(archive),
-                                                           f"{host}:{remote}/payload.tar.gz"], timeout=300)
+                                                           f"{host}:{remote}/payload.tar.gz"], timeout=plan.transfer_timeout)
                 if status["scp_exit"] != 0:
                     raise RuntimeError("SCP transfer failed")
-                print("RUN independent PORT-4 acceptance", flush=True)
-                status["ssh_exit"] = invoke("acceptance", ssh(host, ["run", remote, token, digest]),
-                                            payload=helper, timeout=1200)
+                print("RUN independent " + plan.label + " acceptance", flush=True)
+                status["ssh_exit"] = invoke("acceptance", ssh(host, [plan.run_action, remote, token, digest]),
+                                            payload=helper, timeout=plan.run_timeout)
                 lines = (evidence / "acceptance.stdout.log").read_text(errors="replace").splitlines()
-                results = [json.loads(line[len("PORT4_RESULT "):]) for line in lines if line.startswith("PORT4_RESULT ")]
+                results = [json.loads(line[len(plan.result_prefix):]) for line in lines if line.startswith(plan.result_prefix)]
                 if len(results) != 1:
                     raise RuntimeError("Missing unambiguous remote acceptance result")
                 status["remote_result"] = results[0]

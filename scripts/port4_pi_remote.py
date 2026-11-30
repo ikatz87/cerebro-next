@@ -1,4 +1,4 @@
-"""Disposable PORT-4 SSH receiver; use only via port4_pi_acceptance.py."""
+"""Disposable Pi SSH receiver shared by PORT-4 and DIST-1 acceptance transports."""
 
 import fcntl
 import hashlib
@@ -20,6 +20,10 @@ RUNTIME_SHA = "518e24b37e356775d82d5609cd9d48e27e211381a39ae416381ba696bf76c25c"
 BUNDLE_SHAS = {
     "linux-aarch64": "d5034528015020be9316af23727b059164fd63bb7c09776a397e3b00b935047f",
     "linux-x86_64": "285ddcaae4e916126bf7d8d5ddf781b6c294fb626d67696a09d895e102dbb8e4",
+}
+DIST1_BUNDLES = {
+    "ng-05e627f376350615760bc86e52069b3508c05dac": "16aed4d16310c9f5efae2f54d0782f7343119c28d60cc8c4b093f53e00951c39",
+    "ng-9f3cb27d30ef35417123eff97b4dc4375d06e97b": "fdd58492c94134b98ab632995c446c2881163506c5c6c3794f82c308d5b5c962",
 }
 ROOT_PATTERN = re.compile(r"/tmp/cerebro-port4-[0-9a-f]{32}-[a-z0-9_]{8}")
 
@@ -131,7 +135,49 @@ def extract_runtime(archive, destination):
                 output.chmod(member.mode & 0o700)
 
 
-def run(value, token, archive_sha):
+def port4_arguments(payload, work, environment, execute, result):
+    runtime = payload / "runtime.tar.gz"
+    regular(runtime)
+    if sha(runtime) != RUNTIME_SHA:
+        raise RuntimeError("PORT-3 runtime SHA-256 mismatch")
+    extract_runtime(runtime, work)
+    python = work / "python/bin/python3.12"
+    environment.update(PORT4_PYTHON=str(python), PIP_CONFIG_FILE=os.devnull)
+    print("PORT4_PYTHON=" + str(python), flush=True)
+    probe = ("import platform,sqlite3,ssl,sys; "
+             "assert platform.machine() == 'aarch64' and sys.maxsize > 2**32; "
+             "assert platform.python_implementation() == 'CPython'; "
+             "assert platform.python_version() == '3.12.16'; "
+             "assert sqlite3.sqlite_version == '3.54.1'; "
+             "assert ssl.OPENSSL_VERSION.startswith('OpenSSL 3.5.9 '); "
+             "print('PASS exact PORT-3 runtime', flush=True)")
+    result["runtime_exit"] = execute([str(python), "-I", "-B", "-c", probe], environment, 60)
+    if result["runtime_exit"] != 0:
+        raise RuntimeError("Exact PORT-3 runtime probe failed")
+    release = payload / "release"
+    arm, x86 = release / "linux-aarch64", release / "linux-x86_64"
+    arguments = [str(python), "-I", "-B", str(arm / "port4_acceptance.py"),
+                 "--bundle", str(arm), "--sha256", BUNDLE_SHAS[arm.name],
+                 "--other-bundle", str(x86), "--other-sha256", BUNDLE_SHAS[x86.name]]
+    return arguments
+
+
+def dist1_arguments(payload):
+    if sys.version_info < (3, 11):
+        raise RuntimeError("DIST-1 offline acceptance bootstrap requires system Python 3.11+")
+    baseline, final = DIST1_BUNDLES
+    first = payload / "releases" / baseline / "linux-aarch64"
+    second = payload / "releases" / final / "linux-aarch64"
+    regular(second / "dist_acceptance.py")
+    return ["/usr/bin/python3", "-I", "-B", str(second / "dist_acceptance.py"),
+            "--bundle", str(first), "--sha256", DIST1_BUNDLES[baseline],
+            "--upgrade-bundle", str(second), "--upgrade-sha256", DIST1_BUNDLES[final]]
+
+
+def run(value, token, archive_sha, *, suite="port4"):
+    if suite not in {"port4", "dist1"}:
+        raise RuntimeError("Unknown acceptance suite")
+    prefix = "DIST1" if suite == "dist1" else "PORT4"
     root = owned_root(value, token)
     fd = lock_root(root)
     result = {"acceptance_exit": None, "runtime_exit": None, "cleanup": False, "error": None}
@@ -162,17 +208,11 @@ def run(value, token, archive_sha):
         regular(archive)
         if not re.fullmatch(r"[0-9a-f]{64}", archive_sha) or sha(archive) != archive_sha:
             raise RuntimeError("Transferred payload SHA-256 mismatch")
-        print("PORT4_HOST " + json.dumps(inspect_host(), sort_keys=True), flush=True)
+        print(prefix + "_HOST " + json.dumps(inspect_host(), sort_keys=True), flush=True)
         extract_payload(archive, root)
         payload = root / "payload"
-        runtime = payload / "runtime.tar.gz"
-        regular(runtime)
-        if sha(runtime) != RUNTIME_SHA:
-            raise RuntimeError("PORT-3 runtime SHA-256 mismatch")
         work = root / "work"
         work.mkdir(mode=0o700)
-        extract_runtime(runtime, work)
-        python = work / "python/bin/python3.12"
         environment = {key: val for key, val in os.environ.items()
                        if not key.startswith(("PYTHON", "PIP_", "LD_"))
                        and key not in {"VIRTUAL_ENV", "__PYVENV_LAUNCHER__"}}
@@ -181,24 +221,12 @@ def run(value, token, archive_sha):
             directory = work / name
             directory.mkdir(mode=0o700)
             environment[key] = str(directory)
-        environment.update(PORT4_PYTHON=str(python), PIP_CONFIG_FILE=os.devnull)
-        print("PORT4_PYTHON=" + str(python), flush=True)
-        probe = ("import platform,sqlite3,ssl,sys; "
-                 "assert platform.machine() == 'aarch64' and sys.maxsize > 2**32; "
-                 "assert platform.python_implementation() == 'CPython'; "
-                 "assert platform.python_version() == '3.12.16'; "
-                 "assert sqlite3.sqlite_version == '3.54.1'; "
-                 "assert ssl.OPENSSL_VERSION.startswith('OpenSSL 3.5.9 '); "
-                 "print('PASS exact PORT-3 runtime', flush=True)")
-        result["runtime_exit"] = execute([str(python), "-I", "-B", "-c", probe], environment, 60)
-        if result["runtime_exit"] != 0:
-            raise RuntimeError("Exact PORT-3 runtime probe failed")
-        release = payload / "release"
-        arm, x86 = release / "linux-aarch64", release / "linux-x86_64"
-        arguments = [str(python), "-I", "-B", str(arm / "port4_acceptance.py"),
-                     "--bundle", str(arm), "--sha256", BUNDLE_SHAS[arm.name],
-                     "--other-bundle", str(x86), "--other-sha256", BUNDLE_SHAS[x86.name]]
-        result["acceptance_exit"] = execute(arguments, environment, 900)
+        environment["PIP_CONFIG_FILE"] = os.devnull
+        if suite == "dist1":
+            arguments = dist1_arguments(payload)
+        else:
+            arguments = port4_arguments(payload, work, environment, execute, result)
+        result["acceptance_exit"] = execute(arguments, environment, 1800 if suite == "dist1" else 900)
     except Exception as error:
         result["error"] = f"{type(error).__name__}: {error}"
         print(result["error"], file=sys.stderr, flush=True)
@@ -211,7 +239,7 @@ def run(value, token, archive_sha):
             result["error"] = f"Cleanup failed: {error}"
             print(result["error"], file=sys.stderr, flush=True)
         os.close(fd)
-    print("PORT4_RESULT " + json.dumps(result, sort_keys=True), flush=True)
+    print(prefix + "_RESULT " + json.dumps(result, sort_keys=True), flush=True)
     return 0 if result["acceptance_exit"] == 0 and result["cleanup"] and result["error"] is None else 1
 
 
@@ -235,6 +263,8 @@ def main():
             cleanup(str(root), token)
         print("PASS remote disposable cleanup", flush=True)
         return 0
+    if sys.argv[1] == "run-dist1":
+        return run(*sys.argv[2:], suite="dist1")
     if sys.argv[1] == "run":
         return run(*sys.argv[2:])
     raise RuntimeError("Unknown receiver action")

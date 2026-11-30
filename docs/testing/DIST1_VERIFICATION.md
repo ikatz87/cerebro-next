@@ -99,6 +99,11 @@ verification blocker within this scope.
 
 ## Exact independent Raspberry Pi acceptance
 
+For a single command from the development computer, use the
+[automated transfer and evidence procedure](DIST1_PI_AUTOMATION.md). It reuses the
+PORT-4 transport and executes this existing sealed acceptance script with system
+Python. The manual procedure below remains available.
+
 Transfer the two new candidate directories above to a separate user-owned
 location on the Pi. Enter their common parent directory; leave their directory
 names intact. The old disposable PORT-3 interpreter is not needed: both bundles
