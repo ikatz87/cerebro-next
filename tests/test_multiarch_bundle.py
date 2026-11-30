@@ -141,3 +141,11 @@ def test_provenance_lock_must_match_payload(tmp_path):
                                                         "wheels": [{"filename": "unexpected.whl", "sha256": "b" * 64}]})
     with pytest.raises(ValueError, match="provenance"):
         release.verify(bundle, release.seal(bundle))
+
+
+def test_32_bit_python_rejected_on_64_bit_kernel(monkeypatch):
+    monkeypatch.setattr(platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(platform, "libc_ver", lambda: ("glibc", "2.36"))
+    monkeypatch.setattr(sys, "maxsize", 2**31 - 1)
+    with pytest.raises(ValueError, match="Incompatible target"):
+        next_install.check_platform(release.target("aarch64"))

@@ -220,7 +220,7 @@ def check_platform(target):
         glibc = tuple(int(part) for part in version.split(".")[:2])
     except ValueError:
         glibc = ()
-    if (sys.platform != "linux" or platform.machine() != target["architecture"]
+    if (sys.platform != "linux" or sys.maxsize <= 2**32 or platform.machine() != target["architecture"]
             or sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 12)
             or libc != "glibc" or glibc < (2, 34)):
         raise ValueError("Incompatible target: requires Linux " + target["architecture"]
