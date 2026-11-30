@@ -3,7 +3,8 @@
 Status: **IMPLEMENTED — partial TL-1, independent functional acceptance pending**.
 Implementation branch: `task/tl1-timeline`, fast-forward integrated into `develop`
 with explicit owner approval. Baseline: `5546e567cf3ce0436abff35c3d759dceecf3395f`.
-Implementation commit: `1503914` (`Implement Timeline and shared contextual Contact linking`).
+Implementation commit: `1503914ea502cceda9fa7d495e825a5352011b28`
+(`Implement Timeline and shared contextual Contact linking`).
 
 ## Delivered components
 
@@ -39,6 +40,7 @@ Actual local runs, with overlapping cases; do not sum these counts:
 | Complete `tests/protocol_v1/` directory within a focused combined run | 48 cases passed |
 | Module inventory, CLI discovery, Graph foundation, Learning discovery, Next CLI, cross-module search | 72 passed in the broader routing run |
 | Follow-up Tool Manager integration, all contextual cases and standalone Timeline identity/reconciliation | 8 passed |
+| Post-integration Timeline, contextual operations and Native discovery | 19 passed |
 | New real MCP stdio flow plus existing unauthorized-write baseline outside sandbox | 2 passed; new MCP case passed again after tool-group correction |
 | Ruff on all changed Python files; Git whitespace checks | passed |
 
@@ -86,12 +88,33 @@ acceptance is claimed. These tests do not mark TL-1 ACCEPTED or VERIFIED.
 ## Delivery gate
 
 The owner explicitly approved fast-forward integration and a fresh local Next VM
-candidate. Integration into `develop` is complete. Candidate preparation uses the
-existing offline `.artifacts/next-wheels` wheelhouse and the committed tester
-context, without changing distribution infrastructure. Build, SHA-256 verification,
-selection, sealed context comparison and `./copy_to_vm.sh --print` remain the
-local delivery gates. The final report records their actual outcome; an old
-accepted candidate must not be presented as TL-1.
+candidate. Integration into `develop` and all local delivery gates are complete.
+The existing offline `.artifacts/next-wheels` wheelhouse and committed tester
+context were used without changing distribution infrastructure.
+
+- Candidate/source: `ng-3334218e83c481d2cebc761ff8a24ac8e7163a2e` /
+  `3334218e83c481d2cebc761ff8a24ac8e7163a2e`.
+- Location: `.artifacts/next/candidates/ng-3334218e83c481d2cebc761ff8a24ac8e7163a2e/`.
+- SHA256SUMS SHA-256:
+  `ea05051758421576c0ed89d18a91ab946ebfade201f30d0b8780caafeeee9269`.
+- Application wheel SHA-256:
+  `86881348a8ab37b30a05d0dddbd651efc479222d6d57cd9128b07025c6c64d25`.
+- `next_candidate.py build`, selection with the expected digest, `verify`, and
+  `./copy_to_vm.sh --print`: passed. The current Next selector names this candidate;
+  predecessor bundles are retained. PORT/DIST candidates/selectors are unchanged.
+- Six required root documents and all 87 bundled docs files matched the candidate
+  source snapshot byte-for-byte. No sealed candidate was modified.
+- Offline candidate installation and CLI workflow outside the checkout passed in
+  `/tmp/cerebro-tl1-candidate-he12srsa/install`: explicit module installation,
+  Timeline/Branch/date-only Event creation, Contact creation through its existing
+  CLI, contextual LINK and identical retry, overview and descendant chronology.
+  Installation was run outside the sandbox after its virtualized `/` ownership
+  triggered the installer's existing ancestor guard; that guard was preserved.
+
+This later documentation-only report does not alter or rebuild the sealed
+candidate. Its bundled tester instructions remain the committed pre-acceptance
+context. Independent functional acceptance and the remaining TL-1 creation modes
+are still pending; local delivery does not mark TL-1 ACCEPTED or VERIFIED.
 
 An offline application wheel was already built and installed into a disposable
 `/tmp` target. All nine Timeline source/catalog files matched the wheel bytes;

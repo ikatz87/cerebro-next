@@ -2,6 +2,11 @@ TL-1 first implementation boundary — INDEPENDENT ACCEPTANCE PENDING
 ==================================================================
 
 Scope and exact public examples: docs/TIMELINE_TL1.md.
+Locally verified candidate: ng-3334218e83c481d2cebc761ff8a24ac8e7163a2e.
+SHA256SUMS SHA-256: ea05051758421576c0ed89d18a91ab946ebfade201f30d0b8780caafeeee9269.
+Implementation: 1503914ea502cceda9fa7d495e825a5352011b28.
+Local delivery evidence: docs/testing/TL1_IMPLEMENTATION_REPORT.md.
+This post-build record leaves the sealed candidate's original tester context intact.
 Timeline is the approved application freeze exception; Graph Protocol 1.0.0
 remains FROZEN. Distribution development remains paused. This entry does not
 reclassify accepted NG9.2/PORT/DIST results or claim TL-1 acceptance.
