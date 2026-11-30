@@ -23,3 +23,10 @@ that show the original `cerebro` executable. For Hermes plugin configuration
 and the remaining independent checks, see `docs/TOOL_MANAGER_NG51.md` and `docs/testing/NG54_REAL_TEST.txt`. NG6.2 acceptance and inventory: `docs/testing/NG62_REAL_TEST.txt` and
 `docs/NATIVE_TOOLS_NG62.md`. NG6.1.1 accepted scope is in
 `docs/testing/NG611_REAL_TEST.txt`; prior domain acceptance: `docs/testing/NG61_REAL_TEST.txt`; inventory: `docs/NATIVE_TOOLS_NG61.md`.
+
+## PORT-4 architecture bundles
+
+PORT-4 artifacts use a separate delivery path and preserve the selected accepted
+Next candidate. Follow [PORT-4 acceptance](PORT4_MULTIARCH.md), included at
+`docs/testing/PORT4_MULTIARCH.md` in the bundle, for the exact disposable Pi
+checks. Runtime lifecycle management and online bootstrap are outside scope.

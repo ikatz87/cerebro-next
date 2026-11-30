@@ -775,3 +775,21 @@ candidate and its selector; its bundled pre-acceptance context remains unchanged
 Remaining roadmap: NG9.3 NOT STARTED, with scope to be authorized separately;
 the existing NG6.3 follow-up remains pending; NG11 retains final branding and
 repository consolidation. This documentation closure starts none of that work.
+
+## PORT-3 independent Raspberry Pi verification — ACCEPTED / VERIFIED
+
+Owner-confirmed OVERALL PASS on Debian 12 aarch64/glibc 2.36: CPython 3.12.16,
+python-build-standalone 20261124, SQLite 3.54.1, OpenSSL 3.5.9. Transfer integrity,
+provenance, runtime functionality, offline pip, native dependencies, installation,
+uninstallation and disposable cleanup all passed. See the
+[acceptance checkpoint](docs/testing/PORT3_ACCEPTANCE_CHECKPOINT.md).
+
+## PORT-4 multi-architecture bundle builder
+
+Unified offline packaging supports Linux x86_64 and aarch64 with one shared
+application wheel, per-architecture dependency provenance locks, explicit platform
+and ABI metadata, deterministic integrity inventories and pre-write rejection of
+incompatible hosts. Separate immutable artifacts preserve the accepted `0b97ef2`
+candidate and selector. See [build and independent Pi acceptance instructions](docs/testing/PORT4_MULTIARCH.md).
+Focused packaging verification is required; independent PORT-4 Pi acceptance is
+pending. Runtime lifecycle and online bootstrap remain outside this phase.

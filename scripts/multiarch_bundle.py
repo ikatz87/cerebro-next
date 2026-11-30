@@ -1,0 +1,211 @@
+"""Build immutable offline CPython 3.12 Linux bundles without changing Next selection."""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from urllib.parse import urlparse
+from urllib.request import urlopen
+
+sys.dont_write_bytecode = True
+
+# Support isolated execution from a checkout; never search the working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import next_candidate as candidate  # noqa: E402
+import next_install as installer  # noqa: E402
+
+
+ARCHITECTURES = ("x86_64", "aarch64")
+PROJECT = Path(__file__).resolve().parents[1]
+LOCKS = Path("scripts/locks")
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def target(architecture):
+    return {"format": 1, "os": "linux", "architecture": architecture,
+            "implementation": "cpython", "python": "3.12", "abi": "cp312",
+            "libc": "glibc", "minimum_glibc": "2.34"}
+
+
+def read_lock(project, architecture):
+    lock = json.loads((project / LOCKS / f"linux-{architecture}.json").read_text())
+    if lock.keys() != {"format", "target", "wheels"} or lock["format"] != 1 or lock["target"] != target(architecture):
+        raise ValueError("Invalid dependency lock target.")
+    installer.validate_target(lock["target"], [entry["filename"] for entry in lock["wheels"]])
+    expected = {}
+    for line in (project / "scripts/requirements-runtime.txt").read_text().splitlines():
+        if line and not line.startswith("#"):
+            match = installer._REQUIREMENT.fullmatch(line)
+            if match is None:
+                raise ValueError("Invalid baseline runtime requirement.")
+            name, version, _ = match.groups()
+            expected[name] = version
+    found = {}
+    for entry in lock["wheels"]:
+        if entry.keys() != {"name", "version", "filename", "sha256", "url", "index"}:
+            raise ValueError("Invalid dependency provenance fields.")
+        name, version, filename = entry["name"], entry["version"], entry["filename"]
+        if name in found or Path(filename).name != filename or not filename.endswith(".whl"):
+            raise ValueError("Invalid or duplicate locked wheel.")
+        if not installer._DIGEST.fullmatch(entry["sha256"]):
+            raise ValueError("Invalid locked wheel SHA-256.")
+        if (entry["index"] != f"https://pypi.org/pypi/{name}/{version}/json"
+                or urlparse(entry["url"]).scheme != "https"
+                or urlparse(entry["url"]).netloc != "files.pythonhosted.org"
+                or not entry["url"].endswith("/" + filename)):
+            raise ValueError("Untrusted dependency provenance URL.")
+        normalized = name.replace("-", "_")
+        if not filename.startswith(f"{normalized}-{version}-"):
+            raise ValueError("Locked wheel identity mismatch.")
+        found[name] = version
+    if found != expected:
+        raise ValueError("Dependency locks differ from baseline distribution versions.")
+    return lock
+
+
+def fetch(project, cache, *, audit=False):
+    """Verify PyPI index provenance and retrieve only exact, reviewed locked wheels."""
+    cache.mkdir(parents=True, exist_ok=True)
+    checked = set()
+    for architecture in ARCHITECTURES:
+        lock = read_lock(project, architecture)
+        for entry in lock["wheels"]:
+            if entry["filename"] in checked:
+                continue
+            with urlopen(entry["index"], timeout=60) as response:
+                metadata = json.load(response)
+            matches = [asset for asset in metadata["urls"] if asset["filename"] == entry["filename"]]
+            if (len(matches) != 1 or matches[0]["digests"]["sha256"] != entry["sha256"]
+                    or matches[0]["url"] != entry["url"] or matches[0].get("yanked")):
+                raise ValueError("PyPI provenance mismatch: " + entry["filename"])
+            path = cache / entry["filename"]
+            if not path.exists():
+                if audit:
+                    raise ValueError("Missing cached wheel: " + path.name)
+                with urlopen(entry["url"], timeout=120) as response:
+                    payload = response.read()
+                if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
+                    raise ValueError("Downloaded wheel digest mismatch.")
+                with path.open("xb") as stream:
+                    stream.write(payload)
+            if candidate._sha(path) != entry["sha256"]:
+                raise ValueError("Cached wheel digest mismatch: " + path.name)
+            checked.add(path.name)
+    return {"verified_pypi_wheels": len(checked), "cache": str(cache)}
+
+
+def seal(bundle):
+    inventory = sorted(path.relative_to(bundle).as_posix() for path in bundle.rglob("*")
+                       if path.is_file() and path.name != "SHA256SUMS")
+    (bundle / "SHA256SUMS").write_text("".join(f"{candidate._sha(bundle / name)}  {name}\n"
+                                                for name in inventory), encoding="ascii")
+    return candidate._sha(bundle / "SHA256SUMS")
+
+
+def verify(bundle, digest):
+    data = installer.verify_bundle(bundle, digest)
+    if data["format"] != 3:
+        raise ValueError("Expected a multi-architecture release bundle.")
+    lock = json.loads((bundle / "dependency-lock.json").read_text())
+    platform = json.loads((bundle / "target.json").read_text())
+    if lock["target"] != platform:
+        raise ValueError("Dependency lock target mismatch.")
+    actual = {path.name: candidate._sha(path) for path in (bundle / "wheels").iterdir()
+              if path.name != data["wheel"]}
+    if actual != {entry["filename"]: entry["sha256"] for entry in lock["wheels"]}:
+        raise ValueError("Dependency provenance does not match wheel inventory.")
+    return {**data, "target": platform, "path": str(bundle), "sha256": digest}
+
+
+def build(project, artifacts, cache):
+    commit = candidate._source_commit(project)
+    artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destination = artifacts / f"ng-{commit}"
+    if os.path.lexists(destination):
+        raise ValueError("Release artifacts already exist for this commit; never overwrite them.")
+    records = []
+    with tempfile.TemporaryDirectory(prefix=".multiarch-", dir=artifacts) as temporary:
+        stage = Path(temporary)
+        release = stage / destination.name
+        release.mkdir(mode=0o700)
+        application_wheel = None
+        for architecture in ARCHITECTURES:
+            source = stage / architecture
+            source.mkdir()
+            with tarfile.open(fileobj=io.BytesIO(candidate._git(project, "archive", commit)), mode="r:") as archive:
+                archive.extractall(source, filter="data")
+            lock = read_lock(source, architecture)
+            for entry in lock["wheels"]:
+                if candidate._sha(cache / entry["filename"]) != entry["sha256"]:
+                    raise ValueError("Cached dependency differs from reviewed provenance lock.")
+            pins = source / "scripts/requirements-runtime.txt"
+            pins.write_text("".join(f"{entry['name']}=={entry['version']} --hash=sha256:{entry['sha256']}\n"
+                                    for entry in lock["wheels"]), encoding="ascii")
+            bundle = release / f"linux-{architecture}"
+            bundle.mkdir(mode=0o700)
+            options = ["--python-version", "3.12", "--implementation", "cp", "--abi", "cp312", "--abi", "abi3"]
+            for minor in range(17, 35):
+                options.extend(["--platform", f"manylinux_2_{minor}_{architecture}"])
+            options.extend(["--platform", f"manylinux2014_{architecture}"])
+            data, _ = candidate._package(source, bundle, cache, commit, target_options=options,
+                                         application_wheel=application_wheel)
+            application_wheel = application_wheel or bundle / "wheels" / data["wheel"]
+            if not data["wheel"].endswith("-py3-none-any.whl"):
+                raise ValueError("Cerebro application wheel must be architecture independent.")
+            write_json(bundle / "target.json", lock["target"])
+            shutil.copyfile(source / LOCKS / f"linux-{architecture}.json", bundle / "dependency-lock.json")
+            shutil.copyfile(source / "scripts/multiarch_bundle.py", bundle / "multiarch_bundle.py")
+            # The verifier reuses the same candidate and installer helpers offline.
+            shutil.copyfile(source / "scripts/next_candidate.py", bundle / "next_candidate.py")
+            shutil.copyfile(source / "scripts/port4_acceptance.py", bundle / "port4_acceptance.py")
+            data.update(format=3, target_sha256=candidate._sha(bundle / "target.json"))
+            write_json(bundle / "candidate.json", data)
+            digest = seal(bundle)
+            records.append(verify(bundle, digest))
+        if len({record["wheel_sha256"] for record in records}) != 1:
+            raise ValueError("Application wheel differs across architectures.")
+        # No selector is written. Publish the pair atomically after both verify.
+        write_json(release / "release.json", [{**record, "path": f"linux-{record['target']['architecture']}"}
+                                              for record in records])
+        release.rename(destination)
+    return [{**record, "path": str(destination / f"linux-{record['target']['architecture']}")} for record in records]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action in ("fetch", "audit-provenance", "build"):
+        command = commands.add_parser(action)
+        command.add_argument("--wheel-source", required=True, type=Path)
+        if action == "build":
+            command.add_argument("--artifacts", type=Path, default=PROJECT / ".artifacts/port4/releases")
+    command = commands.add_parser("verify")
+    command.add_argument("--bundle", required=True, type=Path)
+    command.add_argument("--sha256", required=True)
+    args = parser.parse_args()
+    try:
+        if args.action == "verify":
+            result = verify(args.bundle.resolve(), args.sha256)
+        elif args.action == "build":
+            result = build(PROJECT, args.artifacts.resolve(), args.wheel_source.resolve())
+        else:
+            result = fetch(PROJECT, args.wheel_source.resolve(), audit=args.action == "audit-provenance")
+        print(json.dumps(result, sort_keys=True, indent=2))
+        return 0
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"Multi-architecture bundle failed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

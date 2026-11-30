@@ -1,3 +1,19 @@
+PORT-4 multi-architecture packaging acceptance
+============================================
+
+PORT-3: ACCEPTED / VERIFIED (owner-confirmed Raspberry Pi 5 OVERALL PASS).
+Debian 12 aarch64, glibc 2.36; CPython 3.12.16 / PBS 20261124;
+SQLite 3.54.1; OpenSSL 3.5.9. See docs/testing/PORT3_ACCEPTANCE_CHECKPOINT.md.
+
+PORT-4 packaging acceptance: docs/testing/PORT4_MULTIARCH.md.
+New bundles are separate from the accepted candidate above and do not change
+its selector. Independent acceptance of the new PORT-4 aarch64 bundle remains
+pending. Use the bundled port4_acceptance.py with independently trusted hashes
+and the already verified PORT-3 Python, not production profiles.
+
+Historical accepted Next candidate (preserved)
+----------------------------------------------
+
 Cerebro Next NG9.2 independent MCP acceptance
 ===========================================
 

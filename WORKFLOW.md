@@ -57,6 +57,14 @@ remain available under `.artifacts/next/candidates/` and the private
 using `./copy_to_vm.sh --print`. Exercise transfer and installation with disposable
 local paths before the owner runs the actual VM commands.
 
+## Multi-architecture offline packaging (PORT-4)
+
+Use [PORT-4 build and acceptance](docs/testing/PORT4_MULTIARCH.md) for separate
+x86_64/aarch64 artifacts. This workflow deliberately preserves the accepted Next
+candidate and selector. Commit on `develop`, build offline from the committed
+snapshot, verify both architecture manifests and perform focused disposable
+installation checks. Do not select these bundles through `next_candidate.py`.
+
 ## Authoritative legacy VM release
 
 Develop and prepare candidates in the separate `codex-cli` checkout on `release/cerebro`.

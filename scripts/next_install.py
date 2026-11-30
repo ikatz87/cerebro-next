@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import shlex
@@ -80,9 +81,10 @@ def _copy_regular(source, destination):
 
 
 def _manifest(data):
-    if (not isinstance(data, dict) or data.keys() != _MANIFEST_KEYS or type(data["format"]) is not int
-            or data["format"] not in {1, 2} or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
-            or any(type(data[key]) is not str for key in _MANIFEST_KEYS - {"format"})):
+    keys = _MANIFEST_KEYS | ({"target_sha256"} if isinstance(data, dict) and data.get("format") == 3 else set())
+    if (not isinstance(data, dict) or data.keys() != keys or type(data["format"]) is not int
+            or data["format"] not in {1, 2, 3} or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
+            or any(type(data[key]) is not str for key in keys - {"format"})):
         raise ValueError("Invalid candidate manifest.")
     if (not _COMMIT.fullmatch(data["source_commit"]) or data["candidate"] != "ng-" + data["source_commit"]
             or not _VERSION.fullmatch(data["version"]) or not _DIGEST.fullmatch(data["wheel_sha256"])
@@ -90,6 +92,8 @@ def _manifest(data):
             or not re.fullmatch(rf"cerebro_next-{re.escape(data['version'])}-[\w.]+-[\w.]+-[\w.]+\.whl", data["wheel"],
                                 flags=re.ASCII)):
         raise ValueError("Invalid candidate manifest fields.")
+    if data["format"] == 3 and not _DIGEST.fullmatch(data["target_sha256"]):
+        raise ValueError("Invalid platform metadata digest.")
     return data
 
 
@@ -176,7 +180,51 @@ def verify_bundle(bundle: Path, expected_sha256: str):
             or hashes.get(f"wheels/{data['wheel']}") != data["wheel_sha256"]):
         raise ValueError("Candidate manifest does not match the pinned requirements and wheel.")
     _validate_requirements(bundle / "requirements.txt", data, hashes)
+    if data["format"] == 3:
+        if hashes.get("target.json") != data["target_sha256"]:
+            raise ValueError("Platform metadata digest mismatch.")
+        target = json.loads(_read_bytes(bundle / "target.json", 65536))
+        validate_target(target, [name[7:] for name in hashes if name.startswith("wheels/")])
     return data
+
+
+def validate_target(target, wheels):
+    """Enforce the intentionally narrow PORT-4 wheel and target contract."""
+    if (not isinstance(target, dict) or target.get("architecture") not in {"x86_64", "aarch64"}
+            or target != {"format": 1, "os": "linux", "architecture": target["architecture"],
+                          "implementation": "cpython", "python": "3.12", "abi": "cp312",
+                          "libc": "glibc", "minimum_glibc": "2.34"}):
+        raise ValueError("Unsupported release target metadata.")
+    for wheel in wheels:
+        try:
+            _, python, abi, platforms = wheel[:-4].rsplit("-", 3)
+        except ValueError:
+            raise ValueError("Invalid release wheel filename.") from None
+        if wheel.endswith(".whl") and python in {"py3", "py2.py3"} and abi == "none" and platforms == "any":
+            continue
+        if not ((python == "cp312" and abi == "cp312")
+                or (re.fullmatch(r"cp3(?:[2-9]|1[0-2])", python) and abi == "abi3")):
+            raise ValueError(f"Incompatible wheel ABI: {wheel}")
+        for tag in platforms.split("."):
+            match = re.fullmatch(r"manylinux_2_([0-9]+)_(x86_64|aarch64)", tag)
+            legacy = tag == "manylinux2014_" + target["architecture"]
+            if not legacy and (not match or int(match[1]) > 34 or match[2] != target["architecture"]):
+                raise ValueError(f"Incompatible wheel platform: {wheel}")
+
+
+def check_platform(target):
+    """Reject unsupported hosts before creating any installation files."""
+    validate_target(target, [])
+    libc, version = platform.libc_ver()
+    try:
+        glibc = tuple(int(part) for part in version.split(".")[:2])
+    except ValueError:
+        glibc = ()
+    if (sys.platform != "linux" or platform.machine() != target["architecture"]
+            or sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 12)
+            or libc != "glibc" or glibc < (2, 34)):
+        raise ValueError("Incompatible target: requires Linux " + target["architecture"]
+                         + ", CPython 3.12 (cp312), glibc >= 2.34.")
 
 
 def _owned_directory(path):
@@ -466,6 +514,8 @@ def install(bundle, expected, prefix, *, testing=False):
     bundle = _canonical(bundle)
     prefix = _canonical(prefix)
     data = verify_bundle(bundle, expected)
+    if data["format"] == 3:
+        check_platform(json.loads(_read_bytes(bundle / "target.json", 65536)))
     if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):
         raise ValueError("The bundle and installation prefix must be separate.")
     _validate_ancestors(prefix)

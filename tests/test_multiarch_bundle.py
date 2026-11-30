@@ -1,0 +1,143 @@
+"""Focused release lock, compatibility and immutable publication checks."""
+
+import json
+import platform
+from pathlib import Path
+import shutil
+import sys
+
+import pytest
+
+from scripts import multiarch_bundle as release, next_install
+
+
+@pytest.mark.parametrize("architecture", release.ARCHITECTURES)
+def test_reviewed_locks_cover_exact_baseline(architecture):
+    lock = release.read_lock(release.PROJECT, architecture)
+    assert len(lock["wheels"]) == 35
+    assert all("cerebro" not in entry["name"] for entry in lock["wheels"])
+
+
+def test_locks_share_pure_wheels_and_versions():
+    locks = [release.read_lock(release.PROJECT, arch) for arch in release.ARCHITECTURES]
+    left, right = ({entry["name"]: entry for entry in lock["wheels"]} for lock in locks)
+    assert left.keys() == right.keys()
+    native = []
+    for name, entry in left.items():
+        assert entry["version"] == right[name]["version"]
+        if entry["filename"].endswith("-none-any.whl"):
+            assert entry == right[name]
+        else:
+            assert entry["sha256"] != right[name]["sha256"]
+            native.append(name)
+    assert sorted(native) == ["cffi", "cryptography", "pydantic-core", "rpds-py"]
+
+
+@pytest.mark.parametrize("wheel", [
+    "native-1-cp312-cp312-manylinux_2_17_x86_64.whl",
+    "native-1-cp313-cp313-manylinux_2_17_aarch64.whl",
+    "native-1-cp312-cp312-musllinux_1_2_aarch64.whl",
+    "native-1-cp312-cp312-manylinux_2_35_aarch64.whl",
+    "native-1-cp313-abi3-manylinux_2_17_aarch64.whl",
+])
+def test_incompatible_wheels_rejected(wheel):
+    with pytest.raises(ValueError, match="Incompatible wheel"):
+        next_install.validate_target(release.target("aarch64"), [wheel])
+
+
+@pytest.mark.parametrize("machine,libc,version,python,expected", [
+    ("aarch64", "glibc", "2.36", (3, 12), True),
+    ("aarch64", "glibc", "2.34", (3, 12), True),
+    ("x86_64", "glibc", "2.36", (3, 12), False),
+    ("aarch64", "musl", "1.2", (3, 12), False),
+    ("aarch64", "glibc", "2.33", (3, 12), False),
+    ("aarch64", "glibc", "", (3, 12), False),
+    ("aarch64", "glibc", "2.36", (3, 13), False),
+])
+def test_platform_gate(monkeypatch, machine, libc, version, python, expected):
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+    monkeypatch.setattr(platform, "libc_ver", lambda: (libc, version))
+    monkeypatch.setattr(sys, "version_info", python)
+    if expected:
+        next_install.check_platform(release.target("aarch64"))
+    else:
+        with pytest.raises(ValueError, match="Incompatible target"):
+            next_install.check_platform(release.target("aarch64"))
+
+
+def test_platform_rejection_before_filesystem_writes(tmp_path, monkeypatch):
+    monkeypatch.setattr(next_install, "verify_bundle", lambda *args: {"format": 3})
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "target.json").write_text(json.dumps(release.target("aarch64")))
+    prefix = tmp_path / "installation"
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    with pytest.raises(ValueError, match="Incompatible target"):
+        next_install.install(bundle, "a" * 64, prefix)
+    assert not prefix.exists()
+
+
+def test_build_never_overwrites_existing_artifacts(tmp_path, monkeypatch):
+    commit = "a" * 40
+    monkeypatch.setattr(release.candidate, "_source_commit", lambda project: commit)
+    artifact = tmp_path / f"ng-{commit}"
+    artifact.mkdir()
+    marker = artifact / "marker"
+    marker.write_text("preserve")
+    with pytest.raises(ValueError, match="never overwrite"):
+        release.build(release.PROJECT, tmp_path, tmp_path)
+    assert marker.read_text() == "preserve"
+
+
+def test_lock_rejects_untrusted_provenance(tmp_path):
+    (tmp_path / "scripts/locks").mkdir(parents=True)
+    shutil.copyfile(release.PROJECT / "scripts/requirements-runtime.txt", tmp_path / "scripts/requirements-runtime.txt")
+    lock_path = Path("scripts/locks/linux-aarch64.json")
+    lock = json.loads((release.PROJECT / lock_path).read_text())
+    lock["wheels"][0]["url"] = "https://example.org/forged.whl"
+    (tmp_path / lock_path).write_text(json.dumps(lock))
+    with pytest.raises(ValueError, match="Untrusted"):
+        release.read_lock(tmp_path, "aarch64")
+
+
+def make_bundle(tmp_path):
+    bundle = tmp_path / "linux-aarch64"
+    bundle.mkdir()
+    wheels = bundle / "wheels"
+    wheels.mkdir()
+    wheel = wheels / "cerebro_next-0.4.28-py3-none-any.whl"
+    wheel.write_bytes(b"shared application wheel fixture")
+    digest = release.candidate._sha(wheel)
+    requirements = bundle / "requirements.txt"
+    requirements.write_text(f"cerebro-next==0.4.28 --hash=sha256:{digest}\n")
+    release.write_json(bundle / "target.json", release.target("aarch64"))
+    release.write_json(bundle / "dependency-lock.json", {"format": 1, "target": release.target("aarch64"), "wheels": []})
+    release.write_json(bundle / "candidate.json", {
+        "format": 3, "channel": next_install.CHANNEL, "candidate": "ng-" + "a" * 40,
+        "source_commit": "a" * 40, "distribution": "cerebro-next", "version": "0.4.28",
+        "wheel": wheel.name, "wheel_sha256": digest,
+        "requirements_sha256": release.candidate._sha(requirements),
+        "target_sha256": release.candidate._sha(bundle / "target.json"),
+    })
+    (bundle / "next_install.py").write_text("# Installer fixture\n")
+    return bundle
+
+
+def test_deterministic_integrity_and_transferred_corruption(tmp_path):
+    bundle = make_bundle(tmp_path)
+    digest = release.seal(bundle)
+    assert release.seal(bundle) == digest
+    assert release.verify(bundle, digest)["target"] == release.target("aarch64")
+    (bundle / "target.json").write_text("{}")
+    with pytest.raises(ValueError, match="corrupted"):
+        release.verify(bundle, digest)
+    with pytest.raises(ValueError, match="metadata digest"):
+        release.verify(bundle, release.seal(bundle))
+
+
+def test_provenance_lock_must_match_payload(tmp_path):
+    bundle = make_bundle(tmp_path)
+    release.write_json(bundle / "dependency-lock.json", {"format": 1, "target": release.target("aarch64"),
+                                                        "wheels": [{"filename": "unexpected.whl", "sha256": "b" * 64}]})
+    with pytest.raises(ValueError, match="provenance"):
+        release.verify(bundle, release.seal(bundle))

@@ -75,7 +75,7 @@ def _candidate_path(artifacts, candidate):
     return artifacts / "candidates" / candidate
 
 
-def _package(source, output, wheel_source, commit):
+def _package(source, output, wheel_source, commit, *, target_options=(), application_wheel=None):
     metadata = source / "pyproject.toml"
     content = metadata.read_text(encoding="utf-8")
     base = tomllib.loads(content)["project"]
@@ -95,10 +95,13 @@ def _package(source, output, wheel_source, commit):
     environment = {key: value for key, value in os.environ.items() if not key.startswith("PIP_")}
     environment.update(PIP_CONFIG_FILE=os.devnull, SOURCE_DATE_EPOCH="315532800")
     subprocess.run([*pip, "download", "--no-cache-dir", "--only-binary=:all:", "--require-hashes", "--no-index",
-                    "--find-links", str(wheel_source), "--dest", str(wheels), "-r", str(pins)],
+                    "--find-links", str(wheel_source), "--dest", str(wheels), *target_options, "-r", str(pins)],
                    check=True, env=environment, stdout=sys.stderr)
-    subprocess.run([*pip, "wheel", "--no-cache-dir", "--no-deps", "--no-index", "--no-build-isolation",
-                    "--wheel-dir", str(wheels), str(source)], check=True, env=environment, stdout=sys.stderr)
+    if application_wheel is not None:
+        shutil.copyfile(application_wheel, wheels / application_wheel.name)
+    else:
+        subprocess.run([*pip, "wheel", "--no-cache-dir", "--no-deps", "--no-index", "--no-build-isolation",
+                        "--wheel-dir", str(wheels), str(source)], check=True, env=environment, stdout=sys.stderr)
     wheel, = wheels.glob("cerebro_next-*.whl")
     with ZipFile(wheel) as archive:
         package_files = {name for name in archive.namelist() if name.startswith("cerebro/") and not name.endswith("/")}
