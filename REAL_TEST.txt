@@ -8,7 +8,10 @@ Checkpoint: docs/testing/PORT45_ACCEPTANCE_CHECKPOINT.md.
 DIST-1: new format-4 private-runtime bundles, separate from accepted candidates.
 Guide: docs/testing/DIST1_RUNTIME_LIFECYCLE.md. Initial bootstrap uses Python
 3.11+ only; installed operations use private standalone CPython. Independent
-DIST-1 acceptance is pending. Preserve the accepted Next selector and workspace.
+DIST-1 acceptance is pending. Baseline source: 05e627f376350615760bc86e52069b3508c05dac.
+Baseline hashes and executed local checks: docs/testing/DIST1_BASELINE.md.
+Use two separately sealed source candidates for independent upgrade/rollback
+acceptance. Preserve the accepted Next selector and workspace.
 
 Previous testing context (historical; sealed artifacts remain unchanged)
 ---------------------------------------------------------------------

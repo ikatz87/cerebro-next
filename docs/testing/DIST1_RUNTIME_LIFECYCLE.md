@@ -177,5 +177,7 @@ protects rollback runtimes during GC, removes an inactive release, uninstalls wi
 workspace preservation, and reinstalls through the retained private controller.
 Only its own temporary root is removed at the end. Expected: exit 0 and final
 JSON `"status": "OVERALL PASS"`, `"scope": "DIST-1"`, `"cleanup": "PASS"`.
-Capture stdout, stderr and exit status separately. Exact final paths/digests and
-local execution evidence are recorded after sealing the candidates.
+Capture stdout, stderr and exit status separately. The retained baseline and its
+executed checks are recorded in [DIST1_BASELINE.md](DIST1_BASELINE.md). Exact final
+paths/digests and local execution evidence are recorded after sealing the final
+candidate.
