@@ -1,10 +1,9 @@
 # TL-1 first-boundary implementation report
 
 Status: **IMPLEMENTED — partial TL-1, independent functional acceptance pending**.
-Branch: `task/tl1-timeline`. Baseline: `5546e567cf3ce0436abff35c3d759dceecf3395f`.
-Implementation commit: locate the commit titled
-`Implement Timeline and shared contextual Contact linking` with `git log`.
-The final delivery response records its exact hash.
+Implementation branch: `task/tl1-timeline`, fast-forward integrated into `develop`
+with explicit owner approval. Baseline: `5546e567cf3ce0436abff35c3d759dceecf3395f`.
+Implementation commit: `1503914` (`Implement Timeline and shared contextual Contact linking`).
 
 ## Delivered components
 
@@ -86,11 +85,17 @@ acceptance is claimed. These tests do not mark TL-1 ACCEPTED or VERIFIED.
 
 ## Delivery gate
 
-The reviewed boundary stays on its task branch pending explicit integration
-approval. AGENTS.md requires separate approval for merging, while the existing
-Next candidate builder requires a clean committed `develop`. After approval,
-fast-forward this reviewed commit, build offline with `.artifacts/next-wheels`,
-verify/select the new candidate using its expected SHA-256, inspect its committed
-tester context, and run `./copy_to_vm.sh --print`. Until then no new TL-1 VM
-candidate is current; an older selected bundle must not be presented as TL-1.
-This gate does not authorize transfer, VM installation, push or production release.
+The owner explicitly approved fast-forward integration and a fresh local Next VM
+candidate. Integration into `develop` is complete. Candidate preparation uses the
+existing offline `.artifacts/next-wheels` wheelhouse and the committed tester
+context, without changing distribution infrastructure. Build, SHA-256 verification,
+selection, sealed context comparison and `./copy_to_vm.sh --print` remain the
+local delivery gates. The final report records their actual outcome; an old
+accepted candidate must not be presented as TL-1.
+
+An offline application wheel was already built and installed into a disposable
+`/tmp` target. All nine Timeline source/catalog files matched the wheel bytes;
+installed CLI installation/create and Native retrieval/discovery outside the
+checkout passed with 95 tools. This smoke check does not replace candidate
+verification or independent acceptance. No transfer, VM installation, push or
+production release is authorized by local candidate preparation.
