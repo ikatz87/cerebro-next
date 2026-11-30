@@ -44,7 +44,7 @@ def test_learning_first_shared_graph_and_idempotency(root):
     assert snapshot(root) == saved
     assert graph.stat().st_mode & 0o777 == 0o600
     assert [m["name"] for m in list_modules(root)] == [
-        "assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks",
+        "assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks", "timeline",
     ]
     with database(root) as (db, *_):
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1

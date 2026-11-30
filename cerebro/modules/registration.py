@@ -85,6 +85,9 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.tasks.storage import (
             install_tasks, preflight_install as preflight_tasks, seed_skill as tasks_skill,
         )
+        from cerebro.modules.timeline.graph_adapter import TimelineAdapter
+        from cerebro.modules.timeline.storage import install_timeline, preflight_install as preflight_timeline, seed_skill as timeline_skill
+        from cerebro.modules.timeline import service as timeline_records, queries as timeline_queries
 
         from cerebro.modules.assets import service as asset_records
         from cerebro.modules.assets.groups import get_group_by_id
@@ -104,6 +107,18 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
 
         package = Path(__file__).resolve().parent
         registrations = (
+            ModuleRegistration(
+                ModuleDeclaration("timeline", "0.1.0", GRAPH_PROTOCOL_VERSION,
+                                  ("timeline", "branch", "event"), REQUIRED_CAPABILITIES),
+                package / "timeline/service.py", package / "catalog/timeline",
+                install_timeline, timeline_skill, TimelineAdapter(), preflight_install=preflight_timeline,
+                readers={kind: partial(timeline_records.get_entity, kind=kind)
+                         for kind in ("timeline", "branch", "event")},
+                searchers={kind: (lambda root, query, limit, kind=kind: [
+                                 {**item, "preview": item["path"]} for item in
+                                 timeline_queries.list_entities(root, kind=kind, query=query, limit=limit)["items"]])
+                           for kind in ("timeline", "branch", "event")},
+            ),
             ModuleRegistration(
                 ModuleDeclaration("assets", "1.3.0", GRAPH_PROTOCOL_VERSION,
                                   ("asset", "group"), REQUIRED_CAPABILITIES),

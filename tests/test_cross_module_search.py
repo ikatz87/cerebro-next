@@ -9,7 +9,7 @@ from test_projects import cli as cli
 @pytest.fixture
 def searchable_workspace(cli):
     for module in ("assets", "bills", "calendar", "companies", "contacts", "learning",
-                   "links", "notes", "projects", "shopping", "tasks"):
+                   "links", "notes", "projects", "shopping", "tasks", "timeline"):
         cli("modules", "install", module, "-y")
 
     cli("assets", "types", "create", "Equipment")
@@ -27,6 +27,7 @@ def searchable_workspace(cli):
     cli("shopping", "create", "--name", "Router order")
     cli("shopping", "add", "--list", "Router order", "--name", "Router")
     cli("tasks", "create", "--title", "Router", "--status", "finished")
+    cli("timeline", "create", "Router")
     return project, record
 
 
@@ -54,9 +55,9 @@ def test_search_round_trip_and_legacy_syntax(cli, searchable_workspace):
 
     result = cli("search", "--query", "ROUTER", "--limit", 50)["data"]
     assert result == cli("search", "--query", "ROUTER", "--limit", 50)["data"]
-    assert len(result["items"]) == 13
+    assert len(result["items"]) == 14
     assert result["truncation"] == {"has_more": False, "omitted_at_least": 0}
-    assert {item["module"] for item in result["items"]} == set(expected)
+    assert {item["module"] for item in result["items"]} == set(expected) | {"timeline"}
     assert set(outcome["status"] for outcome in result["modules"]) == {"searched"}
     for hit in result["items"]:
         item = cli("entity", "get", hit["reference"])["data"]

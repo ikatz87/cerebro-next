@@ -12,9 +12,9 @@ from cerebro.native_tools import Effect, NativeToolEngine
 def test_all_registered_schemas_publish_finite_choices_and_dynamic_discovery(tmp_path):
     engine = NativeToolEngine(tmp_path)
     tools = engine.list_tools()
-    assert len(tools) == 84
+    assert len(tools) == 95
     assert Counter(tool.group for tool in tools) == {
-        "tasks": 10, "calendar": 7, "contacts": 10, "companies": 7, "notes": 4, "learning": 30, "projects": 16,
+        "timeline": 9, "tasks": 10, "calendar": 7, "contacts": 12, "companies": 7, "notes": 4, "learning": 30, "projects": 16,
     }
     finite_names = {"action", "detail", "status", "source_kind", "actor_kind", "evidence_type",
                     "related_type", "project_type", "record_type", "types", "view", "sort",
@@ -36,7 +36,7 @@ def test_all_registered_schemas_publish_finite_choices_and_dynamic_discovery(tmp
                     assert None in item["enum"]
             if parameter["type"] == "array":
                 assert "items" in parameter
-    assert enum_count == 51
+    assert enum_count == 57
     relate = engine.get_tool("cerebro_companies_relate")
     dynamic = relate.input_schema["properties"]["relation_type"]
     assert "enum" not in dynamic  # Custom registered v1 types must remain accepted.

@@ -774,7 +774,7 @@ def test_normal_session_has_all_selected_tools_without_flags(installation, monke
     spec.loader.exec_module(plugin)
     ctx = PluginContext()
     plugin.register(ctx)
-    assert len(ctx.tools) == 84
+    assert len(ctx.tools) == 95
     visible = {name for name, entry in ctx.tools.items() if entry[2] in selected}
     assert visible == set(ctx.tools)
     assert ctx.call("cerebro_calendar_now", {"timezone": "UTC"})["status"] == "ok"

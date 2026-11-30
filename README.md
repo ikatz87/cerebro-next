@@ -1,5 +1,10 @@
 # Cerebro
 
+TL-1 introduces a partial [Timeline and contextual linking implementation](docs/TIMELINE_TL1.md)
+as an approved freeze exception. Independent acceptance is pending. Timeline owns
+its chronological records; Graph Protocol 1.0.0 remains frozen. Contextual Contact
+creation and find-or-create remain unavailable pending durable source-request replay.
+
 Engine 0.4.28 integrates [Assets groups](#assets-groups) with the owner entity
 retrieval, cross-module search, Projects Graph support, and CLI discovery work.
 Engine 0.4.28 is **ACCEPTED / FROZEN** following independent VM acceptance

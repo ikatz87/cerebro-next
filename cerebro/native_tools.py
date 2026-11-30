@@ -11,6 +11,8 @@ from cerebro.application.companies import register_companies
 from cerebro.application.learning import register_learning
 from cerebro.application.notes import register_notes
 from cerebro.application.projects import register_projects
+from cerebro.application.timeline import register_timeline
+from cerebro.application.context import register_context
 from cerebro.application.operations import (
     Effect, Operation, OperationRegistry, WorkspaceContext, execute, valid_identifier,
 )
@@ -78,6 +80,7 @@ def _production_registry():
     registry.register_group(ToolGroup("companies", "Manage organizations, contact details and relationships."))
     registry.register_group(ToolGroup("tasks", "Manage tasks, completion, activity statistics and lifecycle."))
     registry.register_group(ToolGroup("calendar", "Read time and manage calendar events and date ranges."))
+    registry.register_group(ToolGroup("timeline", "Organize chronological history with optional branches and historical events."))
     register_tasks(registry)
     register_calendar(registry)
     register_contacts(registry)
@@ -85,6 +88,8 @@ def _production_registry():
     register_learning(registry)
     register_notes(registry)
     register_projects(registry)
+    register_timeline(registry)
+    register_context(registry)
     return registry
 
 

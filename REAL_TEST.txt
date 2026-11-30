@@ -1,3 +1,31 @@
+TL-1 first implementation boundary — INDEPENDENT ACCEPTANCE PENDING
+==================================================================
+
+Scope and exact public examples: docs/TIMELINE_TL1.md.
+Timeline is the approved application freeze exception; Graph Protocol 1.0.0
+remains FROZEN. Distribution development remains paused. This entry does not
+reclassify accepted NG9.2/PORT/DIST results or claim TL-1 acceptance.
+
+Delivered boundary: standalone Timeline/Branch/Event storage, safe hierarchy and
+soft deletion/restoration, Graph integration, flat search, bounded structure,
+events/overview/context, shared Contacts LINK and conservative FIND-OR-LINK.
+Contextual CREATE/FIND-OR-CREATE and durable creation replay are NOT DELIVERED.
+
+On the candidate's disposable workspace, explicitly install timeline and contacts.
+Verify a Timeline without dates/branches; nested branches and moves; cycle and
+cross-Timeline rejection; historical date-only and timed events; chronological
+ordering; direct versus descendant views; UUID stability; child deletion refusal;
+restore ancestors before descendants; preserved Graph edges and external Contacts.
+Check CLI, Native Tools and MCP; canonical entity get and flat search; read-only
+write denial; unavailable modules; compact budgets and explicit continuation;
+context provenance and deduplicated external summaries. Contact name search must
+request selection even for one result; repeated LINK must return the same edge.
+Inject source-sync and link failures only in disposable test fixtures, and verify
+the documented distinct recovery paths. Record candidate ID/digests, commands,
+exit codes and PASS/FAIL/BLOCKED. An old accepted bundle does not contain TL-1.
+
+Historical accepted checkpoints follow.
+
 DIST-1 private runtime lifecycle acceptance
 ==========================================
 

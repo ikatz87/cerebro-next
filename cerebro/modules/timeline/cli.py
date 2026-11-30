@@ -1,0 +1,175 @@
+"""Timeline CLI and shared contextual Contacts commands."""
+
+from enum import StrEnum
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, module_result
+from cerebro.native_tools import Effect, NativeToolEngine
+
+from . import storage
+
+app = typer.Typer(cls=JsonGroup, help="Chronological history with optional branches and historical events.")
+context_app = typer.Typer(cls=JsonGroup, help="Explicit context-aware linking through registered domain operations.")
+
+
+class Kind(StrEnum):
+    TIMELINE = "timeline"
+    BRANCH = "branch"
+    EVENT = "event"
+
+
+class SearchKind(StrEnum):
+    TIMELINE = "timeline"
+    BRANCH = "branch"
+    EVENT = "event"
+    ALL = "all"
+
+
+class Status(StrEnum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class Mode(StrEnum):
+    LINK = "link"
+    FIND_OR_LINK = "find_or_link"
+
+
+Directory = Annotated[Path | None, typer.Option("--directory", "-d", help="Exact workspace; defaults to CWD.")]
+Limit = Annotated[int, typer.Option(min=1, max=500)]
+Offset = Annotated[int, typer.Option(min=0, max=1000000)]
+Budget = Annotated[int, typer.Option(min=2048, max=262144, help="Compact JSON data budget in UTF-8 bytes.")]
+
+
+@app.callback()
+def options(directory: Directory = None):
+    """Select the Timeline workspace."""
+
+
+@context_app.callback()
+def context_options(directory: Directory = None):
+    """Select the context workspace."""
+
+
+def invoke(group, name, **arguments):
+    def action(root):
+        engine = NativeToolEngine(root, allowed_effects=(Effect.READ, Effect.WRITE))
+        result = engine.execute(f"cerebro_{group}_{name}", arguments)
+        if result["status"] != "ok":
+            error = result["error"]
+            module_error(error["message"], error["code"], details={"result": result})
+        return result["data"]
+    module_result(name, action)
+
+
+@app.command("create", cls=JsonCommand)
+def create(title: str, kind: Kind = Kind.TIMELINE, description: str | None = None,
+           timeline_id: str | None = None, parent_id: str | None = None, branch_id: str | None = None,
+           status: Status = Status.ACTIVE, started_at: str | None = None, ended_at: str | None = None,
+           occurred_at: str | None = None):
+    """Create a Timeline (default), Branch or historical Event."""
+    fields = {key: value for key, value in locals().items() if value is not None}
+    fields["kind"], fields["status"] = kind.value, status.value
+    invoke("timeline", "create", **fields)
+
+
+@app.command("get", cls=JsonCommand)
+def get(entity_id: str, include_deleted: bool = False):
+    """Read a Timeline, Branch or Event UUID."""
+    invoke("timeline", "get", entity_id=entity_id, include_deleted=include_deleted)
+
+
+@app.command("list", cls=JsonCommand)
+@app.command("search", cls=JsonCommand)
+def search(kind: SearchKind = SearchKind.TIMELINE, query: str | None = None, timeline_id: str | None = None,
+           include_deleted: bool = False, limit: Limit = 50, offset: Offset = 0, output_budget: Budget = 16384):
+    """Flat discovery with full contextual paths; default lists Timelines."""
+    fields = {key: value for key, value in locals().items() if value is not None}
+    fields["kind"] = kind.value
+    invoke("timeline", "search", **fields)
+
+
+@app.command("structure", cls=JsonCommand)
+def structure(timeline_id: str, limit: Limit = 500, offset: Offset = 0, output_budget: Budget = 16384):
+    """Read the branch hierarchy with explicit completeness metadata."""
+    invoke("timeline", "structure", **locals())
+
+
+@app.command("events", cls=JsonCommand)
+def events(entity_id: str, descendants: bool = False, limit: Limit = 50, offset: Offset = 0,
+           output_budget: Budget = 16384, occurred_from: str | None = None, occurred_to: str | None = None,
+           recent: bool = False):
+    """Read historical events in chronological order."""
+    invoke("timeline", "events", **{key: value for key, value in locals().items() if value is not None})
+
+
+@app.command("context", cls=JsonCommand)
+def context(entity_id: str, descendants: bool = False, limit: Limit = 50, offset: Offset = 0,
+            output_budget: Budget = 16384):
+    """Read explicit Graph relationships and compact connected entity summaries."""
+    invoke("timeline", "context", **locals())
+
+
+@app.command("update", cls=JsonCommand)
+def update(entity_id: str, changes: Annotated[str, typer.Option(help="JSON object of changed fields; null clears optional fields.")],
+           expected_updated_at: str | None = None):
+    """Correct a record or move a Branch/Event without changing identity."""
+    try:
+        if len(changes) > 50000:
+            raise ValueError
+        fields = json.loads(changes)
+        if type(fields) is not dict or {"entity_id", "expected_updated_at"} & fields.keys():
+            raise ValueError
+    except (ValueError, RecursionError):
+        module_error("Supply a JSON object containing editable fields only.", "invalid_arguments")
+    if expected_updated_at is not None:
+        fields["expected_updated_at"] = expected_updated_at
+    invoke("timeline", "update", entity_id=entity_id, **fields)
+
+
+@app.command("overview", cls=JsonCommand)
+def overview(entity_id: str, descendants: bool = True, output_budget: Budget = 16384):
+    """Read structure, event counts, recent history and connected summaries together."""
+    invoke("timeline", "overview", **locals())
+
+
+@app.command("delete", cls=JsonCommand)
+def delete(entity_id: str, expected_updated_at: str,
+           yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm recoverable deletion.")] = False):
+    """Soft delete an empty entity after explicit confirmation and revision check."""
+    if not yes:
+        module_error("Review the entity and supply --yes to delete.", "confirmation_required")
+    invoke("timeline", "lifecycle", entity_id=entity_id, action="delete", expected_updated_at=expected_updated_at)
+
+
+@app.command("restore", cls=JsonCommand)
+def restore(entity_id: str):
+    """Restore with original identity; ancestors must be active."""
+    invoke("timeline", "lifecycle", entity_id=entity_id, action="restore")
+
+
+@context_app.command("contacts", cls=JsonCommand)
+def contacts(context_ref: str, mode: Mode = Mode.LINK, entity_ref: str | None = None,
+             query: str | None = None, relation_type: str = "RELATED_TO"):
+    """Link a selected Contact or discover candidates without identity inference."""
+    fields = {key: value for key, value in locals().items() if value is not None}
+    fields["mode"] = mode.value
+    invoke("context", "contacts", **fields)
+
+
+@context_app.command("types", cls=JsonCommand)
+def types():
+    """Discover actual Graph types, direction and endpoint constraints."""
+    invoke("context", "types")
+
+
+@app.command("skill", cls=JsonCommand)
+def skill():
+    """Read the editable Timeline instructions installed in this workspace."""
+    module_result("skill", lambda root: {"markdown": storage.read_skill(root)})

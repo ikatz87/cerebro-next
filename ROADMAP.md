@@ -4,13 +4,22 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-Current project checkpoint: **DIST-1 ACCEPTED / VERIFIED**. Owner-confirmed
+Current development: **TL-1 IMPLEMENTED (partial boundary), acceptance pending**.
+Timeline storage, hierarchy/events, Graph adapter, bounded retrieval and public
+CLI/Native/MCP operations are implemented. Shared contextual LINK and conservative
+FIND-OR-LINK discovery use existing Contacts operations; names never establish identity.
+Contextual CREATE, FIND-OR-CREATE and durable cross-database creation recovery
+remain open. See [scope, decisions and limitations](docs/TIMELINE_TL1.md).
+This is the approved Timeline freeze exception; Graph Protocol 1.0.0 remains
+FROZEN and distribution development remains paused. Implementation tests do not
+constitute TL-1 functional acceptance.
+
+Last accepted project checkpoint: **DIST-1 ACCEPTED / VERIFIED**. Owner-confirmed
 independent Raspberry Pi lifecycle acceptance returned OVERALL PASS; PORT-3,
 PORT-4 and PORT-5 remain accepted. See the
 [DIST-1 checkpoint](docs/testing/DIST1_ACCEPTANCE_CHECKPOINT.md).
 The final DIST-1 source is `9f3cb27d30ef35417123eff97b4dc4375d06e97b`;
-sealed candidates and all delivery selectors are preserved. No subsequent phase
-has been started.
+sealed DIST-1 candidates remain preserved. TL-1 is a separate application change.
 
 Selected Next delivery checkpoint: **NG9.2 ACCEPTED / VERIFIED**, following
 owner-confirmed independent VM acceptance and Hermes functional acceptance with

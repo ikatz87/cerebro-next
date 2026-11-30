@@ -1,5 +1,11 @@
 # Cerebro Next candidate testing
 
+TL-1 has a partial implementation boundary awaiting independent acceptance.
+Start with [Timeline scope and usage](../TIMELINE_TL1.md) and the new first section
+of bundled REAL_TEST.txt. Contextual Contacts CREATE/FIND-OR-CREATE are unavailable;
+LINK and discovery with explicit selection are the delivered reference integration.
+Do not interpret an earlier accepted candidate as containing these changes.
+
 NG9.2 is ACCEPTED / VERIFIED after owner-confirmed independent VM and Hermes
 functional acceptance with `gemma4:26b`. Current checkpoint:
 `docs/testing/NG92_ACCEPTANCE_CHECKPOINT.md`; usage: `docs/MCP_STDIO_NG911.md`.

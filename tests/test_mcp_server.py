@@ -129,6 +129,37 @@ def test_explicit_write_and_bound_workspace(managed, tmp_path, monkeypatch):
     assert json.loads((managed[1] / "probe.json").read_text()) == {"text": "Čačak 😀"}
 
 
+def test_timeline_context_reference_integration_stdio(managed):
+    from tests.test_timeline import cli
+    cli(managed[1], "modules", "install", "timeline", "--yes")
+    cli(managed[1], "modules", "install", "contacts", "--yes")
+    peer = NativeToolEngine(managed[1], allowed_effects=(Effect.WRITE,)).execute(
+        "cerebro_contacts_create", {"name": "MCP reference"})["data"]
+
+    async def check():
+        async with connect(managed, "--module", "timeline", "--module", "contacts", "--allow-write", fixture=False) as client:
+            tools = (await client.list_tools()).tools
+            assert {tool.name for tool in tools} == {
+                tool.name for tool in NativeToolEngine(managed[1]).list_tools() if tool.group in {"timeline", "contacts"}
+            }
+            created = envelope(await client.call_tool("cerebro_timeline_create", {"kind": "timeline", "title": "MCP history"}))
+            assert created["status"] == "ok"
+            item = created["data"]
+            linked = envelope(await client.call_tool("cerebro_context_contacts", {
+                "context_ref": item["entity_ref"], "entity_ref": peer["entity_ref"],
+            }))
+            assert linked["data"]["outcome"] == "linked"
+            overview = envelope(await client.call_tool("cerebro_timeline_overview", {"entity_id": item["id"]}))
+            assert overview["data"]["connections"]["total"] == 1
+        async with connect(managed, "--module", "timeline", "--module", "contacts", fixture=False) as client:
+            assert all(tool.annotations.read_only_hint for tool in (await client.list_tools()).tools)
+            denied = envelope(await client.call_tool("cerebro_context_contacts", {
+                "context_ref": item["entity_ref"], "entity_ref": peer["entity_ref"],
+            }))
+            assert denied["error"]["code"] == "not_authorized"
+    asyncio.run(check())
+
+
 def test_unauthorized_write_and_structured_errors(managed):
     async def check():
         async with connect(managed, "--module", "probe") as client:

@@ -9,9 +9,10 @@ import pytest
 from cerebro.core import modules
 from cerebro.core.profiles import ProfileError, register_profile
 from cerebro.modules.contacts import get_contact, install_contacts
+from cerebro.modules.registration import get_module_registrations
 
 
-AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks")
+AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks", "timeline")
 
 
 @pytest.fixture
@@ -52,7 +53,7 @@ def test_inventory_without_registration_has_no_writes(tmp_path):
 
 
 def test_unregistered_inventory_never_trusts_existing_receipts(workspace):
-    for name in modules.MODULE_SOURCES:
+    for name in get_module_registrations():
         modules.install_module(workspace, name)
     (workspace / ".cerebro/profile.json").rename(workspace / "saved-profile.json")
     before = snapshot(workspace)
@@ -104,6 +105,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
         {**modules.module_info("projects"), "status": "available"},
         {**modules.module_info("shopping"), "status": "available"},
         {**modules.module_info("tasks"), "status": "available"},
+        {**modules.module_info("timeline"), "status": "available"},
     ]
     assert snapshot(workspace) == before
 

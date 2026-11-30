@@ -1,0 +1,53 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Chronological history with optional nested branches and historical events.",
+  "details": "Independent Timeline data; explicit cross-module relationships through Graph. Use cerebro timeline --help.",
+  "cli": {
+    "entities": {
+      "timeline": [
+        "create",
+        "get",
+        "search",
+        "list"
+      ],
+      "branch": [
+        "create",
+        "get",
+        "search",
+        "list"
+      ],
+      "event": [
+        "create",
+        "get",
+        "search",
+        "list"
+      ]
+    },
+    "retrieval": {
+      "timeline": {
+        "command": "get",
+        "argument": "entity_id",
+        "type": "uuid",
+        "deleted_flag": "--include-deleted"
+      },
+      "branch": {
+        "command": "get",
+        "argument": "entity_id",
+        "type": "uuid",
+        "deleted_flag": "--include-deleted"
+      },
+      "event": {
+        "command": "get",
+        "argument": "entity_id",
+        "type": "uuid",
+        "deleted_flag": "--include-deleted"
+      }
+    },
+    "preferred_parameters": {
+      "search": [
+        "--query"
+      ]
+    }
+  }
+}

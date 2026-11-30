@@ -103,9 +103,13 @@ class Operation:
     parameters: Mapping[str, Parameter] = field(default_factory=dict)
     required: tuple[str, ...] = ()
     min_properties: int = 0
+    required_effects: frozenset[Effect] = frozenset()
 
     def __post_init__(self):
         object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
+        object.__setattr__(self, "required_effects", frozenset(self.required_effects))
+        if any(not isinstance(effect, Effect) for effect in self.required_effects):
+            raise ValueError("Required effects must be Effect values.")
 
     def schema(self):
         return {
@@ -218,6 +222,17 @@ _REJECTIONS_BY_GROUP = {
     """.split()),
 }
 _REJECTIONS_BY_GROUP.update({
+    "timeline": frozenset("""
+        timeline_entity_not_found timeline_entity_deleted timeline_entity_changed timeline_has_children
+        timeline_cycle timeline_ownership_mismatch timeline_traversal_limit invalid_timeline_hierarchy
+        timeline_output_budget timeline_profile_mismatch timeline_schema_unsupported invalid_timeline_schema
+    """.split()),
+    "contacts_context": frozenset("""
+        invalid_entity_reference graph_entity_not_found graph_module_unavailable graph_sync_required
+        graph_node_inactive inactive_graph_node module_unavailable relationship_type_not_found
+        invalid_relationship_type relationship_deleted inactive_relationship
+        contact_not_found contact_deleted invalid_context_target
+    """.split()),
     "contacts": frozenset("contact_not_found contact_deleted duplicate_contact contact_changed already_deleted "
                           "already_active group_not_found group_already_exists group_changed confirmation_required".split()),
     "companies": frozenset("company_not_found company_deleted company_changed companies_profile_mismatch "
@@ -225,6 +240,8 @@ _REJECTIONS_BY_GROUP.update({
                            "graph_sync_required graph_module_unavailable graph_resolution_unsupported "
                            "graph_node_not_found relationship_type_not_found relationship_deleted".split()),
 })
+_REJECTIONS_BY_GROUP["contacts"] |= _REJECTIONS_BY_GROUP.pop("contacts_context")
+_VALIDATION_BY_GROUP["timeline"] = frozenset({"invalid_timeline_date"})
 for _group, _entity in (("tasks", "task"), ("calendar", "event")):
     _VALIDATION_BY_GROUP[_group] = frozenset({
         "invalid_timestamp", "invalid_time_range", "invalid_timezone", "invalid_date", "invalid_stats_period",
@@ -233,7 +250,7 @@ for _group, _entity in (("tasks", "task"), ("calendar", "event")):
         f"{_entity}_not_found", f"{_entity}_deleted", f"{_entity}_changed", "task_finished",
         f"{_group}_profile_mismatch", f"{_group}_schema_unsupported", f"invalid_{_group}_schema",
     })
-_STORAGE_ERRORS = {"notes_database_error", "learning_database_error", "projects_database_error", "unsafe_path"}
+_STORAGE_ERRORS = {"notes_database_error", "timeline_database_error", "learning_database_error", "projects_database_error", "unsafe_path"}
 
 
 def _committed_entity(exc, group):
@@ -276,6 +293,12 @@ def _json_data(data):
 
 
 def _domain_result(exc, effect, group):
+    if exc.code == "graph_sync_pending" and group == "timeline":
+        details = exc.details or {}
+        entity = details.get("entity")
+        return _error("committed_pending_sync", exc.code,
+                      "The Timeline mutation committed. Run graph sync; do not recreate the entity.",
+                      data=_json_data(entity) if isinstance(entity, dict) else None)
     if exc.code == "graph_sync_pending" and effect is Effect.WRITE:
         if group in {"contacts", "companies", "learning", "projects", "tasks", "calendar"}:
             return _error(
@@ -320,7 +343,7 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
     """Validate and authorize before accessing workspace state."""
     if problem := operation.validate(arguments):
         return _error("rejected", "invalid_arguments", problem, stage="validation")
-    if operation.effect not in context.allowed_effects:
+    if not ({operation.effect} | operation.required_effects) <= context.allowed_effects:
         return _error("rejected", "not_authorized", "This operation effect is not authorized.", stage="authorization")
     try:
         root = resolve_workspace(context.root)

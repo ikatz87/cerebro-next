@@ -21,7 +21,7 @@ from scripts import next_install
 
 MODULES = {
     "contacts", "companies", "bills", "calendar", "tasks", "shopping",
-    "assets", "projects", "learning", "notes", "links",
+    "assets", "projects", "learning", "notes", "links", "timeline",
 }
 
 

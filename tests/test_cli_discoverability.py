@@ -24,7 +24,7 @@ def test_public_discovery_and_primary_operations(cli, tmp_path):
         assert result.stdout == files("cerebro").joinpath("skills", f"{skill}.md").read_text()
     catalog = cli("capabilities")
     assert catalog["workspace"] == {"directory": str(tmp_path), "registered": False}
-    assert len(catalog["modules"]) == 11
+    assert len(catalog["modules"]) == 12
     for module in catalog["modules"]:
         assert module["status"] == "available" and not module["skill"]["available"]
         details, = cli(*module["details_command"])["modules"]

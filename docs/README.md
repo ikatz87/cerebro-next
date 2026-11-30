@@ -40,6 +40,10 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Next VM acceptance | [Delivery and installation](testing/NEXT_DELIVERY.md), [NG5.4 profile installation acceptance](testing/NG54_REAL_TEST.txt), [NG5 acceptance checklist](testing/NG5_REAL_TEST.txt), [NG4 acceptance](testing/NG4_REAL_TEST.txt), [NG3 acceptance](testing/NG3_REAL_TEST.txt), [Hermes plugin migration](testing/NG4_HERMES.md) | `scripts/next_candidate.py`, `copy_to_vm.sh` |
 | Legacy VM acceptance | [Historical candidate reports](../REAL_TEST.txt), [tester entry point](testing/TESTER_README.md), [legacy transfer notes](testing/kopiranje-vm.txt) | `codex-cli` checkout |
 
+Timeline TL-1: [architecture, public interfaces, recovery and remaining scope](TIMELINE_TL1.md).
+Implementation: `cerebro/modules/timeline/`, `cerebro/application/context.py`;
+focused checks: `tests/test_timeline.py`, `tests/test_context_operations.py`.
+
 Implementation paths are relative to `cerebro/`; test paths are relative to
 `tests/`. Historical design documents may describe proposals beyond current scope.
 
