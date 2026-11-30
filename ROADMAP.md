@@ -796,3 +796,13 @@ rebuild manifests, PyPI provenance checks and disposable x86_64 acceptance.
 [Verification receipt and exact artifact hashes](docs/testing/PORT4_VERIFICATION.md).
 Independent PORT-4 Pi acceptance is pending. Runtime lifecycle and online
 bootstrap remain outside this phase.
+
+## PORT-4 and PORT-5 independent Pi acceptance — ACCEPTED / VERIFIED
+
+Owner-confirmed OVERALL PASS; local integrity, transfer, exact PORT-3 runtime,
+PORT-4 aarch64 acceptance and disposable cleanup all passed with exit 0. Evidence:
+`.artifacts/port4/pi-acceptance/0e7d07baf3af410dbc1cf88b6d92d1d9/`.
+[Acceptance checkpoint](docs/testing/PORT45_ACCEPTANCE_CHECKPOINT.md).
+The automation task was integrated into `develop` by fast-forward, preserving
+history and all accepted artifacts/selectors. This supersedes earlier pending
+PORT-4 Pi acceptance notes; sealed pre-acceptance artifacts remain unchanged.
