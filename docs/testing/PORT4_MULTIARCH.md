@@ -71,6 +71,12 @@ bundle; use separate disposable installation prefixes for architecture tests.
 
 ## Independent Raspberry Pi acceptance
 
+After PORT-3 disposable cleanup, the runtime does not need to remain installed.
+Use [automated transfer and acceptance](PORT4_PI_AUTOMATION.md) to restore the
+exact verified archive temporarily, transfer the sealed bundles, run acceptance
+and capture evidence with one workstation command. The manual steps below apply
+when a suitable runtime is already present.
+
 Use a user-owned disposable location on the Pi and the already verified PORT-3
 CPython 3.12.16 interpreter. No sudo, system Python changes, services, public
 launcher, shell configuration changes or production profile access are needed.
