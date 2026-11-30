@@ -30,3 +30,11 @@ PORT-4 artifacts use a separate delivery path and preserve the selected accepted
 Next candidate. Follow [PORT-4 acceptance](PORT4_MULTIARCH.md), included at
 `docs/testing/PORT4_MULTIARCH.md` in the bundle, for the exact disposable Pi
 checks. Runtime lifecycle management and online bootstrap are outside scope.
+
+## DIST-1 runtime lifecycle
+
+Use `docs/testing/DIST1_RUNTIME_LIFECYCLE.md` inside format-4 bundles for offline
+installation, runtime integrity, upgrades, rollback, cleanup and recovery.
+PORT-4/PORT-5 are independently ACCEPTED / VERIFIED; the extracted PORT-3 runtime
+was disposable and need not remain installed. DIST-1 bundles contain their own
+architecture-specific runtime and retain the shared application wheel.

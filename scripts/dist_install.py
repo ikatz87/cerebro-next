@@ -1,0 +1,465 @@
+"""Offline private-runtime lifecycle for Cerebro Linux x86_64 and aarch64."""
+
+import argparse
+from contextlib import ExitStack, contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import shlex
+import tarfile
+import subprocess
+import sys
+import tempfile
+from uuid import uuid4
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import next_install as base  # noqa: E402
+import private_runtime as runtimes  # noqa: E402
+
+
+MARKER = ".dist-installation.json"
+SCRIPTS = ("dist_install.py", "private_runtime.py", "next_install.py")
+REFERENCE = "dist-runtime.json"
+TRANSACTION = ".dist-transaction.json"
+
+
+def read(path):
+    data = base._read_record(path)
+    if not isinstance(data, dict):
+        runtimes.fail("state_invalid", "Expected a structured lifecycle record: " + str(path))
+    return data
+
+
+def write(path, value):
+    base._write(path, json.dumps(value, sort_keys=True) + "\n")
+
+
+def host(target):
+    base.validate_target(target, [])
+    libc, version = platform.libc_ver()
+    try:
+        compatible = tuple(int(part) for part in version.split(".")[:2]) >= (2, 34)
+    except ValueError:
+        compatible = False
+    if (sys.platform != "linux" or platform.machine() != target["architecture"] or sys.maxsize <= 2**32
+            or libc != "glibc" or not compatible):
+        runtimes.fail("platform_incompatible", "Requires Linux " + target["architecture"] + " and glibc >= 2.34.",
+                      "Use the offline bundle matching this host architecture and libc.")
+
+
+def validate(prefix):
+    base._validate_ancestors(prefix)
+    workspace = base._validate_prefix(prefix)
+    marker = read(prefix / MARKER)
+    if (marker.keys() != {"format", "prefix", "controller"} or marker["format"] != 1
+            or marker["prefix"] != str(prefix) or marker["controller"].keys() != set(SCRIPTS)):
+        runtimes.fail("installation_invalid", "Invalid private-runtime installation marker.")
+    base._owned_directory(prefix / "control")
+    base._owned_directory(prefix / "runtimes")
+    base._owned_directory(prefix / "trash")
+    for name, digest in marker["controller"].items():
+        base._owned_file(prefix / "control" / name)
+        if base._digest(prefix / "control" / name) != digest:
+            runtimes.fail("controller_corrupt", "Installed lifecycle controller integrity check failed.")
+    return workspace
+
+
+def initialize(prefix):
+    if os.path.lexists(prefix):
+        validate(prefix)
+        return
+    base._validate_ancestors(prefix)
+    # Honor legacy/workspace collision boundaries before creating any ancestor directories.
+    for ancestor in (prefix, *prefix.parents):
+        for marker in (".cerebro", ".cerebro-engine", "cerebro-install.json", base.INSTALLATION):
+            if os.path.lexists(ancestor / marker):
+                runtimes.fail("prefix_conflict", "Refusing to nest inside an existing installation or workspace.")
+    prefix.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".dist-init-", dir=prefix.parent) as temporary:
+        staged = Path(temporary) / "installation"
+        base._init(staged, staged / "workspace")
+        (staged / "runtimes").mkdir(mode=0o700)
+        (staged / "trash").mkdir(mode=0o700)
+        (staged / "control").mkdir(mode=0o700)
+        for name in SCRIPTS:
+            base._copy_regular(Path(__file__).parent / name, staged / "control" / name).chmod(0o600)
+        write(staged / base.INSTALLATION, {"format": 1, "channel": base.CHANNEL, "prefix": str(prefix)})
+        write(staged / MARKER, {"format": 1, "prefix": str(prefix),
+                               "controller": {name: base._digest(staged / "control" / name) for name in SCRIPTS}})
+        base._write(staged / "bin/cerebro-next", base._launcher(prefix, private_runtime=True), 0o700)
+        manage = ("#!/bin/sh\nset -eu\nprefix=" + shlex.quote(str(prefix))
+                  + '\nexec "$prefix/control/python" -I -B "$prefix/control/dist_install.py" "$@" --prefix "$prefix"\n')
+        base._write(staged / "bin/cerebro-next-manage", manage, 0o700)
+        base._sync_tree(staged)
+        staged.rename(prefix)
+    base._sync_directory(prefix.parent)
+
+
+def reference(prefix, release):
+    data = runtimes.descriptor(read(release / REFERENCE))
+    root = prefix / "runtimes" / runtimes.identity(data)
+    if release.name.startswith("ng-") and os.path.lexists(release / "installed.json"):
+        base._release(prefix, release.name)
+        python = release / "venv/bin/python"
+        if not python.resolve().is_relative_to(root / "python"):
+            runtimes.fail("release_runtime_mismatch", "Release interpreter does not reference its recorded runtime.")
+    return root, data
+
+
+def controller_reference(prefix):
+    record = prefix / "control/runtime.json"
+    python = prefix / "control/python"
+    if os.path.lexists(python):
+        if not python.is_symlink():
+            runtimes.fail("controller_corrupt", "Controller interpreter must be a managed symbolic link.")
+        parts = Path(os.readlink(python)).parts
+        if len(parts) != 6 or parts[:2] != ("..", "runtimes") or parts[3:] != ("python", "bin", "python3.12"):
+            runtimes.fail("controller_corrupt", "Controller runtime path is invalid.")
+        root = prefix / "runtimes" / parts[2]
+        base._owned_directory(root)
+        data = runtimes.descriptor(read(root / "runtime.json")["runtime"])
+        if root.name != runtimes.identity(data):
+            runtimes.fail("controller_corrupt", "Controller runtime identity is invalid.")
+        return root, data
+    if os.path.lexists(record):
+        data = runtimes.descriptor(read(record))
+        return prefix / "runtimes" / runtimes.identity(data), data
+    return None
+
+
+def bind_controller(prefix, data):
+    root = prefix / "runtimes" / runtimes.identity(data)
+    runtimes.verify(root, data, base)
+    # The symbolic link is authoritative. A separate intent record repairs a first-install interruption.
+    write(prefix / "control/runtime.json", data)
+    temporary = prefix / "control" / f".python-{uuid4().hex}"
+    try:
+        temporary.symlink_to("../runtimes/" + root.name + "/python/bin/python3.12")
+        os.replace(temporary, prefix / "control/python")
+        base._sync_directory(prefix / "control")
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def references(prefix):
+    result = {}
+    for release in (prefix / "releases").iterdir():
+        base._owned_directory(release)
+        if not base._CANDIDATE.fullmatch(release.name):
+            runtimes.fail("installation_invalid", "Unknown release directory blocks runtime cleanup.")
+        if not os.path.lexists(release / REFERENCE):
+            runtimes.fail("installation_invalid", "A release is missing its runtime reference.")
+        root, data = reference(prefix, release)
+        result[root.name] = data
+    controller = controller_reference(prefix)
+    if controller is not None:
+        result[controller[0].name] = controller[1]
+    return result
+
+
+@contextmanager
+def lease(root, *, exclusive=False, application=False):
+    base._owned_directory(root)
+    path = root / (".app-lease" if application else ".lease")
+    base._owned_file(path)
+    fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError:
+            runtimes.fail("runtime_busy", "Runtime is in use by a running managed command.",
+                          "Let the command finish, then retry cleanup or release removal.")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+
+def discard(prefix, path):
+    """Journal deletion, then atomically detach only a known managed resource."""
+    token = uuid4().hex
+    marker = prefix / "trash" / (token + ".json")
+    value = {"format": 1, "path": path.relative_to(prefix).as_posix()}
+    write(marker, value)
+    target = prefix / "trash" / token
+    path.rename(target)
+    base._sync_directory(path.parent)
+    shutil.rmtree(target)
+    marker.unlink()
+    base._sync_directory(marker.parent)
+
+def install(bundle, digest, prefix):
+    bundle, prefix = base._canonical(bundle), base._canonical(prefix)
+    try:
+        data = base.verify_bundle(bundle, digest)
+    except (OSError, ValueError) as error:
+        runtimes.fail("bundle_integrity_failed", str(error), "Restore the exact sealed offline bundle and its trusted SHA-256.")
+    if data["format"] != 4:
+        runtimes.fail("bundle_incompatible", "DIST-1 requires a format-4 private-runtime offline bundle.")
+    host(json.loads((bundle / "target.json").read_text()))
+    runtime = runtimes.descriptor(json.loads((bundle / "runtime.json").read_text()))
+    if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):
+        runtimes.fail("prefix_conflict", "Bundle and installation prefix must be separate.")
+    initialize(prefix)
+    with base._locked(prefix):
+        validate(prefix)
+        base._active(prefix)
+        with tempfile.TemporaryDirectory(prefix=".dist-bundle-", dir=prefix) as temporary:
+            write(Path(temporary) / ".dist-stage.json", {"format": 1, "prefix": str(prefix), "kind": "bundle"})
+            snapshot = Path(temporary) / "bundle"
+            shutil.copytree(bundle, snapshot, symlinks=True, copy_function=base._copy_regular)
+            if base.verify_bundle(snapshot, digest) != data:
+                runtimes.fail("bundle_changed", "Offline bundle changed during installation.")
+            python = runtimes.install(prefix, snapshot / "runtime" / runtime["archive"], runtime, base)
+            root = python.parent.parent.parent
+            release = prefix / "releases" / data["candidate"]
+            if os.path.lexists(release):
+                if not os.path.lexists(release / "installed.json"):
+                    runtimes.fail("recovery_required", "An interrupted release needs recovery.",
+                                  "Run recover with this offline controller, then retry the same install command.")
+                _, receipt = base._release(prefix, release.name)
+                if receipt["sha256"] != digest or reference(prefix, release)[1] != runtime:
+                    runtimes.fail("release_conflict", "Candidate identity already has a different installed payload.")
+                base._probe(release / "venv/bin/python", data["version"])
+            else:
+                release.mkdir(mode=0o700)
+                write(release / REFERENCE, runtime)
+                write(release / TRANSACTION, {"format": 1, "candidate": release.name, "runtime": runtimes.identity(runtime)})
+                try:
+                    base._prepare_release(snapshot, digest, data, release, interpreter=python)
+                    runtimes.verify(root, runtime, base)
+                except BaseException:
+                    # Do not touch the old selection or its runtime on any failed upgrade.
+                    discard(prefix, release)
+                    raise
+            bind_controller(prefix, runtime)
+            base._activate(prefix, release.name)
+    return status(prefix)
+
+
+def status(prefix):
+    prefix = base._canonical(prefix)
+    workspace = validate(prefix)
+    with base._locked(prefix):
+        refs = references(prefix)
+        active = base._active(prefix)
+        ready = sorted(path.name for path in (prefix / "releases").iterdir() if (path / "installed.json").is_file())
+        return {"prefix": str(prefix), "workspace": str(workspace), "active": active,
+                "installed": ready, "rollback_candidates": [name for name in ready if name != active],
+                "runtime_references": sorted(refs), "launcher": str(prefix / "bin/cerebro-next"),
+                "manager": str(prefix / "bin/cerebro-next-manage"),
+                "controller_ready": (prefix / "control/python").exists()}
+
+
+def rollback(prefix, candidate):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    with base._locked(prefix):
+        release, receipt = base._release(prefix, candidate)
+        root, data = reference(prefix, release)
+        runtimes.verify(root, data, base)
+        runtimes.probe(root, data)
+        base._probe(release / "venv/bin/python", receipt["version"])
+        bind_controller(prefix, data)
+        base._activate(prefix, candidate)
+    return status(prefix)
+
+
+def remove_release(prefix, candidate):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    with base._locked(prefix):
+        if base._active(prefix) == candidate:
+            runtimes.fail("release_in_use", "Cannot remove the active release.", "Activate another verified release first.")
+        release, _ = base._release(prefix, candidate)
+        root, _ = reference(prefix, release)
+        with lease(root, exclusive=True, application=True):
+            discard(prefix, release)
+    return status(prefix)
+
+
+def garbage_collect(prefix, *, apply=False):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    removed, eligible = [], []
+    with base._locked(prefix):
+        refs = references(prefix)
+        for root in sorted((prefix / "runtimes").iterdir()):
+            if root.name.startswith(".staging-"):
+                continue
+            base._owned_directory(root)
+            data = runtimes.descriptor(read(root / "runtime.json")["runtime"])
+            if root.name != runtimes.identity(data):
+                runtimes.fail("installation_invalid", "Unexpected runtime directory identity.")
+            if root.name not in refs:
+                runtimes.verify(root, data, base)
+                eligible.append(root.name)
+                if apply:
+                    with lease(root, exclusive=True):
+                        discard(prefix, root)
+                    removed.append(root.name)
+    return {"eligible": eligible, "removed": removed, "protected": sorted(refs)}
+
+
+
+def verify_runtimes(prefix):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    verified = []
+    with base._locked(prefix):
+        references(prefix)
+        for root in sorted((prefix / "runtimes").iterdir()):
+            if root.name.startswith(".staging-"):
+                continue
+            data = runtimes.descriptor(read(root / "runtime.json")["runtime"])
+            if root.name != runtimes.identity(data):
+                runtimes.fail("installation_invalid", "Unexpected runtime identity.")
+            runtimes.verify(root, data, base)
+            runtimes.probe(root, data)
+            verified.append(root.name)
+    return {"verified": verified}
+
+def recover(prefix):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    removed = []
+    with base._locked(prefix):
+        active = base._active(prefix)
+        for marker in sorted((prefix / "trash").glob("*.json")):
+            record = read(marker)
+            relative = Path(record.get("path", ""))
+            if (record.keys() != {"format", "path"} or record["format"] != 1
+                    or len(relative.parts) != 2 or relative.parts[0] not in {"releases", "runtimes"}
+                    or relative.parts[1].startswith(".") or marker.stem != marker.stem.lower()
+                    or len(marker.stem) != 32 or any(c not in "0123456789abcdef" for c in marker.stem)):
+                runtimes.fail("state_invalid", "Invalid deletion journal; recovery refused.")
+            target = prefix / "trash" / marker.stem
+            if os.path.lexists(target):
+                base._owned_directory(target)
+                shutil.rmtree(target)
+            # If rename never happened, preserve the original resource and cancel its deletion.
+            marker.unlink()
+            removed.append(str(relative))
+        for directory in prefix.glob(".dist-bundle-*"):
+            base._owned_directory(directory)
+            if read(directory / ".dist-stage.json") != {"format": 1, "prefix": str(prefix), "kind": "bundle"}:
+                runtimes.fail("state_invalid", "Unrecognized offline snapshot staging directory.")
+            shutil.rmtree(directory)
+            removed.append(directory.name)
+        for release in (prefix / "releases").iterdir():
+            base._owned_directory(release)
+            if not base._CANDIDATE.fullmatch(release.name):
+                runtimes.fail("installation_invalid", "Unknown release directory; recovery refused.")
+            if not os.path.lexists(release / "installed.json"):
+                root, _ = reference(prefix, release)
+                marker = read(release / TRANSACTION)
+                if marker != {"format": 1, "candidate": release.name, "runtime": root.name} or release.name == active:
+                    runtimes.fail("installation_invalid", "Unrecognized interrupted release; recovery refused.")
+                with lease(root, exclusive=True, application=True):
+                    discard(prefix, release)
+                removed.append(release.name)
+        for root in (prefix / "runtimes").glob(".staging-*"):
+            base._owned_directory(root)
+            marker = read(root / ".dist-stage.json")
+            if marker.keys() != {"format", "runtime"} or marker["format"] != 1:
+                runtimes.fail("installation_invalid", "Unrecognized runtime staging directory.")
+            runtimes.descriptor(marker["runtime"])
+            shutil.rmtree(root)
+            removed.append(root.name)
+        controller = controller_reference(prefix)
+        if controller is not None and not os.path.lexists(prefix / "control/python"):
+            bind_controller(prefix, controller[1])
+            removed.append("repaired-controller-link")
+    return {"recovered": removed}
+
+
+def uninstall(prefix):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    with base._locked(prefix):
+        references(prefix)  # Validate every reference before removing any release.
+        releases = list((prefix / "releases").iterdir())
+        # Acquire every lease before changing selection, so a busy runtime leaves state untouched.
+        with ExitStack() as stack:
+            roots = {reference(prefix, release)[0] for release in releases}
+            for root in sorted(roots):
+                stack.enter_context(lease(root, exclusive=True, application=True))
+            (prefix / "current").unlink(missing_ok=True)
+            base._sync_directory(prefix)
+            for release in releases:
+                discard(prefix, release)
+    result = garbage_collect(prefix, apply=True)
+    return {**status(prefix), "runtime_cleanup": result, "controller_retained": True}
+
+
+def launch(prefix, arguments):
+    prefix = base._canonical(prefix)
+    validate(prefix)
+    with base._locked(prefix):
+        candidate = base._active(prefix)
+        if candidate is None:
+            runtimes.fail("not_installed", "No active application release.", "Install a verified offline bundle.")
+        release, _ = base._release(prefix, candidate)
+        root, _ = reference(prefix, release)
+        with lease(root) as fd, lease(root, application=True) as app_fd:
+            os.set_inheritable(fd, True)
+            os.set_inheritable(app_fd, True)
+            os.execve(str(release / "venv/bin/python"),
+                      [str(release / "venv/bin/python"), "-I", "-B", str(release / "next_install.py"),
+                       "_launch", str(prefix), *arguments], runtimes.environment())
+
+
+
+class LifecycleParser(argparse.ArgumentParser):
+    def error(self, message):
+        runtimes.fail("invalid_arguments", message, "Use --help for the offline lifecycle command syntax.")
+
+def main():
+    os.umask(0o077)
+    parser = LifecycleParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    for action in ("install", "status", "rollback", "remove-release", "gc", "recover", "uninstall", "verify-runtimes"):
+        command = actions.add_parser(action)
+        command.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private")
+        if action == "install":
+            command.add_argument("--bundle", type=Path, required=True)
+            command.add_argument("--sha256", required=True)
+        if action in {"rollback", "remove-release"}:
+            command.add_argument("--candidate", required=True)
+        if action == "gc":
+            command.add_argument("--apply", action="store_true")
+    stack = ExitStack()
+    try:
+        running_runtime = Path(sys.base_prefix).parent
+        if running_runtime.parent.name == "runtimes":
+            stack.enter_context(lease(running_runtime))
+        if sys.argv[1:2] == ["_launch"]:
+            launch(Path(sys.argv[2]), sys.argv[3:])
+            return 0
+        args = parser.parse_args()
+        if args.action == "install":
+            result = install(args.bundle, args.sha256, args.prefix)
+        elif args.action == "rollback":
+            result = rollback(args.prefix, args.candidate)
+        elif args.action == "remove-release":
+            result = remove_release(args.prefix, args.candidate)
+        elif args.action == "gc":
+            result = garbage_collect(args.prefix, apply=args.apply)
+        else:
+            result = {"status": status, "recover": recover, "uninstall": uninstall, "verify-runtimes": verify_runtimes}[args.action](args.prefix)
+        print(json.dumps({"ok": True, "result": result}, sort_keys=True))
+        return 0
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, tarfile.TarError) as error:
+        print(json.dumps({"ok": False, "error": {"code": getattr(error, "code", "lifecycle_failed"),
+              "message": str(error), "recovery": getattr(error, "recovery", "Run status and recover from the verified offline bundle, then retry.")}}, sort_keys=True), file=sys.stderr)
+        return 1
+    finally:
+        stack.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

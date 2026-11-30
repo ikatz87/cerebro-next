@@ -1,3 +1,18 @@
+DIST-1 private runtime lifecycle acceptance
+==========================================
+
+PORT-4 / PORT-5: ACCEPTED / VERIFIED. Owner-confirmed Pi OVERALL PASS.
+Evidence: .artifacts/port4/pi-acceptance/0e7d07baf3af410dbc1cf88b6d92d1d9/.
+Checkpoint: docs/testing/PORT45_ACCEPTANCE_CHECKPOINT.md.
+
+DIST-1: new format-4 private-runtime bundles, separate from accepted candidates.
+Guide: docs/testing/DIST1_RUNTIME_LIFECYCLE.md. Initial bootstrap uses Python
+3.11+ only; installed operations use private standalone CPython. Independent
+DIST-1 acceptance is pending. Preserve the accepted Next selector and workspace.
+
+Previous testing context (historical; sealed artifacts remain unchanged)
+---------------------------------------------------------------------
+
 PORT-4 multi-architecture packaging acceptance
 ============================================
 

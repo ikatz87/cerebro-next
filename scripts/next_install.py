@@ -28,7 +28,7 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _CANDIDATE = re.compile(r"ng-[0-9a-f]{40}")
 _VERSION = re.compile(r"[0-9][A-Za-z0-9_.+!]*")
-_ENTRY = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)")
+_ENTRY = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*)")
 _REQUIREMENT = re.compile(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+!]+) --hash=sha256:([0-9a-f]{64})")
 _MANIFEST_KEYS = {
     "format", "channel", "candidate", "source_commit", "distribution", "version",
@@ -81,9 +81,11 @@ def _copy_regular(source, destination):
 
 
 def _manifest(data):
-    keys = _MANIFEST_KEYS | ({"target_sha256"} if isinstance(data, dict) and data.get("format") == 3 else set())
+    keys = _MANIFEST_KEYS | ({"target_sha256"} if isinstance(data, dict) and data.get("format") in {3, 4} else set())
+    if isinstance(data, dict) and data.get("format") == 4:
+        keys |= {"runtime_sha256"}
     if (not isinstance(data, dict) or data.keys() != keys or type(data["format"]) is not int
-            or data["format"] not in {1, 2, 3} or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
+            or data["format"] not in {1, 2, 3, 4} or data["channel"] != CHANNEL or data["distribution"] != DISTRIBUTION
             or any(type(data[key]) is not str for key in keys - {"format"})):
         raise ValueError("Invalid candidate manifest.")
     if (not _COMMIT.fullmatch(data["source_commit"]) or data["candidate"] != "ng-" + data["source_commit"]
@@ -92,8 +94,10 @@ def _manifest(data):
             or not re.fullmatch(rf"cerebro_next-{re.escape(data['version'])}-[\w.]+-[\w.]+-[\w.]+\.whl", data["wheel"],
                                 flags=re.ASCII)):
         raise ValueError("Invalid candidate manifest fields.")
-    if data["format"] == 3 and not _DIGEST.fullmatch(data["target_sha256"]):
+    if data["format"] in {3, 4} and not _DIGEST.fullmatch(data["target_sha256"]):
         raise ValueError("Invalid platform metadata digest.")
+    if data["format"] == 4 and not _DIGEST.fullmatch(data["runtime_sha256"]):
+        raise ValueError("Invalid runtime metadata digest.")
     return data
 
 
@@ -180,11 +184,23 @@ def verify_bundle(bundle: Path, expected_sha256: str):
             or hashes.get(f"wheels/{data['wheel']}") != data["wheel_sha256"]):
         raise ValueError("Candidate manifest does not match the pinned requirements and wheel.")
     _validate_requirements(bundle / "requirements.txt", data, hashes)
-    if data["format"] == 3:
+    if data["format"] in {3, 4}:
         if hashes.get("target.json") != data["target_sha256"]:
             raise ValueError("Platform metadata digest mismatch.")
         target = json.loads(_read_bytes(bundle / "target.json", 65536))
         validate_target(target, [name[7:] for name in hashes if name.startswith("wheels/")])
+    if data["format"] == 4:
+        if hashes.get("runtime.json") != data["runtime_sha256"]:
+            raise ValueError("Runtime metadata digest mismatch.")
+        runtime = json.loads(_read_bytes(bundle / "runtime.json", 65536))
+        if (not isinstance(runtime, dict) or not isinstance(runtime.get("archive"), str)
+                or Path(runtime["archive"]).name != runtime["archive"]
+                or runtime.get("architecture") != target["architecture"]
+                or not isinstance(runtime.get("sha256"), str)
+                or not _DIGEST.fullmatch(runtime["sha256"])
+                or hashes.get("runtime/" + runtime["archive"]) != runtime["sha256"]
+                or not {"dist_install.py", "private_runtime.py"} <= hashes.keys()):
+            raise ValueError("Invalid bundled standalone runtime inventory.")
     return data
 
 
@@ -249,6 +265,7 @@ def _write(path, body, mode=0o600):
             os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
         os.replace(temporary, path)
+        _sync_directory(path.parent)
     finally:
         Path(temporary).unlink(missing_ok=True)
 
@@ -258,7 +275,10 @@ def _read_record(path):
     return json.loads(_read_bytes(path, 64 * 1024))
 
 
-def _launcher(prefix):
+def _launcher(prefix, *, private_runtime=False):
+    if private_runtime:
+        return ("#!/bin/sh\nset -eu\nprefix=" + shlex.quote(str(prefix))
+                + '\nexec "$prefix/control/python" -I -B "$prefix/control/dist_install.py" _launch "$prefix" "$@"\n')
     return f"""#!/bin/sh
 set -eu
 prefix={shlex.quote(str(prefix))}
@@ -289,7 +309,7 @@ def _validate_prefix(prefix, *, allow_missing_workspace=False):
         _owned_directory(prefix / component)
     launcher = prefix / "bin/cerebro-next"
     _owned_file(launcher)
-    if _read_bytes(launcher, 64 * 1024).decode("utf-8") != _launcher(prefix):
+    if _read_bytes(launcher, 64 * 1024).decode("utf-8") != _launcher(prefix, private_runtime=os.path.lexists(prefix / ".dist-installation.json")):
         raise ValueError("The managed Cerebro Next launcher was changed.")
     return workspace
 
@@ -379,11 +399,30 @@ def _active(prefix):
     return candidate
 
 
+def _sync_tree(root):
+    for folder, _, files in os.walk(root, topdown=False, followlinks=False):
+        for name in files:
+            path = Path(folder) / name
+            if stat.S_ISREG(path.lstat().st_mode):
+                with _regular_reader(path) as stream:
+                    os.fsync(stream.fileno())
+        _sync_directory(Path(folder))
+
+
+def _sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _activate(prefix, candidate):
     temporary = prefix / f".current-{uuid4().hex}"
     try:
         temporary.symlink_to(f"releases/{candidate}")
         os.replace(temporary, prefix / "current")
+        _sync_directory(prefix)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -487,24 +526,36 @@ def _probe(python, version):
                    check=True, env=_environment(), stdout=sys.stderr)
 
 
-def _prepare_release(bundle, expected, data, release):
+def _prepare_release(bundle, expected, data, release, *, interpreter=None):
     # Install from a private snapshot and revalidate it before running pip.
     with tempfile.TemporaryDirectory(prefix=".verified-", dir=release) as temporary:
         snapshot = Path(temporary) / "bundle"
         shutil.copytree(bundle, snapshot, symlinks=True, copy_function=_copy_regular)
         if verify_bundle(snapshot, expected) != data:
             raise ValueError("Candidate changed before installation.")
-        subprocess.run([sys.executable, "-I", "-m", "venv", str(release / "venv")],
-                       check=True, env=_environment(), stdout=sys.stderr)
+        env = {**_environment(), "PIP_CONFIG_FILE": os.devnull}
+        if interpreter is None:
+            subprocess.run([sys.executable, "-I", "-m", "venv", str(release / "venv")],
+                           check=True, env=env, stdout=sys.stderr)
+        else:
+            env = {key: value for key, value in env.items() if not key.startswith("LD_")}
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            subprocess.run([str(interpreter), "-I", "-B", "-m", "venv", "--without-pip", str(release / "venv")],
+                           check=True, env=env, stdout=sys.stderr)
+            bundled, = (Path(interpreter).parent.parent / "lib/python3.12/ensurepip/_bundled").glob("pip-*.whl")
+            subprocess.run([str(interpreter), "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check",
+                            "--python", str(release / "venv/bin/python"), "install", "--no-index", "--no-cache-dir",
+                            "--no-deps", str(bundled)], check=True, env=env, stdout=sys.stderr)
         python = release / "venv/bin/python"
         pip = [str(python), "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check"]
-        env = {**_environment(), "PIP_CONFIG_FILE": os.devnull}
         subprocess.run([*pip, "install", "--no-index", "--no-cache-dir", "--only-binary=:all:", "--require-hashes",
                         "--find-links", str(snapshot / "wheels"), "-r", str(snapshot / "requirements.txt")],
                        check=True, env=env, stdout=sys.stderr)
         subprocess.run([*pip, "check"], check=True, env=env, stdout=sys.stderr)
         _probe(python, data["version"])
         _write(release / "next_install.py", (snapshot / "next_install.py").read_text(encoding="utf-8"))
+        if interpreter is not None:
+            _sync_tree(release)
         _write(release / "installed.json", json.dumps({
             "candidate": data["candidate"], "version": data["version"], "sha256": expected,
         }) + "\n")
@@ -514,6 +565,8 @@ def install(bundle, expected, prefix, *, testing=False):
     bundle = _canonical(bundle)
     prefix = _canonical(prefix)
     data = verify_bundle(bundle, expected)
+    if data["format"] == 4:
+        raise ValueError("Use dist_install.py for private-runtime candidates.")
     if data["format"] == 3:
         check_platform(json.loads(_read_bytes(bundle / "target.json", 65536)))
     if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):

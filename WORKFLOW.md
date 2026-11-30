@@ -65,6 +65,15 @@ candidate and selector. Commit on `develop`, build offline from the committed
 snapshot, verify both architecture manifests and perform focused disposable
 installation checks. Do not select these bundles through `next_candidate.py`.
 
+## DIST-1 private-runtime candidates
+
+Use [the DIST-1 lifecycle guide](docs/testing/DIST1_RUNTIME_LIFECYCLE.md) for
+format-4 offline bundles containing standalone CPython. Build with
+`multiarch_bundle.py build --runtime-source ...` after committing on `develop`.
+Candidates live separately under `.artifacts/dist1/candidates/`; preserve accepted
+Next/PORT artifacts and selectors. Include committed tester context before
+sealing and run focused lifecycle/recovery acceptance with two source candidates.
+
 ## Authoritative legacy VM release
 
 Develop and prepare candidates in the separate `codex-cli` checkout on `release/cerebro`.

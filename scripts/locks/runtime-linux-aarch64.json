@@ -1,0 +1,13 @@
+{
+  "abi": "cp312",
+  "architecture": "aarch64",
+  "archive": "cpython-3.12.16+20261124-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+  "build": "20261124",
+  "format": 1,
+  "implementation": "cpython",
+  "minimum_glibc": "2.34",
+  "python": "3.12.16",
+  "sha256": "518e24b37e356775d82d5609cd9d48e27e211381a39ae416381ba696bf76c25c",
+  "source_commit": "48d61fcd7d85d7013b95576f62f779008c316a63",
+  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+}

@@ -806,3 +806,13 @@ PORT-4 aarch64 acceptance and disposable cleanup all passed with exit 0. Evidenc
 The automation task was integrated into `develop` by fast-forward, preserving
 history and all accepted artifacts/selectors. This supersedes earlier pending
 PORT-4 Pi acceptance notes; sealed pre-acceptance artifacts remain unchanged.
+
+## DIST-1 private runtime lifecycle
+
+Unified Linux x86_64/aarch64 lifecycle implementation adds versioned, verified
+offline CPython storage, atomic installation/activation, upgrade/rollback, runtime
+references and leases, journaled cleanup/recovery, and workspace-preserving
+uninstall. New format-4 bundles are separate from all accepted artifacts and
+selectors. [Lifecycle and recovery guide](docs/testing/DIST1_RUNTIME_LIFECYCLE.md).
+Focused lifecycle verification and new candidate preparation are in progress;
+independent DIST-1 acceptance remains pending. No online bootstrap or later phase.

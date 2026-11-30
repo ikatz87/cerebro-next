@@ -9,6 +9,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
+| Private Python lifecycle / DIST-1 | [Runtime lifecycle and recovery](testing/DIST1_RUNTIME_LIFECYCLE.md), [PORT-4/5 acceptance](testing/PORT45_ACCEPTANCE_CHECKPOINT.md) | `scripts/dist_install.py`, `private_runtime.py`; `test_dist_lifecycle.py` |
 | Linux portability / PORT-4 | [PORT-3 acceptance](testing/PORT3_ACCEPTANCE_CHECKPOINT.md), [multi-architecture build and Pi acceptance](testing/PORT4_MULTIARCH.md) | `scripts/multiarch_bundle.py`, `scripts/locks/`; `test_multiarch_bundle.py` |
 | AI-Native Architecture | [Roadmap and contracts](AI_NATIVE_ARCHITECTURE.md) | AI-G retrieval, AI-H cross-module search, and AI-D syntax |
 | NG1 native tools | [Python API, Notes tools, and result contract](NATIVE_TOOLS_NG1.md) | `native_tools.py`, `application/`, `test_native_tools.py` |

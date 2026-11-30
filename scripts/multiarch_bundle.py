@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import next_candidate as candidate  # noqa: E402
 import next_install as installer  # noqa: E402
+import private_runtime as private  # noqa: E402
 
 
 ARCHITECTURES = ("x86_64", "aarch64")
@@ -114,8 +115,10 @@ def seal(bundle):
 
 def verify(bundle, digest):
     data = installer.verify_bundle(bundle, digest)
-    if data["format"] != 3:
+    if data["format"] not in {3, 4}:
         raise ValueError("Expected a multi-architecture release bundle.")
+    if data["format"] == 4:
+        private.descriptor(json.loads((bundle / "runtime.json").read_text()))
     lock = json.loads((bundle / "dependency-lock.json").read_text())
     platform = json.loads((bundle / "target.json").read_text())
     if lock["target"] != platform:
@@ -127,7 +130,7 @@ def verify(bundle, digest):
     return {**data, "target": platform, "path": str(bundle), "sha256": digest}
 
 
-def build(project, artifacts, cache):
+def build(project, artifacts, cache, runtime_source=None):
     commit = candidate._source_commit(project)
     artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination = artifacts / f"ng-{commit}"
@@ -169,6 +172,18 @@ def build(project, artifacts, cache):
             shutil.copyfile(source / "scripts/next_candidate.py", bundle / "next_candidate.py")
             shutil.copyfile(source / "scripts/port4_acceptance.py", bundle / "port4_acceptance.py")
             data.update(format=3, target_sha256=candidate._sha(bundle / "target.json"))
+            # Ship the descriptor validator with both verifier formats.
+            shutil.copyfile(source / "scripts/private_runtime.py", bundle / "private_runtime.py")
+            if runtime_source is not None:
+                runtime = private.descriptor(json.loads((source / LOCKS / f"runtime-linux-{architecture}.json").read_text()))
+                (bundle / "runtime").mkdir()
+                installer._copy_regular(runtime_source / runtime["archive"], bundle / "runtime" / runtime["archive"])
+                if candidate._sha(bundle / "runtime" / runtime["archive"]) != runtime["sha256"]:
+                    raise ValueError("Standalone runtime differs from reviewed upstream lock.")
+                for name in ("dist_install.py", "dist_acceptance.py"):
+                    shutil.copyfile(source / "scripts" / name, bundle / name)
+                write_json(bundle / "runtime.json", runtime)
+                data.update(format=4, runtime_sha256=candidate._sha(bundle / "runtime.json"))
             write_json(bundle / "candidate.json", data)
             digest = seal(bundle)
             records.append(verify(bundle, digest))
@@ -188,7 +203,8 @@ def main():
         command = commands.add_parser(action)
         command.add_argument("--wheel-source", required=True, type=Path)
         if action == "build":
-            command.add_argument("--artifacts", type=Path, default=PROJECT / ".artifacts/port4/releases")
+            command.add_argument("--artifacts", type=Path)
+            command.add_argument("--runtime-source", type=Path, help="Include pinned standalone runtimes for DIST-1.")
     command = commands.add_parser("verify")
     command.add_argument("--bundle", required=True, type=Path)
     command.add_argument("--sha256", required=True)
@@ -197,7 +213,9 @@ def main():
         if args.action == "verify":
             result = verify(args.bundle.resolve(), args.sha256)
         elif args.action == "build":
-            result = build(PROJECT, args.artifacts.resolve(), args.wheel_source.resolve())
+            artifacts = args.artifacts or PROJECT / (".artifacts/dist1/candidates" if args.runtime_source else ".artifacts/port4/releases")
+            result = build(PROJECT, artifacts.resolve(), args.wheel_source.resolve(),
+                           args.runtime_source.resolve() if args.runtime_source else None)
         else:
             result = fetch(PROJECT, args.wheel_source.resolve(), audit=args.action == "audit-provenance")
         print(json.dumps(result, sort_keys=True, indent=2))
