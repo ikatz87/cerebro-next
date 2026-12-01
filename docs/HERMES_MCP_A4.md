@@ -46,7 +46,7 @@ skills, persona, Native Tools files or Graph Protocol 1.0.0.
 ## Supported configuration contract
 
 Supported: local Linux file-backed UTF-8 `config.yaml` with one YAML mapping and
-a block-style `mcp_servers` mapping containing server mappings. Empty files,
+an unmanaged file backend and a block-style `mcp_servers` mapping containing server mappings. Empty files,
 empty root `{}` and empty `mcp_servers: {}` are supported. Generated stdio entries
 use `command`, `args`, `env`, with the absolute managed `bin/cerebro-next` launcher,
 a persistent binding UUID and explicit XDG binding-store location. The managed
@@ -55,7 +55,11 @@ server name is `cerebro-next`; another entry under that name is a conflict.
 Profile discovery uses `~/.hermes` for `--profile default`, and
 `~/.hermes/profiles/NAME` for exact lowercase named profiles (1–64 letters/digits,
 underscore/dash, starting with a letter/digit). Both profile directory and existing
-`config.yaml` must exist. No profile is implicitly created. Custom layouts require
+`config.yaml` must exist. No profile is implicitly created. Non-file `HERMES_CONFIG_BACKEND`, managed
+configuration selectors/markers and an existing `/etc/hermes/config.yaml` overlay
+are rejected. Root/profile `.env` files are checked without executing or displaying
+them; references to backend/managed selector names (even in comments) conservatively
+require manual configuration. Symlinked/unsafe `.env` files are rejected. Custom layouts require
 an absolute canonical `--hermes-root ROOT`; `HERMES_HOME` or
 `HERMES_DATA_DIR_SUFFIX` without that option is rejected as ambiguous. Active
 profiles are never inferred. Tombstoned named profiles are rejected.
@@ -79,6 +83,7 @@ Existing Native Tools integration is neither required nor migrated.
 This schema/layout is based on upstream Hermes
 [MCP reference](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/reference/mcp-config-reference.md),
 [profile resolution](https://github.com/NousResearch/hermes-agent/blob/main/hermes_cli/profiles.py)
+[configuration backend](https://github.com/NousResearch/hermes-agent/blob/main/hermes_cli/config_backend.py)
 and [profile identities](https://github.com/NousResearch/hermes-agent/blob/main/hermes_constants.py),
 inspected 2026-12-01. No numeric Hermes version range is certified. These are
 fixture-based format checks plus actual Cerebro MCP SDK startup, **not actual

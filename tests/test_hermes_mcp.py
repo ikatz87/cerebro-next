@@ -314,3 +314,27 @@ def test_default_profile_custom_root_and_unknown_workspace(setup, monkeypatch):
     opt.workspace = "First"
     result = hermes.execute(env.prefix, opt)
     assert result["plan"]["profile_path"] == str(env.hermes_root)
+
+
+@pytest.mark.parametrize("selector", ["process", "profile_dotenv", "root_dotenv", "managed_marker", "managed_environment", "managed_directory"])
+def test_alternate_backends_and_overlays_rejected_before_changes(setup, monkeypatch, selector):
+    env = setup
+    if selector == "process":
+        monkeypatch.setenv("HERMES_CONFIG_BACKEND", "remote")
+    elif selector in {"profile_dotenv", "root_dotenv"}:
+        directory = config(env).parent if selector == "profile_dotenv" else env.hermes_root
+        path = directory / ".env"
+        path.write_text('API_KEY=secret-fixture-never-print\nHERMES_CONFIG_BACKEND=remote\n')
+        path.chmod(0o600)
+    elif selector == "managed_marker":
+        (config(env).parent / ".managed").write_text("nixos")
+    elif selector == "managed_environment":
+        monkeypatch.setenv("HERMES_MANAGED", "nixos")
+    else:
+        monkeypatch.setenv("HERMES_MANAGED_DIR", "/unsupported-overlay")
+    before = config(env).read_bytes()
+    with pytest.raises(profiles.ProfileError) as error:
+        run(env)
+    assert error.value.code == "invalid_hermes_configuration"
+    assert "secret-fixture" not in str(error.value)
+    assert not bindings.config_path().exists() and config(env).read_bytes() == before

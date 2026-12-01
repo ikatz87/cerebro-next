@@ -27,8 +27,13 @@ def reject(message):
     raise ProfileError(message, "invalid_hermes_configuration")
 
 
-def read_config(fd):
-    descriptor = os.open("config.yaml", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+def read_config(fd, name="config.yaml", *, missing=False):
+    try:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except FileNotFoundError:
+        if missing:
+            return None
+        raise
     with os.fdopen(descriptor, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
@@ -56,6 +61,11 @@ def configure_parser(commands):
 
 @contextmanager
 def profile_directory(options):
+    if (os.environ.get("HERMES_CONFIG_BACKEND", "").strip().lower() not in {"", "file"}
+            or os.environ.get("HERMES_MANAGED_DIR")
+            or os.environ.get("HERMES_MANAGED", "").strip().lower() not in {"", "false", "0", "no", "off"}
+            or os.path.lexists("/etc/hermes/config.yaml")):
+        reject("Only unmanaged Hermes file configuration is supported; alternate backends/managed overlays are unsupported.")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", options.profile):
         reject("Use an exact lowercase Hermes profile ID.")
     if not options.hermes_root and (os.environ.get("HERMES_HOME") or os.environ.get("HERMES_DATA_DIR_SUFFIX")):
@@ -68,8 +78,21 @@ def profile_directory(options):
         if parent.resolve() != parent:
             reject("Symlinked Hermes profiles are unsupported.")
         _check_directory(parent.stat(), private=False)
-    if options.profile != "default" and (root / "profiles/.deleted" / options.profile).exists():
+    if options.profile != "default" and os.path.lexists(root / "profiles/.deleted" / options.profile):
         reject("Deleted Hermes profile cannot be configured.")
+    # Hermes can load backend selectors from both root and profile dotenv files.
+    # Do not execute dotenv content or disclose secrets; reject selector references.
+    for directory in dict.fromkeys((root, path)):
+        if os.path.lexists(directory / ".managed"):
+            reject("Managed Hermes profiles are unsupported.")
+        env_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            dotenv = read_config(env_fd, ".env", missing=True)
+            if dotenv and any(name in dotenv.upper() for name in
+                              (b"HERMES_CONFIG_BACKEND", b"HERMES_MANAGED_DIR", b"HERMES_MANAGED")):
+                reject("Hermes dotenv backend/managed selectors require manual configuration; no files were changed.")
+        finally:
+            os.close(env_fd)
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         _check_directory(os.fstat(fd), private=False)

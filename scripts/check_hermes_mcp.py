@@ -27,7 +27,8 @@ def verify(launcher):
             directory = root / key.lower()
             directory.mkdir(mode=0o700)
             env[key] = str(directory)
-        for key in ("PYTHONPATH", "HERMES_HOME", "HERMES_DATA_DIR_SUFFIX", "HERMES_SKILLS_DIR"):
+        for key in ("PYTHONPATH", "HERMES_HOME", "HERMES_DATA_DIR_SUFFIX", "HERMES_SKILLS_DIR",
+                    "HERMES_CONFIG_BACKEND", "HERMES_MANAGED", "HERMES_MANAGED_DIR"):
             env.pop(key, None)
         hermes = Path(env["HOME"]) / ".hermes"
         hermes.mkdir(mode=0o700)
@@ -109,6 +110,14 @@ def verify(launcher):
         assert action("install", "business", "--workspace", "Office", "--yes", success=False)["code"] == "invalid_hermes_configuration"
         config("business").write_bytes((config("business").parent / updated["backup"]).read_bytes())
         action("install", "business", "--workspace", "Office", "--module", "notes", "--allow-write", "--share", "--yes")
+        env["HERMES_CONFIG_BACKEND"] = "remote"
+        assert action("status", "fresh", success=False)["code"] == "invalid_hermes_configuration"
+        env.pop("HERMES_CONFIG_BACKEND")
+        dotenv = config("fresh").parent / ".env"
+        dotenv.write_text("HERMES_CONFIG_BACKEND=remote\n")
+        dotenv.chmod(0o600)
+        assert action("install", "fresh", "--workspace", "Office", "--share", "--yes", success=False)["code"] == "invalid_hermes_configuration"
+        checks.append("alternate process/dotenv configuration backends rejected by installed CLI")
         action("uninstall", "personal", "--yes")
         assert action("status", "personal")["data"]["state"] == "absent"
         action("uninstall", "personal", "--yes")

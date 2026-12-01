@@ -52,6 +52,14 @@ permissions inherited from umask; fixtures now explicitly use private directorie
 No production security check or test was weakened. Pytest reports the existing
 AnyIO `CallSpec2` deprecation warning; no application failure is attributed to it.
 
+Additional upstream inspection identified alternate backend/managed overlay selectors.
+These are now rejected before binding/configuration writes, including root/profile
+dotenv references without executing or logging secrets. Targeted backend tests
+passed; fresh installed-candidate verification uses the final source.
+The final A4 test file contains 45 passing cases. The installed harness also
+rejects process/dotenv backend selectors. An earlier local candidate passed
+A3/A4 installed checks but was superseded by this backend compatibility correction.
+
 ## Installed candidate delivery
 
 After committing tester context, build with the existing offline wheelhouse:

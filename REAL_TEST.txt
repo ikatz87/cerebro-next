@@ -27,7 +27,8 @@ Use disposable existing Hermes profiles and registered Cerebro workspaces only.
    Inspect revoked-entry recovery after interrupted uninstall. Never delete data.
 6. Reject unknown profiles/workspaces, generic JSON, conflicting config files,
    duplicate keys, YAML aliases/tags/merge keys, nonempty flow MCP maps, edited
-   managed entries, symlinks and unsafe ownership/permissions. No repair/fallback.
+   managed entries, alternate backend/managed selectors, symlinks and unsafe
+   ownership/permissions. No repair/fallback.
 7. Confirm unrelated servers, model/provider/memory/skills/persona and existing
    Native Tools integration remain unchanged. Uninstall only removes the managed
    MCP entry and revokes its binding; workspace data and backups remain.
