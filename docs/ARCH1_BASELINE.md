@@ -1,11 +1,18 @@
 # ARCH-1 — Approved architecture baseline
 
-Status: **A0 COMPLETE — documentation checkpoint**. Owner approval: 2026-12-01.
+Status: **A0 VERIFIED / COMPLETED — documentation checkpoint**.
+Architecture: **ARCH-1 FROZEN IMPLEMENTATION BASELINE**. Owner approval: 2026-12-01.
 Implementation: **A1 NOT STARTED**. This document records the decisions approved
 in the A0 task; approval of architecture is not independent implementation
 acceptance or authorization to implement A1 in this checkpoint.
 
 ## Authority and scope
+
+The owner confirmed the verified A0 checkpoint `19ba4ea` and authorized its
+integration into `develop`. ARCH-1 is the frozen implementation baseline for
+subsequent phases; changes to its approved contracts or phase boundaries require
+explicit owner approval. This freeze records architecture decisions, not acceptance
+of an implementation. A1 remains NOT STARTED.
 
 The owner's A0 decisions are the authority for this baseline. The earlier revised
 ARCH-1 text and original WS-D1 report were not supplied with the task and were
@@ -157,7 +164,7 @@ they do not claim recovery of an unavailable earlier phase document.
 
 | Phase | Deliverable and boundary | State at A0 closure |
 | --- | --- | --- |
-| A0 | Persist architecture, evidence/compatibility constraints and focused A1 gate; documentation only. | COMPLETE |
+| A0 | Persist architecture, evidence/compatibility constraints and focused A1 gate; documentation only. | VERIFIED / COMPLETED |
 | A1 | Workspace foundation: naming, authorized registration, deterministic selection and explicit activation with one shared installation; preserve legacy selection and domain behavior. No MCP/Hermes redesign, default-module rollout or distribution bootstrap. | NOT STARTED; eligible for separate implementation task |
 | A2 | Authorized default initialization of the accepted production set, safe repeat/partial-failure behavior and existing-workspace preservation. Timeline excluded. | NOT STARTED |
 | A3 | Persistent authorized MCP bindings on A1 workspace contracts, isolation from CLI activation, effect/module grants and restart behavior. | NOT STARTED |
@@ -221,9 +228,11 @@ full regression by default, or production deployment to satisfy this boundary.
 
 ## A0 completion record
 
-A0 is complete when this specification, the evidence ledger, roadmap and document
-entry points agree on the approved decisions, deferred work, CLI preservation and
-A1 boundary. This checkpoint changes documentation only. It makes no application,
+A0 is VERIFIED / COMPLETED: this specification, the evidence ledger, roadmap and
+document entry points agree on the approved decisions, deferred work, CLI
+preservation and A1 boundary. The owner authorized integration of the verified
+checkpoint into `develop` and freezing ARCH-1 as the implementation baseline.
+This checkpoint changes documentation only. It makes no application,
 installation, artifact/selector or live Hermes changes and starts no A1 work.
 Content, relative-link, consistency and Git diff/whitespace checks are the A0
 verification gates. No regression tests, candidate builds or subagents are used.

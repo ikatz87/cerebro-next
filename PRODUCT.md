@@ -2,14 +2,15 @@
 
 ## Approved architecture evolution
 
-[ARCH-1](docs/ARCH1_BASELINE.md) is the owner-approved implementation baseline:
+[ARCH-1](docs/ARCH1_BASELINE.md) is the owner-approved **FROZEN IMPLEMENTATION BASELINE**:
 one shared installation, multiple independent workspaces, explicit registration/
 selection/activation, persistent authorized MCP bindings and default authorized
 initialization of accepted production modules. Public domain CLI contracts,
 standalone CLI usage, Graph Protocol 1.0.0 and DIST-1 recovery guarantees remain
 preserved. Timeline is available but excluded from the default set pending
 completion/acceptance; Hermes Native Tools remains frozen. A0 is documentation
-only and A1 is not started. The operational rules below describe current behavior;
+only, **VERIFIED / COMPLETED**, and A1 is not started. The operational rules below
+describe current behavior;
 they do not imply that ARCH-1 workspace management is already implemented.
 
 ## Purpose and architecture

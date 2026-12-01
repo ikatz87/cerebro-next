@@ -1,6 +1,7 @@
 # ARCH-1 A0 — WS-D1 evidence and decision traceability
 
-Status: **documentation evidence ledger**, 2026-12-01.
+Status: **A0 VERIFIED / COMPLETED — documentation evidence ledger**, 2026-12-01.
+Architecture: **ARCH-1 FROZEN IMPLEMENTATION BASELINE**.
 Repository baseline inspected: `1180e8b` on `develop` before this task branch.
 No WS-D1 experiment, regression test, VM run or independent review was performed
 for A0. Source inspection supports descriptions of current structure, not new
@@ -63,5 +64,26 @@ link/anchor check passed for 37 references introduced in six Markdown files;
 documentation-only scope, trailing whitespace and final newline checks passed.
 Git diff whitespace checks passed. These are documentation checks, not application
 or independent implementation acceptance. No regression tests, release candidate
-builds, subagents or external Hermes review were run. Integration into `develop`
-is not performed by this task; it retains the existing separate approval boundary.
+builds, subagents or external Hermes review were run. The original checkpoint did
+not integrate into `develop`; the owner subsequently
+authorized integration of verified commit `19ba4ea` and the ARCH-1 baseline freeze.
+That authorization does not start A1 or accept new application behavior.
+
+## Owner-authorized integration closure
+
+Source checkpoint: `19ba4ea9479f33827ed86485c64a96e1b90c3323` from
+`task/arch1-a0-baseline`; integration target: `develop`. Preserve the original
+checkpoint and task branch history through fast-forward integration, with a
+follow-up documentation commit recording A0 VERIFIED / COMPLETED and ARCH-1 as
+the frozen implementation baseline. Future changes to approved architecture
+contracts or phase boundaries require explicit owner approval.
+
+Documentation consistency, 37 introduced relative links/anchors, whitespace and
+Markdown-only scope checks passed across six files. No tracked application or
+installation content changed relative to pre-A0 `develop` (`1180e8b`). Repeat
+these checks after integration, then verify foreground push, remote commit
+equality and a clean working tree.
+Existing candidates/selectors are left untouched. No A1 implementation, candidate
+build, regression test, subagent or external Hermes review is part of this closure.
+Original WS-D1 evidence remains unavailable as recorded above; integration does
+not change that limitation or make it an A1 blocker.

@@ -4,7 +4,9 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-Current architecture checkpoint: **ARCH-1 / A0 COMPLETE (documentation only)**.
+Current architecture checkpoint: **ARCH-1 / A0 VERIFIED / COMPLETED (documentation only)**.
+ARCH-1 is the **FROZEN IMPLEMENTATION BASELINE**; changes to its approved
+contracts or phase boundaries require explicit owner approval.
 The owner approved the revised architecture baseline on 2026-12-01. A1 is
 **NOT STARTED** and eligible for a separate focused implementation task; no
 implementation is part of A0. See [the baseline and A1 acceptance criteria](docs/ARCH1_BASELINE.md)
@@ -36,8 +38,13 @@ NG9.3 is NOT STARTED; this closure authorizes no further implementation.
 
 ## ARCH-1 architecture baseline — A0 complete
 
-The approved [ARCH-1 specification](docs/ARCH1_BASELINE.md) separates a shared
-installation from multiple independent named/registered workspaces, explicit
+A0 is **VERIFIED / COMPLETED**. The owner confirmed checkpoint `19ba4ea` and
+explicitly authorized integration into `develop`. ARCH-1 is the frozen
+implementation baseline; this documentation acceptance does not certify A1 or
+any new application behavior.
+
+The frozen, owner-approved [ARCH-1 specification](docs/ARCH1_BASELINE.md) separates
+a shared installation from multiple independent named/registered workspaces, explicit
 selection/activation and persistent authorized MCP bindings. The CLI remains a
 complete standalone interface; public domain commands, arguments, capabilities,
 JSON outputs and skills remain compatible. Default authorized initialization
@@ -46,7 +53,7 @@ until implementation and acceptance are complete. Graph Protocol 1.0.0 and
 DIST-1 installation/recovery guarantees remain preserved. Hermes Native Tools
 remains frozen pending independent MCP replacement acceptance.
 
-Phase boundaries: **A0** documentation complete → **A1** workspace foundation →
+Phase boundaries: **A0** VERIFIED / COMPLETED (documentation) → **A1** workspace foundation →
 **A2** default production initialization / **A3** persistent MCP bindings →
 **A4** simplified Hermes setup and configuration compatibility → **A5**
 distribution/authentication/trust → **A6** independent replacement acceptance.
@@ -64,7 +71,7 @@ originals. No WS-D1 test results are fabricated.
 This checkpoint changes documentation only: no A1 implementation, regression
 runs, candidate builds, artifact/selector updates, VM work or subagents. Earlier
 freeze/development sections below retain historical scope; ARCH-1 is the current
-architecture planning baseline and does not authorize changing frozen public
+frozen implementation baseline and does not authorize changing frozen public
 domain, Graph or Hermes Native Tools contracts.
 
 ## Application freeze and AI interface development

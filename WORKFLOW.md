@@ -31,6 +31,10 @@ For normal development, follow QUICK plus:
 
 The owner-approved [ARCH-1 baseline](docs/ARCH1_BASELINE.md) defines workspace
 architecture, preserved CLI contracts, phase boundaries and focused A1 acceptance.
+ARCH-1 is the **FROZEN IMPLEMENTATION BASELINE**; modifications to its approved
+contracts or phase boundaries require explicit owner approval. A0 is
+**VERIFIED / COMPLETED**, with owner-authorized integration of checkpoint
+`19ba4ea` into `develop`. A1 remains NOT STARTED.
 A0 is documentation only: use QUICK content/link/consistency and diff checks;
 do not implement A1, run regression tests or build candidates for that checkpoint.
 The earlier application freeze section below records the historical interface
