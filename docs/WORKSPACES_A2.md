@@ -1,8 +1,7 @@
 # A2 workspace initialization and module availability
 
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
-A2 remains on `feature/a2-module-lifecycle`; develop integration requires owner
-authorization. Independent VM/model and Hermes acceptance is deferred to the
+The owner authorized integration of A2 `ee09ab5` into `develop` on 2026-12-01. Independent VM/model and Hermes acceptance is deferred to the
 consolidated pre-Alpha phase. No A3–A6 behavior is included.
 
 ## New and existing workspaces

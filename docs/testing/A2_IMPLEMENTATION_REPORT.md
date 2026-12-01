@@ -3,7 +3,7 @@
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 Task branch: `feature/a2-module-lifecycle`, based on develop `c85049f` after
 owner-authorized fast-forward integration of A1 `d3d370b` and its status record.
-A2 integration into develop is not authorized. Independent VM/model and Hermes
+The owner authorized integration of A2 `ee09ab5` into develop on 2026-12-01. Independent VM/model and Hermes
 acceptance is deferred until consolidated pre-Alpha acceptance. No subagents,
 full regression suite or independent reviewer were used; no Hermes review is claimed.
 
@@ -92,5 +92,4 @@ These are local implementation checks, not independent acceptance. Same-UID
 processes are not isolated adversaries; initialization is resumable rather than a
 cross-database atomic transaction. Invalid state, corrupt storage, unsafe paths,
 unknown schema and retained hot journals fail closed and can require explicit
-recovery. Full power-loss testing, independent VM/model/Hermes acceptance, A2
-integration, production deployment and release publication remain outside this task.
+recovery. Full power-loss testing, independent VM/model/Hermes acceptance, production deployment and release publication remain outside this task.
