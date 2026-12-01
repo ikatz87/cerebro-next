@@ -27,6 +27,19 @@ For normal development, follow QUICK plus:
   not automatically. Review actual changes/evidence without silently editing
   production code. Confirmed HIGH/CRITICAL findings block acceptance.
 
+## ARCH-1 checkpoint boundaries
+
+The owner-approved [ARCH-1 baseline](docs/ARCH1_BASELINE.md) defines workspace
+architecture, preserved CLI contracts, phase boundaries and focused A1 acceptance.
+A0 is documentation only: use QUICK content/link/consistency and diff checks;
+do not implement A1, run regression tests or build candidates for that checkpoint.
+The earlier application freeze section below records the historical interface
+workflow. Future separately scoped ARCH-1 work follows the approved phase
+boundaries while preserving public domain CLI behavior, Graph Protocol 1.0.0,
+DIST-1 guarantees and the Hermes Native Tools freeze. A0 does not itself authorize
+implementation, integration, release publication or deployment. Future application
+changes retain the standing candidate-delivery and independent-acceptance gates.
+
 ## Application freeze and AI interface
 
 Engine 0.4.28 application source is frozen at the annotated tag
