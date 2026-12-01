@@ -3,6 +3,10 @@ set -eu
 
 cd -P -- "$(dirname -- "$0")"
 if [ -f dist_install.py ]; then
+    action=install
+    case "${1:-}" in
+        install|upgrade|rollback|status|recover|uninstall) action=$1; shift ;;
+    esac
     if [ -f .next-transfer-sha256 ]; then
         sha256sum --check --strict --quiet .next-transfer-sha256
     fi
@@ -24,7 +28,10 @@ if json.loads(Path("candidate.json").read_text()).get("format") != 4:
     sys.exit("Conflicting installer files; expected a DIST-1 format-4 bundle.")
 PY
     sha256sum --check --strict --quiet SHA256SUMS
-    exec python3 -I -B dist_install.py install --bundle "$PWD" --public "$@"
+    case "$action" in
+        install|upgrade) exec python3 -I -B dist_install.py "$action" --bundle "$PWD" --public "$@" ;;
+        *) exec python3 -I -B dist_install.py "$action" "$@" ;;
+    esac
 fi
 sha256sum --check --strict --quiet .next-transfer-sha256
 sha256sum --check --strict --quiet SHA256SUMS

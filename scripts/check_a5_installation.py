@@ -127,7 +127,7 @@ def verify(bundle, digest, previous, previous_digest):
             path = interrupted / name
             path.write_text(json.dumps(value))
             path.chmod(0o600)
-        manage('recover')
+        run([bundle / 'cerebro-next-install', 'recover', '--prefix', prefix, '--sha256', digest])
         assert not interrupted.exists() and manage('status')['active'] == new_candidate
         checks.append('integrity rejection and modeled interrupted-install recovery preserve active application/data')
         # Unknown additions block removal before deactivation and are retained.
@@ -166,13 +166,24 @@ asyncio.run(exercise())
         manage('verify-runtimes')
         checks.append('unknown-file deletion refusal; legacy release/workspace retention; private-controller offline reinstall with MCP/config/data preservation')
         fresh = root / 'fresh-cli-only'
-        # Avoid replacing the deliberately retained public links; direct lifecycle API remains supported.
-        bootstrap(bundle, digest, fresh)
+        # Fresh ordinary-user workflow in a separate empty HOME/XDG profile.
+        saved_environment = dict(env)
+        for key in ('HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'):
+            path = root / ('fresh-' + key.lower())
+            path.mkdir(mode=0o700)
+            env[key] = str(path)
+        env['PATH'] = str(Path(env['HOME']) / '.local/bin') + ':/usr/bin:/bin'
+        bootstrap(bundle, digest, fresh, public=True)
+        run(['cerebro-next', '--version'])
+        assert not (Path(env['HOME']) / '.hermes').exists()
+        assert not (Path(env['XDG_CONFIG_HOME']) / 'cerebro/mcp/bindings.json').exists()
         assert not list((fresh / 'workspace').iterdir())
         run([fresh / 'bin/cerebro-next', '--version'], private=True)
         assert not (fresh / 'workspace/.cerebro').exists()
         run([fresh / 'bin/cerebro-next-manage', 'uninstall'], private=True)
-        checks.append('fresh CLI-only installation uses private Python with no implicit workspace/MCP/Native Tools setup')
+        checks.append('fresh public CLI-only installation uses private Python with no implicit workspace/MCP/Native Tools setup')
+        env.clear()
+        env.update(saved_environment)
         manage('uninstall')
     return {'status': 'ok', 'checks': checks, 'actual_hardware': os.uname().machine,
             'hermes_verification': 'configuration fixture only; no Hermes runtime',

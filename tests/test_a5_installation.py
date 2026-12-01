@@ -189,3 +189,21 @@ def test_bundle_entry_verifies_trusted_digest_before_dispatch(tmp_path, mode):
     result = subprocess.run(['sh', str(tmp_path / 'cerebro-next-install'), *args], text=True, capture_output=True)
     assert (result.returncode == 0) == (mode == 'correct')
     assert (tmp_path / 'executed').exists() == (mode == 'correct')
+
+
+def test_offline_recovery_uses_same_verified_controller(tmp_path):
+    import hashlib
+    import shutil
+    import subprocess
+    from pathlib import Path
+    wrapper = Path(__file__).resolve().parents[1] / 'scripts/cerebro-next-install'
+    shutil.copyfile(wrapper, tmp_path / 'cerebro-next-install')
+    (tmp_path / 'dist_install.py').write_text("import json,sys\nprint(json.dumps(sys.argv[1:]))\n")
+    (tmp_path / 'candidate.json').write_text('{"format":4}')
+    manifest = ''.join(hashlib.sha256((tmp_path/name).read_bytes()).hexdigest() + '  ' + name + '\n'
+                       for name in ('dist_install.py', 'candidate.json'))
+    (tmp_path / 'SHA256SUMS').write_text(manifest)
+    digest = hashlib.sha256(manifest.encode()).hexdigest()
+    result = subprocess.run(['sh', str(tmp_path / 'cerebro-next-install'), 'recover', '--sha256', digest],
+                            text=True, capture_output=True, check=True)
+    assert json.loads(result.stdout) == ['recover', '--sha256', digest]

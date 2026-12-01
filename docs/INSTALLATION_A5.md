@@ -86,6 +86,17 @@ Existing non-DIST-1 command contracts remain available.
 Old pre-A5 management does not know the new options: perform its first upgrade
 using the **new verified bundle's** `cerebro-next-install` entry point.
 
+If an initial interruption leaves no runnable manager, use the same trusted bundle:
+
+```sh
+./cerebro-next-install recover --sha256 TRUSTED_BUNDLE_SHA256 --human
+./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+```
+
+Pass the same `--prefix` to both commands if installation uses a custom destination.
+The verified offline entry also supports `status`, `upgrade`, `rollback` and
+`uninstall`; its expected digest is required before executing bundled code.
+
 Application rollback is separate from database recovery. No installation operation
 opens or migrates module databases, changes schema versions or restores user data.
 An incompatible workspace schema continues to fail closed in the domain layer;

@@ -639,6 +639,8 @@ def main():
         command = actions.add_parser(action)
         command.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private")
         command.add_argument("--human", action="store_true", help="Show a concise user-facing result instead of JSON.")
+        if action not in {"install", "upgrade"}:
+            command.add_argument("--sha256", help=argparse.SUPPRESS)  # Verified by the offline bundle dispatcher.
         if action in {"install", "upgrade"}:
             command.add_argument("--bundle", type=Path, required=True)
             command.add_argument("--sha256", required=True)

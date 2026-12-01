@@ -61,7 +61,8 @@ and Ruff passed. The first installed check exposed an incorrect database fixture
 path in the verification harness (not an application schema failure). The harness
 now asserts the real module database exists before injecting an unsupported
 version. A fresh final candidate is built after this correction. Five bootstrap trust/dispatch
-cases also passed; the final A5-specific file has 16 passing tests. The public
+cases also passed; the final A5-specific file has 17 passing tests, including offline recovery dispatch. The same offline entry also dispatches recovery/status/rollback/uninstall, allowing
+first-install recovery without knowing internal script layout. The public
 bootstrap also verifies the supplied expected manifest digest and all checksums
 before executing bundled DIST-1 code; existing Next transfer receipts remain enforced. Pytest reports the existing AnyIO `CallSpec2` deprecation warning.
 Legacy Next mutation entry points additionally reject DIST-1 prefixes to prevent
