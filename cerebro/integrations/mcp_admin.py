@@ -9,6 +9,8 @@ from . import mcp_bindings as bindings
 
 
 def configure_parser(commands):
+    from .hermes_mcp import configure_parser as configure_hermes
+    configure_hermes(commands)
     administration = commands.add_parser("binding", help="Administer explicit persistent MCP grants.", allow_abbrev=False)
     actions = administration.add_subparsers(dest="action", required=True)
     for name in ("create", "update"):
@@ -36,6 +38,9 @@ def configure_parser(commands):
 def execute(prefix, options):
     if prefix is None:
         raise ProfileError("Binding administration requires a managed installation.", "invalid_binding")
+    if options.command in {"install", "update", "status", "uninstall"}:
+        from .hermes_mcp import execute as execute_hermes
+        return execute_hermes(prefix, options)
     if options.command == "config":
         return bindings.configuration(prefix, options.binding)
     action = options.action

@@ -1,0 +1,267 @@
+"""Conservative file-backed Hermes MCP setup using persistent A3 grants."""
+
+from contextlib import contextmanager
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import stat
+from textwrap import indent
+from uuid import uuid4
+
+import yaml
+from yaml.nodes import MappingNode, ScalarNode
+from yaml.tokens import AliasToken, AnchorToken, TagToken
+
+from cerebro.core.modules import MAX_FILE_SIZE, _publish_file
+from cerebro.core.profiles import ProfileError, _check_directory, _workspace_lock, require_registration
+from cerebro.core.workspaces import select
+from . import mcp_bindings as bindings
+
+SERVER = "cerebro-next"
+
+
+def reject(message):
+    raise ProfileError(message, "invalid_hermes_configuration")
+
+
+def read_config(fd):
+    descriptor = os.open("config.yaml", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                or info.st_mode & 0o022 or info.st_size > MAX_FILE_SIZE):
+            reject("Hermes configuration must be an owned regular file writable only by its owner.")
+        content = stream.read(MAX_FILE_SIZE + 1)
+        if len(content) > MAX_FILE_SIZE:
+            reject("Hermes configuration is too large.")
+        return content
+
+
+def configure_parser(commands):
+    for name in ("install", "update", "status", "uninstall"):
+        parser = commands.add_parser(name, help=f"{name.capitalize()} managed Hermes MCP configuration.", allow_abbrev=False)
+        parser.add_argument("--profile", required=True, help="Existing Hermes profile name, independent of workspace names.")
+        parser.add_argument("--hermes-root", help="Explicit Hermes root; defaults to ~/.hermes. HERMES_HOME is not used.")
+        if name in {"install", "update"}:
+            parser.add_argument("--workspace", required=True)
+            parser.add_argument("--module", action="append", help="Concrete module grant; default: snapshot of available modules.")
+            parser.add_argument("--allow-write", action="store_true")
+            parser.add_argument("--share", action="store_true")
+        if name != "status":
+            parser.add_argument("--yes", "-y", action="store_true")
+
+
+@contextmanager
+def profile_directory(options):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", options.profile):
+        reject("Use an exact lowercase Hermes profile ID.")
+    if not options.hermes_root and (os.environ.get("HERMES_HOME") or os.environ.get("HERMES_DATA_DIR_SUFFIX")):
+        reject("Custom Hermes environment requires an explicit --hermes-root to avoid ambiguous profile selection.")
+    root = Path(options.hermes_root) if options.hermes_root else Path.home() / ".hermes"
+    if not root.is_absolute() or root.resolve() != root:
+        reject("Use a canonical absolute Hermes root without symlinks.")
+    path = root if options.profile == "default" else root / "profiles" / options.profile
+    for parent in (root, *(() if path == root else (root / "profiles", path))):
+        if parent.resolve() != parent:
+            reject("Symlinked Hermes profiles are unsupported.")
+        _check_directory(parent.stat(), private=False)
+    if options.profile != "default" and (root / "profiles/.deleted" / options.profile).exists():
+        reject("Deleted Hermes profile cannot be configured.")
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _check_directory(os.fstat(fd), private=False)
+        with _workspace_lock(fd):
+            # Require a configuration file: an arbitrary directory is not a profile.
+            read_config(fd)
+            for alternative in ("config.yml", "config.json", "mcp.json"):
+                if os.path.lexists(path / alternative):
+                    reject("Conflicting or unsupported Hermes configuration file; inspect profile manually.")
+            yield path, fd
+    finally:
+        os.close(fd)
+
+
+def parse(content):
+    """Reject ambiguous YAML before any mutation; preserve all unrelated root bytes."""
+    try:
+        text = content.decode("utf-8")
+        if any(isinstance(token, (AliasToken, AnchorToken, TagToken)) for token in yaml.scan(text)):
+            reject("YAML anchors, aliases and explicit tags are unsupported.")
+        node = yaml.compose(text, Loader=yaml.SafeLoader)
+        def check(item):
+            if isinstance(item, MappingNode):
+                keys = []
+                for key, value in item.value:
+                    if not isinstance(key, ScalarNode) or key.tag != "tag:yaml.org,2002:str" or key.value in keys or key.value == "<<":
+                        reject("YAML requires unique string keys without merge directives.")
+                    keys.append(key.value)
+                    check(value)
+            elif isinstance(getattr(item, "value", None), list):
+                for value in item.value:
+                    check(value)
+        check(node)
+        data = yaml.safe_load(text)
+        if node is None:
+            data = {}
+        elif not isinstance(node, MappingNode) or (node.flow_style and node.value):
+            reject("Use a block-style YAML root mapping.")
+        if not isinstance(data, dict) or "mcpServers" in data:
+            reject("Unsupported Hermes configuration shape.")
+        servers = data.get("mcp_servers", {})
+        if not isinstance(servers, dict) or any(not isinstance(v, dict) for v in servers.values()):
+            reject("mcp_servers must be a mapping of server mappings.")
+        section = next(((k, v) for k, v in node.value if k.value == "mcp_servers"), None) if node else None
+        if section and (not isinstance(section[1], MappingNode) or (section[1].flow_style and section[1].value)):
+            reject("mcp_servers must use block-style YAML.")
+        return text, data, section
+    except (yaml.YAMLError, UnicodeError, RecursionError) as exc:
+        raise ProfileError("Unsupported or malformed Hermes YAML.", "invalid_hermes_configuration") from exc
+
+
+def render(content, entry):
+    text, data, section = parse(content)
+    expected = deepcopy(data)
+    servers = expected.setdefault("mcp_servers", {})
+    if entry is None:
+        servers.pop(SERVER, None)
+    else:
+        servers[SERVER] = entry
+    replacement = yaml.safe_dump({"mcp_servers": servers}, sort_keys=False, allow_unicode=True)
+    if section and section[1].value:
+        mapping = section[1]
+        pairs = mapping.value
+        index = next((i for i, (key, _) in enumerate(pairs) if key.value == SERVER), None)
+        def line_start(mark):
+            return mark.index if mark.index == len(text) else mark.index - mark.column
+        addition = indent(yaml.safe_dump({SERVER: entry}, sort_keys=False, allow_unicode=True), "  ") if entry else ""
+        if index is not None:
+            start = line_start(pairs[index][0].start_mark)
+            end = line_start(pairs[index + 1][0].start_mark if index + 1 < len(pairs) else mapping.end_mark)
+            if entry is None and len(pairs) == 1:
+                start = section[0].start_mark.index
+                addition = "mcp_servers: {}\n"
+            text = text[:start] + addition + text[end:]
+        elif entry is not None:
+            end = line_start(mapping.end_mark)
+            addition = ("\n" if end and text[end-1] != "\n" else "") + addition
+            text = text[:end] + addition + text[end:]
+    elif section:
+        start, end = section[0].start_mark.index, section[1].end_mark.index
+        replacement = replacement.rstrip("\n")
+        text = text[:start] + replacement + text[end:]
+    else:
+        node = yaml.compose(text, Loader=yaml.SafeLoader)
+        if node and node.flow_style:
+            text = text[:node.start_mark.index] + replacement.rstrip("\n") + text[node.end_mark.index:]
+        else:
+            text += ("\n" if text and not text.endswith("\n") else "") + replacement
+    output = text.encode()
+    if parse(output)[1] != expected:
+        reject("Resulting configuration differs from the planned change.")
+    return output
+
+
+def entry_for(prefix, binding):
+    args = ["mcp", "serve", "--binding", binding["id"]]
+    if "write" in binding["effects"]:
+        args.append("--allow-write")
+    return {"command": str(Path(prefix) / "bin/cerebro-next"), "args": args,
+            "env": {"XDG_CONFIG_HOME": str(bindings.config_path().parents[2])}}
+
+
+def publish(fd, original, output):
+    if read_config(fd) != original:
+        reject("Hermes configuration changed concurrently; retry after inspecting it.")
+    backup = f"config.yaml.cerebro-backup-{uuid4()}"
+    _publish_file(fd, backup, original)
+    # Hermes does not participate in our lock. Recheck immediately before replace.
+    if read_config(fd) != original:
+        reject("Hermes configuration changed after backup; no replacement attempted.")
+    try:
+        _publish_file(fd, "config.yaml", output, replace=True)
+        if read_config(fd) != output:
+            reject("Configuration changed during validation; inspect backup before retrying.")
+        parse(output)
+    except OSError as exc:
+        raise ProfileError(f"Configuration publication interrupted; inspect {backup} and retry the same command. "
+                           "Binding may already be persisted or revoked.", "hermes_recovery_required") from exc
+    return backup
+
+
+def execute(prefix, options):
+    bindings.installation_identity(prefix)
+    with profile_directory(options) as (path, fd):
+        original = read_config(fd)
+        _, data, _ = parse(original)
+        client = f"hermes:{path}"
+        if len(client) > 200:
+            reject("Hermes profile path exceeds the binding client identity limit.")
+        with bindings.store() as state:
+            matches = [deepcopy(b) for b in state["bindings"] if b["client_profile"] == client]
+        active = [b for b in matches if b["state"] == "enabled"]
+        if len(active) > 1:
+            reject("Multiple active bindings for this Hermes profile; use binding administration.")
+        current = data.get("mcp_servers", {}).get(SERVER)
+        previous = active[0] if active else None
+        if current is not None:
+            owned = [b for b in matches if any(entry_for(prefix, {**b, "effects": effects}) == current
+                                               for effects in (["read"], ["read", "write"]))
+                     and b["installation"] == bindings.installation_identity(prefix)]
+            if len(owned) != 1 or (previous and previous["id"] != owned[0]["id"]):
+                reject("Conflicting or edited cerebro-next server; no configuration was changed.")
+            previous = owned[0]
+        if previous and previous["installation"] != bindings.installation_identity(prefix):
+            reject("Profile binding belongs to another installation.")
+        if options.command == "status":
+            health = "absent"
+            if previous:
+                health = "revoked" if previous["state"] == "revoked" else "configuration_pending"
+                if previous["state"] == "enabled":
+                    with bindings.validated(prefix, previous["id"]):
+                        pass
+                    if current == entry_for(prefix, previous):
+                        health = "configured"
+            return {"profile_path": str(path), "state": health, "binding": previous}
+        if options.command == "uninstall":
+            plan = {"profile_path": str(path), "action": "uninstall", "binding": previous}
+            print(json.dumps({"plan": plan}), file=sys.stderr)
+            if not options.yes:
+                raise ProfileError("Specify --yes to remove managed configuration and revoke its binding.", "confirmation_required")
+            output = render(original, None) if current is not None else None
+            # Revoke first: interrupted removal leaves a fail-closed, retryable entry.
+            if previous and previous["state"] == "enabled":
+                bindings.revoke(prefix, previous["id"])
+            backup = publish(fd, original, output) if output is not None else None
+            return {"state": "uninstalled", "backup": backup}
+        # Validate the complete intended YAML edit before persisting any authorization.
+        render(original, current or {"command": "pending", "args": []})
+        root = select(options.workspace, None)
+        profile = require_registration(root)
+        modules = bindings._grants(root, options.module or ["all"])
+        effects = ["read", "write"] if options.allow_write else ["read"]
+        if previous and (previous["workspace_uuid"] != profile["profile_id"] or previous["workspace_path"] != str(root)):
+            reject("Workspace identity cannot be rebound; explicitly uninstall first, then install the selected workspace.")
+        plan = {"profile_path": str(path), "workspace_path": str(root), "workspace_uuid": profile["profile_id"],
+                "modules": modules, "effects": effects, "sharing_authorized": options.share}
+        print(json.dumps({"plan": plan}), file=sys.stderr)
+        if not options.yes:
+            raise ProfileError("Specify --yes to authorize the displayed complete grant and configuration plan.", "confirmation_required")
+        if options.command == "update" and not previous:
+            reject("No managed installation to update; use mcp install.")
+        same = (previous and previous["state"] == "enabled" and previous["modules"] == modules
+                and previous["effects"] == effects and previous["sharing_authorized"] == options.share)
+        if same:
+            with bindings.validated(prefix, previous["id"]):
+                binding = previous
+        else:
+            binding = bindings.authorize(prefix, root, client, modules, allow_write=options.allow_write,
+                                         share=options.share, identity=previous["id"] if previous else None,
+                                         expected_workspace_uuid=profile["profile_id"])
+        entry = entry_for(prefix, binding)
+        backup = None
+        if current != entry:
+            backup = publish(fd, original, render(original, entry))
+        return {"state": "configured", "plan": plan, "binding": binding, "backup": backup}

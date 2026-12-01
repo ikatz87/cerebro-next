@@ -1337,3 +1337,7 @@ default; `--allow-write` explicitly grants writes and `--yes` authorizes missing
 module initialization. Existing groups and grants survive updates. See
 [NG5.1 installation, trust and lifecycle](docs/TOOL_MANAGER_NG51.md) and the
 [VM checklist](docs/testing/NG51_REAL_TEST.txt).
+
+Managed Hermes MCP setup: `cerebro-next mcp install --profile personal --workspace personal --allow-write --yes`.
+Read-only is the default; profile and workspace names are independent. See
+[A4 setup, supported formats and recovery](docs/HERMES_MCP_A4.md).

@@ -14,7 +14,7 @@ from scripts import multiarch_bundle as release, next_install
 @pytest.mark.parametrize("architecture", release.ARCHITECTURES)
 def test_reviewed_locks_cover_exact_baseline(architecture):
     lock = release.read_lock(release.PROJECT, architecture)
-    assert len(lock["wheels"]) == 35
+    assert len(lock["wheels"]) == 36
     assert all("cerebro" not in entry["name"] for entry in lock["wheels"])
 
 
@@ -30,7 +30,7 @@ def test_locks_share_pure_wheels_and_versions():
         else:
             assert entry["sha256"] != right[name]["sha256"]
             native.append(name)
-    assert sorted(native) == ["cffi", "cryptography", "pydantic-core", "rpds-py"]
+    assert sorted(native) == ["cffi", "cryptography", "pydantic-core", "pyyaml", "rpds-py"]
 
 
 @pytest.mark.parametrize("wheel", [

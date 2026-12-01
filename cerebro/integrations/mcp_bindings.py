@@ -155,12 +155,15 @@ def _grants(root, modules):
     return sorted(selected)
 
 
-def authorize(prefix, root, client_profile, modules, *, allow_write=False, share=False, identity=None):
+def authorize(prefix, root, client_profile, modules, *, allow_write=False, share=False, identity=None,
+              expected_workspace_uuid=None):
     installation = installation_identity(prefix)
     root = resolve_workspace(Path(root))
     with store(write=True) as state:
         with _workspace_directory(root):
             profile = require_registration(root)
+            if expected_workspace_uuid is not None and profile["profile_id"] != expected_workspace_uuid:
+                raise ProfileError("Workspace identity changed since the configuration plan.", "binding_mismatch")
             grants = _grants(root, modules)
             previous = lookup(state, identity) if identity else None
             if previous and (previous["installation"] != installation

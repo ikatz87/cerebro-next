@@ -1,8 +1,9 @@
 # A3 persistent MCP workspace bindings
 
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
-Task branch: `feature/a3-persistent-mcp-bindings`. A3 integration requires owner
-authorization. Independent VM/model and Hermes acceptance remains deferred until
+Original task branch: `feature/a3-persistent-mcp-bindings`. The owner authorized
+integration of `506f18b` into `develop` on 2026-12-01. Independent VM/model and
+Hermes acceptance remains deferred until
 consolidated pre-Alpha acceptance. [ARCH-1](ARCH1_BASELINE.md) remains frozen.
 
 ## Trusted administration

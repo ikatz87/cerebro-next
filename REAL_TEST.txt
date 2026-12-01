@@ -1,9 +1,46 @@
+ARCH-1 / A4 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
+================================================================================
+
+A3 integration of 506f18b is owner-authorized. A4 remains on its task branch;
+A4 integration is not authorized. Use candidate.json for exact source identity.
+Independent VM/model and Hermes runtime acceptance is deferred to consolidated
+pre-Alpha acceptance. Local YAML fixtures are not actual Hermes runtime evidence.
+Contract: docs/HERMES_MCP_A4.md. Evidence: docs/testing/A4_IMPLEMENTATION_REPORT.md.
+
+Use disposable existing Hermes profiles and registered Cerebro workspaces only.
+1. Run cerebro-next mcp install --profile personal --workspace personal
+   --allow-write --yes. Check the displayed workspace UUID/path/modules/effects.
+   Omit --yes first: no binding/config writes. Omit --allow-write for read-only.
+2. Check config.yaml -> mcp_servers -> cerebro-next: absolute managed launcher,
+   binding UUID and explicit binding-store env. Start the actual selected Hermes
+   profile; verify MCP discovery/read/write with the local model and no Native
+   Tools plugin requirement. Record actual Hermes version/configuration backend.
+3. Use a second Hermes profile with a differently named independent workspace.
+   Verify isolation after CLI activation and Hermes restart. Require --share
+   for a second profile using the same workspace; verify concrete --module grants.
+4. Repeat install: same binding ID/revision, no new backup for unchanged state.
+   Test status/update/uninstall. Update defaults read-only; changes require --yes.
+   Workspace changes require explicit uninstall followed by a new install.
+5. Inspect unique config.yaml.cerebro-backup-UUID files: exact prior bytes.
+   Model a config publication interruption using retained fixture/backup bytes;
+   status must show configuration_pending and authorized retry reuse the binding.
+   Inspect revoked-entry recovery after interrupted uninstall. Never delete data.
+6. Reject unknown profiles/workspaces, generic JSON, conflicting config files,
+   duplicate keys, YAML aliases/tags/merge keys, nonempty flow MCP maps, edited
+   managed entries, symlinks and unsafe ownership/permissions. No repair/fallback.
+7. Confirm unrelated servers, model/provider/memory/skills/persona and existing
+   Native Tools integration remain unchanged. Uninstall only removes the managed
+   MCP entry and revokes its binding; workspace data and backups remain.
+8. Record PASS/FAIL/BLOCKED with actual candidate, Hermes version and commands.
+   A5/A6, Native Tools removal, installer consolidation and Timeline completion
+   are excluded. No independent acceptance follows from local candidate checks.
+
 ARCH-1 / A3 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ================================================================================
 
 Use candidate.json for exact source/candidate identity. A2 is integrated into develop
 with owner authorization. A3 was integrated into develop with owner authorization (506f18b). Independent VM/model and Hermes acceptance remains
-deferred to consolidated pre-Alpha acceptance. No A4–A6 implementation is included.
+deferred to consolidated pre-Alpha acceptance. A4 setup is delivered separately below; A5–A6 remain excluded.
 Contracts: docs/WORKSPACES_A3.md. Evidence: docs/testing/A3_IMPLEMENTATION_REPORT.md.
 
 Use disposable workspaces and isolated HOME/XDG_CONFIG_HOME/XDG_STATE_HOME/XDG_DATA_HOME.

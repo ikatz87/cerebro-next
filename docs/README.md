@@ -55,3 +55,5 @@ the [Engine 0.2.1 reference in Serbian](archive/CEREBRO_DOCUMENTATION.md), and t
 
 - [A2 production initialization and module lifecycle](WORKSPACES_A2.md)
 - [A3 persistent MCP bindings and generic configuration](WORKSPACES_A3.md)
+
+- [A4 managed Hermes MCP setup](HERMES_MCP_A4.md): explicit profiles/workspaces, grants, YAML compatibility and recovery.

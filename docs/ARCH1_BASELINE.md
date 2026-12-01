@@ -14,7 +14,9 @@ A3 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 The owner authorized integration of `506f18ba64b364d3699bb32457dd686f0262dbc7`
 into `develop` on 2026-12-01; independent VM and Hermes acceptance remains
 deferred until consolidated pre-Alpha acceptance.
-See [A3 bindings](WORKSPACES_A3.md). The historical A0 phase table below retains its original scope.
+See [A3 bindings](WORKSPACES_A3.md). A4 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED** on
+`feature/a4-hermes-mcp-setup`; integration requires owner authorization.
+See [A4 Hermes setup](HERMES_MCP_A4.md). The historical A0 phase table below retains its original scope.
 
 ## Authority and scope
 

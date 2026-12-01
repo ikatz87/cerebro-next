@@ -1,12 +1,23 @@
+# Current A4 candidate context
+
+A3 is integrated into develop with owner authorization (`506f18b`). A4 is
+IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on its task
+branch; A4 integration requires owner authorization. Independent VM/model and
+Hermes runtime acceptance is deferred until consolidated pre-Alpha acceptance.
+Start with [A4 setup](../HERMES_MCP_A4.md), [local evidence](A4_IMPLEMENTATION_REPORT.md)
+and the A4 section in bundled REAL_TEST.txt. Use candidate.json for exact identity.
+Fixture-based Hermes YAML verification is not actual Hermes runtime acceptance.
+A5–A6 are excluded. Native Tools remains frozen.
+
 # Cerebro Next candidate testing
 
 A1 and A2 are integrated with owner authorization. A3 persistent MCP bindings are
-IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on a task branch;
-A3 integration requires owner authorization. Independent VM/model and Hermes
+IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED, integrated into
+develop with owner authorization (`506f18b`). Independent VM/model and Hermes
 acceptance is deferred to consolidated pre-Alpha acceptance. Start with the A3
 section in REAL_TEST.txt, [binding contract](../WORKSPACES_A3.md) and
 [local evidence](A3_IMPLEMENTATION_REPORT.md). Use candidate.json for exact identity.
-A4–A6 are excluded. Native Tools and existing integration destinations remain frozen.
+This historical A3 context predates A4; A5–A6 remain excluded. Native Tools and existing integration destinations remain frozen.
 
 TL-1 has a partial implementation boundary awaiting independent acceptance.
 Start with [Timeline scope and usage](../TIMELINE_TL1.md) and the new first section
