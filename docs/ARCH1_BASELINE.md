@@ -10,7 +10,9 @@ A2 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 The owner authorized integration of `ee09ab507d7e8b8c4b32f1e22acac2a79a8a8892`
 into `develop` on 2026-12-01; independent VM and Hermes acceptance remains
 deferred until consolidated pre-Alpha acceptance. See [A2 lifecycle](WORKSPACES_A2.md).
-The historical A0 phase table below retains its original scope.
+A3 is implemented with local verification on `feature/a3-persistent-mcp-bindings`;
+integration requires owner authorization and independent acceptance remains deferred.
+See [A3 bindings](WORKSPACES_A3.md). The historical A0 phase table below retains its original scope.
 
 ## Authority and scope
 

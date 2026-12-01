@@ -1,0 +1,380 @@
+"""A3 persistent grants, live invalidation and workspace isolation."""
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from mcp.types import CallToolRequestParams
+import pytest
+
+from test_mcp_server import managed as managed
+
+from cerebro.core import modules, profiles, workspaces
+from cerebro.integrations import mcp_bindings as bindings, mcp_server
+from cerebro.modules.notes import service, queries
+
+
+@pytest.fixture
+def environment(tmp_path, monkeypatch):
+    for key in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"):
+        directory = tmp_path / key.lower()
+        directory.mkdir(mode=0o700)
+        monkeypatch.setenv(key, str(directory))
+    monkeypatch.chdir(tmp_path)
+    prefix = tmp_path / "installation"
+    prefix.mkdir(mode=0o700)
+    receipt = prefix / "next-installation.json"
+    receipt.write_text(json.dumps({"prefix": str(prefix)}))
+    receipt.chmod(0o600)
+    roots = []
+    for name in ("First", "Second"):
+        root = tmp_path / name
+        root.mkdir(mode=0o700)
+        workspaces.register(name, root)
+        modules.install_new_workspace_module(root, "notes")
+        roots.append(root)
+    return SimpleNamespace(prefix=prefix, first=roots[0], second=roots[1])
+
+
+def grant(env, *, root=None, client="client-one", modules=("notes",), **kwargs):
+    return bindings.authorize(env.prefix, root or env.first, client, list(modules), **kwargs)
+
+
+def server(env, binding, **kwargs):
+    return mcp_server.create_server(Path(binding["workspace_path"]), binding=binding,
+                                    install_prefix=env.prefix, **kwargs)
+
+
+async def call(instance, name, **arguments):
+    result = await instance.get_request_handler("tools/call").handler(
+        None, CallToolRequestParams(name=name, arguments=arguments))
+    assert json.loads(result.content[0].text) == result.structured_content
+    assert result.is_error == (result.structured_content["status"] != "ok")
+    return result.structured_content
+
+
+async def discover(instance):
+    return (await instance.get_request_handler("tools/list").handler(None, None)).tools
+
+
+def test_persistence_identity_and_no_cli_activation_dependency(environment, monkeypatch):
+    env = environment
+    first = grant(env, allow_write=True)
+    second = grant(env, root=env.second, client="client-two", allow_write=True)
+    with bindings.store() as state:
+        assert state["bindings"] == [first, second]
+    assert first["schema_version"] == first["revision"] == 1
+    assert first["workspace_uuid"] == profiles.require_registration(env.first)["profile_id"]
+    assert first["workspace_path"] == str(env.first)
+    assert first["owner_uid"] == profiles.require_registration(env.first)["uid"]
+    assert first["installation"] == second["installation"]
+    assert first["id"] != second["id"]
+    assert bindings.config_path().stat().st_mode & 0o777 == 0o600
+    one, two = server(env, first, allow_write=True), server(env, second, allow_write=True)
+
+    async def check():
+        workspaces.activate("Second")
+        monkeypatch.chdir(env.second)
+        a = await call(one, "cerebro_notes_create", title="Only A", content="first")
+        b = await call(two, "cerebro_notes_create", title="Only B", content="second")
+        assert a["status"] == b["status"] == "ok"
+        workspaces.activate("First")
+        assert (await call(two, "cerebro_notes_get", note_id=b["data"]["id"]))["data"]["title"] == "Only B"
+        assert (await call(one, "cerebro_notes_get", note_id=b["data"]["id"]))["status"] == "rejected"
+        # A restart resolves persistent UUID/path, never the administrative alias.
+        with workspaces._registry(write=True) as state:
+            state["workspaces"][0]["name"] = "Renamed"
+        with bindings.validated(env.prefix, first["id"]) as persisted:
+            restarted = server(env, persisted)
+        assert (await call(restarted, "cerebro_notes_get", note_id=a["data"]["id"]))["status"] == "ok"
+    asyncio.run(check())
+
+
+def test_effects_modules_transport_and_no_implicit_new_grants(environment):
+    env = environment
+    binding = grant(env)
+    reader = server(env, binding)
+    note = service.create_note(env.first, title="Read", content="Only")
+
+    async def check():
+        assert all(t.annotations.read_only_hint for t in await discover(reader))
+        assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["status"] == "ok"
+        assert (await call(reader, "cerebro_notes_create", title="Denied", content="No"))["error"]["code"] == "not_authorized"
+        assert (await call(reader, "cerebro_tasks_list"))["error"]["code"] == "unknown_tool"
+        assert (await call(reader, "cerebro_notes_get", note_id=note["id"], workspace=str(env.second)))["error"]["code"] == "invalid_arguments"
+        modules.install_new_workspace_module(env.first, "tasks")
+        assert all(t.name.startswith("cerebro_notes_") for t in await discover(reader))
+        modules.set_module_enabled(env.first, "tasks", False)
+        modules.set_module_enabled(env.first, "tasks", True)
+        assert (await call(reader, "cerebro_tasks_list"))["error"]["code"] == "unknown_tool"
+        modules.set_module_enabled(env.first, "notes", False)
+        assert await discover(reader) == []
+        assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["error"]["code"] == "unknown_tool"
+        modules.set_module_enabled(env.first, "notes", True)
+        assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["status"] == "ok"
+    asyncio.run(check())
+    with pytest.raises(ValueError, match="write access exceeds"):
+        server(env, binding, allow_write=True)
+    with pytest.raises(ValueError, match="modules exceed"):
+        server(env, binding, modules=["tasks"])
+    writable = grant(env, identity=binding["id"], allow_write=True)
+    narrowed = server(env, writable)
+    assert asyncio.run(call(narrowed, "cerebro_notes_create", title="Denied", content="Read transport"))["error"]["code"] == "not_authorized"
+
+
+def test_revisions_revocation_and_explicit_reauthorization(environment):
+    env = environment
+    initial = grant(env, allow_write=True)
+    old = server(env, initial, allow_write=True)
+    replacement = grant(env, identity=initial["id"])
+    assert replacement["revision"] == 2
+    assert asyncio.run(call(old, "cerebro_notes_create", title="Denied", content="Stale"))["error"]["code"] == "binding_invalid"
+    with pytest.raises(profiles.ProfileError, match="changed"):
+        with bindings.validated(env.prefix, initial["id"], expected=initial):
+            pass
+    current = server(env, replacement)
+    revoked = bindings.revoke(env.prefix, initial["id"])
+    assert revoked["revision"] == 3 and revoked["state"] == "revoked"
+    assert asyncio.run(call(current, "cerebro_notes_search", query="x"))["error"]["code"] == "binding_invalid"
+    with pytest.raises(profiles.ProfileError, match="revoked"):
+        bindings.configuration(env.prefix, initial["id"])
+    restored = grant(env, identity=initial["id"])
+    assert restored["revision"] == 4
+    assert asyncio.run(call(current, "cerebro_notes_search", query="x"))["error"]["code"] == "binding_invalid"
+    assert asyncio.run(call(server(env, restored), "cerebro_notes_search", query="x"))["status"] == "ok"
+
+
+def test_sharing_requires_explicit_grant_even_readonly(environment):
+    env = environment
+    grant(env)
+    with pytest.raises(profiles.ProfileError) as problem:
+        grant(env, client="other-client")
+    assert problem.value.code == "sharing_authorization_required"
+    shared = grant(env, client="other-client", share=True)
+    assert shared["sharing_authorized"]
+    with pytest.raises(profiles.ProfileError, match="sharing"):
+        grant(env, identity=shared["id"], client="other-client")
+    assert grant(env, identity=shared["id"], client="other-client", share=True)["revision"] == 2
+    with pytest.raises(profiles.ProfileError, match="reassigned"):
+        grant(env, identity=shared["id"], root=env.second, client="other-client", share=True)
+
+
+@pytest.mark.parametrize("change", ["uuid", "path", "owner", "missing", "symlink", "installation"])
+def test_identity_mismatch_fails_without_fallback(environment, change):
+    env = environment
+    binding = grant(env)
+    instance = server(env, binding)
+    workspaces.activate("Second")
+    metadata = env.first / ".cerebro/profile.json"
+    if change in {"uuid", "owner", "path"}:
+        record = json.loads(metadata.read_text())
+        if change == "uuid":
+            record["profile_id"] = profiles.require_registration(env.second)["profile_id"]
+        elif change == "owner":
+            record["uid"] += 1
+        else:
+            record["root"] = str(env.second)
+        metadata.write_text(json.dumps(record))
+    elif change == "missing":
+        env.first.rename(env.first.with_name("Moved"))
+    elif change == "symlink":
+        env.first.rename(env.first.with_name("Moved"))
+        env.first.symlink_to(env.second, target_is_directory=True)
+    else:
+        receipt = env.prefix / "next-installation.json"
+        receipt.rename(env.prefix / "retained-receipt.json")
+        receipt.write_text(json.dumps({"prefix": str(env.prefix)}))
+        receipt.chmod(0o600)
+    assert asyncio.run(call(instance, "cerebro_notes_search", query="x"))["error"]["code"] == "binding_invalid"
+    with pytest.raises((profiles.ProfileError, OSError)):
+        with bindings.validated(env.prefix, binding["id"]):
+            pass
+
+
+@pytest.mark.parametrize("corrupt", ["schema", "revision", "effects", "wildcard", "all", "permissions", "symlink"])
+def test_unsafe_or_malformed_store_is_rejected(environment, corrupt):
+    env = environment
+    binding = grant(env)
+    path = bindings.config_path()
+    if corrupt in {"permissions", "symlink"}:
+        if corrupt == "permissions":
+            path.chmod(0o644)
+        else:
+            target = path.with_name("retained.json")
+            path.rename(target)
+            path.symlink_to(target)
+    else:
+        state = json.loads(path.read_text())
+        if corrupt == "schema":
+            state["schema_version"] = 2
+        else:
+            key, value = {"revision": ("revision", True), "effects": ("effects", ["admin"]),
+                          "wildcard": ("modules", ["*"]), "all": ("modules", ["all"])}[corrupt]
+            state["bindings"][0][key] = value
+        path.write_text(json.dumps(state))
+    with pytest.raises((profiles.ProfileError, OSError)):
+        with bindings.validated(env.prefix, binding["id"]):
+            pass
+
+
+def test_generic_configuration_and_consent(environment, capsys):
+    env = environment
+    arguments = ["binding", "create", "--workspace", "First", "--client-profile", "generic:work", "--module", "notes"]
+    with pytest.raises(SystemExit):
+        mcp_server.serve(env.second, arguments, install_prefix=env.prefix)
+    result = json.loads(capsys.readouterr().out)
+    assert result["code"] == "confirmation_required"
+    assert not bindings.config_path().exists()
+    mcp_server.serve(env.second, [*arguments, "--yes"], install_prefix=env.prefix)
+    created = json.loads(capsys.readouterr().out)["data"]
+    mcp_server.serve(env.second, ["config", "--binding", created["id"]], install_prefix=env.prefix)
+    configuration = json.loads(capsys.readouterr().out)["data"]
+    entry = next(iter(configuration["mcpServers"].values()))
+    assert entry["command"] == str(env.prefix / "bin/cerebro-next")
+    assert entry["args"] == ["mcp", "serve", "--binding", created["id"]]
+    assert entry["env"]["XDG_CONFIG_HOME"] == str(bindings.config_path().parents[2])
+    assert bindings.authorize(env.prefix, env.first, "generic:work", ["all"])["modules"] == ["notes"]
+
+
+def test_serialized_authorization_blocks_revocation_until_operation_completes(environment):
+    from threading import Event
+    env = environment
+    binding = grant(env)
+    entered, release, revoking = Event(), Event(), Event()
+
+    def operation():
+        with bindings.validated(env.prefix, binding["id"], expected=binding):
+            entered.set()
+            assert release.wait(3)
+
+    def revoke():
+        revoking.set()
+        return bindings.revoke(env.prefix, binding["id"])
+
+    with ThreadPoolExecutor(2) as pool:
+        running = pool.submit(operation)
+        assert entered.wait(3)
+        pending = pool.submit(revoke)
+        assert revoking.wait(3)
+        assert not pending.done()
+        release.set()
+        running.result(timeout=3)
+        assert pending.result(timeout=3)["state"] == "revoked"
+
+
+def test_concurrent_cli_service_and_mcp_preserve_all_writes(environment):
+    env = environment
+    binding = grant(env, allow_write=True)
+    instance = server(env, binding, allow_write=True)
+
+    def cli_writes():
+        for index in range(8):
+            service.create_note(env.first, title=f"CLI {index}", content="synthetic")
+
+    async def check():
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(cli_writes)
+            for index in range(8):
+                assert (await call(instance, "cerebro_notes_create", title=f"MCP {index}", content="synthetic"))["status"] == "ok"
+            pending.result(timeout=10)
+    asyncio.run(check())
+    assert queries.list_notes(env.first)["matching_count"] == 16
+
+
+def test_graph_wide_tools_do_not_expand_partial_module_grants(environment):
+    env = environment
+    modules.install_new_workspace_module(env.first, "companies")
+    modules.install_new_workspace_module(env.first, "contacts")
+    partial = grant(env, modules=["companies"], allow_write=True)
+    instance = server(env, partial, allow_write=True)
+
+    async def check():
+        names = {tool.name for tool in await discover(instance)}
+        assert "cerebro_companies_create" in names
+        assert "cerebro_companies_relationships" not in names
+        assert "cerebro_companies_relate" not in names
+        assert (await call(instance, "cerebro_companies_relationships", company_id=1))["error"]["code"] == "unknown_tool"
+        complete = grant(env, modules=["all"], allow_write=True, identity=partial["id"])
+        names = {tool.name for tool in await discover(server(env, complete, allow_write=True))}
+        assert "cerebro_companies_relationships" in names
+        assert "cerebro_context_contacts" in names
+    asyncio.run(check())
+
+
+def test_live_stdio_uses_generic_configuration(environment, managed):
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+    # Reuse the existing trusted managed launcher fixture, not a transport mock.
+    launcher, legacy_workspace = managed
+    env = environment
+    prefix = launcher.parent.parent
+    binding = bindings.authorize(prefix, env.first, "stdio:one", ["notes"], allow_write=True)
+    entry = next(iter(bindings.configuration(prefix, binding["id"])["mcpServers"].values()))
+    # The explicit binding must work even when the legacy destination disappears.
+    legacy_workspace.rename(legacy_workspace.with_name("retained-workspace"))
+
+    async def check():
+        async with asyncio.timeout(20):
+            async with Client(StdioServerParameters(**entry, cwd=str(env.second)), read_timeout_seconds=5) as client:
+                names = {tool.name for tool in (await client.list_tools()).tools}
+                assert "cerebro_notes_create" in names
+                response = await client.call_tool("cerebro_notes_create", {"title": "Stdio", "content": "Only first"})
+                assert response.structured_content["status"] == "ok"
+                workspaces.activate("Second")
+                assert (await client.call_tool("cerebro_notes_search", {"query": "Stdio"})).structured_content["data"]["matching_count"] == 1
+                bindings.revoke(prefix, binding["id"])
+                assert (await client.call_tool("cerebro_notes_search", {"query": "Stdio"})).structured_content["error"]["code"] == "binding_invalid"
+    asyncio.run(check())
+    assert queries.list_notes(env.second)["matching_count"] == 0
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_failed_publication_restores_previous_grants(environment, monkeypatch, existing):
+    env = environment
+    original = grant(env) if existing else None
+    publish = bindings._publish_file
+    calls = 0
+
+    def fail_after_replace(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        publish(*args, **kwargs)
+        if calls == 1:
+            raise OSError("Simulated directory fsync failure")
+
+    monkeypatch.setattr(bindings, "_publish_file", fail_after_replace)
+    with pytest.raises(OSError):
+        grant(env, allow_write=True, identity=original["id"] if original else None)
+    with bindings.store() as state:
+        assert state["bindings"] == ([original] if original else [])
+
+
+def test_installed_verification_harness_uses_real_launcher(managed, tmp_path):
+    import subprocess
+    import sys
+    script = Path(__file__).resolve().parents[1] / "scripts/check_mcp_bindings.py"
+    result = subprocess.run([sys.executable, "-I", str(script), "--launcher", str(managed[0])],
+                            cwd=tmp_path, text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert json.loads(result.stdout)["status"] == "ok"
+
+
+def test_server_rejects_mismatched_trusted_workspace(environment):
+    env = environment
+    binding = grant(env)
+    with pytest.raises(ValueError, match="workspace differs"):
+        mcp_server.create_server(env.second, binding=binding, install_prefix=env.prefix)
+
+
+def test_unavailable_modules_cannot_receive_grants(environment):
+    env = environment
+    for selection in (["unknown"], ["tasks"], ["all", "notes"]):
+        with pytest.raises(profiles.ProfileError, match="available MCP modules"):
+            grant(env, modules=selection)
+    modules.set_module_enabled(env.first, "notes", False)
+    with pytest.raises(profiles.ProfileError, match="available MCP modules"):
+        grant(env)
+    with bindings.store() as state:
+        assert state["bindings"] == []

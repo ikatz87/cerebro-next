@@ -11,10 +11,11 @@ preserved. Timeline is available but excluded from the default set pending
 completion/acceptance; Hermes Native Tools remains frozen. A0 is documentation
 only, **VERIFIED / COMPLETED**. [A1 workspace management](docs/WORKSPACES_A1.md)
 is integrated with local verification; independent acceptance is deferred. A2
-production initialization and module enable/disable are implemented on a task branch
-([lifecycle contract](docs/WORKSPACES_A2.md)); integration and independent acceptance
-remain pending. A3–A6
-remain unimplemented. No new persistent MCP bindings are included.
+production initialization and module enable/disable are integrated with owner authorization
+([lifecycle contract](docs/WORKSPACES_A2.md)). A3 [persistent MCP bindings](docs/WORKSPACES_A3.md)
+are implemented on a task branch with local verification; A3 integration requires
+owner authorization. Independent acceptance remains deferred for A1–A3 until
+consolidated pre-Alpha acceptance. A4–A6 remain unimplemented.
 
 ## Purpose and architecture
 

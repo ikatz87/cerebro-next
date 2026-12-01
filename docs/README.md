@@ -14,6 +14,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 | Linux portability / PORT-4 | [PORT-3 acceptance](testing/PORT3_ACCEPTANCE_CHECKPOINT.md), [multi-architecture build and Pi acceptance](testing/PORT4_MULTIARCH.md) | `scripts/multiarch_bundle.py`, `scripts/locks/`; `test_multiarch_bundle.py` |
 | AI-Native Architecture | [Roadmap and contracts](AI_NATIVE_ARCHITECTURE.md) | AI-G retrieval, AI-H cross-module search, and AI-D syntax |
 | NG1 native tools | [Python API, Notes tools, and result contract](NATIVE_TOOLS_NG1.md) | `native_tools.py`, `application/`, `test_native_tools.py` |
+| A3 persistent MCP | [Binding administration, authorization and generic configuration](WORKSPACES_A3.md), [local evidence](testing/A3_IMPLEMENTATION_REPORT.md) | Implemented on task branch; independent acceptance deferred |
 | NG9.1.1 MCP stdio | [Commands, client configuration and runtime limits](MCP_STDIO_NG911.md) | `integrations/mcp_server.py`, `scripts/next_install.py`; `test_mcp_server.py` |
 | NG9.2 independent acceptance | [ACCEPTED / VERIFIED checkpoint](testing/NG92_ACCEPTANCE_CHECKPOINT.md), [non-blocking usability findings](testing/NG92_USABILITY_FINDINGS.md) | Owner-confirmed VM results and Hermes functional acceptance with `gemma4:26b`; sealed candidate preserved |
 | Public CLI navigation | [Discovery and preferred syntax](CLI_DISCOVERY.md), [Graph skill](skills/GRAPH.md) | Capabilities, retrieval hints, error recovery and migration |
@@ -53,3 +54,4 @@ the [Engine 0.2.1 reference in Serbian](archive/CEREBRO_DOCUMENTATION.md), and t
 [Engine 0.2.1 Contacts acceptance checklist](archive/test_test.md).
 
 - [A2 production initialization and module lifecycle](WORKSPACES_A2.md)
+- [A3 persistent MCP bindings and generic configuration](WORKSPACES_A3.md)

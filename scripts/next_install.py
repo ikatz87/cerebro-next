@@ -292,7 +292,7 @@ exec "$release/venv/bin/python" -I -B "$release/next_install.py" _launch "$prefi
 """
 
 
-def _validate_prefix(prefix, *, allow_missing_workspace=False):
+def _validate_prefix(prefix, *, allow_missing_workspace=False, check_workspace=True):
     _owned_directory(prefix)
     record = _read_record(prefix / INSTALLATION)
     standard = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
@@ -304,7 +304,7 @@ def _validate_prefix(prefix, *, allow_missing_workspace=False):
             standard["workspace"] = str(workspace)
     if record != standard:
         raise ValueError("Prefix is not a managed Cerebro Next development installation.")
-    if not allow_missing_workspace or os.path.lexists(workspace):
+    if check_workspace and (not allow_missing_workspace or os.path.lexists(workspace)):
         _owned_directory(workspace)
     for component in ("bin", "releases"):
         _owned_directory(prefix / component)
@@ -717,7 +717,13 @@ def uninstall(prefix):
 
 def _launch(prefix, arguments):
     command = arguments[1:] if arguments[:1] == ["--json"] else arguments
-    if command[:2] == ["workspace", "restore"] or command[:3] == ["workspace", "--json", "restore"]:
+    persistent_mcp = arguments[:1] == ["mcp"] and (
+        arguments[1:2] != ["serve"] or "--binding" in arguments
+        or any(arg.startswith("--binding=") for arg in arguments)
+    )
+    if persistent_mcp:
+        workspace = _validate_prefix(prefix, check_workspace=False)
+    elif command[:2] == ["workspace", "restore"] or command[:3] == ["workspace", "--json", "restore"]:
         workspace = _validate_prefix(prefix, allow_missing_workspace=True)
     else:
         workspace = _validate_prefix(prefix)
@@ -725,7 +731,7 @@ def _launch(prefix, arguments):
     if arguments[:1] == ["mcp"]:
         from cerebro.integrations.mcp_server import serve
 
-        serve(workspace, arguments[1:])
+        serve(workspace, arguments[1:], install_prefix=prefix)
         return
     if arguments[:1] == ["native-tools"]:
         from cerebro.integrations.native_bridge import serve

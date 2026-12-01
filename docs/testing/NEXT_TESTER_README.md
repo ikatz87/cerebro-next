@@ -1,12 +1,12 @@
 # Cerebro Next candidate testing
 
-A1 is integrated: IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED.
-A2 production initialization and module availability is implemented on a task branch;
-its integration requires owner authorization. Independent VM/model and Hermes
-acceptance is deferred to consolidated pre-Alpha acceptance. Start with the A2
-section in REAL_TEST.txt, [A2 lifecycle](../WORKSPACES_A2.md) and
-[local evidence](A2_IMPLEMENTATION_REPORT.md). Use candidate.json for exact identity.
-A3–A6 are excluded. CLI activation does not rebind existing integrations.
+A1 and A2 are integrated with owner authorization. A3 persistent MCP bindings are
+IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on a task branch;
+A3 integration requires owner authorization. Independent VM/model and Hermes
+acceptance is deferred to consolidated pre-Alpha acceptance. Start with the A3
+section in REAL_TEST.txt, [binding contract](../WORKSPACES_A3.md) and
+[local evidence](A3_IMPLEMENTATION_REPORT.md). Use candidate.json for exact identity.
+A4–A6 are excluded. Native Tools and existing integration destinations remain frozen.
 
 TL-1 has a partial implementation boundary awaiting independent acceptance.
 Start with [Timeline scope and usage](../TIMELINE_TL1.md) and the new first section

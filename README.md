@@ -86,6 +86,10 @@ and `docs/`. Tester models should start with `TESTER_README.md`. The root
 `copy_to_vm.sh` in this checkout delivers the designated Cerebro Next candidate.
 Use `--print` to verify and display the candidate without connecting to the VM.
 
+A3 adds [persistent MCP bindings](docs/WORKSPACES_A3.md), explicit module/effect
+grants, binding administration and generic client configuration. A3 remains on a
+task branch with local verification; independent acceptance is deferred.
+
 NG9.1.1 adds a local MCP stdio entry point through the managed Next launcher:
 `cerebro-next mcp serve`. It defaults to read access; module selection and explicit
 write grants are described in [the MCP guide](docs/MCP_STDIO_NG911.md).

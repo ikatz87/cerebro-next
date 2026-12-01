@@ -1,7 +1,7 @@
 # A1 multi-workspace management
 
 Implementation status: **IMPLEMENTED; independent VM acceptance pending**.
-Architecture: [frozen ARCH-1](ARCH1_BASELINE.md). A2 now extends initialization and availability; see [A2 lifecycle](WORKSPACES_A2.md). A3–A6 are not implemented.
+Architecture: [frozen ARCH-1](ARCH1_BASELINE.md). A2 now extends initialization and availability; see [A2 lifecycle](WORKSPACES_A2.md). A3 adds [persistent MCP bindings](WORKSPACES_A3.md) on its task branch; A4–A6 remain unimplemented.
 
 ## Storage and names
 

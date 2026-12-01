@@ -1,10 +1,42 @@
+ARCH-1 / A3 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
+================================================================================
+
+Use candidate.json for exact source/candidate identity. A2 is integrated into develop
+with owner authorization. A3 remains on feature/a3-persistent-mcp-bindings;
+A3 integration is not authorized. Independent VM/model and Hermes acceptance remains
+deferred to consolidated pre-Alpha acceptance. No A4–A6 implementation is included.
+Contracts: docs/WORKSPACES_A3.md. Evidence: docs/testing/A3_IMPLEMENTATION_REPORT.md.
+
+Use disposable workspaces and isolated HOME/XDG_CONFIG_HOME/XDG_STATE_HOME/XDG_DATA_HOME.
+1. Create two workspaces through one shared installation; create separate explicit
+   bindings with mcp binding create --workspace NAME --client-profile CLIENT
+   --module notes --yes. Defaults are read-only. Save binding UUIDs and revisions.
+2. Inspect mcp binding list/show and mcp config --binding UUID. Use its data value
+   as generic MCP client configuration; actual Hermes configuration is A4 work.
+3. Verify actual stdio startup, separate data and restart persistence. Change CLI
+   activation/CWD and confirm neither MCP process changes workspace. Reject tool
+   workspace selectors and module/effect escalation through transport options.
+4. Authorize writes explicitly through binding update with --allow-write --yes,
+   regenerate configuration and restart. Verify allowed writes and read-only denial.
+5. Disable/enable modules: hidden/rejected while disabled; no new grants afterward.
+   Install another module and confirm existing concrete grants remain unchanged.
+6. Verify UUID, owner, canonical path and installation mismatch rejection, without
+   fallback or repair. Test only disposable paths and retain metadata for restoration.
+7. Update revision and revoke while processes run: subsequent old-process calls
+   must fail. A second client profile requires explicit --share authorization.
+8. Run concurrent authorized CLI/MCP writes on the same disposable workspace;
+   verify all committed records and isolation. Preserve CLI JSON/import/export,
+   skills, Graph Protocol and existing integration destinations/contracts.
+9. Existing MCP configurations and Native Tools are not migrated. No automatic
+   Hermes profile configuration, installer consolidation or Native Tools removal.
+
 ARCH-1 / A2 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ================================================================================
 
 Use candidate.json for the exact source/candidate identity. A1 is integrated into
-develop with owner authorization. A2 remains on feature/a2-module-lifecycle;
-A2 develop integration is not authorized. VM/model and Hermes acceptance is deferred
-to consolidated pre-Alpha acceptance. No A3–A6 implementation is included.
+develop with owner authorization. A2 integration of ee09ab5 is owner-authorized.
+VM/model and Hermes acceptance is deferred to consolidated pre-Alpha acceptance.
+A3 is described above; A4–A6 remain excluded.
 Contracts: docs/WORKSPACES_A2.md. Local evidence: docs/testing/A2_IMPLEMENTATION_REPORT.md.
 
 Use disposable workspaces and isolated HOME/XDG_STATE_HOME/XDG_DATA_HOME.
