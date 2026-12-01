@@ -105,3 +105,16 @@ def test_authentication_failure_is_sanitized(tmp_path, download, monkeypatch):
     monkeypatch.setattr(assets.subprocess, 'run', lambda *a, **kw: SimpleNamespace(returncode=1))
     with pytest.raises(ValueError, match='authentication unavailable'):
         assets.fetch('v-test', 'a' * 40, 'x86_64', assets.sha(archive), tmp_path / 'new')
+
+
+def test_duplicate_archive_file_rejected(tmp_path):
+    path = tmp_path / 'duplicate.tar.gz'
+    with tarfile.open(path, 'w:gz') as stream:
+        for _ in range(2):
+            member = tarfile.TarInfo('cerebro-next-linux-x86_64/file')
+            member.size = 1
+            stream.addfile(member, io.BytesIO(b'x'))
+    output = tmp_path / 'stage'
+    output.mkdir()
+    with pytest.raises(ValueError, match='duplicate'):
+        assets.extract(path, output, 'x86_64')

@@ -591,9 +591,15 @@ def _prepare_release(bundle, expected, data, release, *, interpreter=None):
         }) + "\n")
 
 
+def _reject_private_management(prefix):
+    if os.path.lexists(prefix / ".dist-installation.json"):
+        raise ValueError("Use dist_install.py or cerebro-next-manage for private-runtime lifecycle operations.")
+
+
 def install(bundle, expected, prefix, *, testing=False):
     bundle = _canonical(bundle)
     prefix = _canonical(prefix)
+    _reject_private_management(prefix)
     data = verify_bundle(bundle, expected)
     if data["format"] == 4:
         raise ValueError("Use dist_install.py for private-runtime candidates.")
@@ -678,6 +684,7 @@ def status(prefix):
 
 def rollback(prefix, candidate):
     prefix = _canonical(prefix)
+    _reject_private_management(prefix)
     _validate_ancestors(prefix)
     workspace = _validate_prefix(prefix)
     with _locked(prefix):
@@ -694,6 +701,7 @@ def rollback(prefix, candidate):
 
 def uninstall(prefix):
     prefix = _canonical(prefix)
+    _reject_private_management(prefix)
     _validate_ancestors(prefix)
     workspace = _validate_prefix(prefix)
     public = _public_launcher() if workspace != prefix / "workspace" else None

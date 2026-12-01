@@ -129,3 +129,38 @@ def test_unknown_existing_prefix_is_unchanged(tmp_path, model):
     with pytest.raises((ValueError, OSError, dist.runtimes.LifecycleError)):
         dist.install(bundle, digest, model)
     assert list(model.iterdir()) == [sentinel] and sentinel.read_text() == "retained"
+
+
+def test_rollback_defaults_to_previous_application_without_internal_id(tmp_path, model):
+    _, one, _ = install_fixture(tmp_path, model)
+    with pytest.raises(dist.runtimes.LifecycleError, match="No previous"):
+        dist.rollback(model)
+    _, two, _ = install_fixture(tmp_path, model, 'b', 17)
+    assert dist.status(model)['previous'] == one['candidate']
+    assert dist.rollback(model)['active'] == one['candidate']
+    assert dist.rollback(model)['active'] == two['candidate']
+
+
+def test_post_replace_activation_failure_restores_old_application(tmp_path, model, monkeypatch):
+    _, one, _ = install_fixture(tmp_path, model)
+    bundle, digest, _, _ = make_bundle(tmp_path, 'b', 17)
+    activate = dist.base._activate
+    def fail_after_replace(*args):
+        activate(*args)
+        raise OSError('Simulated activation directory fsync failure')
+    monkeypatch.setattr(dist.base, '_activate', fail_after_replace)
+    with pytest.raises(OSError, match='fsync failure'):
+        dist.install(bundle, digest, model)
+    assert dist.status(model)['active'] == one['candidate']
+
+
+def test_legacy_mutation_commands_cannot_bypass_dist1_guards(tmp_path, model):
+    _, one, _ = install_fixture(tmp_path, model)
+    note = model / 'workspace/user-data'
+    note.write_text('keep')
+    for operation in (lambda: dist.base.uninstall(model),
+                      lambda: dist.base.rollback(model, one['candidate']),
+                      lambda: dist.base.install(tmp_path, '0' * 64, model)):
+        with pytest.raises(ValueError, match='private-runtime lifecycle'):
+            operation()
+    assert dist.status(model)['active'] == one['candidate'] and note.read_text() == 'keep'

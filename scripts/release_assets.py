@@ -153,12 +153,12 @@ def fetch(tag, commit, architecture, expected, output):
     for key in ("GH_REPO", "GH_FORCE_TTY"):
         environment.pop(key, None)
     if subprocess.run([gh, "auth", "status", "--hostname", "github.com"], env=environment,
-                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode:
         raise ValueError("GitHub authentication unavailable; run gh auth login for github.com with repository read access.")
     with tempfile.TemporaryDirectory(prefix=".cerebro-download-", dir=output.parent) as temporary:
         stage = Path(temporary)
         result = subprocess.run([gh, "release", "download", tag, "--repo", REPOSITORY, "--pattern", filename,
-                                 "--dir", str(stage)], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                 "--dir", str(stage)], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
         if result.returncode:
             raise ValueError("Private release download failed; check tag, asset and repository access. No installation was changed.")
         archive = stage / filename

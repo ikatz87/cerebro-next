@@ -95,6 +95,10 @@ installation checks. Do not select these bundles through `next_candidate.py`.
 Use [the DIST-1 lifecycle guide](docs/testing/DIST1_RUNTIME_LIFECYCLE.md) for
 format-4 offline bundles containing standalone CPython. Build with
 `multiarch_bundle.py build --runtime-source ...` after committing on `develop`.
+An owner-requested pre-integration build may add `--source-branch BRANCH`
+on that clean committed task branch; it must descend from develop and does not
+authorize integration. The A5 distribution procedure is in
+[the installation guide](docs/INSTALLATION_A5.md).
 Candidates live separately under `.artifacts/dist1/candidates/`; preserve accepted
 Next/PORT artifacts and selectors. Include committed tester context before
 sealing and run focused lifecycle/recovery acceptance with two source candidates.

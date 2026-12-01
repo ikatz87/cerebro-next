@@ -180,7 +180,8 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None)
                 installer._copy_regular(runtime_source / runtime["archive"], bundle / "runtime" / runtime["archive"])
                 if candidate._sha(bundle / "runtime" / runtime["archive"]) != runtime["sha256"]:
                     raise ValueError("Standalone runtime differs from reviewed upstream lock.")
-                for name in ("dist_install.py", "dist_acceptance.py"):
+                for name in ("dist_install.py", "dist_acceptance.py", "check_a5_installation.py",
+                             "check_mcp_bindings.py", "check_hermes_mcp.py"):
                     shutil.copyfile(source / "scripts" / name, bundle / name)
                 write_json(bundle / "runtime.json", runtime)
                 data.update(format=4, runtime_sha256=candidate._sha(bundle / "runtime.json"))

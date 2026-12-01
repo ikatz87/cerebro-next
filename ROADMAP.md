@@ -69,7 +69,10 @@ See [A3 bindings](docs/WORKSPACES_A3.md) and [local evidence](docs/testing/A3_IM
 A4 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED,
 integrated into develop with owner authorization (`024e208`) on 2026-12-01.
 See [A4 Hermes setup](docs/HERMES_MCP_A4.md) and [local evidence](docs/testing/A4_IMPLEMENTATION_REPORT.md).
-A5–A6 remain NOT STARTED. The specification defines the detailed
+A5 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on
+`feature/a5-dist1-installation`; integration requires owner authorization.
+See [A5 installation](docs/INSTALLATION_A5.md) and [local evidence](docs/testing/A5_IMPLEMENTATION_REPORT.md).
+A6 remains NOT STARTED. The specification defines the detailed
 boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release

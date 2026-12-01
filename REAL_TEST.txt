@@ -1,3 +1,37 @@
+ARCH-1 / A5 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
+================================================================================
+
+A4 integration of 024e208 is owner-authorized. A5 is on its task branch;
+A5 integration is not authorized. Exact identity: candidate.json/release.json.
+Independent VM/Hermes acceptance remains deferred until consolidated pre-Alpha.
+Contract: docs/INSTALLATION_A5.md. Evidence: docs/testing/A5_IMPLEMENTATION_REPORT.md.
+
+Use only disposable prefixes, isolated HOME/XDG and externally trusted digests.
+1. Verify expected SHA256SUMS digest and its contents before running the bundle.
+   ./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+   Confirm public commands from arbitrary CWD/new shell. No implicit workspace,
+   registration, MCP or Native Tools setup; no system Python needed after bootstrap.
+2. Create/activate two workspaces; use CLI-only reads/writes with one installation.
+   Configure explicit MCP bindings/Hermes fixtures, customized skills and backups.
+3. Upgrade from the retained A4/DIST-1 baseline through the new verified bundle.
+   Preserve UUIDs/paths/data, receipt inode, registry/active CLI selection, MCP
+   grants/configuration and Native Tools. No automatic database migration.
+4. cerebro-next-manage rollback --human selects the previous application only.
+   Re-upgrade; incompatible database schema fails closed, without repair/downgrade.
+5. Reject bad artifact hashes, architecture/libc, unknown prefixes/public files.
+   Recover marked interrupted installs and retry; preserve prior activation.
+6. Uninstall: protect active leases and unknown files; preserve all workspace data,
+   skills/backups/integrations. Retain legacy releases without ownership inventory.
+   Reinstall offline through the retained private manager, with the same binding IDs.
+7. Explicit legacy public-link migration needs --replace-public-launcher --yes.
+   Old absolute launcher/integration destinations and installation data remain.
+8. Verify both x86_64/aarch64 artifacts and deterministic Release archives.
+   Authenticated retrieval is simulated locally until publication is authorized;
+   obtain trusted expected archive/helper digests separately. Never log credentials.
+9. Record actual hardware/platform, candidate IDs/digests, PASS/FAIL/BLOCKED and
+   distinguish x86_64 execution, modeled interruption and aarch64 artifact checks.
+   Actual ARM64/VM/Hermes runtime acceptance is separate. A6 is not implemented.
+
 ARCH-1 / A4 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ================================================================================
 

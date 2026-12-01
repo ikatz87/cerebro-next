@@ -1,5 +1,13 @@
 # Cerebro
 
+
+Current shared Linux installation: [A5 installation and distribution](docs/INSTALLATION_A5.md).
+From an owner-verified offline bundle, run
+`./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human`.
+Use `cerebro-next-manage status`, `upgrade`, `rollback`, `recover`, `uninstall`
+and `install` for application lifecycle. Workspace creation and AI setup are separate.
+Linux x86_64 and aarch64 use the existing DIST-1 private runtime.
+
 TL-1 introduces a partial [Timeline and contextual linking implementation](docs/TIMELINE_TL1.md)
 as an approved freeze exception. Independent acceptance is pending. Timeline owns
 its chronological records; Graph Protocol 1.0.0 remains frozen. Contextual Contact

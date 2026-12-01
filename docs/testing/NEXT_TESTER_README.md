@@ -1,3 +1,15 @@
+# Current A5 candidate context
+
+A4 (024e208) is integrated into develop with owner authorization. A5 is
+IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on its task
+branch, without A5 integration authorization. Start with [A5 installation](../INSTALLATION_A5.md),
+[local evidence](A5_IMPLEMENTATION_REPORT.md) and REAL_TEST.txt's A5 section.
+DIST-1 format-4 artifacts are the A5 installation candidates; the Next development
+candidate remains a compatibility/VM payload, not proof of private-runtime setup.
+Record actual source/candidate identity from their sealed manifests. Fixture Hermes
+checks, local x86_64 execution and aarch64 artifact preparation are not independent
+VM/Hermes/ARM64 hardware acceptance. A6 remains excluded; Native Tools stays frozen.
+
 # Current A4 candidate context
 
 A3 is integrated into develop with owner authorization (`506f18b`). A4 is

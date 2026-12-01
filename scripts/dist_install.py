@@ -22,6 +22,7 @@ import next_install as base  # noqa: E402
 import private_runtime as runtimes  # noqa: E402
 
 
+CONTROLLER_API = 2
 MARKER = ".dist-installation.json"
 SCRIPTS = ("dist_install.py", "private_runtime.py", "next_install.py")
 REFERENCE = "dist-runtime.json"
@@ -134,6 +135,8 @@ def check_manager(prefix):
 def publish_controller(prefix, bundle, candidate):
     """Retain immutable controllers so uninstall/reinstall never needs system Python."""
     check_manager(prefix)
+    if "\nCONTROLLER_API = 2\n" not in (bundle / "dist_install.py").read_text():
+        return  # Application downgrade must not downgrade the retained management controller.
     directory = prefix / "controllers"
     if not directory.exists():
         directory.mkdir(mode=0o700)
@@ -387,10 +390,60 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
                     raise
             bind_controller(prefix, runtime)
             publish_controller(prefix, snapshot, release.name)
-            base._activate(prefix, release.name)
+            activate(prefix, release.name)
     if plan is not None:
         publish_public(prefix, plan)
     return status(prefix)
+
+
+def activation_history(prefix):
+    path = prefix / "activation-history.json"
+    value = read(path) if os.path.lexists(path) else {"format": 1, "transitions": []}
+    if (set(value) != {"format", "transitions"} or value["format"] != 1
+            or not isinstance(value["transitions"], list) or len(value["transitions"]) > 100):
+        runtimes.fail("state_invalid", "Invalid application activation history.")
+    for transition in value["transitions"]:
+        if (not isinstance(transition, dict) or set(transition) != {"from", "to"}
+                or any(item is not None and (not isinstance(item, str) or not base._CANDIDATE.fullmatch(item))
+                       for item in transition.values())):
+            runtimes.fail("state_invalid", "Invalid application activation transition.")
+    return value
+
+
+def activate(prefix, candidate):
+    current = base._active(prefix)
+    history = activation_history(prefix)
+    if current != candidate:
+        history["transitions"] = (history["transitions"] + [{"from": current, "to": candidate}])[-100:]
+        # Intent precedes selection. The actual current symlink remains authoritative.
+        write(prefix / "activation-history.json", history)
+    try:
+        base._activate(prefix, candidate)
+    except BaseException:
+        # Replacement can precede a failed fsync. Restore the prior selection,
+        # while retaining both complete releases for explicit inspection/retry.
+        if base._active(prefix) != current:
+            try:
+                if current is None:
+                    (prefix / "current").unlink(missing_ok=True)
+                    base._sync_directory(prefix)
+                else:
+                    base._activate(prefix, current)
+            except OSError:
+                if base._active(prefix) != current:
+                    runtimes.fail("activation_recovery_required", "Activation and restoration failed; inspect retained selections.")
+        raise
+
+
+def previous_candidate(prefix):
+    current = base._active(prefix)
+    if current:
+        for transition in reversed(activation_history(prefix)["transitions"]):
+            previous = transition["from"]
+            if (transition["to"] == current and previous and previous != current
+                    and (prefix / "releases" / previous / "installed.json").is_file()):
+                return previous
+    return None
 
 
 def status(prefix):
@@ -404,20 +457,24 @@ def status(prefix):
                 "installed": ready, "rollback_candidates": [name for name in ready if name != active],
                 "runtime_references": sorted(refs), "launcher": str(prefix / "bin/cerebro-next"),
                 "manager": str(prefix / "bin/cerebro-next-manage"),
-                "controller_ready": (prefix / "control/python").exists()}
+                "controller_ready": (prefix / "control/python").exists(), "previous": previous_candidate(prefix)}
 
 
-def rollback(prefix, candidate):
+def rollback(prefix, candidate=None):
     prefix = base._canonical(prefix)
     validate(prefix)
     with base._locked(prefix):
+        candidate = candidate or previous_candidate(prefix)
+        if candidate is None:
+            runtimes.fail("rollback_unavailable", "No previous retained application selection is recorded.",
+                          "Use status to inspect retained releases; explicit --candidate remains available.")
         release, receipt = base._release(prefix, candidate)
         root, data = reference(prefix, release)
         runtimes.verify(root, data, base)
         runtimes.probe(root, data)
         base._probe(release / "venv/bin/python", receipt["version"])
         bind_controller(prefix, data)
-        base._activate(prefix, candidate)
+        activate(prefix, candidate)
     return status(prefix)
 
 
@@ -581,6 +638,7 @@ def main():
     for action in ("install", "upgrade", "status", "rollback", "remove-release", "gc", "recover", "uninstall", "verify-runtimes"):
         command = actions.add_parser(action)
         command.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private")
+        command.add_argument("--human", action="store_true", help="Show a concise user-facing result instead of JSON.")
         if action in {"install", "upgrade"}:
             command.add_argument("--bundle", type=Path, required=True)
             command.add_argument("--sha256", required=True)
@@ -588,7 +646,7 @@ def main():
             command.add_argument("--replace-public-launcher", action="store_true")
             command.add_argument("--yes", "-y", action="store_true")
         if action in {"rollback", "remove-release"}:
-            command.add_argument("--candidate", required=True)
+            command.add_argument("--candidate", required=action == "remove-release")
         if action == "gc":
             command.add_argument("--apply", action="store_true")
     stack = ExitStack()
@@ -613,7 +671,17 @@ def main():
             result = garbage_collect(args.prefix, apply=args.apply)
         else:
             result = {"status": status, "recover": recover, "uninstall": uninstall, "verify-runtimes": verify_runtimes}[args.action](args.prefix)
-        print(json.dumps({"ok": True, "result": result}, sort_keys=True))
+        if args.human:
+            active = result.get("active")
+            print("Application installed." if active else "Operation complete.")
+            if args.action == "uninstall":
+                print("Workspace data, skills, integrations and the recovery manager were preserved.")
+            elif args.action in {"install", "upgrade"}:
+                print("Use cerebro-next --version. Workspace creation and AI setup are separate commands.")
+            elif args.action == "status":
+                print("Previous application available for rollback." if result.get("previous") else "No automatic rollback target recorded.")
+        else:
+            print(json.dumps({"ok": True, "result": result}, sort_keys=True))
         return 0
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, tarfile.TarError) as error:
         print(json.dumps({"ok": False, "error": {"code": getattr(error, "code", "lifecycle_failed"),
