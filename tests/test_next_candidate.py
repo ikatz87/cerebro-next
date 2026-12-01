@@ -162,3 +162,28 @@ def test_transfer_requires_candidate_with_receipt_support(artifacts):
     assert next_candidate.verify(project, artifacts)["candidate"] == candidate
     with pytest.raises(ValueError, match="transfer-receipt support"):
         next_candidate.transfer(project, artifacts, "tester@vm.example", print_only=True)
+
+
+def test_explicit_task_branch_candidate_without_develop_integration(tmp_path, monkeypatch):
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    def git(*arguments):
+        return subprocess.check_output(["git", "-C", str(project), *arguments], text=True).strip()
+
+    git("init", "-q", "-b", "develop")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "baseline", "--allow-empty")
+    baseline = git("rev-parse", "HEAD")
+    monkeypatch.setattr(next_candidate, "NG1", (baseline,))
+    git("switch", "-c", "feature/a1")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "implementation", "--allow-empty")
+    commit = git("rev-parse", "HEAD")
+    with pytest.raises(ValueError, match="Build candidates on develop"):
+        next_candidate._source_commit(project)
+    assert next_candidate._source_commit(project, "feature/a1") == commit
+    assert git("rev-parse", "develop") == baseline
+    (project / "uncommitted").touch()
+    with pytest.raises(ValueError, match="Commit all source changes"):
+        next_candidate._source_commit(project, "feature/a1")
+    with pytest.raises(ValueError, match="development candidates"):
+        next_candidate._source_commit(project, "main")

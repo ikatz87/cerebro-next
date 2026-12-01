@@ -8,8 +8,9 @@ Current architecture checkpoint: **ARCH-1 / A0 VERIFIED / COMPLETED (documentati
 ARCH-1 is the **FROZEN IMPLEMENTATION BASELINE**; changes to its approved
 contracts or phase boundaries require explicit owner approval.
 The owner approved the revised architecture baseline on 2026-12-01. A1 is
-**NOT STARTED** and eligible for a separate focused implementation task; no
-implementation is part of A0. See [the baseline and A1 acceptance criteria](docs/ARCH1_BASELINE.md)
+**IMPLEMENTED; independent acceptance pending**, on its task branch based on
+`d1f70ce`; it is not integrated into develop. See [A1 usage](docs/WORKSPACES_A1.md)
+and [local evidence](docs/testing/A1_IMPLEMENTATION_REPORT.md). No implementation is part of A0. See [the baseline and A1 acceptance criteria](docs/ARCH1_BASELINE.md)
 and [WS-D1 evidence/limitations](docs/testing/ARCH1_WSD1_TRACEABILITY.md).
 
 Existing application work: **TL-1 IMPLEMENTED (partial boundary), acceptance pending**.
@@ -57,8 +58,8 @@ Phase boundaries: **A0** VERIFIED / COMPLETED (documentation) → **A1** workspa
 **A2** default production initialization / **A3** persistent MCP bindings →
 **A4** simplified Hermes setup and configuration compatibility → **A5**
 distribution/authentication/trust → **A6** independent replacement acceptance.
-A2/A3 depend on A1; A4 depends on A3; A6 covers the integrated result. All
-implementation phases remain NOT STARTED. The specification defines the detailed
+A2/A3 depend on A1; A4 depends on A3; A6 covers the integrated result.
+A2–A6 remain NOT STARTED. The specification defines the detailed
 boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release

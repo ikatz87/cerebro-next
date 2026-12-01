@@ -1,5 +1,10 @@
 # Cerebro Next candidate testing
 
+A1 multi-workspace management is implemented; independent acceptance is pending.
+Start with the A1 section in bundled REAL_TEST.txt and [A1 usage](../WORKSPACES_A1.md).
+Use candidate.json for exact identity. A1 does not include A2–A6 or authorize
+integration into develop. CLI activation does not rebind existing integrations.
+
 TL-1 has a partial implementation boundary awaiting independent acceptance.
 Start with [Timeline scope and usage](../TIMELINE_TL1.md) and the new first section
 of bundled REAL_TEST.txt. Contextual Contacts CREATE/FIND-OR-CREATE are unavailable;

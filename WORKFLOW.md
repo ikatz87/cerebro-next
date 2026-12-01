@@ -34,7 +34,8 @@ architecture, preserved CLI contracts, phase boundaries and focused A1 acceptanc
 ARCH-1 is the **FROZEN IMPLEMENTATION BASELINE**; modifications to its approved
 contracts or phase boundaries require explicit owner approval. A0 is
 **VERIFIED / COMPLETED**, with owner-authorized integration of checkpoint
-`19ba4ea` into `develop`. A1 remains NOT STARTED.
+`19ba4ea` into `develop`. A1 implementation status and local evidence are recorded
+[separately](docs/testing/A1_IMPLEMENTATION_REPORT.md); A0 acceptance does not cover A1.
 A0 is documentation only: use QUICK content/link/consistency and diff checks;
 do not implement A1, run regression tests or build candidates for that checkpoint.
 The earlier application freeze section below records the historical interface
@@ -66,13 +67,20 @@ separately from the sealed package. See
 
 ## Next development VM delivery
 
-Commit on `develop`, then build and designate a fresh Next bundle
+Normally commit on `develop`, then build and designate a fresh Next bundle
 using [the Next delivery guide](docs/testing/NEXT_DELIVERY.md). The builder
 includes the tester context from the committed Git snapshot. Prior Next bundles
 remain available under `.artifacts/next/candidates/` and the private
 `.artifacts/next/current.json` designates a single current bundle. Verify it
 using `./copy_to_vm.sh --print`. Exercise transfer and installation with disposable
 local paths before the owner runs the actual VM commands.
+
+For an explicitly requested pre-integration candidate, use a clean committed task
+branch and `scripts/next_candidate.py build --source-branch BRANCH --wheel-source PATH`.
+The builder checks the exact branch, clean tree, develop ancestry and original
+source provenance. This prepares independent acceptance without integrating into
+develop; owner authorization is still required for integration. The default build
+continues to require develop. Sealing, selection and verification are unchanged.
 
 ## Multi-architecture offline packaging (PORT-4)
 

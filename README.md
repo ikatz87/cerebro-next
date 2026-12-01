@@ -171,12 +171,26 @@ cerebro contacts create -n Marija -s Pavlovic --phone '+381601234567'
 cerebro contacts list
 ```
 
-The selected workspace is the exact current working directory, or the explicit
-`--directory`/`-d` directory. Parents, children, siblings, HOME and previously used
-workspaces are never searched. Subdirectories do not inherit their parent
-workspace. An unregistered selection returns `workspace_not_registered` without
-creating `.cerebro` or a database. Invalid or moved registrations fail without
-fallback. Explicit selection never registers a workspace during reads. For example:
+Workspace selection uses explicit `--workspace`/`-w` name or UUID, or
+`--directory`/`-d`; then the registered exact CWD; then the persisted active CLI
+workspace. Invalid selected targets fail without fallback. Subdirectories do not
+inherit parent registration. With no active choice, standalone discovery and
+explicitly authorized installation retain their exact-directory behavior; managed
+launchers retain their original destination. Domain operations require a valid
+registration and never create one during reads. See [A1 workspace management](docs/WORKSPACES_A1.md)
+for XDG storage, names, precedence, consent, retry and integration isolation.
+
+```sh
+cerebro workspace create Personal --yes
+cerebro workspace register Office -d /absolute/existing/workspace --yes
+cerebro workspace list
+cerebro workspace activate Personal
+cerebro workspace status
+cerebro -w Office modules list
+```
+
+Create/register do not initialize modules or activate a workspace. Existing module
+installation and explicit directory arguments remain supported. For example:
 `cerebro modules install contacts -d /absolute/path` or
 `cerebro contacts -d /absolute/path list`. Direct and legacy group syntax support
 this selection. Use an existing path without symbolic links or `..` components
@@ -421,8 +435,8 @@ cerebro learning status --json
 cerebro learning skill
 ```
 
-Learning reuses the existing registration, module lifecycle and exact CWD/`-d`
-selection. Its independent database is `.cerebro/learning/learning.sqlite3`;
+Learning reuses the existing registration, module lifecycle and shared workspace
+selection (including exact CWD/`-d`). Its independent database is `.cerebro/learning/learning.sqlite3`;
 editable instructions are `.cerebro/learning/skills/skill.md`. Reinstallation
 preserves identity and edits. Status validates without initializing or upgrading.
 Current schema v5 includes concepts with Graph delivery, declared provenance,

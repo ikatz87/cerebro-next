@@ -9,9 +9,9 @@ initialization of accepted production modules. Public domain CLI contracts,
 standalone CLI usage, Graph Protocol 1.0.0 and DIST-1 recovery guarantees remain
 preserved. Timeline is available but excluded from the default set pending
 completion/acceptance; Hermes Native Tools remains frozen. A0 is documentation
-only, **VERIFIED / COMPLETED**, and A1 is not started. The operational rules below
-describe current behavior;
-they do not imply that ARCH-1 workspace management is already implemented.
+only, **VERIFIED / COMPLETED**. [A1 workspace management](docs/WORKSPACES_A1.md)
+is implemented with local verification; independent acceptance is pending. A2–A6
+remain unimplemented. No default module initialization or new MCP bindings are implied.
 
 ## Purpose and architecture
 
@@ -320,8 +320,11 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
   registered and enforce their existing workspace and installation checks.
   Help filtering changes presentation only and does not constitute a security
   boundary.
-- The selected workspace is exactly CWD or the explicit `-d` directory. Never
-  search ancestors, children, siblings, HOME, other profiles or previous workspaces.
+- CLI workspace selection uses explicit name/UUID or `-d`, then registered exact
+  CWD, then explicit persisted activation. Managed legacy destinations and
+  unregistered discovery/authorized installation remain supported as documented
+  in [A1 workspace management](docs/WORKSPACES_A1.md). Never search ancestors,
+  children, siblings, HOME, other profiles or previous workspaces.
   Children are independent and do not inherit registration. Unregistered module
   data operations return `workspace_not_registered` without creating storage.
   Validate the registration against the selected canonical absolute directory;

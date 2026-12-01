@@ -67,6 +67,11 @@ channel has a private `current.json` selector in `.artifacts/next`, independent
 of the legacy selector. Older candidate directories remain available for
 explicit selection. Build and selection need no legacy release checkout.
 
+When the owner explicitly requests a candidate before integration, add
+`--source-branch feature/a1-multi-workspace` to `build` on that clean committed
+branch. It must descend from develop; this does not merge or advance develop.
+The same candidate identity, SHA-256, verification and selection rules apply.
+
 ## Transfer to a VM
 
 From the Next checkout, preview and transfer the designated candidate. SSH must

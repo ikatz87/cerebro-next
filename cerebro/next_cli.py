@@ -3,7 +3,6 @@
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import version
 import json
-from pathlib import Path
 import sys
 
 import click
@@ -29,31 +28,43 @@ def _version_callback(mode):
     return show_version
 
 
-def _directory_option(workspace):
-    def validate(ctx, param, value):
-        if value is not None and not ctx.resilient_parsing and Path(value).absolute() != workspace:
-            raise click.BadParameter("Use the managed workspace reported by cerebro-next workspace.", ctx, param)
-        return value
+def _workspace_command(command, mode, legacy_workspace):
+    # Preserve the legacy path query and recovery grammar alongside A1 commands.
+    command.invoke_without_command = True
 
-    return validate
-
-
-def _workspace_command(workspace, mode):
-    # Keep recovery's existing options, validation and help for both subcommands.
-    @click.command("workspace", help="Print the managed workspace path or run backup/restore.",
-                   context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
-                   add_help_option=False)
     @click.pass_context
-    def command(ctx):
-        if ctx.args:
-            if "--help" in ctx.args or "-h" in ctx.args:
-                mode.help = True
-            workspace_recovery(ctx.args, managed_workspace=workspace)
-        elif mode.json:
-            click.echo(json.dumps({"status": "success", "workspace": str(workspace)}, ensure_ascii=False))
-        else:
-            click.echo(workspace)
+    def selected_path(ctx):
+        if ctx.invoked_subcommand is None:
+            from cerebro.core.cli_common import resolve_workspace
+            from cerebro.core.profiles import ProfileError
+            from cerebro.core.cli_common import module_error
+            try:
+                workspace = resolve_workspace()
+            except ProfileError as exc:
+                module_error(str(exc), exc.code)
+            if mode.json:
+                click.echo(json.dumps({"status": "success", "workspace": str(workspace)}, ensure_ascii=False))
+            else:
+                click.echo(workspace)
 
+    command.callback = selected_path
+    for name in ("backup", "restore"):
+        def recovery(ctx, operation=name):
+            from cerebro.core.cli_common import workspace_selectors, module_error
+            from cerebro.core.profiles import ProfileError
+            from cerebro.core.workspaces import select
+            try:
+                selector, directory = workspace_selectors()
+                workspace = select(selector, directory, legacy=legacy_workspace,
+                                   allow_missing_legacy=operation == "restore")
+            except ProfileError as exc:
+                module_error(str(exc), exc.code)
+            workspace_recovery([operation, *ctx.args], managed_workspace=workspace)
+
+        child = click.Command(name, callback=click.pass_context(recovery), add_help_option=False,
+                              context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+                              help=f"{name.capitalize()} the selected workspace using the existing recovery contract.")
+        command.add_command(child)
     return command
 
 
@@ -128,14 +139,13 @@ def main(workspace, arguments, *, install_prefix=None):
     root = get_command(app)
     for name in ("service", "ps", "uninstall"):
         del root.commands[name]
-    root.add_command(_workspace_command(workspace, mode))
+    root.add_command(_workspace_command(root.commands["workspace"], mode, workspace))
     root.add_command(_setup_notes_command())
     from cerebro.tool_manager_cli import tools_command
 
     root.add_command(tools_command(workspace, install_prefix, mode))
     options = {param.name: param for param in root.params}
     options["version"].callback = _version_callback(mode)
-    options["directory"].callback = _directory_option(workspace)
     root.help = root.help.replace("cerebro ", "cerebro-next ")
     _configure_output(root, mode)
     mode.json = _json_requested(root, arguments)

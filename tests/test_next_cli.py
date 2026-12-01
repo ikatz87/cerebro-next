@@ -87,30 +87,29 @@ def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
     assert json.loads(success(workspace, "graph", "check", "--json"))["status"] == "success"
 
 
-def test_managed_workspace_rejects_external_selection(workspace, tmp_path, monkeypatch):
+def test_managed_workspace_selection_and_legacy_destination(workspace, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     legacy = tmp_path / "legacy"
     legacy.mkdir(mode=0o700)
     install_new_workspace_module(legacy, "notes")
     before = {path: path.read_bytes() for path in legacy.rglob("*") if path.is_file()}
     monkeypatch.chdir(legacy)
 
-    assert success(workspace, "workspace").strip() == str(workspace)
+    assert success(workspace, "workspace").strip() == str(legacy)
     assert "backup" in success(workspace, "workspace", "--help")
     for args in (
         ("modules", "-d", str(legacy), "list"),
-        ("modules", "install", "notes", "-d", str(legacy), "--yes"),
         ("notes", "--directory", str(legacy), "list"),
         ("graph", "-d", str(legacy), "status"),
     ):
-        code, _, stderr = invoke(workspace, *args)
-        assert code != 0 and "unsafe_path" in stderr
-    code, _, stderr = invoke(workspace, "-d", str(legacy), "workspace")
-    assert code != 0 and "Use the managed workspace" in stderr
-    code, _, stderr = invoke(workspace, "modules", "install", "notes", stdin=f"D\n{legacy}\nY\n")
-    assert code != 0 and "unsafe_path" in stderr
+        success(workspace, *args)
+    assert success(workspace, "-d", str(legacy), "workspace").strip() == str(legacy)
     assert not list(workspace.iterdir())
+    assert {path: path.read_bytes() for path in legacy.rglob("*") if path.is_file()} == before
 
     success(workspace, "-d", str(workspace), "modules", "install", "notes", stdin="Y\n")
+    monkeypatch.chdir(tmp_path)
+    assert success(workspace, "workspace").strip() == str(workspace)
     assert json.loads(success(workspace, "notes", "list", "--json"))["data"]["items"] == []
     output = tmp_path / "workspace-backup"
     assert json.loads(success(workspace, "workspace", "backup", "--output", str(output), "--offline", "--json"))[
@@ -310,7 +309,7 @@ def test_human_errors_and_json_exit_codes(workspace, monkeypatch):
             assert "\x1b" not in json_stderr
             assert json.loads(json_stderr) == json.loads(expected.stderr)
     code, stdout, stderr = invoke(workspace, "--json", "modules", "install", "links", "-d", "/")
-    assert code == 1 and not stdout and json.loads(stderr)["code"] == "unsafe_path"
+    assert code == 1 and not stdout and json.loads(stderr)["code"] == "unsafe_permissions"
 
 
 def test_json_token_can_be_a_literal_argument(workspace):

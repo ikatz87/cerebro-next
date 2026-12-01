@@ -1,3 +1,47 @@
+ARCH-1 / A1 multi-workspace management — INDEPENDENT ACCEPTANCE PENDING
+===================================================================
+
+Read candidate.json for this bundle's exact source commit and candidate identity.
+Architecture: docs/ARCH1_BASELINE.md. Commands/storage/retry: docs/WORKSPACES_A1.md.
+Local evidence: docs/testing/A1_IMPLEMENTATION_REPORT.md. A2–A6 are not included.
+A1 is on a task branch; integration into develop requires owner authorization.
+Local checks and a hash-verified candidate do not constitute independent acceptance.
+
+Use disposable directories and isolated HOME/XDG_STATE_HOME/XDG_DATA_HOME for these
+checks; never register or mutate personal workspaces during acceptance. Use the
+same installed cerebro-next launcher from outside the source checkout throughout.
+Record candidate ID/digest, commands, exit codes and PASS/FAIL/BLOCKED.
+
+1. workspace create Personal --yes (default XDG data location); workspace create
+   Office -d <custom-path> --yes; workspace list. Verify distinct UUIDs and no
+   initialized modules. Consent decline/EOF must leave no registration/state.
+2. workspace register Existing -d <valid-existing-workspace> --yes: preserve UUID,
+   compatible root metadata, extra metadata, existing records and skills bytewise.
+   Reject duplicate names (case-insensitive), root aliases and copied UUIDs.
+3. workspace activate Personal; start another CLI process outside any registered
+   CWD; workspace status must still select Personal. Repeat for Office. Install
+   notes explicitly in each, write distinct notes, verify no cross-workspace data.
+4. Exact registered CWD wins over active state; -w name/UUID and -d win over CWD.
+   Reject combined/conflicting selectors. Nested CWD does not inherit its parent;
+   it may use the explicitly active workspace. With no registration or activation,
+   domain/status commands fail; discovery/authorized installation remain usable.
+5. Invalid explicit/CWD/active identity, missing or moved root, unsafe permissions,
+   symlinks and mismatched UUID/UID/root must fail without fallback or repair.
+   A failed activation must preserve the previous active choice before publication.
+6. Parallel explicit CLI writes to the two workspaces remain isolated. Confirm a
+   destructive operation displays its canonical workspace and UUID before input.
+   Verify declined confirmation leaves records unchanged.
+7. Existing managed default destination and backup/restore remain usable. Existing
+   MCP/Native Tools/Hermes Notes destinations and grants remain unchanged when CLI
+   active selection or CWD changes. Do not create new integration bindings.
+8. Use disposable local fixtures for injected write failures; retry registration
+   after local profile publication without regenerating UUID. Inspect list after
+   interrupted publication. Do not edit a sealed candidate to inject failures.
+9. Verify installer retry and uninstall/rollback preserve both workspace datasets
+   and registrations; do not uninstall an existing personal installation.
+
+Historical acceptance and prior implementation context follow.
+
 TL-1 first implementation boundary — INDEPENDENT ACCEPTANCE PENDING
 ==================================================================
 

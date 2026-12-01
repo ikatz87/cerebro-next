@@ -78,9 +78,12 @@ def test_module_uninstall_confirmation_and_json_plan(monkeypatch, removal):
     monkeypatch.setattr(cli, 'build_module_plan', build)
     monkeypatch.setattr(cli, 'execute_module_plan', execute)
     monkeypatch.setattr(cli, 'resolve_workspace', Mock(return_value=workspace))
+    monkeypatch.setattr(cli, 'require_registration', Mock(return_value={'profile_id': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}))
     runner = CliRunner()
     cancelled = runner.invoke(cli.app, ['modules', 'uninstall', 'contacts'], input='y\n')
     assert json.loads(cancelled.stdout)['status'] == 'cancelled'
+    assert json.loads(cancelled.stderr)['workspace'] == {
+        'root': str(workspace), 'profile_id': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}
     execute.assert_not_called()
     result = runner.invoke(cli.app, ['modules', 'uninstall', 'contacts'], input='DELETE\n')
     assert result.exit_code == 0, result.output

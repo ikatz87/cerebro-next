@@ -2,7 +2,7 @@
 
 Status: **A0 VERIFIED / COMPLETED — documentation checkpoint**.
 Architecture: **ARCH-1 FROZEN IMPLEMENTATION BASELINE**. Owner approval: 2026-12-01.
-Implementation: **A1 NOT STARTED**. This document records the decisions approved
+Implementation: **A1 IMPLEMENTED; independent acceptance pending** ([usage](WORKSPACES_A1.md), [local evidence](testing/A1_IMPLEMENTATION_REPORT.md)). This document records the decisions approved
 in the A0 task; approval of architecture is not independent implementation
 acceptance or authorization to implement A1 in this checkpoint.
 
@@ -12,7 +12,7 @@ The owner confirmed the verified A0 checkpoint `19ba4ea` and authorized its
 integration into `develop`. ARCH-1 is the frozen implementation baseline for
 subsequent phases; changes to its approved contracts or phase boundaries require
 explicit owner approval. This freeze records architecture decisions, not acceptance
-of an implementation. A1 remains NOT STARTED.
+of an implementation. A1 implementation is separately authorized; acceptance and integration remain pending.
 
 The owner's A0 decisions are the authority for this baseline. The earlier revised
 ARCH-1 text and original WS-D1 report were not supplied with the task and were

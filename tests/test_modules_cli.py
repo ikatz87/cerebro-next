@@ -6,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
+from cerebro.modules.registration import get_module_registrations
 from cerebro.core.profiles import register_profile
 from cerebro.core.modules import MODULE_SOURCES, install_module, module_info
 
@@ -26,7 +27,7 @@ def test_cli_inventory_transitions_without_creating_data_during_listing(tmp_path
     assert available.stderr == ''
     assert json.loads(available.stdout)['modules'] == [
         {**module_info(name), 'status': 'available'}
-        for name in ('assets', 'bills', 'calendar', 'companies', 'contacts', 'learning', 'links', 'notes', 'projects', 'shopping', 'tasks')
+        for name in sorted(get_module_registrations())
     ]
     assert sorted(path.name for path in (workspace / '.cerebro').iterdir()) == ['profile.json']
     installed = runner.invoke(app, ['modules', 'install', 'contacts', '--yes'])
@@ -83,7 +84,7 @@ def test_inventory_never_inherits_other_workspace_installations(tmp_path, monkey
     installed = tmp_path / "installed"
     installed.mkdir(mode=0o700)
     register_profile(installed)
-    for name in MODULE_SOURCES:
+    for name in get_module_registrations():
         install_module(installed, name)
     target = (installed / "child") if selection == "child" else tmp_path / "empty"
     target.mkdir(mode=0o700)
@@ -109,7 +110,7 @@ def test_inventory_never_inherits_other_workspace_installations(tmp_path, monkey
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["modules"] == [
-        {**module_info(name), "status": "available"} for name in sorted(MODULE_SOURCES)]
+        {**module_info(name), "status": "available"} for name in sorted(get_module_registrations())]
     assert before == {path.relative_to(tmp_path): path.read_bytes()
                       for path in tmp_path.rglob("*") if path.is_file()}
 

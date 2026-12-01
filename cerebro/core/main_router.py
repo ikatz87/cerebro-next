@@ -199,6 +199,13 @@ DELETE_PROMPT = "Are you and your user sure for this deletion? If yes, type DELE
 
 def confirm_operation(message: str, expected: set[str], *, require_input: bool = False, nonblocking: bool = False, **details) -> bool:
     """Emit a JSON confirmation request and read the response without stripping whitespace."""
+    if "workspace" not in details and click.get_current_context(silent=True) is not None:
+        context = click.get_current_context()
+        path = context.command_path.split()[1:]
+        if path and path[0] not in {"workspace", "uninstall", "service"}:
+            root = resolve_workspace()
+            profile = require_registration(root)
+            details["workspace"] = {"root": str(root), "profile_id": profile["profile_id"]}
     typer.echo(json.dumps({"status": "confirmation_required", "message": message, **details}), err=True)
     try:
         answer = confirmation_line() if nonblocking else sys.stdin.readline()
@@ -754,15 +761,18 @@ def cli_options(
     directory: Annotated[Path | None, typer.Option(
         "--directory", "-d", is_eager=True, help="Select the exact workspace. Place before --help.",
     )] = None,
+    workspace: Annotated[str | None, typer.Option("--workspace", "-w", is_eager=True, help="Select a registered workspace name or UUID.")] = None,
 ) -> None:
     """Run Cerebro commands."""
+    if workspace is not None and directory is not None:
+        module_error("Supply either --workspace or --directory, not both.", "workspace_selector_conflict")
 
 
 def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "workspace", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -863,6 +873,8 @@ if __package__:
     from .graph.cli import graph_app
     app.add_typer(graph_app, name="graph")
 
+    from .workspace_cli import app as workspace_app
+    app.add_typer(workspace_app, name="workspace")
     from .discovery import register_discovery
     from .entity import register_entity
     from .search import register_search

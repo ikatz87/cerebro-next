@@ -324,7 +324,7 @@ def test_binding_is_read_from_the_installed_profile(integration, tmp_path, monke
 def test_production_groups_and_generated_doctor_manifest(integration, groups):
     plugin, configure, _, workspace, _ = integration
     engine = NativeToolEngine(workspace)
-    assert [group.name for group in engine.list_groups()] == ["calendar", "companies", "contacts", "learning", "notes", "projects", "tasks"]
+    assert [group.name for group in engine.list_groups()] == ["calendar", "companies", "contacts", "learning", "notes", "projects", "tasks", "timeline"]
     ctx = configure(["read"], groups)
     selected = {tool.name: tool for tool in engine.list_tools() if tool.group in groups}
     assert {tool.group for tool in selected.values()} == set(groups)

@@ -10,26 +10,45 @@ from typer.core import TyperCommand, TyperGroup
 
 if __package__:
     from .profiles import ProfileError
-    from .profiles import resolve_workspace as resolve_selected_workspace
 else:
     from profiles import ProfileError
-    from profiles import resolve_workspace as resolve_selected_workspace
 
 
 managed_workspace: ContextVar[Path | None] = ContextVar("managed_cli_workspace", default=None)
 
 
-def resolve_workspace(root: Path | None = None) -> Path:
-    """Use only the explicit directory or the exact current working directory."""
+def workspace_selectors(root=None):
+    """Collect selectors at every supported CLI argument level."""
     context = click.get_current_context(silent=True)
-    while root is None and context is not None:
-        root = context.params.get("directory")
+    directories = [Path(root)] if root is not None else []
+    selectors = []
+    while context is not None:
+        if (value := context.params.get("directory")) is not None:
+            directories.append(Path(value))
+        if (value := context.params.get("workspace")) is not None:
+            selectors.append(value)
         context = context.parent
-    if (managed := managed_workspace.get()) is not None:
-        if root is not None and Path(root).absolute() != managed:
-            raise ProfileError("Select the managed workspace reported by cerebro-next workspace.", "unsafe_path")
-        root = managed
-    return resolve_selected_workspace(root)
+    if len({str(value.absolute()) for value in directories}) > 1 or len(set(selectors)) > 1:
+        raise ProfileError("Conflicting workspace selectors.", "workspace_selector_conflict")
+    if selectors and directories:
+        raise ProfileError("Supply either --workspace or --directory, not both.", "workspace_selector_conflict")
+    return selectors[0] if selectors else None, directories[0] if directories else None
+
+
+def resolve_workspace(root: Path | None = None) -> Path:
+    """Resolve once per CLI selection; integrations use profiles directly."""
+    from .workspaces import select
+
+    selector, directory = workspace_selectors(root)
+    context = click.get_current_context(silent=True)
+    cache = context.find_root().meta.setdefault("cerebro_workspace_selection", {}) if context else {}
+    key = (selector, str(directory.absolute()) if directory is not None else None)
+    if key not in cache:
+        cache[key] = select(selector, directory, legacy=managed_workspace.get())
+    else:
+        # Activation in another process must not redirect an in-flight operation.
+        select(directory=cache[key])
+    return cache[key]
 
 
 

@@ -137,7 +137,7 @@ def _read_registration(directory_fd: int, root: Path, *, noatime: bool = False) 
             raise ProfileError("Registration must be a private, owned regular file without links.", "invalid_profile")
         try:
             profile = json.loads(stream.read(16385))
-        except (ValueError, UnicodeError) as exc:
+        except (ValueError, UnicodeError, RecursionError) as exc:
             raise ProfileError("Workspace registration is invalid; no repair was attempted.", "invalid_profile") from exc
     if (not isinstance(profile, dict) or not {"uid", "profile_id", "schema_version"}.issubset(profile)
             or not {"root", "workspace_root"}.intersection(profile)
@@ -222,6 +222,7 @@ def register_profile(root: Path) -> dict:
                 # A concurrent explicit registration won; validate it after cleanup.
                 created = False
             else:
+                os.fsync(directory_fd)
                 created = True
         finally:
             os.unlink(temporary, dir_fd=directory_fd)

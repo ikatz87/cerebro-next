@@ -39,11 +39,16 @@ def _git(project, *args):
     return subprocess.check_output(["git", "-C", str(project), *args], env=environment)
 
 
-def _source_commit(project):
+def _source_commit(project, source_branch=BRANCH):
     if Path(_git(project, "rev-parse", "--show-toplevel").decode().strip()) != project:
         raise ValueError("Build from the root of the Next checkout.")
-    if _git(project, "symbolic-ref", "--short", "HEAD").decode().strip() != BRANCH:
-        raise ValueError(f"Build candidates on {BRANCH}.")
+    if source_branch in {"main", "master"}:
+        raise ValueError("Build development candidates from develop or an explicit task branch.")
+    _git(project, "check-ref-format", "--branch", source_branch)
+    if _git(project, "symbolic-ref", "--short", "HEAD").decode().strip() != source_branch:
+        raise ValueError(f"Build candidates on {source_branch}.")
+    if source_branch != BRANCH:
+        _git(project, "merge-base", "--is-ancestor", BRANCH, "HEAD")
     if _git(project, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Commit all source changes before building a candidate.")
     commit = _git(project, "rev-parse", "HEAD").decode().strip()
@@ -143,8 +148,8 @@ def _verify(project, bundle, digest):
     return {**manifest, "path": str(bundle), "sha256": digest}
 
 
-def build(project, artifacts, wheel_source):
-    commit = _source_commit(project)
+def build(project, artifacts, wheel_source, *, source_branch=BRANCH):
+    commit = _source_commit(project, source_branch)
     if not wheel_source.is_dir():
         raise ValueError("Supply an existing offline runtime wheelhouse.")
     _private_directory(artifacts, create=True)
@@ -229,6 +234,7 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     package = actions.add_parser("build")
     package.add_argument("--wheel-source", type=Path, required=True)
+    package.add_argument("--source-branch", default=BRANCH, help="Explicit clean task branch descended from develop; no integration implied.")
     choose = actions.add_parser("select")
     choose.add_argument("candidate")
     choose.add_argument("--sha256", required=True)
@@ -240,7 +246,7 @@ def main():
     paths = args.artifacts.absolute()
     try:
         if args.action == "build":
-            result = build(PROJECT, paths, args.wheel_source.resolve())
+            result = build(PROJECT, paths, args.wheel_source.resolve(), source_branch=args.source_branch)
         elif args.action == "select":
             result = select(PROJECT, paths, args.candidate, args.sha256)
         elif args.action == "verify":

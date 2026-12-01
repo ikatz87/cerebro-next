@@ -1,0 +1,130 @@
+# A1 multi-workspace management
+
+Implementation status: **IMPLEMENTED; independent VM acceptance pending**.
+Architecture: [frozen ARCH-1](ARCH1_BASELINE.md). A2–A6 are not implemented.
+
+## Storage and names
+
+One application installation serves multiple independent workspace directories.
+The registry and active CLI selection are one private atomic JSON document:
+`$XDG_STATE_HOME/cerebro/workspaces.json`, defaulting to
+`~/.local/state/cerebro/workspaces.json`. Default new workspace directories are
+`$XDG_DATA_HOME/cerebro/workspaces/<name>`, defaulting to
+`~/.local/share/cerebro/workspaces/<name>`. Empty XDG variables use these defaults;
+relative, noncanonical or symlinked XDG paths fail. Explicit custom workspace
+locations are supported. No existing data is moved, copied or automatically indexed.
+
+Names contain 1–64 ASCII characters, start with a letter, and allow letters,
+digits, single spaces, `_`, `.` and `-`; surrounding whitespace, trailing dots
+and UUID spellings are rejected. Names are unique case-insensitively within the
+current user's registry. One root and one UUID have one name; rename/removal are
+outside A1. Names do not replace UUID identity or authorize operations.
+
+Registry schema 1 contains `schema_version`, `workspaces` (entries with `name`,
+`root`, `profile_id`, `uid`) and `active` (a registered UUID or null). Existing
+workspace-local `.cerebro/profile.json` remains authoritative for UUID, owner,
+canonical root and schema. Its compatible `root` form, UUID spelling, additional
+metadata, databases and skills are preserved. Every selected indexed workspace
+must still match the registry. Registry files must be private owned regular files
+without links; the registry directory is private, mode 0700.
+
+## Commands
+
+Examples use the standalone CLI; replace `cerebro` with `cerebro-next` for the
+shared managed installation. Neither interface requires a model or daemon.
+
+```sh
+cerebro workspace create Personal --yes
+cerebro workspace create Office -d /absolute/custom/office --yes
+cerebro workspace register Existing -d /absolute/existing --yes
+cerebro workspace list
+cerebro workspace activate Personal
+cerebro workspace activate <workspace-uuid>
+cerebro workspace activate -d /absolute/existing
+cerebro workspace status
+cerebro --workspace Personal modules install notes --yes
+cerebro -w Personal notes create --title Example --content 'Workspace-local text'
+cerebro -w Personal notes list
+cerebro -d /absolute/existing notes list
+```
+
+Create/register require `--yes`/`-y` or an explicit `Y`/`yes` response (also `y`
+and `YES`). Decline cancels; EOF/unavailable input returns `confirmation_required`.
+Before consent, no directories, registration, database or activation are written.
+Create requires a new or empty directory. Register uses an existing directory,
+creating local registration only when absent. Existing Cerebro data without a
+profile requires explicit recovery; registration will not invent a replacement identity. Neither initializes modules or
+activates a workspace. Directory/name selection alone grants no registration
+consent. Existing module installation retains its shared confirmation gate.
+
+Registering an existing valid registration adds only the registry entry. A root
+already named cannot acquire a different name; another root cannot reuse its
+name or UUID. Matching retries are idempotent and validate identity first.
+
+## CLI resolution and compatibility
+
+Selection order for both CLIs is:
+
+1. Explicit `--workspace`/`-w` name or UUID, or `--directory`/`-d` directory.
+2. Registered exact CWD (including legacy registrations not yet named).
+3. Persisted active CLI workspace.
+4. `workspace_not_registered` for domain/status operations with no registration.
+
+Never search ancestors, siblings or children. An unregistered nested directory
+may use an explicitly activated workspace; it does not inherit its parent's
+registration. A present but broken CWD profile never redirects to active state.
+An invalid explicit or active target fails; there is no fallback. UUID/owner/root,
+permission, link, schema or registry validation failures are not repaired.
+
+Compatibility entry points are retained: standalone discovery can inspect an
+unregistered exact directory, and authorized module installation can register it.
+Without an explicit selection, registered CWD or active choice, the managed
+launcher retains its original installation workspace destination, including the
+existing `user_workspace` testing layout. Its path-only `cerebro-next workspace`,
+`setup-notes`, and `workspace backup/restore` remain available. Recovery may
+restore the original missing managed directory; an invalid active selection still
+fails. Existing domain commands, aliases, arguments, skills and result envelopes
+are preserved; the root workspace command and `-w` are additive.
+
+Selectors may appear at existing directory argument levels. Different directory
+values conflict. Combining a name/UUID selector with a directory conflicts even
+when both refer to the same root. For create/register, use their directory option
+(or root `-d`); `-w` cannot name an unregistered destination. Activate accepts a
+positional name/UUID, root `-w`, or directory; conflicting inputs fail.
+
+CLI selection is pinned for the operation. Activation from another process does
+not redirect a running command. Destructive interactive confirmation identifies
+the selected canonical workspace root and UUID. Existing explicitly authorized
+`--yes` operations retain their semantics.
+
+MCP, Native Tools and Hermes Notes startup continue to use their existing managed
+workspace and grants. They read neither CLI activation nor CWD fallback. The tools
+integration manager retains its existing managed destination. A1 creates no new
+MCP binding or Hermes configuration and changes no Graph/domain protocol.
+
+## Atomicity and recovery
+
+Cooperating operations serialize on the registry directory before workspace
+locks; bounded contention returns `workspace_busy`. Readers do not create state.
+Writes fsync a complete private temporary file, atomically replace the registry,
+then fsync the directory. Registry membership and activation are one snapshot;
+parallel registration does not lose entries. A failure before publication retains
+the previous registry and activation. Interruption at publication exposes one
+complete snapshot, never partial JSON; a directory-fsync failure attempts to restore the previous snapshot under the same
+lock. If both publication and rollback fail, `workspace_registry_recovery_required`
+explicitly requires inspecting `workspace list` before retrying.
+
+Local registration and the XDG registry are separate filesystem resources. If an
+interruption publishes `.cerebro/profile.json` before indexing it, repeat
+`workspace register NAME -d PATH --yes`; this preserves the published UUID. For
+an interrupted create, use register on the retained directory. No automatic cleanup
+removes user data, profiles or the previous active workspace. Unsafe/moved or
+identity-mismatched targets require deliberate owner investigation, not automatic
+repair. Same-UID processes are not a security isolation boundary.
+
+## Acceptance
+
+[Implementation evidence](testing/A1_IMPLEMENTATION_REPORT.md) separates local
+checks from independent acceptance. Bundled `REAL_TEST.txt` contains the current
+VM checklist. Read candidate identity from `candidate.json`; do not infer it from
+an older accepted bundle. Integration into develop requires owner authorization.
