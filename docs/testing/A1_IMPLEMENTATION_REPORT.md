@@ -1,6 +1,9 @@
 # A1 local implementation evidence
 
-Status: **IMPLEMENTED; independent acceptance and develop integration pending**.
+Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
+Owner authorized integration of `d3d370b8c165096f8b10eab559525bfab4f3dc28`
+into develop on 2026-12-01 based on local verification. Independent VM and Hermes
+acceptance is deferred to consolidated pre-Alpha acceptance.
 Baseline: `develop` at `d1f70ceb6c7386d18d8a952bf99d76b5ca12a31f`.
 Task branch: `feature/a1-multi-workspace`. No subagents or external reviewer.
 No Hermes independent review is claimed. No full regression suite is required/run.
@@ -68,8 +71,7 @@ The exact source commit, candidate ID and SHA-256 are available from the local
 self-referential candidate identity or modifying a sealed bundle. The final task
 report records commit, candidate, digest and foreground GitHub push outcome.
 
-Independent VM/model acceptance has not been performed. Owner authorization is
-required before integrating into develop; neither tests nor a push establish
+Independent VM/model acceptance has not been performed. Owner authorized develop integration; neither tests nor a push establish
 independent acceptance. A2–A6, production module initialization, persistent MCP
 bindings, Hermes configuration and installer consolidation are excluded.
 

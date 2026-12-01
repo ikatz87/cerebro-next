@@ -8,8 +8,9 @@ Current architecture checkpoint: **ARCH-1 / A0 VERIFIED / COMPLETED (documentati
 ARCH-1 is the **FROZEN IMPLEMENTATION BASELINE**; changes to its approved
 contracts or phase boundaries require explicit owner approval.
 The owner approved the revised architecture baseline on 2026-12-01. A1 is
-**IMPLEMENTED; independent acceptance pending**, on its task branch based on
-`d1f70ce`; it is not integrated into develop. See [A1 usage](docs/WORKSPACES_A1.md)
+**IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
+The owner authorized integration of `d3d370b` into develop on 2026-12-01.
+Independent VM and Hermes acceptance is deferred to consolidated pre-Alpha acceptance. See [A1 usage](docs/WORKSPACES_A1.md)
 and [local evidence](docs/testing/A1_IMPLEMENTATION_REPORT.md). No implementation is part of A0. See [the baseline and A1 acceptance criteria](docs/ARCH1_BASELINE.md)
 and [WS-D1 evidence/limitations](docs/testing/ARCH1_WSD1_TRACEABILITY.md).
 

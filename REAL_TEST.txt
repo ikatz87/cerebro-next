@@ -1,10 +1,11 @@
-ARCH-1 / A1 multi-workspace management — INDEPENDENT ACCEPTANCE PENDING
+ARCH-1 / A1 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ===================================================================
 
 Read candidate.json for this bundle's exact source commit and candidate identity.
 Architecture: docs/ARCH1_BASELINE.md. Commands/storage/retry: docs/WORKSPACES_A1.md.
 Local evidence: docs/testing/A1_IMPLEMENTATION_REPORT.md. A2–A6 are not included.
-A1 is on a task branch; integration into develop requires owner authorization.
+A1 integration into develop is owner-authorized; VM/Hermes acceptance is deferred
+until consolidated pre-Alpha acceptance.
 Local checks and a hash-verified candidate do not constitute independent acceptance.
 
 Use disposable directories and isolated HOME/XDG_STATE_HOME/XDG_DATA_HOME for these
