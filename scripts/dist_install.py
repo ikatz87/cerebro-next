@@ -673,9 +673,14 @@ def main():
             result = {"status": status, "recover": recover, "uninstall": uninstall, "verify-runtimes": verify_runtimes}[args.action](args.prefix)
         if args.human:
             active = result.get("active")
-            print("Application installed." if active else "Operation complete.")
+            if args.action == "status":
+                print("Application installed." if active else "Application is not installed.")
+            else:
+                print("Application installed." if active else "Operation complete.")
             if args.action == "uninstall":
                 print("Workspace data, skills, integrations and the recovery manager were preserved.")
+                if result.get("legacy_releases_retained"):
+                    print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
                 print("Use cerebro-next --version. Workspace creation and AI setup are separate commands.")
             elif args.action == "status":

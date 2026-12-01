@@ -164,3 +164,28 @@ def test_legacy_mutation_commands_cannot_bypass_dist1_guards(tmp_path, model):
         with pytest.raises(ValueError, match='private-runtime lifecycle'):
             operation()
     assert dist.status(model)['active'] == one['candidate'] and note.read_text() == 'keep'
+
+
+@pytest.mark.parametrize('mode', ['missing', 'bad', 'correct', 'tampered', 'legacy_receipt'])
+def test_bundle_entry_verifies_trusted_digest_before_dispatch(tmp_path, mode):
+    import hashlib
+    import shutil
+    import subprocess
+    from pathlib import Path
+    wrapper = Path(__file__).resolve().parents[1] / 'scripts/cerebro-next-install'
+    shutil.copyfile(wrapper, tmp_path / 'cerebro-next-install')
+    controller = tmp_path / 'dist_install.py'
+    controller.write_text("from pathlib import Path\nPath('executed').write_text('yes')\n")
+    (tmp_path / 'candidate.json').write_text('{"format":4}')
+    manifest = ''.join(hashlib.sha256((tmp_path/name).read_bytes()).hexdigest() + '  ' + name + '\n'
+                       for name in ('dist_install.py', 'candidate.json'))
+    (tmp_path / 'SHA256SUMS').write_text(manifest)
+    digest = hashlib.sha256(manifest.encode()).hexdigest()
+    args = [] if mode == 'missing' else ['--sha256', '0'*64 if mode == 'bad' else digest]
+    if mode == 'tampered':
+        controller.write_text(controller.read_text() + '# changed\n')
+    if mode == 'legacy_receipt':
+        (tmp_path / '.next-transfer-sha256').write_text('0'*64 + '  SHA256SUMS\n')
+    result = subprocess.run(['sh', str(tmp_path / 'cerebro-next-install'), *args], text=True, capture_output=True)
+    assert (result.returncode == 0) == (mode == 'correct')
+    assert (tmp_path / 'executed').exists() == (mode == 'correct')

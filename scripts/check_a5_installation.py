@@ -35,6 +35,7 @@ def verify(bundle, digest, previous, previous_digest):
         env['PATH'] = str(Path(env['HOME']) / '.local/bin') + ':/usr/bin:/bin'
         prefix = root / 'shared-installation'
         def run(argv, *, success=True, private=False):
+            print("Checking " + Path(str(argv[0])).name + " " + " ".join(map(str, argv[1:3])), file=sys.stderr, flush=True)
             environment = {**env, 'PATH': '/nonexistent'} if private else env
             result = subprocess.run(list(map(str, argv)), cwd=root, env=environment,
                                     text=True, capture_output=True, timeout=180)
@@ -101,7 +102,8 @@ def verify(bundle, digest, previous, previous_digest):
             assert path.read_bytes() == before[str(path)], path
         cli('notes', 'search', '--query', 'Before upgrade', '--json')
         manage('upgrade', '--bundle', bundle, '--sha256', digest)
-        db = root / 'Office/.cerebro/notes.sqlite3'
+        db = root / 'Office/.cerebro/notes/notes.sqlite3'
+        assert db.is_file(), 'Use the installed module database; never create a schema-test database.'
         with sqlite3.connect(db) as connection:
             version = connection.execute('PRAGMA user_version').fetchone()[0]
             connection.execute('PRAGMA user_version=999999')
@@ -145,6 +147,22 @@ def verify(bundle, digest, previous, previous_digest):
         cli('notes', 'search', '--query', 'Before upgrade', '--json')
         for path in preserved:
             assert path.read_bytes() == before[str(path)], path
+        persisted_mcp = """import asyncio, sys, yaml
+from pathlib import Path
+from mcp import Client
+from mcp.client.stdio import StdioServerParameters
+entry = yaml.safe_load(Path(sys.argv[1]).read_text())["mcp_servers"]["cerebro-next"]
+async def exercise():
+    async with asyncio.timeout(30):
+        async with Client(StdioServerParameters(**entry), read_timeout_seconds=10) as client:
+            assert "cerebro_notes_create" in {t.name for t in (await client.list_tools()).tools}
+            result = await client.call_tool("cerebro_notes_search", {"query": "Before upgrade"})
+            assert result.structured_content["data"]["matching_count"] == 1
+asyncio.run(exercise())
+"""
+        python = prefix / 'releases' / new_candidate / 'venv/bin/python'
+        run([python, '-I', '-B', '-c', persisted_mcp, config], private=True)
+        checks.append('actual MCP stdio using the unchanged pre-upgrade Hermes config and persistent binding after reinstall')
         manage('verify-runtimes')
         checks.append('unknown-file deletion refusal; legacy release/workspace retention; private-controller offline reinstall with MCP/config/data preservation')
         fresh = root / 'fresh-cli-only'

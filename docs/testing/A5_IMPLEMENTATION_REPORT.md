@@ -56,8 +56,14 @@ rollback targets; wrong digests; traversal, symlink/hardlink and duplicate archi
 members; sanitized authentication failures. Existing tests cover busy leases,
 runtime corruption, architecture/libc rejection and journal recovery.
 
-The only initial static failure was an unused import in a new test; it was removed
-and Ruff passed. Pytest reports the existing AnyIO `CallSpec2` deprecation warning.
+An initial static failure was an unused import in a new test; it was removed
+and Ruff passed. The first installed check exposed an incorrect database fixture
+path in the verification harness (not an application schema failure). The harness
+now asserts the real module database exists before injecting an unsupported
+version. A fresh final candidate is built after this correction. Five bootstrap trust/dispatch
+cases also passed; the final A5-specific file has 16 passing tests. The public
+bootstrap also verifies the supplied expected manifest digest and all checksums
+before executing bundled DIST-1 code; existing Next transfer receipts remain enforced. Pytest reports the existing AnyIO `CallSpec2` deprecation warning.
 Legacy Next mutation entry points additionally reject DIST-1 prefixes to prevent
 bypassing runtime leases/inventories; focused tests cover this boundary.
 No security checks/tests were suppressed. All modeled tests use disposable paths.
@@ -82,8 +88,10 @@ grants, skills and Hermes/Native Tools fixture preservation; default application
 rollback/re-upgrade; incompatible schema refusal without migration; bad hashes;
 modeled interruption recovery; unknown-file removal refusal; legacy retention;
 uninstall/reinstall with the same identities; and a fresh CLI-only installation.
-No source Cerebro imports are used. Actual MCP startup is separately checked through
-the installed candidate using the existing A3/A4 harnesses when applicable.
+No source Cerebro imports are used. Actual MCP stdio starts through the unchanged
+pre-upgrade Hermes configuration and binding after reinstall, using the installed
+private interpreter/MCP SDK. An additional MCP/Native Tools compatibility run passed
+48 tests. Hermes runtime itself is not started.
 
 Use `release_assets.py prepare` twice into distinct destinations and compare archive
 hashes. Verify both sealed architecture inventories and bundled tester context,

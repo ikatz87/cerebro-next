@@ -3,6 +3,27 @@ set -eu
 
 cd -P -- "$(dirname -- "$0")"
 if [ -f dist_install.py ]; then
+    if [ -f .next-transfer-sha256 ]; then
+        sha256sum --check --strict --quiet .next-transfer-sha256
+    fi
+    # Validate the trusted manifest digest before executing bundled controller code.
+    python3 -I -B - "$@" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+arguments = sys.argv[1:]
+values = [arg.split("=", 1)[1] for arg in arguments if arg.startswith("--sha256=")]
+values += [arguments[index + 1] for index, arg in enumerate(arguments[:-1]) if arg == "--sha256"]
+if (len(values) != 1 or not re.fullmatch(r"[a-f0-9]{64}", values[0])
+        or hashlib.sha256(Path("SHA256SUMS").read_bytes()).hexdigest() != values[0]):
+    sys.exit("Provide one trusted expected --sha256 digest matching SHA256SUMS.")
+if json.loads(Path("candidate.json").read_text()).get("format") != 4:
+    sys.exit("Conflicting installer files; expected a DIST-1 format-4 bundle.")
+PY
+    sha256sum --check --strict --quiet SHA256SUMS
     exec python3 -I -B dist_install.py install --bundle "$PWD" --public "$@"
 fi
 sha256sum --check --strict --quiet .next-transfer-sha256
