@@ -8,3 +8,24 @@ dist/
 build/
 *.egg-info/
 .ruff_cache/
+
+# Local workspace data
+.cerebro/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local IDE configuration
+.vscode/
+.idea/
