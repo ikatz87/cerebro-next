@@ -3,7 +3,9 @@
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 Branch: `feature/a5-dist1-installation`, based on develop `548d02b` after
 owner-authorized A4 integration (`024e208e94aaee6f653e4395f74f5312c7c097b5`).
-A5 integration is not authorized. VM/Hermes and independent acceptance are deferred
+The owner authorized integration of `24de832665b3c177071b6ead3e6216c123f98bb5`
+into develop on 2026-12-01. Post-integration A5/retrieval tests: 28 passed.
+Independent VM/Hermes/ARM64 hardware acceptance is deferred
 to consolidated pre-Alpha acceptance. No subagents, external reviewers or Hermes
 review were used; no unnecessary full regression suite was run. A6 is not implemented.
 

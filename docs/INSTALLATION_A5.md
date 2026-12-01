@@ -1,8 +1,8 @@
 # A5 — Shared application installation and private Release distribution
 
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
-A5 is developed on `feature/a5-dist1-installation`; integration into develop
-requires owner authorization. VM/Hermes acceptance remains deferred until
+A5 is integrated into `develop` with owner authorization (source `24de832`).
+Independent VM/Hermes/ARM64 hardware acceptance remains deferred until
 consolidated pre-Alpha acceptance. A6 is not implemented.
 
 ## Ordinary Linux installation

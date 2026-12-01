@@ -17,8 +17,8 @@ deferred until consolidated pre-Alpha acceptance.
 See [A3 bindings](WORKSPACES_A3.md). A4 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**,
 integrated into develop with owner authorization (`024e208`) on 2026-12-01.
 See [A4 Hermes setup](HERMES_MCP_A4.md).
-A5 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED** on
-`feature/a5-dist1-installation`; integration requires owner authorization.
+A5 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED** integrated into `develop` with owner authorization on 2026-12-01
+(source `24de832665b3c177071b6ead3e6216c123f98bb5`).
 See [A5 installation](INSTALLATION_A5.md). The historical A0 phase table below retains its original scope.
 
 ## Authority and scope

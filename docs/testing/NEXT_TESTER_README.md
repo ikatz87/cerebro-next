@@ -1,8 +1,8 @@
 # Current A5 candidate context
 
-A4 (024e208) is integrated into develop with owner authorization. A5 is
-IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on its task
-branch, without A5 integration authorization. Start with [A5 installation](../INSTALLATION_A5.md),
+A1–A5 are integrated into develop with owner authorization. A5 source is
+`24de832665b3c177071b6ead3e6216c123f98bb5`, status
+IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED. Start with [A5 installation](../INSTALLATION_A5.md),
 [local evidence](A5_IMPLEMENTATION_REPORT.md) and REAL_TEST.txt's A5 section.
 DIST-1 format-4 artifacts are the A5 installation candidates; the Next development
 candidate remains a compatibility/VM payload, not proof of private-runtime setup.

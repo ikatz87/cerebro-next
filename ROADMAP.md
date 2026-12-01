@@ -69,8 +69,8 @@ See [A3 bindings](docs/WORKSPACES_A3.md) and [local evidence](docs/testing/A3_IM
 A4 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED,
 integrated into develop with owner authorization (`024e208`) on 2026-12-01.
 See [A4 Hermes setup](docs/HERMES_MCP_A4.md) and [local evidence](docs/testing/A4_IMPLEMENTATION_REPORT.md).
-A5 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on
-`feature/a5-dist1-installation`; integration requires owner authorization.
+A5 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED integrated into `develop` with owner authorization on 2026-12-01
+(source `24de832665b3c177071b6ead3e6216c123f98bb5`).
 See [A5 installation](docs/INSTALLATION_A5.md) and [local evidence](docs/testing/A5_IMPLEMENTATION_REPORT.md).
 A6 remains NOT STARTED. The specification defines the detailed
 boundaries and focused A1 acceptance gate.
@@ -905,3 +905,14 @@ passed, with acceptance/overall/cleanup exits 0. Evidence:
 `task/dist1-pi-acceptance` was fast-forwarded into `develop`, preserving history,
 sealed artifacts and selectors. Earlier pending/network-blocker notes are
 superseded. No online bootstrap or later phase was started.
+
+## A1–A5 infrastructure feature freeze
+
+Owner-established on 2026-12-01 after A5 integration. Before Alpha, only
+confirmed defect fixes, security fixes, compatibility fixes and documentation
+changes are permitted in A1–A5 infrastructure. New infrastructure features
+require explicit owner authorization. TL-2 is authorized application work.
+Independent VM, Hermes and ARM64 hardware acceptance remains deferred to
+consolidated pre-Alpha acceptance; A6 has not started. Hermes Native Tools
+and Graph Protocol 1.0.0 remain frozen. Timeline remains outside the accepted
+default production module set until independent acceptance and owner approval.
