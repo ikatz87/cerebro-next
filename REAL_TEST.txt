@@ -2,8 +2,7 @@ ARCH-1 / A3 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ================================================================================
 
 Use candidate.json for exact source/candidate identity. A2 is integrated into develop
-with owner authorization. A3 remains on feature/a3-persistent-mcp-bindings;
-A3 integration is not authorized. Independent VM/model and Hermes acceptance remains
+with owner authorization. A3 was integrated into develop with owner authorization (506f18b). Independent VM/model and Hermes acceptance remains
 deferred to consolidated pre-Alpha acceptance. No A4–A6 implementation is included.
 Contracts: docs/WORKSPACES_A3.md. Evidence: docs/testing/A3_IMPLEMENTATION_REPORT.md.
 

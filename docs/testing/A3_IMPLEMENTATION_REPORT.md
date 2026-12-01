@@ -2,7 +2,8 @@
 
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 Branch: `feature/a3-persistent-mcp-bindings`, based on `develop` `4fec855` after
-owner-authorized A2 integration (`ee09ab5`). A3 integration is not authorized.
+owner-authorized A2 integration (`ee09ab5`). The owner authorized integration of `506f18ba64b364d3699bb32457dd686f0262dbc7`
+into `develop` on 2026-12-01. Integration checks: 27 binding tests passed.
 Independent VM/model and Hermes acceptance is deferred to consolidated pre-Alpha
 acceptance. No subagents or external reviewers were used; no independent or
 Hermes acceptance is claimed. No full regression suite was requested or run.
