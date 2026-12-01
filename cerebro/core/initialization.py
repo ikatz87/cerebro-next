@@ -3,7 +3,10 @@
 import json
 
 from .profiles import ProfileError, _read_registration, _workspace_directory
-from .modules import _json, _publish_file, _read_file, install_module, list_modules
+from .modules import (
+    _json, _publish_file, _read_file, _registration, _require_current_storage,
+    install_module, list_modules,
+)
 
 
 DEFAULT_MODULES = (
@@ -38,6 +41,12 @@ def _graph_current(root):
         validate(db, canonical, registration)
 
 
+def _module_current(root, name):
+    registration = _registration(name)
+    complete = registration.preflight_install(root) if registration.preflight_install else True
+    _require_current_storage(root, name, complete)
+
+
 def initialization_status(root):
     """Legacy registration remains usable; absence never schedules initialization."""
     with _workspace_directory(root) as (canonical, fd):
@@ -47,6 +56,14 @@ def initialization_status(root):
             return {"state": "not_requested", "ready": False, "pending_modules": []}
         entries = {entry["name"]: entry for entry in list_modules(canonical)}
         pending = [name for name in DEFAULT_MODULES if not entries[name].get("initialized")]
+        module_errors = {}
+        for name in DEFAULT_MODULES:
+            if name not in pending:
+                try:
+                    _module_current(canonical, name)
+                except ProfileError as exc:
+                    module_errors[name] = exc.code
+                    pending.append(name)
         graph_error = None
         try:
             _graph_current(canonical)
@@ -54,7 +71,7 @@ def initialization_status(root):
             graph_error = exc.code
         return {"state": "ready" if state["state"] == "ready" and not pending and not graph_error else "incomplete",
                 "ready": state["state"] == "ready" and not pending and not graph_error,
-                "pending_modules": pending, "graph_error": graph_error}
+                "pending_modules": pending, "graph_error": graph_error, "module_errors": module_errors}
 
 
 def initialize_workspace(root):
@@ -72,7 +89,9 @@ def initialize_workspace(root):
             _graph_current(canonical)
         entries = {entry["name"]: entry for entry in list_modules(canonical)}
         for name in DEFAULT_MODULES:
-            if not entries[name].get("initialized"):
+            if entries[name].get("initialized"):
+                _module_current(canonical, name)
+            else:
                 install_module(canonical, name, allow_migrations=False)
         _graph_current(canonical)
         entries = {entry["name"]: entry for entry in list_modules(canonical)}

@@ -48,7 +48,8 @@ MCP bindings, global skills or Hermes configuration.
 initialization record. The production set is explicit rather than inferred from the
 module catalog. Status reports `not_requested` for existing workspaces with no
 record, `incomplete` for unfinished initialization and `ready` only after all
-production module installations and Graph validation succeed. Module inventory
+production module installations, current retained schemas and Graph validation succeed.
+Status includes per-module migration/validation errors when readiness is blocked. Module inventory
 adds `initialized`, `enabled` and `available` booleans; existing inventory fields
 retain their meanings. An explicitly disabled installed module reports `disabled`.
 Legacy Contacts availability remains supported without claiming a managed install.

@@ -52,7 +52,9 @@ Bills and Native Tools selection had **163 passed** in
 `.artifacts/a2-final-targeted.log`, including all **24 A2 tests**. The earlier
 compatibility log is `.artifacts/a2-integration-tests.log`; its single failure is
 resolved by the final selection. The selections overlap; their counts must not
-be summed as unique tests.
+be summed as unique tests. Final readiness hardening repeats all **24 A2 tests**
+in `.artifacts/a2/initialization-readiness-final.log`, including a valid receipt
+with older storage: status and retry both reject readiness without migrating.
 
 The existing inventory assertions were extended for the additive status fields;
 the A1 create assertion now requires complete default initialization. Synthetic

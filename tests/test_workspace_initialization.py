@@ -246,6 +246,16 @@ def test_explicit_migration_required_without_data_changes(isolated):
     modules.install_module(root, "learning")
     initialization.initialize_workspace(root)
     assert initialization.initialization_status(root)["ready"]
+    # A valid installation receipt must not hide an older retained schema.
+    path.write_bytes(before)
+    assert not initialization.initialization_status(root)["ready"]
+    with pytest.raises(profiles.ProfileError) as error:
+        initialization.initialize_workspace(root)
+    assert error.value.code == "migration_required"
+    assert path.read_bytes() == before
+    modules.install_module(root, "learning")
+    initialization.initialize_workspace(root)
+    assert initialization.initialization_status(root)["ready"]
 
 
 def test_availability_never_grants_integration_authorization(isolated):

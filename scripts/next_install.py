@@ -545,7 +545,8 @@ from cerebro.core.profiles import register_profile
 from cerebro.core.initialization import initialize_workspace
 root = Path(sys.argv[1])
 register_profile(root)
-assert initialize_workspace(root)['ready']
+if not initialize_workspace(root)['ready']:
+    raise RuntimeError('Workspace initialization did not finish.')
 """
     env = _environment()
     # Match the managed launcher: workspace-local skills never inherit a legacy destination.
