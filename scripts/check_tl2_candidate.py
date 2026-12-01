@@ -58,7 +58,8 @@ def verify(launcher):
             env.pop(key, None)
 
         def cli(*arguments, success=True):
-            result = subprocess.run([str(launcher), *map(str, arguments), "--json"], cwd=root,
+            output_options = [] if arguments[0] == "mcp" else ["--json"]
+            result = subprocess.run([str(launcher), *map(str, arguments), *output_options], cwd=root,
                                     env=env, capture_output=True, text=True, timeout=45)
             assert (result.returncode == 0) == success, (arguments, result.stdout, result.stderr)
             return json.loads(result.stdout if result.returncode == 0 else result.stderr)
@@ -85,6 +86,7 @@ def verify(launcher):
             recovered = execute(args)["data"]
             assert recovered["outcome"] == "linked"
             assert execute(args)["data"] == recovered
+            assert len(cli("-d", first, "contacts", "list")["contacts"]) == index + 1
             conflict = execute({**args, "name": "Conflicting name"})
             assert conflict["error"]["code"] == "request_conflict"
         checks.append("real process exits before domain commit, after domain commit, before/after Graph commit; stable explicit replay")
@@ -102,12 +104,13 @@ def verify(launcher):
         assert before["contacts"] == []
         checks.append("independent initialized workspaces")
 
-        def grant(client, write=False, share=False):
+        def grant(client, write=False, share=False, modules=("all",)):
             return cli("mcp", "binding", "create", "--directory", first, "--client-profile", client,
-                       "--module", "timeline", "--module", "contacts", "--yes",
+                       *[arg for module in modules for arg in ("--module", module)], "--yes",
                        *(["--allow-write"] if write else []), *(["--share"] if share else []))["data"]
         binding = grant("tl2-writer", write=True)
         reader = grant("tl2-reader", share=True)
+        partial = grant("tl2-partial", write=True, share=True, modules=("timeline", "contacts"))
         def parameters(binding):
             entry = next(iter(cli("mcp", "config", "--binding", binding["id"])["data"]["mcpServers"].values()))
             entry["env"] = {**env, **entry.get("env", {})}
@@ -119,21 +122,27 @@ def verify(launcher):
             args = {**base, "request_id": "mcp-created", "name": "Unique MCP contact", "mode": "create"}
             async with asyncio.timeout(45):
                 async with Client(parameters(binding), read_timeout_seconds=10) as client:
-                    outcome = data(await client.call_tool("cerebro_context_contacts", args))["data"]
+                    response = data(await client.call_tool("cerebro_context_contacts", args))
+                    assert response["status"] == "ok", response
+                    outcome = response["data"]
                     assert outcome["outcome"] == "linked"
                 async with Client(parameters(binding), read_timeout_seconds=10) as client:
                     assert data(await client.call_tool("cerebro_context_contacts", args))["data"] == outcome
                     assert data(await client.call_tool("cerebro_context_contacts", {**args, "name": "Conflict"}))["error"]["code"] == "request_conflict"
                     cli("mcp", "binding", "revoke", binding["id"], "--yes")
                     assert data(await client.call_tool("cerebro_context_contacts", args))["error"]["code"] == "binding_invalid"
+                async with Client(parameters(partial), read_timeout_seconds=10) as client:
+                    assert "cerebro_context_contacts" not in {tool.name for tool in (await client.list_tools()).tools}
+                    assert data(await client.call_tool("cerebro_context_contacts", args))["error"]["code"] == "unknown_tool"
                 async with Client(parameters(reader), read_timeout_seconds=10) as client:
                     assert "cerebro_context_contacts" not in {tool.name for tool in (await client.list_tools()).tools}
                     assert data(await client.call_tool("cerebro_context_contacts", args))["error"]["code"] == "not_authorized"
         asyncio.run(mcp_check())
-        checks.append("actual installed MCP stdio: persistent bindings, restart replay, conflicts, revocation, read-only denial, unrelated CWD")
+        checks.append("actual installed MCP stdio: persistent bindings, restart replay, conflicts, revocation, read-only/partial-grant denial, unrelated CWD")
         assert cli("-d", second, "contacts", "list")["contacts"] == []
         overview = cli("-d", first, "timeline", "overview", owner["id"])["data"]
         assert overview["connections"]["total"] == 6
+        assert len(cli("-d", first, "contacts", "list")["contacts"]) == 6
         checks.append("Timeline compact retrieval retains created relationships and workspace isolation")
     return checks
 

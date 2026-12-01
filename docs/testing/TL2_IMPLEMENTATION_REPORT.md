@@ -61,15 +61,43 @@ its pre-existing pytest deprecation warning. No unnecessary full suite was run.
 
 ## Candidate gate and independent limitations
 
-Tester context is committed before building. Build a new immutable Next candidate
-from this task branch using the existing offline wheelhouse, then verify and
-select with its expected SHA-256. Confirm `copy_to_vm.sh --print` locally.
-Use `scripts/check_tl2_candidate.py` with the installed candidate interpreter
-outside the checkout. It exercises real process exits at four commit boundaries,
-CLI creation/discovery/linking, independent workspaces, actual MCP stdio through
-persistent writer/reader bindings, restart replay, conflicts and live revocation.
-The post-build record will identify the sealed source/candidate and actual result;
-these instructions alone are not evidence of installed-candidate verification.
+Tester context was committed before the build; no sealed artifact was modified.
+
+- Source/implementation commit: `ade6dc8467a4094ba98c721a710015daf7a19253`.
+- Candidate: `ng-ade6dc8467a4094ba98c721a710015daf7a19253`.
+- Path: `.artifacts/next/candidates/ng-ade6dc8467a4094ba98c721a710015daf7a19253/`.
+- SHA256SUMS SHA-256:
+  `899c2a0813f0ee85121e46f3e29b475e5671a06bf6bb719a91873cd877a9fdfa`.
+- Application wheel SHA-256:
+  `f94af1eb2625e5d715d7bac6adff81a68179d87626ed83af345404d98b4a26ee`.
+- Offline build with `.artifacts/next-wheels`, selection with the expected digest,
+  `next_candidate.py verify` and `copy_to_vm.sh --print`: **passed**. Prior
+  candidates remain available. DIST-1/PORT selectors/artifacts are unchanged.
+- Required six root documents plus the docs tree: **107 files** matched the
+  committed source byte-for-byte. **11 application/Timeline wheel files** matched.
+- Offline installation outside the checkout:
+  `/tmp/cerebro-tl2-candidate-t8eph5q3/install`: **passed**.
+- Installed interpreter invocation of `scripts/check_tl2_candidate.py`: **passed**.
+  Four real process exits exercised source rollback, committed source/lost response,
+  and interruption before/after Graph relationship commit. Explicit identical
+  replays preserved entities/edges and exact Contact counts; conflicts rejected.
+  Installed CLI CREATE/FIND-OR-CREATE/discovery/LINK and compact Timeline retrieval
+  passed. Independent initialized workspaces remained isolated.
+- Actual installed MCP stdio through persistent bindings: **passed**, including
+  creation, process restart replay, request conflicts, live revocation, read-only
+  denial and partial-module-grant denial from an unrelated current directory.
+  The existing A3 Graph-wide authorization policy remains unchanged.
+- Final dispatcher/schema reuse follow-up: **29 contextual cases passed**.
+
+The first installed harness attempts exposed two harness assumptions: MCP
+administration does not accept `--json`, and a partial Contacts/Timeline binding
+cannot authorize this Graph-wide tool when other modules are active. The checker
+was corrected to use the existing contracts, explicitly grant all current modules
+in disposable fixtures and verify partial-grant denial separately. No authorization
+boundary or production code was changed. The final full installed harness passed.
+The post-build checker/docs commit changes verification and records evidence only;
+application/installer payloads remain identical to the sealed source. Bundled
+pre-build tester context is intentionally preserved.
 
 No subagents, independent QA/Security/Hermes reviewers, real VM transfer or ARM64
 hardware execution are used. No independent acceptance is claimed. Human/model

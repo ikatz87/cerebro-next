@@ -14,6 +14,11 @@ The existing `cerebro_context_contacts` MCP/application operation and
 capabilities and defaults remain compatible. Both READ and WRITE authorization
 are required, including on replay. Modules and context must be available in the
 selected workspace; persistent binding policy still controls each MCP operation.
+The existing A3 policy classifies contextual Contacts as Graph-wide: a persistent
+binding must explicitly cover all currently active modules. A narrower binding
+cannot discover/execute it, even with Contacts and Timeline grants. `--module all`
+records the current concrete module list; it does not authorize future modules.
+No grant is expanded implicitly.
 
 | Mode | Required arguments | Behavior |
 | --- | --- | --- |
