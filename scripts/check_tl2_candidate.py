@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise TL-2 using an installed candidate interpreter and disposable data.
 
-Usage: INSTALLED_PYTHON -I check_tl2_candidate.py --launcher INSTALLED_LAUNCHER
+Usage: INSTALLED_PYTHON -I -B check_tl2_candidate.py --launcher INSTALLED_LAUNCHER
 The worker uses installed imports only. No sealed candidate files are modified.
 """
 
@@ -75,7 +75,7 @@ def verify(launcher):
         base = {"context_ref": owner["entity_ref"], "mode": "find_or_create", "name": "Durable installed contact"}
 
         def execute(arguments, interruption="none"):
-            process = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(first), interruption],
+            process = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--worker", str(first), interruption],
                                      input=json.dumps(arguments), cwd=root, env=env, capture_output=True, text=True, timeout=45)
             assert process.returncode == (73 if interruption != "none" else 0), process.stderr
             return json.loads(process.stdout) if process.returncode == 0 else None

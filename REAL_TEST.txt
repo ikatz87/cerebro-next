@@ -12,6 +12,8 @@ Use disposable profiles/workspaces. Actual VM, Hermes/model and Raspberry Pi
 execution are independent acceptance, distinct from automated local regression.
 Exact sealed identities and local results are recorded in A60_VERIFICATION_REPORT.md
 in the source repository after build; never edit a sealed bundle to update evidence.
+Use -I -B for direct installed interpreter checks; private runtime inventories
+reject bytecode files created by unguarded verification harnesses.
 Historical phase-specific procedures follow; their old authorization/candidate
 statements do not override this consolidated checkpoint.
 
@@ -50,7 +52,7 @@ Never fault-inject into personal data or a sealed candidate.
    relationship provenance/direction and compact retrieval. Query search is fuzzy;
    existing literal field filters remain available on Contacts search.
 9. Local reproducible harness (installed interpreter, outside checkout):
-   INSTALLED_PYTHON -I scripts/check_tl2_candidate.py --launcher INSTALLED_LAUNCHER
+   INSTALLED_PYTHON -I -B scripts/check_tl2_candidate.py --launcher INSTALLED_LAUNCHER
    Record actual candidate/digests, commands, exit codes and PASS/FAIL/BLOCKED.
    The owner performs later VM transfer/testing. No independent acceptance claimed.
 

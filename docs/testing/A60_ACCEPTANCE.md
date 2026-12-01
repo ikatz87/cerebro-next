@@ -126,7 +126,7 @@ name-based identity inference. Retry after MCP process restart. Test reader and
 partial-module denial. For reproducible disposable interruption/replay checks:
 
 ```sh
-"$installed_python" -I /path/to/source/scripts/check_tl2_candidate.py --launcher "$cli"
+"$installed_python" -I -B /path/to/source/scripts/check_tl2_candidate.py --launcher "$cli"
 ```
 
 Expected: all checks pass. This harness uses installed imports and disposable data;
@@ -155,7 +155,11 @@ python3 -I "$final_bundle/dist_acceptance.py" \
 ```
 
 Expected: exit 0, final `OVERALL PASS`, cleanup PASS, workspace preserved and private
-execution without system Python on PATH. Additionally run the source's
+execution without system Python on PATH. For the legacy-retention harness use the preserved pre-A5
+`ng-548d02bed5edaf6216637b92d0ff87b1717cb252` as `baseline_bundle` and its
+matching digest instead: this harness explicitly asserts legacy non-inventoried
+release retention. An A5 baseline is valid for `dist_acceptance.py` above, but does
+not satisfy that legacy fixture precondition. Run the source's
 `scripts/check_a5_installation.py --bundle "$final_bundle" --sha256 "$final_digest"
 --previous-bundle "$baseline_bundle" --previous-sha256 "$baseline_digest"` to check
 A5 public commands, receipt/binding/config retention and uninstall/reinstall.
@@ -163,8 +167,8 @@ A5 public commands, receipt/binding/config retention and uninstall/reinstall.
 Before Contacts migration stop all clients. Use installed recovery:
 
 ```sh
-"$installed_python" -I -m cerebro.workspace_recovery backup --workspace "$workspace" --output "$backup" --offline
-"$installed_python" -I -m cerebro.workspace_recovery restore --workspace "$workspace" --backup "$backup" --offline --replace
+"$installed_python" -I -B -m cerebro.workspace_recovery backup --workspace "$workspace" --output "$backup" --offline
+"$installed_python" -I -B -m cerebro.workspace_recovery restore --workspace "$workspace" --backup "$backup" --offline --replace
 ```
 
 Use a new backup path outside the disposable workspace; inspect

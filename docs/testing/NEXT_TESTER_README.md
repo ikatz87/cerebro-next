@@ -10,6 +10,11 @@ candidate.json/release.json and SHA256SUMS for exact source/artifact identity.
 Local results and post-build identities are recorded separately in the repository's
 A60_VERIFICATION_REPORT.md. No actual Hermes/VM/ARM64 acceptance is asserted.
 
+Direct private-runtime verification must use -I -B; use the updated source
+TL-2 checker, which also disables bytecode in child workers. Initial full
+regression found a confirmed interactive module directory-selection defect;
+this candidate is for defect verification, not independent acceptance.
+
 Historical context follows; old phase authorizations do not override A6.0.
 
 # Current TL-2 pre-integration candidate context
