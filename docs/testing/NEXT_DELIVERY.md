@@ -3,6 +3,9 @@
 The canonical Cerebro Next repository on `develop` is the authoritative
 development location. Build, select and run
 `./copy_to_vm.sh` here; preserve the parent checkout and its pending changes.
+Follow [the Git workflow](../../WORKFLOW.md#private-github-remote-and-foreground-pushes)
+for verified development pushes and authorized integration. A push does not
+replace local candidate verification or owner-confirmed independent acceptance.
 
 NG5.1 provides the installed [tool integration manager](../TOOL_MANAGER_NG51.md).
 The package contains all Hermes integration assets.

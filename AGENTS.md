@@ -63,6 +63,9 @@
   specialist review when needed.
 - Never trade correctness, security, or required verification for token savings.
   Report actual checks, failures, skipped/unavailable checks, and limitations.
+- Never mark your own implementation work as independently ACCEPTED or VERIFIED.
+  Local checks and remote pushes do not establish independent acceptance; record
+  owner-confirmed independent results separately under WORKFLOW.md.
 - Recommend a fresh session with a short handoff when irrelevant context makes
   continuation inefficient. Use reliable context metrics when available; file
   token estimates are not conversation usage. Do not invent usage percentages,
@@ -102,9 +105,22 @@
   files, services, sudo, global packages/configuration, and destructive external
   data operations require explicit approval.
 - Important data deletion requires explicit approval. Never expose or commit
-  secrets, databases, personal profiles, venvs, or bundles.
+  secrets (including credentials and private keys), personal workspace data,
+  SQLite or other databases, personal profiles, venvs, bundles, or local
+  installation artifacts.
   Use placeholder configuration. Preserve profile isolation and user data;
   test only disposable paths/data with mocked service operations.
-- Merge, push, release publication, production deployment, and destructive history
-  operations each require explicit approval. Do not infer one from another or
-  from agreement to a workflow. Never overwrite prior bundles/installations.
+- The private GitHub remote is `origin` at
+  `https://github.com/ikatz87/cerebro-next`. Automatically push completed, committed
+  development work to its corresponding remote branch after successful targeted
+  verification; automatically push `develop` after an authorized integration and
+  successful integration checks. Never push uncommitted or unverified work.
+  Report the commit hash, branch, and push outcome at the end of each development
+  task. Follow WORKFLOW.md for the foreground push procedure and failure handling.
+- Integration/merge, release publication (including GitHub releases), and production
+  deployment each require explicit owner authorization. Never merge into or push
+  `main` without explicit owner authorization. Never force-push, rewrite published
+  history, automatically delete remote branches, or change repository visibility.
+  Do not introduce automatic background synchronization. If a push fails, report
+  the failure without bypassing authentication or repository protections.
+  Never overwrite prior bundles/installations.

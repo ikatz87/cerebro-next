@@ -109,7 +109,8 @@ branches cannot transfer a candidate.
    are read-only during transfer.
 5. The owner manually runs `./copy_to_vm.sh` and the VM commands
    `cerebro_uninstall`, `cerebro_install`, and `cerebro --version`.
-   Local delivery authorizes no live SSH/SCP, VM changes, push, or public release.
+   Local delivery authorizes no live SSH/SCP, VM changes, or release publication.
+   Development pushes follow the Git rules below and do not authorize delivery.
    Record actual independent results separately. Run the complete suite and
    applicable independent review for an explicitly requested release.
 
@@ -128,16 +129,65 @@ included changes belong to the task. Review full/staged diffs before each commit
 stage explicit task paths/hunks, never `git add .` or `git add -A`. If existing
 changes cannot be separated reliably, preserve them and explain the deferred
 commit. Use imperative English subjects. Keep incomplete work on task branches;
-main/master is the accepted version. Never discard work or rewrite shared history.
+main/master is the accepted version. Integration/merge requires explicit owner
+authorization; the automatic push policy does not authorize integration. Never
+discard work, force-push, or rewrite published/shared history.
+
+### Private GitHub remote and foreground pushes
+
+The canonical repository is connected to the private GitHub repository
+`https://github.com/ikatz87/cerebro-next` as `origin`. Preserve the existing task
+branch, authorized `develop` integration, local candidate delivery, and independent
+acceptance workflow. Apply these rules during each development task:
+
+- After successful targeted verification and diff review, commit completed work
+  and automatically push it to the corresponding branch on `origin`. For a new
+  task branch, use `git push --set-upstream origin <branch>`; for an existing
+  branch, use `git push origin <branch>`. Check the branch and destination first.
+  Never push uncommitted or unverified work; incomplete milestones remain local
+  until completed and checked. Documentation-only work uses the QUICK content,
+  link/consistency, and whitespace checks rather than application tests.
+- After an explicitly authorized integration into `develop`, run the applicable
+  integration checks and automatically push `develop` with
+  `git push origin develop`. Explicit task authorization may also permit direct
+  documentation commits on `develop`. Neither push nor local verification
+  establishes independent acceptance.
+- Never merge into or push `main` without explicit owner authorization. Never
+  force-push, rewrite published history, or automatically delete remote branches.
+  Never publish GitHub releases without explicit owner authorization, and never
+  change repository visibility. Release and production deployment authorization
+  remain separate from development push authorization.
+- Never commit secrets (including credentials and private keys), personal workspace
+  data, SQLite or other databases, personal profiles, venvs, bundles, or local
+  installation artifacts.
+  Inspect the staged diff and paths before committing; ignored files are not
+  permission to include private data.
+- If a push fails, report the failure and retain the local commit. Do not bypass
+  authentication, repository protections, or resolve divergence by force-pushing
+  or rewriting published history. Report any required owner action.
+- Pushes are foreground steps of the current task. Do not introduce automatic
+  background synchronization.
+
+### Reporting and independent acceptance
 
 PRs describe problem, behavior, checks, limitations, issues, and screenshots for
-visible UI changes. Report scope, branch/commits, actual checks/reviews, agents
-(if any), risks, and pending approvals. Completion statuses:
+visible UI changes. At the end of each development task, report scope, commit
+hash, branch, push outcome (including failures or why no push was attempted),
+actual checks/reviews, agents (if any), risks, and pending approvals. Distinguish
+local verification from independent acceptance. Completion statuses:
 
-- **IMPLEMENTED**: change exists; required verification is incomplete.
-- **VERIFIED**: task-specific checks and applicable blocking reviews passed.
+- **IMPLEMENTED**: implementation exists; report local checks separately and keep
+  independent acceptance pending until owner-confirmed independent results exist.
+- **VERIFIED**: for documentation-only tasks, the required content/diff checks
+  passed; for implementation acceptance, only record owner-confirmed independent
+  verification with its evidence and scope. Never independently certify your own
+  implementation as ACCEPTED or VERIFIED.
 - **BLOCKED**: dependency, environment, permission, or decision prevents completion.
 - **REJECTED**: verification found unresolved blocking defects.
 
 A documentation VERIFIED status does not certify the application or VM delivery.
 Record external test or review results only when they have been confirmed.
+Successful local tests, candidate checks, commits, pushes, and authorized
+integrations do not replace independent acceptance. Preserve accepted
+checkpoints and record new acceptance only from owner-confirmed independent
+results, with the tested commit/candidate, evidence, and limitations.
