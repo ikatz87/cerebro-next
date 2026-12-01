@@ -62,7 +62,8 @@ def verify(bundle, digest, previous, previous_digest):
         cli('notes', 'create', '--title', 'Before upgrade', '--content', 'Keep UUID and data', '--json')
         legacy_skill = prefix / 'workspace/custom-skill.md'
         legacy_skill.write_text('Legacy data inside installation prefix remains here.\n')
-        skill = root / 'personal/.cerebro/custom-user-skill.md'
+        skill = root / 'personal/.cerebro/notes/skills/skill.md'
+        assert skill.is_file(), 'Customize the actual installed Notes skill.'
         skill.write_text('Customized user skills stay untouched.\n')
         profile = Path(env['HOME']) / '.hermes/profiles/personal'
         profile.mkdir(mode=0o700, parents=True)
@@ -145,6 +146,7 @@ def verify(bundle, digest, previous, previous_digest):
         assert (receipt.stat().st_ino, receipt.read_bytes()) == receipt_identity
         assert json.loads(cli('mcp', 'status', '--profile', 'personal').stdout)['data']['state'] == 'configured'
         cli('notes', 'search', '--query', 'Before upgrade', '--json')
+        assert 'Customized user skills stay untouched.' in cli('notes', 'skill', '--json').stdout
         for path in preserved:
             assert path.read_bytes() == before[str(path)], path
         persisted_mcp = """import asyncio, sys, yaml
