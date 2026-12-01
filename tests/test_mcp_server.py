@@ -149,8 +149,17 @@ def test_timeline_context_reference_integration_stdio(managed):
                 "context_ref": item["entity_ref"], "entity_ref": peer["entity_ref"],
             }))
             assert linked["data"]["outcome"] == "linked"
+            creation_args = {"context_ref": item["entity_ref"], "mode": "find_or_create",
+                             "request_id": "mcp-durable-1", "name": "Unique durable person"}
+            durable = envelope(await client.call_tool("cerebro_context_contacts", creation_args))
+            assert durable["data"]["outcome"] == "linked"
+            conflict = envelope(await client.call_tool("cerebro_context_contacts", {**creation_args, "name": "Different"}))
+            assert conflict["error"]["code"] == "request_conflict"
             overview = envelope(await client.call_tool("cerebro_timeline_overview", {"entity_id": item["id"]}))
-            assert overview["data"]["connections"]["total"] == 1
+            assert overview["data"]["connections"]["total"] == 2
+        async with connect(managed, "--module", "timeline", "--module", "contacts", "--allow-write", fixture=False) as client:
+            replay = envelope(await client.call_tool("cerebro_context_contacts", creation_args))
+            assert replay["data"] == durable["data"]
         async with connect(managed, "--module", "timeline", "--module", "contacts", fixture=False) as client:
             assert all(tool.annotations.read_only_hint for tool in (await client.list_tools()).tools)
             denied = envelope(await client.call_tool("cerebro_context_contacts", {

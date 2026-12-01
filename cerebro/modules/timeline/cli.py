@@ -39,6 +39,8 @@ class Status(StrEnum):
 class Mode(StrEnum):
     LINK = "link"
     FIND_OR_LINK = "find_or_link"
+    CREATE = "create"
+    FIND_OR_CREATE = "find_or_create"
 
 
 Directory = Annotated[Path | None, typer.Option("--directory", "-d", help="Exact workspace; defaults to CWD.")]
@@ -57,15 +59,15 @@ def context_options(directory: Directory = None):
     """Select the context workspace."""
 
 
-def invoke(group, name, **arguments):
+def invoke(group, operation_name, **arguments):
     def action(root):
         engine = NativeToolEngine(root, allowed_effects=(Effect.READ, Effect.WRITE))
-        result = engine.execute(f"cerebro_{group}_{name}", arguments)
+        result = engine.execute(f"cerebro_{group}_{operation_name}", arguments)
         if result["status"] != "ok":
             error = result["error"]
             module_error(error["message"], error["code"], details={"result": result})
         return result["data"]
-    module_result(name, action)
+    module_result(operation_name, action)
 
 
 @app.command("create", cls=JsonCommand)
@@ -156,9 +158,22 @@ def restore(entity_id: str):
 
 @context_app.command("contacts", cls=JsonCommand)
 def contacts(context_ref: str, mode: Mode = Mode.LINK, entity_ref: str | None = None,
-             query: str | None = None, relation_type: str = "RELATED_TO"):
+             query: str | None = None, relation_type: str = "RELATED_TO",
+             request_id: str | None = None, name: str | None = None, surname: str | None = None,
+             phone: str | None = None, email: str | None = None, fields_json: str | None = None):
     """Link a selected Contact or discover candidates without identity inference."""
     fields = {key: value for key, value in locals().items() if value is not None}
+    fields.pop("fields_json", None)
+    if fields_json is not None:
+        from cerebro.application.contacts import _FIELDS
+
+        try:
+            extra = json.loads(fields_json)
+            if not isinstance(extra, dict) or (extra.keys() - _FIELDS.keys() or extra.keys() & fields.keys()):
+                raise ValueError("Expected contact fields without duplicate command arguments.")
+        except ValueError as exc:
+            module_error(str(exc), "invalid_arguments")
+        fields.update(extra)
     fields["mode"] = mode.value
     invoke("context", "contacts", **fields)
 

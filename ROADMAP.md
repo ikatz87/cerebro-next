@@ -18,8 +18,9 @@ Existing application work: **TL-1 IMPLEMENTED (partial boundary), acceptance pen
 Timeline storage, hierarchy/events, Graph adapter, bounded retrieval and public
 CLI/Native/MCP operations are implemented. Shared contextual LINK and conservative
 FIND-OR-LINK discovery use existing Contacts operations; names never establish identity.
-Contextual CREATE, FIND-OR-CREATE and durable cross-database creation recovery
-remain open. See [scope, decisions and limitations](docs/TIMELINE_TL1.md).
+TL-2 contextual CREATE, FIND-OR-CREATE and durable creation replay are implemented
+on `feature/tl2-durable-context`; independent acceptance and integration remain pending.
+See [TL-2 contract](docs/TIMELINE_TL2.md). See [scope, decisions and limitations](docs/TIMELINE_TL1.md).
 This is the approved Timeline freeze exception; Graph Protocol 1.0.0 remains
 FROZEN and distribution development remains paused. Implementation tests do not
 constitute TL-1 functional acceptance.

@@ -1,6 +1,8 @@
 # TL-1 Timeline and contextual operations: first implementation boundary
 
 Status: **IMPLEMENTED, partial TL-1; independent acceptance pending**.
+The creation/recovery boundary described below is historical TL-1 scope;
+[TL-2](TIMELINE_TL2.md) now implements it on its separate task branch.
 Baseline: `5546e567cf3ce0436abff35c3d759dceecf3395f`.
 This is the explicitly approved Timeline freeze exception. Graph Protocol
 **1.0.0 remains FROZEN**. Distribution development remains paused.

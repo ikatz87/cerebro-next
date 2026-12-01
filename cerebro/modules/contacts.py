@@ -11,10 +11,11 @@ import sqlite3
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.core import operation_requests as request_ledger
 from cerebro.core.profiles import ProfileError, contacts_database
 
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 LEGACY_SCHEMA = {
     "profile": "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
@@ -132,6 +133,11 @@ for _operation, _reference in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", 
     )
 
 
+SCHEMA_V8 = dict(SCHEMA)
+
+SCHEMA["operation_requests"] = request_ledger.TABLE
+
+
 def _backup_before_migration(connection, target_version=7):
     """Čuva proverljiv SQLite snapshot pre nadogradnje šeme."""
     source = Path(connection.execute("PRAGMA database_list").fetchone()[2])
@@ -200,10 +206,10 @@ def _legacy_tags(value):
 def _profile(connection, root):
     """Atomski migrira samo poznate stare šeme i čuva sve zapise."""
     version = connection.execute("SELECT schema_version FROM profile").fetchone()
-    previous = {1: LEGACY_SCHEMA, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7}
+    previous = {1: LEGACY_SCHEMA, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8}
     if version and version[0] in previous:
         _validate_profile(connection, root, previous[version[0]], version[0])
-        _backup_before_migration(connection, 8 if version[0] == 7 else 7)
+        _backup_before_migration(connection, 9 if version[0] == 8 else 8 if version[0] == 7 else 7)
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         definition = connection.execute(
@@ -264,6 +270,11 @@ def _profile(connection, root):
             for key in ("graph_outbox", "contacts_graph_insert", "contacts_graph_update", "contacts_graph_delete"):
                 connection.execute(SCHEMA[key])
             connection.execute("INSERT INTO graph_outbox SELECT entity_uid, lower(hex(randomblob(16))) FROM contacts")
+            connection.execute("UPDATE profile SET schema_version = ?", (8,))
+        version = connection.execute("SELECT schema_version FROM profile").fetchone()
+        if version and version[0] == 8:
+            _validate_profile(connection, root, SCHEMA_V8, 8)
+            connection.execute(SCHEMA["operation_requests"])
             connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
         profile = _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
         if connection.execute("SELECT 1 FROM contacts WHERE entity_uid IS NULL OR length(entity_uid) != 32 "
@@ -480,7 +491,7 @@ def _contact(row, connection):
 
 
 @contextmanager
-def _database(root):
+def _database(root, *, sync_graph=True):
     from cerebro.core.modules import ensure_module_enabled
 
     ensure_module_enabled(root, "contacts")
@@ -488,7 +499,7 @@ def _database(root):
         _profile(connection, canonical)
         before = connection.total_changes
         yield connection
-        if connection.total_changes != before:
+        if sync_graph and connection.total_changes != before:
             from cerebro.modules.graph_adapters import sync_contacts
 
             try:
@@ -586,28 +597,66 @@ def _duplicate(connection, values, contact_id=None):
             raise ProfileError("This exact contact already exists.", "duplicate_contact")
 
 
-def create_contact(root, name, surname=None, phone=None, **fields):
+def create_contact(root, name, surname=None, phone=None, *, request_id=None, request_scope=None, **fields):
     """Kreira kontakt sa opcionim podacima i referencama na kontakte istog profila."""
     if phone is not None:
         fields["phone"] = phone
     values = _values({"name": name, "surname": surname, **fields})
-    with _database(root) as connection:
-        with connection:
-            connection.execute("BEGIN IMMEDIATE")
-            if "groups" in values:
-                values["groups"] = _registered_groups(connection, values["groups"])
-            relations = values.pop("relations", "[]")
-            _check_relations(connection, relations)
-            _duplicate(connection, values)
-            try:
-                cursor = connection.execute(
-                    f"INSERT INTO contacts ({', '.join(_column(field) for field in values)}) "
-                    f"VALUES ({', '.join('?' for _ in values)})", tuple(values.values()),
-                )
-            except sqlite3.IntegrityError as exc:
-                raise ProfileError("This exact contact already exists.", "duplicate_contact") from exc
-            _replace_relations(connection, cursor.lastrowid, relations)
-            return _contact(_row(connection, cursor.lastrowid), connection)
+    digest = request_ledger.fingerprint({"operation": "contacts.create", "values": values, "scope": request_scope})
+    if request_id is not None:
+        request_ledger.validate_request_id(request_id)
+    result = None
+    try:
+        with _database(root) as connection:
+            if request_id is not None:
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    result = request_ledger.lookup(connection, request_id, digest)
+                    request_ledger.reserve(connection, request_id, digest)
+                if result is not None:
+                    return result
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                result = _insert_contact(connection, values)
+                if request_id is not None:
+                    request_ledger.finish(connection, request_id, result)
+                return result
+    except ProfileError as exc:
+        if exc.code == "graph_sync_pending" and result is not None:
+            raise ProfileError(str(exc), exc.code, details={"id": result["id"], "committed": True,
+                                                         "entity_ref": f"contacts:contact:{result['id']}",
+                                                         "request_id": request_id}) from exc
+        raise
+
+
+def prepare_contact_request(root, request_id, *, name, surname=None, phone=None, request_scope=None, **fields):
+    """Trajno vezuje zahtev pre pretrage i čita samo potvrđeni rezultat."""
+    if phone is not None:
+        fields["phone"] = phone
+    values = _values({"name": name, "surname": surname, **fields})
+    digest = request_ledger.fingerprint({"operation": "contacts.create", "values": values, "scope": request_scope})
+    with _database(root, sync_graph=False) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        result = request_ledger.lookup(connection, request_id, digest)
+        request_ledger.reserve(connection, request_id, digest)
+        return result
+
+
+def _insert_contact(connection, values):
+    if "groups" in values:
+        values["groups"] = _registered_groups(connection, values["groups"])
+    relations = values.pop("relations", "[]")
+    _check_relations(connection, relations)
+    _duplicate(connection, values)
+    try:
+        cursor = connection.execute(
+            f"INSERT INTO contacts ({', '.join(_column(field) for field in values)}) "
+            f"VALUES ({', '.join('?' for _ in values)})", tuple(values.values()),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise ProfileError("This exact contact already exists.", "duplicate_contact") from exc
+    _replace_relations(connection, cursor.lastrowid, relations)
+    return _contact(_row(connection, cursor.lastrowid), connection)
 
 
 def list_contacts(root):

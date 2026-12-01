@@ -120,7 +120,7 @@ def test_bridge_cli_discovery_and_unsupported_creation(root):
     result = execute(root, context_ref=owner["entity_ref"], mode="create")
     assert result["error"]["code"] == "invalid_arguments"
     definition = engine.get_tool("cerebro_context_contacts")
-    assert definition.input_schema["properties"]["mode"]["enum"] == ["link", "find_or_link"]
+    assert definition.input_schema["properties"]["mode"]["enum"] == ["link", "find_or_link", "create", "find_or_create"]
     assert "endpoint_constraints" in cli(root, "context", "types")["data"]
 
 

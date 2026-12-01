@@ -1,10 +1,11 @@
 """Optional contextual linking over explicitly registered domain operations.
 
-Only LINK and discovery without identity inference are enabled in TL-1's first
-boundary. Domain creation requires a source-transaction request journal first.
+Creation delegates to a source-transaction request ledger. Graph linking is a
+separate idempotent step; explicit replay reauthorizes both endpoints.
 """
 
 from dataclasses import dataclass
+from typing import Callable
 
 from cerebro.module_sdk import Graph, ModuleError, parse_reference, workspace
 from cerebro.core.graph.relationships import list_types
@@ -19,11 +20,14 @@ class ContextIntegration:
     get: Operation
     search: Operation
     id_parameter: str
+    create: Operation
+    prepare_request: Callable
+    sync: Callable
     preview_fields: tuple[str, ...] = ("title", "name", "status")
 
 
 def contextual_link(root, integration, *, context_ref, mode="link", entity_ref=None, query=None,
-                    relation_type="RELATED_TO"):
+                    relation_type="RELATED_TO", request_id=None, **fields):
     """Validate under the shared workspace lock, delegate reads, and link once."""
     with workspace(root) as canonical:
         graph = Graph(canonical)
@@ -32,6 +36,12 @@ def contextual_link(root, integration, *, context_ref, mode="link", entity_ref=N
             raise ModuleError("Context must be active.", "graph_node_inactive")
         if relation_type not in {item["name"] for item in list_types(canonical)}:
             raise ModuleError("Discover registered Graph types first.", "relationship_type_not_found")
+        if mode in ("create", "find_or_create"):
+            return contextual_create(canonical, integration, context_ref=context_ref, mode=mode,
+                                     entity_ref=entity_ref, query=query, relation_type=relation_type,
+                                     request_id=request_id, fields=fields)
+        if request_id is not None or fields:
+            raise ModuleError("Creation fields and request_id require create or find_or_create.", "invalid_arguments")
         if mode == "find_or_link" and entity_ref is None:
             if query is None:
                 return {"outcome": "clarification_required", "required": ["query or entity_ref"]}
@@ -50,7 +60,9 @@ def contextual_link(root, integration, *, context_ref, mode="link", entity_ref=N
             return {"outcome": "ambiguous" if len(candidates) > 1 else
                     "clarification_required" if candidates else "not_found", "candidates": compact,
                     "candidates_truncated": len(candidates) == 20,
-                    "next_action": "Supply the selected entity_ref. Names alone never establish identity."}
+                    "search_behavior": "Contacts query uses case-insensitive substring and fuzzy matching; results are candidates, not identities.",
+                    "next_action": ("Call mode=link with context_ref and the selected entity_ref; omit query."
+                                    if candidates else "Refine the query, or explicitly use create with request_id and contact fields.")}
         if mode not in ("link", "find_or_link") or entity_ref is None or query is not None:
             raise ModuleError("Supply an explicit entity_ref for linking, or a query for find_or_link.",
                               "invalid_arguments")
@@ -73,15 +85,68 @@ def contextual_link(root, integration, *, context_ref, mode="link", entity_ref=N
                 "relationship": edge}
 
 
+def contextual_create(root, integration, *, context_ref, mode, entity_ref, query,
+                      relation_type, request_id, fields):
+    """Replay source-owned results before discovery; never retry writes internally."""
+    from cerebro.core.operation_requests import validate_request_id
+
+    if entity_ref is not None or (mode == "create" and query is not None):
+        raise ModuleError("Creation uses contact fields; use link with a selected entity_ref and omit query.",
+                          "invalid_arguments")
+    validate_request_id(request_id)
+    problem = integration.create.validate(fields)
+    if problem:
+        raise ModuleError(problem, "invalid_arguments")
+    scope = {"context_ref": context_ref, "mode": mode, "query": query, "relation_type": relation_type}
+    # Lookup also rejects request conflicts before discovery can change a decision.
+    result = integration.prepare_request(root, request_id, request_scope=scope, **fields)
+    if result is None and mode == "find_or_create":
+        discovery = contextual_link(root, integration, context_ref=context_ref, mode="find_or_link",
+                                    query=query or fields["name"], relation_type=relation_type)
+        if discovery["outcome"] != "not_found":
+            return {**discovery, "request_id": request_id, "domain_outcome": "not_started"}
+    try:
+        if result is None:
+            result = integration.create.handler(root, request_id=request_id, request_scope=scope, **fields)
+        entity_ref = result.get("entity_ref") or f"{integration.module}:{integration.kind}:{result['id']}"
+        integration.sync(root)
+        linked = contextual_link(root, integration, context_ref=context_ref, entity_ref=entity_ref,
+                                 relation_type=relation_type)
+        return {**linked, "request_id": request_id, "domain_outcome": "committed"}
+    except Exception as exc:
+        # An exception is never treated as evidence that the source rolled back.
+        details = getattr(exc, "details", None) or {}
+        committed_ref = (result.get("entity_ref") or f"{integration.module}:{integration.kind}:{result['id']}"
+                         if result is not None else details.get("entity_ref"))
+        if committed_ref is None and isinstance(exc, ModuleError) and exc.code in {
+            "invalid_contact", "invalid_relation", "invalid_group", "group_not_found", "contact_not_found",
+            "duplicate_contact", "request_conflict",
+        }:
+            raise
+        outcome = {"outcome": "incomplete" if committed_ref else "uncertain", "request_id": request_id,
+                "context_ref": context_ref, "entity_ref": committed_ref,
+                "domain_outcome": "committed" if committed_ref else "unknown",
+                "error": {"code": getattr(exc, "code", "execution_interrupted"), "message": "Execution did not complete; inspect state before an explicit identical retry."},
+                "next_action": "Inspect workspace state, then explicitly retry the identical request_id and arguments. Do not issue a new create request."}
+        raise ModuleError("Contextual operation did not complete.",
+                          "context_incomplete" if committed_ref else "context_uncertain",
+                          details={"result": outcome}) from exc
+
+
 def register_context(registry):
+    from cerebro.modules.contacts import prepare_contact_request
+    from cerebro.modules.graph_adapters import sync_contacts
+
     integration = ContextIntegration("contacts", "contact", registry.get("cerebro_contacts_get"),
-                                     registry.get("cerebro_contacts_search"), "contact_id", ("name", "surname", "city", "company"))
+                                     registry.get("cerebro_contacts_search"), "contact_id", registry.get("cerebro_contacts_create"), prepare_contact_request, sync_contacts, ("name", "surname", "city", "company"))
     registry.register(Operation(
-        "cerebro_context_contacts", "Link a selected Contact to an explicit context. Name search returns candidates without mutation. Requires read and write grants.",
+        "cerebro_context_contacts", "Link: entity_ref, no query. Find-or-link: query, then select via link. Create: request_id and name/contact fields. Find-or-create: search first, require selection for any match; create only if none. Identical request replay recovers committed identity/link. Requires read and write grants.",
         "contacts", Effect.WRITE, lambda root, **arguments: contextual_link(root, integration, **arguments), {
+            **integration.create.parameters,
+            "request_id": Parameter("string", "Required for create/find_or_create; stable caller ID for identical explicit retries. Conflicting reuse is rejected.", min_length=1, max_length=128),
             "context_ref": Parameter("string", "Active canonical context reference in this workspace.", max_length=6144),
-            "mode": Parameter("string", "Defaults to link; find_or_link needs an explicit selected ref to mutate.",
-                              choices=("link", "find_or_link")),
+            "mode": Parameter("string", "Defaults to link. Discovery never selects a name match; follow up with link and omit query.",
+                              choices=("link", "find_or_link", "create", "find_or_create")),
             "entity_ref": Parameter("string", "Selected contacts:contact:ID reference, never a name.", max_length=6144),
             "query": Parameter("string", "Delegate discovery to Contacts; even one name match needs selection.",
                                min_length=1, max_length=200),

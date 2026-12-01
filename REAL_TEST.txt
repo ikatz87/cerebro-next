@@ -1,3 +1,44 @@
+TL-2 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
+==================================================================
+
+Pre-integration task branch: feature/tl2-durable-context. Use candidate.json and
+SHA256SUMS for exact source and package identity. No TL-2 integration is authorized.
+A5 source 24de832665b3c177071b6ead3e6216c123f98bb5 is integrated into develop with
+owner authorization; A1–A5 infrastructure features are frozen before Alpha.
+Independent VM/Hermes/ARM64 hardware acceptance is deferred to consolidated
+pre-Alpha acceptance. Do not start A6. Native Tools and Graph Protocol stay frozen.
+Timeline is excluded from the accepted default production module set.
+
+Contract: docs/TIMELINE_TL2.md. Evidence: docs/testing/TL2_IMPLEMENTATION_REPORT.md.
+Use disposable workspaces and back up before first Contacts schema-9 migration.
+Never fault-inject into personal data or a sealed candidate.
+
+1. Install/verify the sealed Next candidate offline. Create two independent named
+   workspaces; explicitly install Timeline. Default production modules stay intact.
+2. context contacts CONTEXT_REF --mode create --request-id client-001 --name Marko
+   must create/link once. Retry identical arguments: same Contact and Graph edge.
+3. find_or_create with request_id/name creates only when search has zero candidates.
+   Any candidates require selection; use mode=link and entity_ref, omitting query,
+   request_id and creation fields. Equal names never establish identity.
+4. Changed arguments with a reserved request_id must reject with request_conflict,
+   including after discovery-only and interrupted operations. No duplicate entity.
+5. In disposable fault fixtures, interrupt before domain commit, after domain
+   commit and before/after Graph relationship commit. Explicit identical replay
+   must recover the original identity/link. No automatic uncertain write retry.
+6. incomplete/uncertain outcomes must not claim full success or cross-database
+   atomicity. Do not create a new request ID to recover a committed Contact.
+7. Test actual MCP stdio through persistent writer/reader bindings, process restart,
+   live revocation, disabled modules and unrelated CWD/active workspace selection.
+8. Preserve TL-1 hierarchy, event history, identifiers, existing CLI capabilities,
+   relationship provenance/direction and compact retrieval. Query search is fuzzy;
+   existing literal field filters remain available on Contacts search.
+9. Local reproducible harness (installed interpreter, outside checkout):
+   INSTALLED_PYTHON -I scripts/check_tl2_candidate.py --launcher INSTALLED_LAUNCHER
+   Record actual candidate/digests, commands, exit codes and PASS/FAIL/BLOCKED.
+   The owner performs later VM transfer/testing. No independent acceptance claimed.
+
+Historical phase context follows.
+
 ARCH-1 / A5 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ================================================================================
 

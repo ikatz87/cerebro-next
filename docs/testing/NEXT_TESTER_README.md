@@ -1,3 +1,14 @@
+# Current TL-2 pre-integration candidate context
+
+TL-2 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on
+`feature/tl2-durable-context`. Integration into develop is not authorized.
+Read [the contract](../TIMELINE_TL2.md), [local evidence](TL2_IMPLEMENTATION_REPORT.md)
+and the leading TL-2 section in REAL_TEST.txt. Use sealed candidate.json for exact
+source identity. The new Next candidate is a local installable compatibility/VM
+payload, not independent VM/Hermes/ARM64 acceptance. A1–A5 infrastructure is frozen;
+A6 and NG11 are excluded. Timeline remains outside default production modules.
+Contacts schema 9 requires a backup before first use; old applications fail closed.
+
 # Current A5 candidate context
 
 A1–A5 are integrated into develop with owner authorization. A5 source is

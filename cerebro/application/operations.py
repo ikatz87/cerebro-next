@@ -234,7 +234,7 @@ _REJECTIONS_BY_GROUP.update({
         invalid_relationship_type relationship_deleted inactive_relationship
         contact_not_found contact_deleted invalid_context_target
     """.split()),
-    "contacts": frozenset("contact_not_found contact_deleted duplicate_contact contact_changed already_deleted "
+    "contacts": frozenset("request_conflict contact_not_found contact_deleted duplicate_contact contact_changed already_deleted "
                           "already_active group_not_found group_already_exists group_changed confirmation_required".split()),
     "companies": frozenset("company_not_found company_deleted company_changed companies_profile_mismatch "
                            "companies_schema_unsupported invalid_companies_schema graph_entity_not_found graph_node_inactive "
@@ -256,7 +256,11 @@ _STORAGE_ERRORS = {"notes_database_error", "timeline_database_error", "learning_
 
 def _committed_entity(exc, group):
     if group == "contacts":
-        return None  # The service exposes no safe local ID on pending synchronization.
+        details = exc.details or {}
+        identifier = details.get("id")
+        if details.get("committed") is True and type(identifier) is int and 0 < identifier <= 9223372036854775807:
+            return {"id": identifier, "entity_ref": f"contacts:contact:{identifier}"}
+        return None
     if group == "learning":
         identifier = getattr(exc, "concept_id", None)
     else:
@@ -294,6 +298,10 @@ def _json_data(data):
 
 
 def _domain_result(exc, effect, group):
+    if group == "contacts" and exc.code in {"context_incomplete", "context_uncertain"}:
+        return _error("incomplete" if exc.code == "context_incomplete" else "commit_unknown", exc.code,
+                      "Contextual operation did not complete. Inspect state and explicitly retry the identical request.",
+                      data=_json_data((exc.details or {}).get("result")))
     if exc.code == "graph_sync_pending" and group == "timeline":
         details = exc.details or {}
         entity = details.get("entity")
