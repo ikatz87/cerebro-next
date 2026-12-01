@@ -130,8 +130,8 @@ def verify(bundle, digest):
     return {**data, "target": platform, "path": str(bundle), "sha256": digest}
 
 
-def build(project, artifacts, cache, runtime_source=None):
-    commit = candidate._source_commit(project)
+def build(project, artifacts, cache, runtime_source=None, *, source_branch=None):
+    commit = candidate._source_commit(project, source_branch) if source_branch else candidate._source_commit(project)
     artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination = artifacts / f"ng-{commit}"
     if os.path.lexists(destination):
@@ -204,6 +204,7 @@ def main():
         command.add_argument("--wheel-source", required=True, type=Path)
         if action == "build":
             command.add_argument("--artifacts", type=Path)
+            command.add_argument("--source-branch", help="Explicit authorized pre-integration task branch.")
             command.add_argument("--runtime-source", type=Path, help="Include pinned standalone runtimes for DIST-1.")
     command = commands.add_parser("verify")
     command.add_argument("--bundle", required=True, type=Path)
@@ -215,7 +216,7 @@ def main():
         elif args.action == "build":
             artifacts = args.artifacts or PROJECT / (".artifacts/dist1/candidates" if args.runtime_source else ".artifacts/port4/releases")
             result = build(PROJECT, artifacts.resolve(), args.wheel_source.resolve(),
-                           args.runtime_source.resolve() if args.runtime_source else None)
+                           args.runtime_source.resolve() if args.runtime_source else None, source_branch=args.source_branch)
         else:
             result = fetch(PROJECT, args.wheel_source.resolve(), audit=args.action == "audit-provenance")
         print(json.dumps(result, sort_keys=True, indent=2))

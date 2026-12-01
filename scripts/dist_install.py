@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import shutil
 import shlex
+import stat
 import tarfile
 import subprocess
 import sys
@@ -65,6 +66,7 @@ def validate(prefix):
         base._owned_file(prefix / "control" / name)
         if base._digest(prefix / "control" / name) != digest:
             runtimes.fail("controller_corrupt", "Installed lifecycle controller integrity check failed.")
+    check_manager(prefix)
     return workspace
 
 
@@ -82,6 +84,8 @@ def initialize(prefix):
     with tempfile.TemporaryDirectory(prefix=".dist-init-", dir=prefix.parent) as temporary:
         staged = Path(temporary) / "installation"
         base._init(staged, staged / "workspace")
+        # Reserve the legacy fallback directory without initializing workspace data.
+        (staged / base.WORKSPACE_INITIALIZATION).unlink()
         (staged / "runtimes").mkdir(mode=0o700)
         (staged / "trash").mkdir(mode=0o700)
         (staged / "control").mkdir(mode=0o700)
@@ -91,12 +95,155 @@ def initialize(prefix):
         write(staged / MARKER, {"format": 1, "prefix": str(prefix),
                                "controller": {name: base._digest(staged / "control" / name) for name in SCRIPTS}})
         base._write(staged / "bin/cerebro-next", base._launcher(prefix, private_runtime=True), 0o700)
-        manage = ("#!/bin/sh\nset -eu\nprefix=" + shlex.quote(str(prefix))
-                  + '\nexec "$prefix/control/python" -I -B "$prefix/control/dist_install.py" "$@" --prefix "$prefix"\n')
-        base._write(staged / "bin/cerebro-next-manage", manage, 0o700)
+        base._write(staged / "bin/cerebro-next-manage", manager_launcher(prefix), 0o700)
         base._sync_tree(staged)
         staged.rename(prefix)
     base._sync_directory(prefix.parent)
+
+
+def manager_launcher(prefix, candidate=None):
+    controller = "control/dist_install.py" if candidate is None else f"controllers/{candidate}/dist_install.py"
+    return ("#!/bin/sh\nset -eu\nprefix=" + shlex.quote(str(prefix))
+            + f'\nexec "$prefix/control/python" -I -B "$prefix/{controller}" "$@" --prefix "$prefix"\n')
+
+
+def verify_controller(directory):
+    base._owned_directory(directory)
+    record = read(directory / "controller.json")
+    if set(record) != set(SCRIPTS) or {p.name for p in directory.iterdir()} != {*SCRIPTS, "controller.json"}:
+        runtimes.fail("controller_corrupt", "Unknown versioned controller content.")
+    for name in SCRIPTS:
+        base._owned_file(directory / name)
+        if base._digest(directory / name) != record[name]:
+            runtimes.fail("controller_corrupt", "Versioned controller integrity check failed.")
+
+
+def check_manager(prefix):
+    path = prefix / "bin/cerebro-next-manage"
+    base._owned_file(path)
+    content = base._read_bytes(path, 65536).decode()
+    if content == manager_launcher(prefix):
+        return
+    for directory in (prefix / "controllers").glob("ng-*"):
+        if base._CANDIDATE.fullmatch(directory.name) and content == manager_launcher(prefix, directory.name):
+            verify_controller(directory)
+            return
+    runtimes.fail("controller_corrupt", "Unrecognized management launcher; no replacement attempted.")
+
+
+def publish_controller(prefix, bundle, candidate):
+    """Retain immutable controllers so uninstall/reinstall never needs system Python."""
+    check_manager(prefix)
+    directory = prefix / "controllers"
+    if not directory.exists():
+        directory.mkdir(mode=0o700)
+    base._owned_directory(directory)
+    destination = directory / candidate
+    hashes = {name: base._digest(bundle / name) for name in SCRIPTS}
+    if os.path.lexists(destination):
+        verify_controller(destination)
+        if read(destination / "controller.json") != hashes:
+            runtimes.fail("controller_corrupt", "Controller identity already contains different source.")
+    else:
+        with tempfile.TemporaryDirectory(prefix=".controller-", dir=directory) as temporary:
+            staged = Path(temporary) / "snapshot"
+            staged.mkdir(mode=0o700)
+            for name in SCRIPTS:
+                base._copy_regular(bundle / name, staged / name).chmod(0o600)
+            write(staged / "controller.json", hashes)
+            base._sync_tree(staged)
+            staged.rename(destination)
+        base._sync_directory(directory)
+    base._write(prefix / "bin/cerebro-next-manage", manager_launcher(prefix, candidate), 0o700)
+
+
+def application_inventory(release):
+    result = {}
+    for directory, folders, files in os.walk(release, followlinks=False):
+        for name in sorted(folders + files):
+            path = Path(directory) / name
+            relative = path.relative_to(release).as_posix()
+            if relative == "application-inventory.json":
+                continue
+            info = path.lstat()
+            if info.st_uid != os.getuid():
+                runtimes.fail("unmanaged_content", "Application resource is not owned by this user.")
+            if stat.S_ISLNK(info.st_mode):
+                result[relative] = {"link": os.readlink(path)}
+            elif stat.S_ISDIR(info.st_mode):
+                result[relative] = {"directory": True, "mode": stat.S_IMODE(info.st_mode)}
+            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                result[relative] = {"sha256": base._digest(path), "mode": stat.S_IMODE(info.st_mode)}
+            else:
+                runtimes.fail("unmanaged_content", "Unsupported application resource; preserved for inspection.")
+    return result
+
+
+def removable(release):
+    path = release / "application-inventory.json"
+    if not os.path.lexists(path):
+        return False  # Older supported releases have no complete ownership inventory.
+    base._owned_file(path)
+    if path.stat().st_size > 64 * 1024 * 1024:
+        runtimes.fail("unmanaged_content", "Application inventory exceeds the supported size.")
+    if json.loads(path.read_text()) != application_inventory(release):
+        runtimes.fail("unmanaged_content", "Changed or unknown files block removal; preserve and inspect the release.")
+    return True
+
+
+def public_plan(prefix, *, replace=False, yes=False):
+    """Only explicit migration may replace a known managed public symlink."""
+    result = {}
+    for name in ("cerebro-next", "cerebro-next-manage"):
+        path = Path.home() / ".local/bin" / name
+        base._canonical(path.parent)
+        base._validate_ancestors(path)
+        target = prefix / "bin" / name
+        if path.is_relative_to(prefix) or prefix.is_relative_to(path.parent):
+            runtimes.fail("prefix_conflict", "Public commands and application prefix must be separate.")
+        previous = None
+        if os.path.lexists(path):
+            info = path.lstat()
+            if not stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
+                runtimes.fail("public_launcher_conflict", "An unrelated public command is preserved: " + str(path))
+            previous = os.readlink(path)
+            if previous != str(target):
+                if not replace or not yes:
+                    runtimes.fail("migration_authorization_required", "Existing launcher destination is preserved.",
+                                  "Use --replace-public-launcher --yes to migrate only known managed public links.")
+                old = Path(previous)
+                if not old.is_absolute() or old.parts[-2:] != ("bin", name):
+                    runtimes.fail("public_launcher_conflict", "Unknown launcher destination is preserved.")
+                old_prefix = base._canonical(old.parent.parent)
+                base._validate_ancestors(old_prefix)
+                base._validate_prefix(old_prefix, check_workspace=False)
+                if name == "cerebro-next-manage":
+                    check_manager(old_prefix)
+        result[path] = previous
+    return result
+
+
+def publish_public(prefix, plan):
+    directory = Path.home() / ".local/bin"
+    directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, exist_ok=True)
+    base._validate_ancestors(directory / "cerebro-next")
+    if any(previous is not None and previous != str(prefix / "bin" / path.name) for path, previous in plan.items()):
+        write(prefix / f"public-links-before-{uuid4().hex}.json", {str(p): value for p, value in plan.items()})
+    for path, previous in plan.items():
+        if previous == str(prefix / "bin" / path.name):
+            continue
+        if (os.path.lexists(path) and (not path.is_symlink() or os.readlink(path) != previous)
+                or (not os.path.lexists(path) and previous is not None)):
+            runtimes.fail("public_launcher_conflict", "Public launcher changed concurrently; inspect and retry.")
+        temporary = directory / (".cerebro-link-" + uuid4().hex)
+        try:
+            temporary.symlink_to(prefix / "bin" / path.name)
+            os.replace(temporary, path)
+            base._sync_directory(directory)
+        finally:
+            temporary.unlink(missing_ok=True)
+    base._configure_public_path(directory)
 
 
 def reference(prefix, release):
@@ -192,7 +339,7 @@ def discard(prefix, path):
     marker.unlink()
     base._sync_directory(marker.parent)
 
-def install(bundle, digest, prefix):
+def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=False):
     bundle, prefix = base._canonical(bundle), base._canonical(prefix)
     try:
         data = base.verify_bundle(bundle, digest)
@@ -204,6 +351,7 @@ def install(bundle, digest, prefix):
     runtime = runtimes.descriptor(json.loads((bundle / "runtime.json").read_text()))
     if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):
         runtimes.fail("prefix_conflict", "Bundle and installation prefix must be separate.")
+    plan = public_plan(prefix, replace=replace_public, yes=yes) if public else None
     initialize(prefix)
     with base._locked(prefix):
         validate(prefix)
@@ -232,12 +380,16 @@ def install(bundle, digest, prefix):
                 try:
                     base._prepare_release(snapshot, digest, data, release, interpreter=python)
                     runtimes.verify(root, runtime, base)
+                    write(release / "application-inventory.json", application_inventory(release))
                 except BaseException:
                     # Do not touch the old selection or its runtime on any failed upgrade.
                     discard(prefix, release)
                     raise
             bind_controller(prefix, runtime)
+            publish_controller(prefix, snapshot, release.name)
             base._activate(prefix, release.name)
+    if plan is not None:
+        publish_public(prefix, plan)
     return status(prefix)
 
 
@@ -276,6 +428,8 @@ def remove_release(prefix, candidate):
         if base._active(prefix) == candidate:
             runtimes.fail("release_in_use", "Cannot remove the active release.", "Activate another verified release first.")
         release, _ = base._release(prefix, candidate)
+        if not removable(release):
+            runtimes.fail("unmanaged_content", "Legacy release has no ownership inventory; retain it for manual inspection.")
         root, _ = reference(prefix, release)
         with lease(root, exclusive=True, application=True):
             discard(prefix, release)
@@ -382,10 +536,12 @@ def uninstall(prefix):
     validate(prefix)
     with base._locked(prefix):
         references(prefix)  # Validate every reference before removing any release.
-        releases = list((prefix / "releases").iterdir())
+        all_releases = list((prefix / "releases").iterdir())
+        releases = [release for release in all_releases if removable(release)]
+        retained = [release.name for release in all_releases if release not in releases]
         # Acquire every lease before changing selection, so a busy runtime leaves state untouched.
         with ExitStack() as stack:
-            roots = {reference(prefix, release)[0] for release in releases}
+            roots = {reference(prefix, release)[0] for release in all_releases}
             for root in sorted(roots):
                 stack.enter_context(lease(root, exclusive=True, application=True))
             (prefix / "current").unlink(missing_ok=True)
@@ -393,7 +549,7 @@ def uninstall(prefix):
             for release in releases:
                 discard(prefix, release)
     result = garbage_collect(prefix, apply=True)
-    return {**status(prefix), "runtime_cleanup": result, "controller_retained": True}
+    return {**status(prefix), "runtime_cleanup": result, "controller_retained": True, "legacy_releases_retained": retained}
 
 
 def launch(prefix, arguments):
@@ -422,12 +578,15 @@ def main():
     os.umask(0o077)
     parser = LifecycleParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("install", "status", "rollback", "remove-release", "gc", "recover", "uninstall", "verify-runtimes"):
+    for action in ("install", "upgrade", "status", "rollback", "remove-release", "gc", "recover", "uninstall", "verify-runtimes"):
         command = actions.add_parser(action)
         command.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private")
-        if action == "install":
+        if action in {"install", "upgrade"}:
             command.add_argument("--bundle", type=Path, required=True)
             command.add_argument("--sha256", required=True)
+            command.add_argument("--public", action="store_true", help="Publish user commands and configure shell PATH.")
+            command.add_argument("--replace-public-launcher", action="store_true")
+            command.add_argument("--yes", "-y", action="store_true")
         if action in {"rollback", "remove-release"}:
             command.add_argument("--candidate", required=True)
         if action == "gc":
@@ -441,8 +600,11 @@ def main():
             launch(Path(sys.argv[2]), sys.argv[3:])
             return 0
         args = parser.parse_args()
-        if args.action == "install":
-            result = install(args.bundle, args.sha256, args.prefix)
+        if args.action in {"install", "upgrade"}:
+            if args.action == "upgrade" and not args.prefix.exists():
+                runtimes.fail("not_installed", "Use install for a fresh installation.")
+            result = install(args.bundle, args.sha256, args.prefix, public=args.public,
+                             replace_public=args.replace_public_launcher, yes=args.yes)
         elif args.action == "rollback":
             result = rollback(args.prefix, args.candidate)
         elif args.action == "remove-release":

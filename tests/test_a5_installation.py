@@ -1,0 +1,131 @@
+"""A5 lifecycle extension contracts on disposable modeled DIST-1 resources."""
+
+import json
+
+import pytest
+
+from test_dist_lifecycle import model as model, make_bundle, install_fixture
+from scripts import dist_install as dist
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    path = tmp_path / "home"
+    path.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    return path
+
+
+def test_public_install_has_no_implicit_workspace_registration(tmp_path, model, home):
+    bundle, digest, manifest, _ = make_bundle(tmp_path)
+    dist.install(bundle, digest, model, public=True)
+    assert not (model / dist.base.WORKSPACE_INITIALIZATION).exists()
+    assert list((model / "workspace").iterdir()) == []
+    for name in ("cerebro-next", "cerebro-next-manage"):
+        assert (home / ".local/bin" / name).readlink() == model / "bin" / name
+    assert 'Cerebro Next user bin' in (home / '.bashrc').read_text()
+    assert manifest["candidate"] in (model / "bin/cerebro-next-manage").read_text()
+
+
+def test_explicit_legacy_public_migration_keeps_original_installation(tmp_path, model, home):
+    old = tmp_path / "old-next"
+    dist.base._init(old, old / "workspace")
+    data = old / "workspace/customized-skill.md"
+    data.write_text("preserve user data")
+    receipt = old / dist.base.INSTALLATION
+    identity = (receipt.stat().st_ino, receipt.read_bytes())
+    public = home / ".local/bin"
+    public.mkdir(parents=True, mode=0o700)
+    public.parent.chmod(0o700)
+    (public / "cerebro-next").symlink_to(old / "bin/cerebro-next")
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    with pytest.raises(dist.runtimes.LifecycleError, match="destination is preserved"):
+        dist.install(bundle, digest, model, public=True)
+    assert not model.exists()
+    dist.install(bundle, digest, model, public=True, replace_public=True, yes=True)
+    assert (receipt.stat().st_ino, receipt.read_bytes()) == identity
+    assert data.read_text() == "preserve user data"
+    assert (old / "bin/cerebro-next").exists()
+    backups = list(model.glob('public-links-before-*.json'))
+    assert len(backups) == 1
+    assert json.loads(backups[0].read_text())[str(public / "cerebro-next")] == str(old / "bin/cerebro-next")
+
+
+def test_unknown_public_file_is_never_replaced(tmp_path, model, home):
+    public = home / ".local/bin"
+    public.mkdir(parents=True, mode=0o700)
+    public.parent.chmod(0o700)
+    file = public / "cerebro-next"
+    file.write_text("unrelated command")
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    with pytest.raises(dist.runtimes.LifecycleError, match="unrelated public"):
+        dist.install(bundle, digest, model, public=True, replace_public=True, yes=True)
+    assert file.read_text() == "unrelated command" and not model.exists()
+
+
+def test_controller_upgrade_keeps_receipt_identity_and_old_code(tmp_path, model):
+    _, one, _ = install_fixture(tmp_path, model)
+    receipt = model / dist.base.INSTALLATION
+    identity = (receipt.stat().st_ino, receipt.read_bytes())
+    original = (model / "control/dist_install.py").read_bytes()
+    _, two, _ = install_fixture(tmp_path, model, "b", 17)
+    assert (receipt.stat().st_ino, receipt.read_bytes()) == identity
+    assert (model / "control/dist_install.py").read_bytes() == original
+    assert (model / "controllers" / one["candidate"]).is_dir()
+    assert (model / "controllers" / two["candidate"]).is_dir()
+    assert two["candidate"] in (model / "bin/cerebro-next-manage").read_text()
+    dist.rollback(model, one["candidate"])
+    assert two["candidate"] in (model / "bin/cerebro-next-manage").read_text()
+
+
+def test_unknown_release_content_blocks_uninstall_before_deactivation(tmp_path, model):
+    _, one, _ = install_fixture(tmp_path, model)
+    foreign = model / "releases" / one["candidate"] / "personal.db"
+    foreign.write_text("unknown user data")
+    with pytest.raises(dist.runtimes.LifecycleError, match="unknown files"):
+        dist.uninstall(model)
+    assert dist.status(model)["active"] == one["candidate"]
+    assert foreign.read_text() == "unknown user data"
+
+
+def test_legacy_release_and_nested_workspace_are_retained(tmp_path, model):
+    _, one, _ = install_fixture(tmp_path, model)
+    release = model / "releases" / one["candidate"]
+    (release / "application-inventory.json").unlink()
+    legacy = release / "workspace"
+    legacy.mkdir(mode=0o700)
+    (legacy / "database.sqlite3").write_text("legacy preserved")
+    unknown = model / "unmanaged"
+    unknown.mkdir(mode=0o700)
+    (unknown / "keep.txt").write_text("keep")
+    result = dist.uninstall(model)
+    assert result["active"] is None and result["legacy_releases_retained"] == [one["candidate"]]
+    assert (legacy / "database.sqlite3").read_text() == "legacy preserved"
+    assert (unknown / "keep.txt").read_text() == "keep"
+
+
+def test_controller_publication_interruption_is_retryable(tmp_path, model, monkeypatch):
+    _, one, _ = install_fixture(tmp_path, model)
+    bundle, digest, two, _ = make_bundle(tmp_path, "b", 17)
+    write = dist.base._write
+    def fail(path, *args, **kwargs):
+        if path == model / "bin/cerebro-next-manage":
+            raise OSError("Interrupted manager publication")
+        return write(path, *args, **kwargs)
+    monkeypatch.setattr(dist.base, "_write", fail)
+    with pytest.raises(OSError):
+        dist.install(bundle, digest, model)
+    assert dist.status(model)["active"] == one["candidate"]
+    monkeypatch.setattr(dist.base, "_write", write)
+    assert dist.install(bundle, digest, model)["active"] == two["candidate"]
+
+
+def test_unknown_existing_prefix_is_unchanged(tmp_path, model):
+    model.mkdir(mode=0o700)
+    sentinel = model / "unmanaged.txt"
+    sentinel.write_text("retained")
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    with pytest.raises((ValueError, OSError, dist.runtimes.LifecycleError)):
+        dist.install(bundle, digest, model)
+    assert list(model.iterdir()) == [sentinel] and sentinel.read_text() == "retained"
