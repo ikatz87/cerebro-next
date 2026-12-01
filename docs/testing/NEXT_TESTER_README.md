@@ -1,8 +1,8 @@
 # Current A4 candidate context
 
 A3 is integrated into develop with owner authorization (`506f18b`). A4 is
-IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on its task
-branch; A4 integration requires owner authorization. Independent VM/model and
+IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED, integrated
+into develop with owner authorization (`024e208`) on 2026-12-01. Independent VM/model and
 Hermes runtime acceptance is deferred until consolidated pre-Alpha acceptance.
 Start with [A4 setup](../HERMES_MCP_A4.md), [local evidence](A4_IMPLEMENTATION_REPORT.md)
 and the A4 section in bundled REAL_TEST.txt. Use candidate.json for exact identity.

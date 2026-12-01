@@ -3,7 +3,8 @@
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 Branch: `feature/a4-hermes-mcp-setup`, descending from authorized A3 integration
 on develop (`be77ce3`, including `506f18ba64b364d3699bb32457dd686f0262dbc7`).
-A4 integration is not authorized. Independent VM/model and Hermes acceptance
+A4 integration of `024e208e94aaee6f653e4395f74f5312c7c097b5` into develop
+was owner-authorized on 2026-12-01; integration check: 45 A4 tests passed. Independent VM/model and Hermes acceptance
 remain deferred until consolidated pre-Alpha acceptance. No subagents, Hermes
 reviewer or external reviewers were used. No full regression suite was run.
 
@@ -94,8 +95,7 @@ format grounding, not a certified Hermes version range. No real Hermes executabl
 model/provider, profile, Native Tools plugin or VM was modified or started.
 Fixture-based configuration verification and actual Cerebro MCP stdio verification
 are distinct from actual Hermes runtime verification, which remains deferred.
-No independent acceptance is claimed. Owner authorization is still required to
-integrate A4 into develop. A5 and A6 remain unimplemented.
+No independent acceptance is claimed. The owner authorized A4 integration into develop on 2026-12-01. A5 and A6 remain unimplemented.
 
 There is no atomic transaction spanning grants and Hermes config. Profile-directory
 locks serialize cooperating A4 processes; external editors/Hermes do not honor them.

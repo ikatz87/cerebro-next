@@ -1,8 +1,8 @@
 # A4 — Managed Hermes MCP setup
 
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
-Task branch: `feature/a4-hermes-mcp-setup`. Integration into develop requires
-owner authorization. A3 (`506f18ba64b364d3699bb32457dd686f0262dbc7`) was integrated
+Task branch: `feature/a4-hermes-mcp-setup`. The owner authorized integration of `024e208e94aaee6f653e4395f74f5312c7c097b5`
+into develop on 2026-12-01. A3 (`506f18ba64b364d3699bb32457dd686f0262dbc7`) was integrated
 with owner authorization on 2026-12-01. VM/model and independent Hermes acceptance
 remain deferred until consolidated pre-Alpha acceptance.
 

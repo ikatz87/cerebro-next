@@ -1,8 +1,7 @@
 ARCH-1 / A4 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ================================================================================
 
-A3 integration of 506f18b is owner-authorized. A4 remains on its task branch;
-A4 integration is not authorized. Use candidate.json for exact source identity.
+A3 (506f18b) and A4 (024e208) integration into develop is owner-authorized. Use candidate.json for exact source identity.
 Independent VM/model and Hermes runtime acceptance is deferred to consolidated
 pre-Alpha acceptance. Local YAML fixtures are not actual Hermes runtime evidence.
 Contract: docs/HERMES_MCP_A4.md. Evidence: docs/testing/A4_IMPLEMENTATION_REPORT.md.
