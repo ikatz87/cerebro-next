@@ -19,10 +19,11 @@ Timeline storage, hierarchy/events, Graph adapter, bounded retrieval and public
 CLI/Native/MCP operations are implemented. Shared contextual LINK and conservative
 FIND-OR-LINK discovery use existing Contacts operations; names never establish identity.
 TL-2 contextual CREATE, FIND-OR-CREATE and durable creation replay are implemented
-on `feature/tl2-durable-context`; independent acceptance and integration remain pending.
+and integrated into `develop` with owner authorization (`2150f1b`, including `ade6dc8`).
+Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 See [TL-2 contract](docs/TIMELINE_TL2.md). See [scope, decisions and limitations](docs/TIMELINE_TL1.md).
-This is the approved Timeline freeze exception; Graph Protocol 1.0.0 remains
-FROZEN and distribution development remains paused. Implementation tests do not
+The full application feature freeze now applies; Graph Protocol 1.0.0 remains
+FROZEN. Implementation tests do not
 constitute TL-1 functional acceptance.
 
 Last accepted project checkpoint: **DIST-1 ACCEPTED / VERIFIED**. Owner-confirmed
@@ -73,7 +74,8 @@ See [A4 Hermes setup](docs/HERMES_MCP_A4.md) and [local evidence](docs/testing/A
 A5 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED integrated into `develop` with owner authorization on 2026-12-01
 (source `24de832665b3c177071b6ead3e6216c123f98bb5`).
 See [A5 installation](docs/INSTALLATION_A5.md) and [local evidence](docs/testing/A5_IMPLEMENTATION_REPORT.md).
-A6 remains NOT STARTED. The specification defines the detailed
+A6.0 consolidated pre-Alpha verification is in progress; independent A6 acceptance
+remains deferred. The specification defines the detailed
 boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release
@@ -907,13 +909,19 @@ passed, with acceptance/overall/cleanup exits 0. Evidence:
 sealed artifacts and selectors. Earlier pending/network-blocker notes are
 superseded. No online bootstrap or later phase was started.
 
-## A1–A5 infrastructure feature freeze
+## Full application feature freeze — A6.0 pre-Alpha
 
-Owner-established on 2026-12-01 after A5 integration. Before Alpha, only
-confirmed defect fixes, security fixes, compatibility fixes and documentation
-changes are permitted in A1–A5 infrastructure. New infrastructure features
-require explicit owner authorization. TL-2 is authorized application work.
-Independent VM, Hermes and ARM64 hardware acceptance remains deferred to
-consolidated pre-Alpha acceptance; A6 has not started. Hermes Native Tools
-and Graph Protocol 1.0.0 remain frozen. Timeline remains outside the accepted
-default production module set until independent acceptance and owner approval.
+Owner-established on 2026-12-01 with authorized TL-2 integration (`2150f1b`,
+including implementation `ade6dc8`) into `develop`. TL-2 status is
+**IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
+The freeze covers the entire application, all modules, CLI, MCP, Native Tools,
+Graph, schemas, installation and distribution. Before Alpha, only confirmed
+defect fixes, security fixes, compatibility fixes and documentation changes
+are permitted. No new features or architectural changes are authorized.
+This supersedes the narrower A1–A5 freeze and the completed Timeline exception.
+Timeline remains outside the default production module set until independent
+acceptance and explicit owner approval. Native Tools remain present and frozen;
+Graph Protocol 1.0.0 stays frozen. No NG11 consolidation or GitHub Release
+publication is authorized. A6.0 prepares consolidated verification and independent
+procedures; it does not establish independent A6 acceptance.
+See [A6.0 acceptance procedures](docs/testing/A60_ACCEPTANCE.md).

@@ -3,8 +3,8 @@
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 Branch: `feature/tl2-durable-context`, based on develop `d855b6d` after the
 owner-authorized fast-forward integration of A5 `24de832665b3c177071b6ead3e6216c123f98bb5`.
-TL-2 integration is not authorized. Independent VM, Hermes and ARM64 hardware
-acceptance is deferred to consolidated pre-Alpha acceptance. A6 is not started.
+The owner authorized integration into develop on 2026-12-01 at `2150f1b`. Independent VM, Hermes and ARM64 hardware
+acceptance is deferred to consolidated pre-Alpha acceptance. A6.0 consolidated verification is authorized; independent acceptance remains deferred.
 
 ## Delivered boundary
 
@@ -106,4 +106,4 @@ explicit recovery can be required. Ledger records have no automatic retention
 cleanup. Old applications cannot read schema 9; rollback does not downgrade it.
 Existing bounded retrieval/pagination and explicit identity selection limitations
 remain. No release publication, infrastructure feature expansion, NG11 or A6 work
-is included. Owner authorization is still required to integrate TL-2 into develop.
+is included. TL-2 was integrated into develop with owner authorization; see A60_ACCEPTANCE.md.

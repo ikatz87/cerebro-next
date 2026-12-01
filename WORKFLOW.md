@@ -221,13 +221,19 @@ integrations do not replace independent acceptance. Preserve accepted
 checkpoints and record new acceptance only from owner-confirmed independent
 results, with the tested commit/candidate, evidence, and limitations.
 
-## A1–A5 infrastructure feature freeze
+## Full application feature freeze — A6.0 pre-Alpha
 
-Owner-established on 2026-12-01 after A5 integration. Before Alpha, only
-confirmed defect fixes, security fixes, compatibility fixes and documentation
-changes are permitted in A1–A5 infrastructure. New infrastructure features
-require explicit owner authorization. TL-2 is authorized application work.
-Independent VM, Hermes and ARM64 hardware acceptance remains deferred to
-consolidated pre-Alpha acceptance; A6 has not started. Hermes Native Tools
-and Graph Protocol 1.0.0 remain frozen. Timeline remains outside the accepted
-default production module set until independent acceptance and owner approval.
+Owner-established on 2026-12-01 with authorized TL-2 integration (`2150f1b`,
+including implementation `ade6dc8`) into `develop`. TL-2 status is
+**IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
+The freeze covers the entire application, all modules, CLI, MCP, Native Tools,
+Graph, schemas, installation and distribution. Before Alpha, only confirmed
+defect fixes, security fixes, compatibility fixes and documentation changes
+are permitted. No new features or architectural changes are authorized.
+This supersedes the narrower A1–A5 freeze and the completed Timeline exception.
+Timeline remains outside the default production module set until independent
+acceptance and explicit owner approval. Native Tools remain present and frozen;
+Graph Protocol 1.0.0 stays frozen. No NG11 consolidation or GitHub Release
+publication is authorized. A6.0 prepares consolidated verification and independent
+procedures; it does not establish independent A6 acceptance.
+See [A6.0 acceptance procedures](docs/testing/A60_ACCEPTANCE.md).

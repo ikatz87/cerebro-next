@@ -1,3 +1,17 @@
+# Current A6.0 consolidated pre-Alpha context
+
+TL-2 (`ade6dc8`, `2150f1b`) is integrated into develop with owner authorization.
+Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
+A full application feature freeze permits only confirmed defect, security,
+compatibility fixes and documentation before Alpha. Timeline stays outside the
+default production modules; Native Tools and Graph Protocol remain frozen.
+Start with [A6.0 procedures](A60_ACCEPTANCE.md) and REAL_TEST.txt. Use sealed
+candidate.json/release.json and SHA256SUMS for exact source/artifact identity.
+Local results and post-build identities are recorded separately in the repository's
+A60_VERIFICATION_REPORT.md. No actual Hermes/VM/ARM64 acceptance is asserted.
+
+Historical context follows; old phase authorizations do not override A6.0.
+
 # Current TL-2 pre-integration candidate context
 
 TL-2 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED on

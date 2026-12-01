@@ -1,3 +1,20 @@
+A6.0 CONSOLIDATED PRE-ALPHA VERIFICATION
+======================================
+TL-2 is integrated into develop with owner authorization (2150f1b includes ade6dc8).
+Status: IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED.
+Full application feature freeze: only confirmed defect, security, compatibility
+fixes and documentation before Alpha. Timeline is NOT a default production module.
+Native Tools remain present; Graph Protocol 1.0.0 stays frozen. No NG11 or Release.
+
+Start with docs/testing/A60_ACCEPTANCE.md. Record candidate.json/release.json,
+SHA256SUMS digest, architecture, commands, exit codes and evidence for each check.
+Use disposable profiles/workspaces. Actual VM, Hermes/model and Raspberry Pi
+execution are independent acceptance, distinct from automated local regression.
+Exact sealed identities and local results are recorded in A60_VERIFICATION_REPORT.md
+in the source repository after build; never edit a sealed bundle to update evidence.
+Historical phase-specific procedures follow; their old authorization/candidate
+statements do not override this consolidated checkpoint.
+
 TL-2 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ==================================================================
 
