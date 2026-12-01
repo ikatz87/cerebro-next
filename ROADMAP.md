@@ -60,7 +60,10 @@ Phase boundaries: **A0** VERIFIED / COMPLETED (documentation) → **A1** workspa
 **A4** simplified Hermes setup and configuration compatibility → **A5**
 distribution/authentication/trust → **A6** independent replacement acceptance.
 A2/A3 depend on A1; A4 depends on A3; A6 covers the integrated result.
-A2–A6 remain NOT STARTED. The specification defines the detailed
+A2 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED,
+on `feature/a2-module-lifecycle`; develop integration requires owner authorization.
+See [A2 lifecycle](docs/WORKSPACES_A2.md) and [local evidence](docs/testing/A2_IMPLEMENTATION_REPORT.md).
+A3–A6 remain NOT STARTED. The specification defines the detailed
 boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release

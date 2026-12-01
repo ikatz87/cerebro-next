@@ -285,6 +285,33 @@ def registration_answer(module: str, root: Path) -> str:
     return answer.strip().lower()
 
 
+@modules_app.command("enable", cls=JsonCommand)
+def enable_module(
+    module: str,
+    directory: Annotated[Path | None, typer.Option("--directory", "-d")] = None,
+):
+    """Enable an initialized module without modifying its data or integrations."""
+    _module_availability(module, directory, True)
+
+
+@modules_app.command("disable", cls=JsonCommand)
+def disable_module(
+    module: str,
+    directory: Annotated[Path | None, typer.Option("--directory", "-d")] = None,
+):
+    """Disable access while preserving all module data, skills and Graph identities."""
+    _module_availability(module, directory, False)
+
+
+def _module_availability(module, directory, enabled):
+    from .modules import set_module_enabled
+    try:
+        result = set_module_enabled(resolve_workspace(directory), module, enabled)
+    except (ProfileError, OSError) as exc:
+        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
+
+
 @modules_app.command("install", cls=JsonCommand)
 def install_module(
     module: Annotated[str | None, typer.Argument(help="Bundled module to install.")] = None,

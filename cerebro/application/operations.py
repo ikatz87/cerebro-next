@@ -173,6 +173,7 @@ _DOMAIN_REJECTIONS = {
     "note_not_found": "The note was not found in this workspace.",
     "note_deleted": "The note is in Trash.",
     "module_not_installed": "Notes is not installed in this workspace.",
+    "module_disabled": "The module is disabled in this workspace.",
     "workspace_not_registered": "The workspace is not registered.",
     "workspace_busy": "The workspace is busy.",
     "unsupported_identity": "The workspace requires an ordinary user.",

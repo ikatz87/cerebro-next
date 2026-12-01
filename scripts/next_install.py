@@ -21,6 +21,7 @@ from uuid import uuid4
 CHANNEL = "cerebro-next-development"
 DISTRIBUTION = "cerebro-next"
 INSTALLATION = "next-installation.json"
+WORKSPACE_INITIALIZATION = "workspace-initialization.json"
 CHECKSUMS = "SHA256SUMS"
 TRANSFER_RECEIPT = ".next-transfer-sha256"
 TEST_BUNDLE = Path("/home/ilija/profiles/ilija/cerebro_next/bundle_for_testing")
@@ -359,6 +360,7 @@ def _init(prefix, workspace, *, isolation_root=None):
         (prefix / component).mkdir(mode=0o700)
     workspace.mkdir(mode=0o700, exist_ok=True)
     _write(prefix / "bin/cerebro-next", _launcher(prefix), 0o700)
+    _write(prefix / WORKSPACE_INITIALIZATION, json.dumps({"root": str(workspace), "state": "pending"}) + "\n")
     _write(prefix / INSTALLATION, json.dumps(record) + "\n")
 
 
@@ -526,6 +528,33 @@ def _probe(python, version):
                    check=True, env=_environment(), stdout=sys.stderr)
 
 
+def _initialize_new_workspace(prefix, workspace, release):
+    """Only prefixes created with an explicit initialization intent opt in."""
+    path = prefix / WORKSPACE_INITIALIZATION
+    if not os.path.lexists(path):
+        return  # Existing installations never acquire missing modules on upgrade.
+    record = _read_record(path)
+    if record not in ({"root": str(workspace), "state": "pending"},
+                      {"root": str(workspace), "state": "complete"}):
+        raise ValueError("Invalid workspace initialization intent.")
+    if record["state"] == "complete":
+        return
+    code = """import sys
+from pathlib import Path
+from cerebro.core.profiles import register_profile
+from cerebro.core.initialization import initialize_workspace
+root = Path(sys.argv[1])
+register_profile(root)
+assert initialize_workspace(root)['ready']
+"""
+    env = _environment()
+    # Match the managed launcher: workspace-local skills never inherit a legacy destination.
+    env.pop("HERMES_SKILLS_DIR", None)
+    subprocess.run([str(release / "venv/bin/python"), "-I", "-B", "-c", code, str(workspace)],
+                   check=True, env=env, stdout=sys.stderr)
+    _write(path, json.dumps({"root": str(workspace), "state": "complete"}) + "\n")
+
+
 def _prepare_release(bundle, expected, data, release, *, interpreter=None):
     # Install from a private snapshot and revalidate it before running pip.
     with tempfile.TemporaryDirectory(prefix=".verified-", dir=release) as temporary:
@@ -603,6 +632,7 @@ def install(bundle, expected, prefix, *, testing=False):
             except BaseException:
                 shutil.rmtree(release)
                 raise
+        _initialize_new_workspace(prefix, workspace, release)
         if testing:
             _publish_and_activate(prefix, candidate)
             _configure_public_path(_public_launcher().parent)

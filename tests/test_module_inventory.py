@@ -39,7 +39,7 @@ def contacts_entry(entries):
 def test_empty_registered_profile_lists_catalog_without_creating_files(workspace):
     before = snapshot(workspace)
     assert modules.list_modules(workspace) == [
-        {**modules.module_info(name), "status": "available"} for name in AVAILABLE_NAMES
+        {**modules.module_info(name), "status": "available", "initialized": False, "enabled": False, "available": False} for name in AVAILABLE_NAMES
     ]
     assert snapshot(workspace) == before
     assert not (workspace / ".cerebro/modules").exists()
@@ -47,7 +47,7 @@ def test_empty_registered_profile_lists_catalog_without_creating_files(workspace
 
 def test_inventory_without_registration_has_no_writes(tmp_path):
     assert modules.list_modules(tmp_path) == [
-        {**modules.module_info(name), "status": "available"} for name in AVAILABLE_NAMES
+        {**modules.module_info(name), "status": "available", "initialized": False, "enabled": False, "available": False} for name in AVAILABLE_NAMES
     ]
     assert not (tmp_path / ".cerebro").exists()
 
@@ -94,18 +94,18 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
     install_contacts(workspace)
     before = snapshot(workspace)
     assert modules.list_modules(workspace) == [
-        {**modules.module_info("assets"), "status": "available"},
-        {**modules.module_info("bills"), "status": "available"},
-        {**modules.module_info("calendar"), "status": "available"},
-        {**modules.module_info("companies"), "status": "available"},
-        {**modules.module_info("contacts"), "status": "available", "data_present": True, "legacy_database": True},
-        {**modules.module_info("learning"), "status": "available"},
-        {**modules.module_info("links"), "status": "available"},
-        {**modules.module_info("notes"), "status": "available"},
-        {**modules.module_info("projects"), "status": "available"},
-        {**modules.module_info("shopping"), "status": "available"},
-        {**modules.module_info("tasks"), "status": "available"},
-        {**modules.module_info("timeline"), "status": "available"},
+        {**modules.module_info("assets"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("bills"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("calendar"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("companies"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("contacts"), "status": "available", "data_present": True, "legacy_database": True, "initialized": False, "enabled": False, "available": True},
+        {**modules.module_info("learning"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("links"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("notes"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("projects"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("shopping"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("tasks"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("timeline"), "status": "available", "initialized": False, "enabled": False, "available": False},
     ]
     assert snapshot(workspace) == before
 
@@ -230,7 +230,7 @@ def test_unknown_local_module_cannot_execute_and_does_not_hide_catalog(workspace
     marker = workspace / "executed"
     (unknown / "module.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
     result = modules.list_modules(workspace)
-    assert result == [{**modules.module_info(name), "status": "available"} for name in AVAILABLE_NAMES]
+    assert result == [{**modules.module_info(name), "status": "available", "initialized": False, "enabled": False, "available": False} for name in AVAILABLE_NAMES]
     assert not marker.exists()
 
 

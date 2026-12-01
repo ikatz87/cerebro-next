@@ -10,8 +10,11 @@ standalone CLI usage, Graph Protocol 1.0.0 and DIST-1 recovery guarantees remain
 preserved. Timeline is available but excluded from the default set pending
 completion/acceptance; Hermes Native Tools remains frozen. A0 is documentation
 only, **VERIFIED / COMPLETED**. [A1 workspace management](docs/WORKSPACES_A1.md)
-is implemented with local verification; independent acceptance is pending. A2–A6
-remain unimplemented. No default module initialization or new MCP bindings are implied.
+is integrated with local verification; independent acceptance is deferred. A2
+production initialization and module enable/disable are implemented on a task branch
+([lifecycle contract](docs/WORKSPACES_A2.md)); integration and independent acceptance
+remain pending. A3–A6
+remain unimplemented. No new persistent MCP bindings are included.
 
 ## Purpose and architecture
 

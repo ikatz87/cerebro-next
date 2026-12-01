@@ -116,11 +116,12 @@ def sync_contacts(root):
 
 
 def sync_workspace(root):
+    from cerebro.core.modules import module_is_disabled
     with _workspace_directory(root) as (canonical, _):
         available = available_modules(canonical)
         upgrade_graph(canonical)
         for module in read_status(canonical)["modules"]:
-            if module["module_name"] not in available:
+            if module["module_name"] not in available and not module_is_disabled(canonical, module["module_name"]):
                 mark_unavailable(canonical, module["module_name"])
         result = []
         from cerebro.modules.registration import get_module_registrations

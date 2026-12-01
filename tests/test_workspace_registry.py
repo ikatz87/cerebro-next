@@ -59,7 +59,8 @@ def test_consent_and_read_only_discovery(isolated):
 def test_default_custom_and_preserved_legacy_identity(isolated):
     created = run("workspace", "create", "Personal", "-y")["workspace"]
     assert Path(created["root"]) == isolated / "data/cerebro/workspaces/Personal"
-    assert set((Path(created["root"]) / ".cerebro").iterdir()) == {Path(created["root"]) / ".cerebro/profile.json"}
+    assert created["initialization"]["ready"]
+    assert (Path(created["root"]) / ".cerebro/profile.json").is_file()
     assert json.loads(workspaces.registry_path().read_text())["active"] is None
     custom = isolated / "custom"
     run("workspace", "create", "Office", "-d", str(custom), input="yes\n")

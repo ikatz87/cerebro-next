@@ -218,9 +218,12 @@ def install_storage(root: Path):
 
 
 @contextmanager
-def transaction(root: Path, *, write=False):
+def transaction(root: Path, *, write=False, graph_delivery=False):
     """Open an existing current-schema database under a coherent transaction."""
     with database(root, write=write) as (connection, canonical, registration, _, _):
+        if not graph_delivery:
+            from cerebro.core.modules import ensure_module_active
+            ensure_module_active(canonical, "learning")
         with connection:
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             version = validate_history(connection)

@@ -1,4 +1,4 @@
-"""Explicit workspace lifecycle commands; no automatic module initialization."""
+"""Explicit workspace lifecycle commands with authorized production initialization."""
 
 import json
 from pathlib import Path
@@ -32,12 +32,16 @@ def _register(name, directory, yes, *, create):
             raise ProfileError("Creation and registration require a directory, not --workspace.", "workspace_selector_conflict")
         root = selected_directory if selected_directory is not None else (workspaces.default_directory(name) if create else Path.cwd())
         if not yes and not confirm_operation(
-            "Create and register this workspace? [y/N]" if create else "Register this workspace? [y/N]",
+            "Create, register and initialize production modules in this workspace? [y/N]" if create else "Register this workspace? [y/N]",
             {"Y", "y", "yes", "YES"}, require_input=True, nonblocking=True,
             workspace={"name": name, "root": str(root.absolute())},
         ):
             return {"status": "cancelled"}
-        return {"workspace": workspaces.register(name, root, create=create)}
+        entry = workspaces.register(name, root, create=create)
+        if create:
+            from .initialization import initialize_workspace
+            entry["initialization"] = initialize_workspace(Path(entry["root"]))
+        return {"workspace": entry}
 
     _result(action)
 
@@ -46,9 +50,9 @@ def _register(name, directory, yes, *, create):
 def create(
     name: str,
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="New workspace location; defaults to XDG data storage.")] = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Authorize creation and registration.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Authorize creation, registration and production module initialization.")] = False,
 ):
-    """Create a named workspace without installing modules or activating it."""
+    """Create and initialize the production modules without activating the workspace."""
     _register(name, directory, yes, create=True)
 
 
@@ -88,6 +92,27 @@ def status():
     def action():
         root = resolve_workspace()
         profile = require_registration(root)
-        return {"workspace": {"root": str(root), "profile_id": profile["profile_id"],
+        from .initialization import initialization_status
+        return {"workspace": {"initialization": initialization_status(root), "root": str(root), "profile_id": profile["profile_id"],
                               "uid": profile["uid"], "name": workspaces.name_for_root(root)}}
+    _result(action)
+
+
+@app.command("initialize", cls=JsonCommand)
+def initialize(
+    directory: Annotated[Path | None, typer.Option("--directory", "-d")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Authorize production module initialization or retry.")] = False,
+):
+    """Explicitly initialize missing production modules; preserve existing identities."""
+    def action():
+        from .initialization import initialize_workspace
+        from .main_router import confirm_operation
+        root = resolve_workspace(directory)
+        if not yes and not confirm_operation(
+            "Initialize production modules in this workspace? [y/N]", {"Y", "y", "yes", "YES"},
+            require_input=True, nonblocking=True, workspace={"root": str(root)},
+        ):
+            return {"status": "cancelled"}
+        require_registration(root)
+        return {"initialization": initialize_workspace(root)}
     _result(action)

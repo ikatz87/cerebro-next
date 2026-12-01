@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 
-from cerebro.core.modules import list_modules
+from cerebro.core.modules import ensure_module_enabled, list_modules
 from cerebro.core.profiles import ProfileError, require_registration, resolve_workspace
 from cerebro.module_sdk import workspace
 
@@ -16,6 +16,7 @@ def install_learning(root):
 def require_learning(root):
     root = resolve_workspace(root)
     require_registration(root)
+    ensure_module_enabled(root, "learning")
     entry = next(item for item in list_modules(root) if item["name"] == "learning")
     if entry["status"] != "installed":
         raise ProfileError(entry.get("error", "Learning is not installed or is incomplete; run cerebro modules install learning."),

@@ -6,6 +6,10 @@ Implementation: **A1 IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEF
 in the A0 task; approval of architecture is not independent implementation
 acceptance or authorization to implement A1 in this checkpoint.
 
+A2 is implemented with local verification on `feature/a2-module-lifecycle`;
+integration and independent acceptance remain pending. See [A2 lifecycle](WORKSPACES_A2.md).
+The historical A0 phase table below retains its original scope.
+
 ## Authority and scope
 
 The owner confirmed the verified A0 checkpoint `19ba4ea` and authorized its

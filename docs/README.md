@@ -51,3 +51,5 @@ Implementation paths are relative to `cerebro/`; test paths are relative to
 Historical references include the [Contacts Hermes acceptance plan](testing/HERMES_TEST_PLAN.md),
 the [Engine 0.2.1 reference in Serbian](archive/CEREBRO_DOCUMENTATION.md), and the
 [Engine 0.2.1 Contacts acceptance checklist](archive/test_test.md).
+
+- [A2 production initialization and module lifecycle](WORKSPACES_A2.md)

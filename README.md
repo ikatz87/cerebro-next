@@ -189,7 +189,12 @@ cerebro workspace status
 cerebro -w Office modules list
 ```
 
-Create/register do not initialize modules or activate a workspace. Existing module
+Create initializes and enables the 11 approved production modules and shared Graph
+infrastructure. Timeline remains explicitly installable. Register preserves existing
+workspaces without initializing missing modules. Neither command activates a workspace.
+Use `workspace initialize --yes` for explicit initialization/retry and
+`modules enable MODULE` / `modules disable MODULE` for availability without data loss.
+See [A2 lifecycle and migration requirements](docs/WORKSPACES_A2.md). Existing module
 installation and explicit directory arguments remain supported. For example:
 `cerebro modules install contacts -d /absolute/path` or
 `cerebro contacts -d /absolute/path list`. Direct and legacy group syntax support

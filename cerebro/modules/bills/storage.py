@@ -103,11 +103,14 @@ def _metadata(connection, canonical, registration):
 
 
 @contextmanager
-def transaction(root, *, write=False, install=False, allow_older=False, audit=False):
+def transaction(root, *, write=False, install=False, allow_older=False, audit=False, preflight=False):
     """Use an explicit transaction under the same lock as the module installer."""
     try:
         with _workspace_directory(root) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
+            if not (install or preflight):
+                from cerebro.core.modules import ensure_module_active
+                ensure_module_active(canonical, "bills")
             with _child(workspace_fd, "bills", create=install) as directory_fd:
                 with _database_name(directory_fd, install) as (filename, created):
                     mode = "rw" if write or install else "ro"
@@ -141,7 +144,7 @@ def transaction(root, *, write=False, install=False, allow_older=False, audit=Fa
 def preflight_install(root):
     """Validate retained data before changing the activation receipt."""
     try:
-        with transaction(root, allow_older=True) as (db, _, version, _):
+        with transaction(root, allow_older=True, preflight=True) as (db, _, version, _):
             check_integrity(db, version)
             return version == SCHEMA_VERSION
     except ModuleError as exc:

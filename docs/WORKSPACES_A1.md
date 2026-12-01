@@ -1,7 +1,7 @@
 # A1 multi-workspace management
 
 Implementation status: **IMPLEMENTED; independent VM acceptance pending**.
-Architecture: [frozen ARCH-1](ARCH1_BASELINE.md). A2–A6 are not implemented.
+Architecture: [frozen ARCH-1](ARCH1_BASELINE.md). A2 now extends initialization and availability; see [A2 lifecycle](WORKSPACES_A2.md). A3–A6 are not implemented.
 
 ## Storage and names
 
@@ -53,7 +53,9 @@ and `YES`). Decline cancels; EOF/unavailable input returns `confirmation_require
 Before consent, no directories, registration, database or activation are written.
 Create requires a new or empty directory. Register uses an existing directory,
 creating local registration only when absent. Existing Cerebro data without a
-profile requires explicit recovery; registration will not invent a replacement identity. Neither initializes modules or
+profile requires explicit recovery; registration will not invent a replacement identity.
+Registration does not initialize modules; A2 creation initializes the approved
+production set. Neither operation
 activates a workspace. Directory/name selection alone grants no registration
 consent. Existing module installation retains its shared confirmation gate.
 

@@ -265,14 +265,14 @@ def _receipt(module_fd, descriptor, root, profile, skills_dir=None):
     return receipt, record[1]
 
 
-def _marker(modules_fd, name, root, profile, *, create=False):
+def _marker(modules_fd, name, root, profile, *, create=False, suffix="disabled"):
     """Use a profile-bound marker to prevent access to a partially removed module."""
     expected = _json({"module": name, "root": str(root), "profile_id": profile["profile_id"]})
-    record = _read_file(modules_fd, f"{name}.disabled", missing=True)
+    record = _read_file(modules_fd, f"{name}.{suffix}", missing=True)
     if record is not None and record[0] != expected:
         _error("Module activation marker does not match this profile.", "unsafe_module")
     if create and record is None:
-        _publish_file(modules_fd, f"{name}.disabled", expected)
+        _publish_file(modules_fd, f"{name}.{suffix}", expected)
     return record is not None
 
 
@@ -280,6 +280,8 @@ def ensure_module_enabled(root, name, *, require_receipt=False):
     """Check activation, allowing legacy modules to operate without a receipt."""
     descriptor = _descriptor(name)
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
+        if modules_fd is not None and _marker(modules_fd, name, canonical, profile, suffix="inactive"):
+            _error(f"Module {name} is disabled; run cerebro modules enable {name}.", "module_disabled")
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile):
             _error(f"Module {name} is uninstalled or incomplete; run cerebro modules install {name}.", "module_not_installed")
         if require_receipt:
@@ -424,7 +426,7 @@ def install_new_workspace_module(root, name):
         os.close(root_fd)
 
 
-def install_module(root, name):
+def install_module(root, name, *, allow_migrations=True):
     """Install code and database; preserve legacy Skills and discover instructions via CLI."""
     descriptor = _descriptor(name)
     registration = _registration(name)
@@ -438,6 +440,8 @@ def install_module(root, name):
                 canonical, _ = stack.enter_context(_workspace_directory(Path(root)))
                 preflight_complete = registration.preflight_install(canonical)
             canonical, profile, modules_fd = stack.enter_context(_storage(root, missing=True))
+            if not allow_migrations:
+                _require_current_storage(canonical, name, preflight_complete)
             module_fd = None
             if modules_fd is not None:
                 _marker(modules_fd, name, canonical, profile)
@@ -485,6 +489,8 @@ def install_module(root, name):
             receipt["state"] = "installed"
             _replace_file(module_fd, "module.json", _json(receipt))
             os.unlink(f"{name}.disabled", dir_fd=modules_fd)
+            if _marker(modules_fd, name, canonical, profile, suffix="inactive"):
+                os.unlink(f"{name}.inactive", dir_fd=modules_fd)
             os.fsync(modules_fd)
             return {**result, "status": "already_installed" if previous else "installed",
                     "module_path": str(canonical / ".cerebro/modules" / name / descriptor["module_path"]),
@@ -596,6 +602,7 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
         if data_present and name == "contacts":
             entry["legacy_database"] = True
         return entry
+    inactive = _marker(modules_fd, name, root, profile, suffix="inactive")
     disabled = _marker(modules_fd, name, root, profile)
     if disabled:
         entry["disabled"] = True
@@ -623,12 +630,15 @@ def _inventory_entry(root, profile, modules_fd, name, local_names):
             entry["missing"] = missing
         entry["status"] = ("incomplete" if missing or disabled or receipt["state"] != "installed"
                            else "installed")
+        if entry["status"] == "installed" and inactive:
+            entry.update(status="disabled", disabled=True)
         return entry
 
 
 def _unregistered_inventory(root):
     """Inspect local installation remnants without trusting or creating a profile."""
-    entries = [{**module_info(name), "status": "available"} for name in sorted(_registrations())]
+    entries = [{**module_info(name), "status": "available", "initialized": False,
+                "enabled": False, "available": False} for name in sorted(_registrations())]
     try:
         with _workspace_directory(root) as (_, workspace_fd):
             with _child(workspace_fd, "modules", missing=True) as modules_fd:
@@ -674,6 +684,9 @@ def list_modules(root):
                           "error": "Module installation cannot be safely inspected.", "code": "unsafe_module"}
             if name in _registrations() and result["status"] != "invalid":
                 result = {**module_info(name), **result}
+            result["initialized"] = result["status"] in {"installed", "disabled"}
+            result["enabled"] = result["status"] == "installed"
+            result["available"] = result["enabled"] or bool(result.get("legacy_database") and not result.get("disabled"))
             entries.append(result)
         return entries
 
@@ -703,3 +716,67 @@ def available_module_keys(root):
     return {entry["name"] for entry in list_modules(root)
             if registrations[entry["name"]].declaration.entity_types
             and (entry["status"] == "installed" or (entry.get("legacy_database") and not entry.get("disabled")))}
+
+
+def _require_current_storage(root, name, preflight_complete=True):
+    """Lifecycle toggles and default initialization never authorize migrations."""
+    if name == "assets" and not preflight_complete:
+        from cerebro.modules.assets.storage import database
+        with database(root, graph_delivery=True):
+            preflight_complete = True
+    if not preflight_complete:
+        _error(f"Module {name} requires explicit recovery or migration; run cerebro modules install {name}.",
+               "migration_required")
+    if name == "learning":
+        from cerebro.modules.learning.storage import database, SCHEMA_VERSION
+        try:
+            with database(root) as (db, *_):
+                if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                    _error("Learning requires explicit migration; run cerebro modules install learning.", "migration_required")
+        except ProfileError as exc:
+            if exc.code != "module_not_installed":
+                raise
+    if name == "contacts":
+        from cerebro.core.profiles import contacts_database
+        from cerebro.modules.contacts import SCHEMA_VERSION
+        try:
+            with contacts_database(root, readonly=True) as (db, *_):
+                if db.execute("SELECT schema_version FROM profile").fetchone()[0] != SCHEMA_VERSION:
+                    _error("Contacts requires explicit migration; run cerebro modules install contacts.", "migration_required")
+        except ProfileError as exc:
+            if exc.code != "module_not_installed":
+                raise
+
+
+def set_module_enabled(root, name, enabled):
+    """Change availability only; retain every managed file and Graph identity."""
+    descriptor = _descriptor(name)
+    with _storage(root) as (canonical, profile, modules_fd):
+        entry = _inventory_entry(canonical, profile, modules_fd, name, set(os.listdir(modules_fd)))
+        if entry["status"] not in {"installed", "disabled"}:
+            _error(f"Module {name} is incomplete; run cerebro modules install {name}.", "module_not_installed")
+        if enabled:
+            registration = _registration(name)
+            complete = registration.preflight_install(canonical) if registration.preflight_install else True
+            _require_current_storage(canonical, name, complete)
+            with _child(modules_fd, name) as module_fd:
+                _receipt(module_fd, descriptor, canonical, profile)
+            if _marker(modules_fd, name, canonical, profile, suffix="inactive"):
+                os.unlink(f"{name}.inactive", dir_fd=modules_fd)
+                os.fsync(modules_fd)
+        else:
+            _marker(modules_fd, name, canonical, profile, create=True, suffix="inactive")
+        return {"module": name, "enabled": enabled, "initialized": True,
+                "available": enabled, "root": str(canonical)}
+
+
+def module_is_disabled(root, name):
+    """Read the explicit availability toggle separately from uninstall markers."""
+    with _storage(root, missing=True) as (canonical, profile, modules_fd):
+        return modules_fd is not None and _marker(modules_fd, name, canonical, profile, suffix="inactive")
+
+
+def ensure_module_active(root, name):
+    """Enforce explicit availability while retaining legacy storage diagnostics."""
+    if module_is_disabled(root, name):
+        _error(f"Module {name} is disabled; run cerebro modules enable {name}.", "module_disabled")

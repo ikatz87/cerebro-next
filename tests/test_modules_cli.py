@@ -26,7 +26,7 @@ def test_cli_inventory_transitions_without_creating_data_during_listing(tmp_path
     assert available.exit_code == 0, available.output
     assert available.stderr == ''
     assert json.loads(available.stdout)['modules'] == [
-        {**module_info(name), 'status': 'available'}
+        {**module_info(name), 'status': 'available', 'initialized': False, 'enabled': False, 'available': False}
         for name in sorted(get_module_registrations())
     ]
     assert sorted(path.name for path in (workspace / '.cerebro').iterdir()) == ['profile.json']
@@ -110,7 +110,7 @@ def test_inventory_never_inherits_other_workspace_installations(tmp_path, monkey
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["modules"] == [
-        {**module_info(name), "status": "available"} for name in sorted(get_module_registrations())]
+        {**module_info(name), "status": "available", "initialized": False, "enabled": False, "available": False} for name in sorted(get_module_registrations())]
     assert before == {path.relative_to(tmp_path): path.read_bytes()
                       for path in tmp_path.rglob("*") if path.is_file()}
 

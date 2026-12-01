@@ -214,6 +214,8 @@ def list_workspaces():
             item = {**entry, "active": entry["profile_id"] == state["active"]}
             try:
                 _validated(entry)
+                from .initialization import initialization_status
+                item["initialization"] = initialization_status(Path(entry["root"]))
                 item["available"] = True
             except ProfileError as exc:
                 item.update(available=False, code=exc.code)

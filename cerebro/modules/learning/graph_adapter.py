@@ -40,7 +40,7 @@ class LearningAdapter:
 
     @contextmanager
     def session(self, root):
-        with transaction(root, write=True) as (connection, _):
+        with transaction(root, write=True, graph_delivery=True) as (connection, _):
             yield ConceptSession(connection)
 
     @contextmanager

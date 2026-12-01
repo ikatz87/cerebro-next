@@ -1,9 +1,40 @@
+ARCH-1 / A2 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
+================================================================================
+
+Use candidate.json for the exact source/candidate identity. A1 is integrated into
+develop with owner authorization. A2 remains on feature/a2-module-lifecycle;
+A2 develop integration is not authorized. VM/model and Hermes acceptance is deferred
+to consolidated pre-Alpha acceptance. No A3–A6 implementation is included.
+Contracts: docs/WORKSPACES_A2.md. Local evidence: docs/testing/A2_IMPLEMENTATION_REPORT.md.
+
+Use disposable workspaces and isolated HOME/XDG_STATE_HOME/XDG_DATA_HOME.
+1. On a fresh offline installation, confirm the managed workspace has all 11 defaults
+   enabled and workspace status reports initialization ready. Timeline stays available
+   in the catalog without being installed. Graph is shared workspace infrastructure.
+2. Create two workspaces with workspace create NAME --yes. Run each production
+   module's list/status command immediately. Check separate persistent UUIDs/data.
+3. Create Notes/Contacts records and Graph relationships. Customize the Notes skill.
+   Disable Notes, confirm domain access fails, inspect retained inactive Graph links,
+   run graph sync, then enable Notes. Records, IDs, links and skills must be unchanged.
+4. Interrupt authorized initialization, inspect incomplete status, then retry workspace
+   initialize --yes or the original workspace create command. Verify no duplicate
+   records or identities. Repeat initialization after success and compare data.
+5. Upgrade an existing installation/workspace: missing modules must remain missing.
+   Registering an existing workspace must not initialize its missing modules.
+6. Try initialize without confirmation/input: no writes. Try enabling an uninstalled
+   or incomplete module: explicit installation required. Older schemas require explicit
+   module install / graph sync; enable and initialization must not migrate them.
+7. Check workspace-local integration grants/configuration before/after enable/disable.
+   Availability must not create grants or redirect an already bound integration.
+8. Existing module install/uninstall, setup-notes, Graph Protocol 1.0.0, CLI aliases,
+   skills and backup/restore must retain their documented behavior.
+
 ARCH-1 / A1 — IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED
 ===================================================================
 
 Read candidate.json for this bundle's exact source commit and candidate identity.
 Architecture: docs/ARCH1_BASELINE.md. Commands/storage/retry: docs/WORKSPACES_A1.md.
-Local evidence: docs/testing/A1_IMPLEMENTATION_REPORT.md. A2–A6 are not included.
+Historical A1 evidence: docs/testing/A1_IMPLEMENTATION_REPORT.md. A2 is described above.
 A1 integration into develop is owner-authorized; VM/Hermes acceptance is deferred
 until consolidated pre-Alpha acceptance.
 Local checks and a hash-verified candidate do not constitute independent acceptance.

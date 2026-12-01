@@ -194,6 +194,8 @@ def test_install_testing_uses_published_receipt_and_dedicated_layout(tmp_path, m
             "candidate": data["candidate"], "version": data["version"], "sha256": expected,
         }))
 
+    # These synthetic releases have no installed application; initialization is tested separately.
+    monkeypatch.setattr(next_install, "_initialize_new_workspace", lambda *_: None)
     monkeypatch.setattr(next_install, "_prepare_release", prepare)
     monkeypatch.setattr(next_install, "_probe", lambda *_: None)
     record = next_install.install_testing(destination)
@@ -248,6 +250,8 @@ def test_separate_installation_activation_rollback_and_failed_upgrade(
             "candidate": data["candidate"], "version": data["version"], "sha256": expected,
         }))
 
+    # These synthetic releases have no installed application; initialization is tested separately.
+    monkeypatch.setattr(next_install, "_initialize_new_workspace", lambda *_: None)
     monkeypatch.setattr(next_install, "_prepare_release", prepare)
     monkeypatch.setattr(next_install, "_probe", lambda interpreter, version: probe_calls.append((interpreter, version)))
 
@@ -355,3 +359,37 @@ def test_path_configuration_preserves_symlinked_startup_file(tmp_path, monkeypat
     next_install._configure_public_path(user_bin)
     assert "Cannot configure PATH" in capsys.readouterr().err
     assert startup.readlink() == original and original.read_text() == "# user managed\n"
+
+
+def test_workspace_initialization_intent_retry_and_existing_prefix(tmp_path, monkeypatch):
+    prefix = tmp_path / "prefix"
+    prefix.mkdir(mode=0o700)
+    workspace = tmp_path / "workspace"
+    release = prefix / "release"
+    path = prefix / next_install.WORKSPACE_INITIALIZATION
+    calls = []
+    monkeypatch.setattr(next_install.subprocess, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
+    next_install._initialize_new_workspace(prefix, workspace, release)
+    assert not calls and not path.exists()  # Legacy installations never opt in on upgrade.
+    pending = {"root": str(workspace), "state": "pending"}
+    next_install._write(path, json.dumps(pending))
+
+    def interrupted(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0])
+
+    monkeypatch.setattr(next_install.subprocess, "run", interrupted)
+    with pytest.raises(subprocess.CalledProcessError):
+        next_install._initialize_new_workspace(prefix, workspace, release)
+    assert next_install._read_record(path) == pending
+    monkeypatch.setattr(next_install.subprocess, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
+    next_install._initialize_new_workspace(prefix, workspace, release)
+    assert len(calls) == 1
+    assert calls[0][0][0][0] == str(release / "venv/bin/python")
+    assert calls[0][0][0][-1] == str(workspace)
+    assert calls[0][1]["check"] is True
+    assert next_install._read_record(path)["state"] == "complete"
+    next_install._initialize_new_workspace(prefix, workspace, release)
+    assert len(calls) == 1
+    next_install._write(path, json.dumps({**pending, "root": str(tmp_path / "other")}))
+    with pytest.raises(ValueError, match="initialization intent"):
+        next_install._initialize_new_workspace(prefix, workspace, release)
