@@ -103,6 +103,30 @@ data. Only an explicit verified pre-migration backup restore returns schema 8;
 replacement preserves the displaced workspace. Current application operations
 may explicitly migrate to 9 with the existing migration backup mechanism.
 
+## Installed local verification results
+
+All checks below ran on the new sealed candidate with disposable local data;
+no independent acceptance was started.
+
+| Check | Result | Local evidence under `.artifacts/a6-0-r1/` |
+| --- | --- | --- |
+| New Next offline install and directory selection; no input rejects without writes, explicit Y installs only the replacement directory | PASS | `next-installed.json` |
+| Installed Next CLI and actual MCP stdio, durable replay after process exits, restart/conflict/revocation/partial-grant checks, workspace isolation | PASS | `next-installed.json` |
+| Actual A5 schema-8 backup restored through new installed DIST-1 recovery; Unicode, Trash, Graph identity, exact bytes and retained replacement | PASS | `schema-installed.json` |
+| Explicit schema 8→9 migration with complete migration-backup schema/data validation; old A5 rejection without writes; explicit restore supports A5 again; re-upgrade retains rows/edge | PASS | `schema-installed.json` |
+| Private runtime inventory after schema/recovery checks | PASS | `schema-installed.json` |
+| DIST-1 x86_64 install/upgrade/rollback, interruption recovery, cleanup, uninstall/reinstall and data retention, without system Python on PATH | OVERALL PASS | `lifecycle-installed.json`, `lifecycle-installed.stderr` |
+| Both archive checksums and extracted complete manifests; all three source/documentation inventories | PASS | `archive-integrity.json`, `archive-checksums.log`, `source-integrity.json` |
+| New Next expected-digest selection and local transfer preview | PASS | `next-select.json`, `next-verify.json`, `copy-preview.txt` |
+
+Representative installed fixture's backup SHA-256:
+`031c624e5b911162f0a79c6564281520d5b27404645b121180dd29d5652cb869`.
+Schema-8 Contacts database SHA-256:
+`817079df9ef4d225322fbec2ad03c7dc41deb43591726229a109680a264ad49c`.
+These identify this disposable verification fixture, not a user backup or a
+published artifact. The verifier deletes its temporary test installation/data
+on completion; reproduction uses the pinned A5 baseline and committed harness.
+
 ## Historical B5.2 coverage boundary
 
 The unchanged parametrized test is
@@ -128,13 +152,85 @@ for this remediation.
 
 ## Delivery and remaining limits
 
-Build only after the complete regression succeeds, from the clean committed task
-branch using the established `--source-branch` option. Prepare and verify Next VM
-and both DIST-1 architecture manifests; select only Next through its expected
-SHA-256, then run `copy_to_vm.sh --print`. Do not overwrite sealed predecessors.
-Exact artifact identities and checksums are recorded after sealing.
+After the successful complete regression, reviewed changes were committed as
+`86e406b22edcba16a551df4130c72ccaf033c21c` on `fix/a60-r1-regression`. All three
+candidates have identity `ng-86e406b22edcba16a551df4130c72ccaf033c21c`. Build commands:
+
+```sh
+.venv/bin/python -I -B scripts/next_candidate.py build \
+  --source-branch fix/a60-r1-regression --wheel-source "$PWD/.artifacts/next-wheels"
+.venv/bin/python -I -B scripts/multiarch_bundle.py build \
+  --source-branch fix/a60-r1-regression --wheel-source .artifacts/port4/wheels \
+  --runtime-source .artifacts/dist1/runtimes
+```
+
+| Artifact | Directory relative to the repository | SHA-256 of SHA256SUMS |
+| --- | --- | --- |
+| Next VM | `.artifacts/next/candidates/ng-86e406b22edcba16a551df4130c72ccaf033c21c` | `48c0244f398097ffa7e02cf08c7cff03debab551aa1aec37fb07fb0e22baf07f` |
+| DIST-1 Linux x86_64 | `.artifacts/dist1/candidates/ng-86e406b22edcba16a551df4130c72ccaf033c21c/linux-x86_64` | `a0c8676c7e4809b93a6165394eaba6a38d4ea80f3e802de61e5a60495b53b7d7` |
+| DIST-1 Linux ARM64/aarch64 | `.artifacts/dist1/candidates/ng-86e406b22edcba16a551df4130c72ccaf033c21c/linux-aarch64` | `8f285f7a214b431c9309f7cd0865d6ef61158a141c9a2e60000cf034ed714ffb` |
+
+All three application wheels are byte-identical, SHA-256
+`b574e0387a526c5a42f4920cde2184f92863c40f08b868f646a54eb41ae554fe`.
+Each bundle's 209 application files and 110 required documentation/tester files
+match the committed snapshot byte-for-byte (`source-integrity.json`). Complete
+SHA256SUMS verify 161 files for Next and 174 for each DIST-1 architecture.
+Both DIST-1 platform/runtime/dependency locks and manifests passed verification.
+Next was selected with its expected digest; `next_candidate.py verify` and
+`copy_to_vm.sh --print` passed and select this exact R1 candidate. No transfer
+occurred. Every predecessor is retained. Full candidate records are in
+`next-build.json` and `dist-build.json`; both DIST-1 targets are bound by their
+pair `release.json`.
+
+Portable archives are prepared locally at
+`/tmp/cerebro-a60-r1-assets-wimv171b/offline-assets`; nothing was published.
+The archive SHA256SUMS check passed. Each archive was safely extracted into a
+new disposable directory and its complete bundle manifest was
+rechecked by the local verifier (`archive-integrity.json`); no ARM64 execution
+is implied.
+
+| Architecture | Archive | Archive SHA-256 |
+| --- | --- | --- |
+| x86_64 | `cerebro-next-86e406b22edcba16a551df4130c72ccaf033c21c-linux-x86_64.tar.gz` | `391df5350115a747443bfab4d523da94a7ad8d67ecf31437b51667ffb03f573f` |
+| aarch64 | `cerebro-next-86e406b22edcba16a551df4130c72ccaf033c21c-linux-aarch64.tar.gz` | `d9eded602caf6368120407b21467ebe39a24c538c70ecd7b509d790bad13ce0b` |
+
+Archive `SHA256SUMS` SHA-256: `a2af36b30b7ca6749c7ca1362640b029770a13adfc65405a5b5080db9247dd8e`.
+`release-assets.json` SHA-256: `7408936083a1b6d19bc262c52d9beb19e3575e886be7276e9ffde62bc428d6ba`.
+The latter descriptor and pinned download helper are included in the archive
+output. `delivery-summary.json` records all paths/digests.
+
+This section is post-build evidence. Sealed tester context remains the committed
+source snapshot and is never refreshed in place. An evidence-only documentation
+commit does not change the candidate source or application/installer payload.
+
 
 ARM64 hardware execution, VM transfer, actual Hermes/model execution and independent
 acceptance are not started. No subagents or external reviewers are used. Hermes
 independent review is unavailable. Integration into `develop`, production deployment
 and GitHub Release publication are not authorized by this remediation.
+
+## Changed files and review boundary
+
+- Application: `cerebro/workspace_recovery.py`, `cerebro/core/main_router.py`.
+- Regression tests: `tests/test_workspace_recovery.py`,
+  `tests/test_workspace_registry.py`, `tests/test_native_contacts_companies.py`.
+- Installed verifier: `scripts/check_contacts_recovery_candidate.py`.
+- Tester/status/navigation documentation: `REAL_TEST.txt`, `ROADMAP.md`,
+  `docs/README.md`, `docs/testing/NEXT_TESTER_README.md`,
+  `docs/testing/WORKSPACE_RECOVERY.md`, `docs/testing/A60_ACCEPTANCE.md`,
+  `docs/testing/A60_VERIFICATION_REPORT.md`, this report.
+
+The primary agent implemented and reviewed the diff and executed these local
+checks. No subagents, QA/Security/Hermes reviewers or independent acceptance
+were invoked. Local review/test success is not an independent ACCEPTED/VERIFIED
+checkpoint. No confirmed application defect remains from the reported A6.0
+failures; the exact B5.2 artifact checks and external execution boundaries
+remain explicitly unavailable/deferred as described above.
+
+Source commit: `86e406b22edcba16a551df4130c72ccaf033c21c`.
+Branch: `fix/a60-r1-regression`. The subsequent report-only commit can be resolved
+with `git log -1 --format=%H -- docs/testing/A60_R1_REMEDIATION.md`.
+Foreground development push outcome is reported in the task's final response.
+No merge into develop, main push, VM transfer, production deployment or GitHub
+Release publication was performed. Integration into develop requires explicit
+owner approval; the requested pre-integration artifacts are ready for review.
