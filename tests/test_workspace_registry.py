@@ -38,6 +38,50 @@ def registered(base, name):
     return workspaces.register(name, root)
 
 
+@pytest.mark.parametrize("state_mode", [0o755, 0o775])
+def test_default_creation_with_vm_home_and_state_permissions(isolated, monkeypatch, state_mode):
+    home = Path.home()
+    home.chmod(0o750)
+    state = home / ".local/state"
+    state.mkdir(parents=True)
+    state.parent.chmod(0o755)
+    state.chmod(state_mode)
+    monkeypatch.delenv("XDG_STATE_HOME")
+    monkeypatch.delenv("XDG_DATA_HOME")
+    monkeypatch.chdir(home)
+    assert profiles.resolve_workspace() == home
+    for name in ("personal", "business"):
+        result = CliRunner().invoke(app, ["workspace", "create", name, "--yes"])
+        if state_mode == 0o775:
+            assert result.exit_code == 1 and "unsafe_permissions" in result.output
+            assert not (state / "cerebro").exists()
+            assert not (home / ".local/share/cerebro").exists()
+        else:
+            assert result.exit_code == 0, result.output
+            entry = json.loads(result.stdout)["workspace"]
+            assert Path(entry["root"]) == home / ".local/share/cerebro/workspaces" / name
+            assert entry["initialization"]["ready"]
+    assert state.stat().st_mode & 0o777 == state_mode
+    assert home.stat().st_mode & 0o777 == 0o750
+    assert not (home / "Cerebro").exists()
+
+
+def test_named_workspace_administration_does_not_validate_unrelated_cwd(isolated, monkeypatch):
+    unrelated = isolated / "unrelated"
+    unrelated.mkdir(mode=0o700)
+    unrelated.chmod(0o777)
+    monkeypatch.chdir(unrelated)
+    with pytest.raises(profiles.ProfileError) as rejected:
+        profiles.resolve_workspace()
+    assert rejected.value.code == "unsafe_permissions"
+    entry = run("workspace", "create", "personal", "--yes")["workspace"]
+    assert entry["initialization"]["ready"]
+    assert run("workspace", "list")["workspaces"][0]["profile_id"] == entry["profile_id"]
+    assert run("workspace", "activate", "personal")["workspace"]["profile_id"] == entry["profile_id"]
+    assert list(unrelated.iterdir()) == []
+    assert unrelated.stat().st_mode & 0o777 == 0o777
+
+
 @pytest.mark.parametrize("level", ["root", "group", "command"])
 @pytest.mark.parametrize("answer", ["", "n\n", "Y\n"])
 def test_module_interactive_directory_replaces_selection_and_requires_consent(isolated, level, answer):
