@@ -1,9 +1,13 @@
 # A6.0-R1 regression remediation
 
-Status: **IMPLEMENTED — local regression passed; independent acceptance not started.**
+Status: **LOCAL VERIFIED / COMPLETED** (owner-authorized local checkpoint).
+A6.0: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
+Independent acceptance has not started; this is not independent acceptance.
 
-Baseline: `develop` at `b519952`. Work is isolated on
-`fix/a60-r1-regression`; integration requires owner authorization. The full
+Baseline: `develop` at `b519952`. On 2026-12-02 the owner explicitly authorized
+fast-forward integration of `fix/a60-r1-regression`, including `86e406b` and
+`8771472`, into `develop`. Integration completed at `8771472` before the
+subsequent documentation-only closure commit. The full
 application feature freeze remains in force. No Native Tools asset, public
 operation schema, Graph contract, module default, database migration or MCP
 authorization implementation is changed.
@@ -206,8 +210,9 @@ commit does not change the candidate source or application/installer payload.
 
 ARM64 hardware execution, VM transfer, actual Hermes/model execution and independent
 acceptance are not started. No subagents or external reviewers are used. Hermes
-independent review is unavailable. Integration into `develop`, production deployment
-and GitHub Release publication are not authorized by this remediation.
+independent review is unavailable. Production deployment
+and GitHub Release publication remain outside this remediation. Integration into
+`develop` was separately authorized by the owner on 2026-12-02.
 
 ## Changed files and review boundary
 
@@ -227,10 +232,49 @@ checkpoint. No confirmed application defect remains from the reported A6.0
 failures; the exact B5.2 artifact checks and external execution boundaries
 remain explicitly unavailable/deferred as described above.
 
-Source commit: `86e406b22edcba16a551df4130c72ccaf033c21c`.
-Branch: `fix/a60-r1-regression`. The subsequent report-only commit can be resolved
-with `git log -1 --format=%H -- docs/testing/A60_R1_REMEDIATION.md`.
-Foreground development push outcome is reported in the task's final response.
-No merge into develop, main push, VM transfer, production deployment or GitHub
-Release publication was performed. Integration into develop requires explicit
-owner approval; the requested pre-integration artifacts are ready for review.
+## Owner-authorized integration and local closure — 2026-12-02
+
+The owner authorized integration and the status labels above after reviewing
+R1's local evidence. `develop` was fast-forwarded from `b519952` to
+`8771472df091f3cb6391a1021a951934564b14eb`, preserving implementation commit
+`86e406b22edcba16a551df4130c72ccaf033c21c` and the full Git history.
+Subsequent changes in this closure are documentation only. Application code,
+installation code and regression tests remain identical to the verified source.
+
+Final full regression remains **2684 passed, 2 skipped, 0 failed, 0 errors**.
+Both skipped parameterizations require unavailable original historical B5.2
+artifacts; their exact coverage boundary remains documented above. These are
+retained results from the full 1516.42-second R1 run, not a newly executed suite.
+The integration checks verify the original JUnit totals and unchanged application,
+installer and test trees, rather than repeating the same full regression.
+
+Candidate selection, source identity and artifact integrity are rechecked under
+`.artifacts/a6-0-r1-integration/`. The selected candidate remains
+`ng-86e406b22edcba16a551df4130c72ccaf033c21c`, sourced from implementation commit
+`86e406b22edcba16a551df4130c72ccaf033c21c`. Later evidence and closure commits
+are not new candidate sources. Both DIST-1 artifacts, portable archives and the
+Next selector are preserved; no unchanged artifact is rebuilt or refreshed.
+Current repository tester/status documentation supersedes bundled pre-integration
+context without editing any sealed artifact.
+
+Integration verification passed: Next selection and local transfer preview match
+the exact candidate/source/digest above; all three checksum manifests and both
+DIST-1 platform/runtime/dependency locks pass. The 209 application files and 110
+bundled tester/documentation files still match source commit `86e406b` in every
+bundle. Both portable archives were checksum-checked, extracted safely and their
+complete bundle manifests revalidated. The original local evidence SHA256SUMS
+also passes; `verification.json` records the retained JUnit totals and confirms
+that application, installer and tests are unchanged. Closure content/link and
+Git whitespace checks pass. No application tests or unchanged builds are rerun
+for this documentation-only closure.
+
+
+The full application feature freeze remains in force. Independent acceptance,
+actual VM/Hermes/model and ARM64 hardware checks have not started. No main push,
+production deployment or GitHub Release publication is authorized or performed.
+NG11 requirements are recorded for later owner review in
+[ROADMAP.md](../../ROADMAP.md#ng11-requirements-for-later-owner-review); no NG11
+branding, command or integration rename is implemented.
+
+Closure commits and the foreground `develop` push are reported in the task's
+final response. No subagents or independent reviewers are used.

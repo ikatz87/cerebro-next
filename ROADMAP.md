@@ -76,13 +76,16 @@ A5 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED integrate
 See [A5 installation](docs/INSTALLATION_A5.md) and [local evidence](docs/testing/A5_IMPLEMENTATION_REPORT.md).
 The historical A6.0 consolidated local pre-Alpha verification finished with **2663 PASS, 9 FAIL,
 2 SKIPPED, 0 BLOCKED** unique automated cases and a separately confirmed schema-8
-backup recovery defect. The required gate is **REJECTED**; independent A6
-acceptance remains deferred. See [the exact evidence and candidates](docs/testing/A60_VERIFICATION_REPORT.md).
-A6.0-R1 on `fix/a60-r1-regression` fixes the schema-8 recovery and interactive
+backup recovery defect. That historical gate was **REJECTED**; it is superseded
+by the completed R1 local checkpoint below. See [the exact evidence and candidates](docs/testing/A60_VERIFICATION_REPORT.md).
+A6.0-R1, integrated into `develop` with explicit owner authorization on 2026-12-02
+(fast-forward through `8771472`, including `86e406b`), fixes the schema-8 recovery and interactive
 directory-selection compatibility defects. Full local regression: **2684 PASS,
 0 FAIL, 2 SKIPPED, 0 ERRORS**; the skips require the original B5.2 bundle.
-Status: **IMPLEMENTED — local regression passed; independent acceptance not started**.
-Integration is not implied. See [classifications, recovery evidence and new delivery](docs/testing/A60_R1_REMEDIATION.md).
+A6.0-R1: **LOCAL VERIFIED / COMPLETED**.
+A6.0: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
+Independent acceptance has not started. The existing verified candidate
+`ng-86e406b22edcba16a551df4130c72ccaf033c21c` is preserved without rebuilding. See [classifications, recovery evidence and new delivery](docs/testing/A60_R1_REMEDIATION.md).
 The specification defines the detailed boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release
@@ -932,3 +935,18 @@ Graph Protocol 1.0.0 stays frozen. No NG11 consolidation or GitHub Release
 publication is authorized. A6.0 prepares consolidated verification and independent
 procedures; it does not establish independent A6 acceptance.
 See [A6.0 acceptance procedures](docs/testing/A60_ACCEPTANCE.md).
+
+## NG11 requirements for later owner review
+
+Deferred requirements only; no NG11 implementation is authorized or started by
+this local closure. The full application feature freeze remains in force.
+
+- Restore Cerebro as the permanent product name.
+- Replace `cerebro-next` public naming with `cerebro`.
+- Consolidate installer and management command names.
+- Review legacy `cerebro-notes` integration naming.
+- Preserve existing workspace identities, bindings, data and Git history.
+
+The owner must review scope and compatibility/migration requirements before any
+renaming or consolidation. Current commands, integration names, repositories and
+sealed artifacts remain unchanged.

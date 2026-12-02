@@ -1,7 +1,12 @@
 A6.0-R1 REGRESSION REMEDIATION — LOCAL CANDIDATE
 ================================================
-Source branch: fix/a60-r1-regression, descended from develop b519952.
-Status: IMPLEMENTED; independent acceptance is NOT started or declared.
+Owner-authorized integration into develop on 2026-12-02 includes 86e406b and 8771472.
+A6.0-R1: LOCAL VERIFIED / COMPLETED.
+A6.0: LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE.
+Independent acceptance is NOT started or declared.
+Preserved candidate: ng-86e406b22edcba16a551df4130c72ccaf033c21c.
+Source: 86e406b22edcba16a551df4130c72ccaf033c21c; later closure is documentation only.
+No rebuild or in-place tester-context refresh of sealed artifacts.
 Full local regression: 2684 passed, 2 historical B5.2 skips, 0 failures/errors.
 Full application feature freeze remains in force. No new features, architecture,
 Native Tools assets, Graph contract, default Timeline inclusion, NG11 or Release.

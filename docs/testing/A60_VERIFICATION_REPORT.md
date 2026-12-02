@@ -1,10 +1,16 @@
 # A6.0 consolidated pre-Alpha local verification
 
+Current A6.0 status: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
+A6.0-R1: **LOCAL VERIFIED / COMPLETED**, integrated into `develop` with explicit
+owner authorization on 2026-12-02. Final regression: **2684 passed, 2 skipped
+(unavailable historical B5.2 artifacts), 0 failed, 0 errors**. Independent
+acceptance has not started. Preserve candidate `ng-86e406b22edcba16a551df4130c72ccaf033c21c`.
+
 Historical baseline report. The follow-up [A6.0-R1 remediation](A60_R1_REMEDIATION.md)
 records fixes, new verification and replacement candidate identities. The original
 results and sealed candidates below remain unchanged.
 
-**Checkpoint: REJECTED — required regression gate has unresolved failures.**
+**Historical baseline checkpoint: REJECTED — superseded by the completed R1 local checkpoint above.**
 
 TL-2 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 The owner authorized fast-forward integration of `feature/tl2-durable-context`

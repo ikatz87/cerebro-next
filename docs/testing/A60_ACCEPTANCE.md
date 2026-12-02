@@ -1,6 +1,7 @@
 # A6.0 consolidated pre-Alpha independent acceptance
 
-Status: **PREPARED — NOT EXECUTED INDEPENDENTLY**. Local regression and installed
+A6.0: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
+Procedure status: **PREPARED — NOT EXECUTED INDEPENDENTLY**. Local regression and installed
 harness execution do not constitute independent acceptance. Use disposable data,
 separate user profiles and explicit canonical paths. Do not fault-inject into real
 data. Stop clients before backup, schema migration or installation changes.
@@ -14,8 +15,10 @@ explicit scope are required before recording independent acceptance.
 
 ## Artifact selection and install
 
-The source repository's `A60_VERIFICATION_REPORT.md` supplies exact sealed paths
-and digests after build. All three artifacts must identify the same source commit.
+The source repository's [R1 report](A60_R1_REMEDIATION.md) supplies the current
+verified candidate `ng-86e406b22edcba16a551df4130c72ccaf033c21c`, sealed paths
+and digests. Preserve this candidate; local closure does not require a rebuild.
+All three artifacts must identify the same source commit.
 The Next VM selector is separate from DIST-1. On the development host:
 
 ```sh

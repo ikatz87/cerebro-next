@@ -1,7 +1,12 @@
 # Current A6.0-R1 remediation candidate
 
-R1 is isolated on `fix/a60-r1-regression` from `develop b519952`; integration is
-not implied. Status: **IMPLEMENTED — independent acceptance not started**.
+The owner authorized integration of `fix/a60-r1-regression` into `develop` on
+2026-12-02, including `86e406b` and `8771472`.
+A6.0-R1: **LOCAL VERIFIED / COMPLETED**.
+A6.0: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
+Independent acceptance has not started. Preserve the verified candidate
+`ng-86e406b22edcba16a551df4130c72ccaf033c21c` and source `86e406b`; later
+closure documentation does not change or rebuild its sealed payload.
 Full local regression: **2684 passed, 2 historical B5.2 skips, 0 failures/errors**.
 The full application freeze is preserved. Only directory-selection and schema-8
 recovery defects are fixed; Native Tools runtime/assets and MCP authorization

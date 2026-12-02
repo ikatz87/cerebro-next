@@ -237,3 +237,25 @@ Graph Protocol 1.0.0 stays frozen. No NG11 consolidation or GitHub Release
 publication is authorized. A6.0 prepares consolidated verification and independent
 procedures; it does not establish independent A6 acceptance.
 See [A6.0 acceptance procedures](docs/testing/A60_ACCEPTANCE.md).
+
+## A6.0-R1 local closure and A6.0 readiness — 2026-12-02
+
+The owner explicitly authorized fast-forward integration of
+`fix/a60-r1-regression` (`86e406b`, `8771472`) into `develop` and recording:
+
+- A6.0-R1: **LOCAL VERIFIED / COMPLETED**.
+- A6.0: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
+- Final regression: **2684 passed, 2 skipped, 0 failed, 0 errors**. Both skips
+  require unavailable original historical B5.2 artifacts.
+
+These are local checkpoint labels, not independent acceptance. Independent
+acceptance has not started. Preserve the verified candidate
+`ng-86e406b22edcba16a551df4130c72ccaf033c21c` and its existing selection/digests;
+closure documentation does not require rebuilding unchanged artifacts or editing
+sealed tester context. Recheck provenance, manifests, remote synchronization
+and clean Git state for integration. See [R1 evidence](docs/testing/A60_R1_REMEDIATION.md).
+
+The full application feature freeze remains unchanged. Record
+[NG11 requirements](ROADMAP.md#ng11-requirements-for-later-owner-review) for later
+owner review only; no naming, command consolidation, production deployment or
+GitHub Release publication is authorized by this closure.
