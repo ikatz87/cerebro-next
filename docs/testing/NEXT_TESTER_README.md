@@ -1,3 +1,22 @@
+# Current A6.0-R1 remediation candidate
+
+R1 is isolated on `fix/a60-r1-regression` from `develop b519952`; integration is
+not implied. Status: **IMPLEMENTED — independent acceptance not started**.
+Full local regression: **2684 passed, 2 historical B5.2 skips, 0 failures/errors**.
+The full application freeze is preserved. Only directory-selection and schema-8
+recovery defects are fixed; Native Tools runtime/assets and MCP authorization
+remain intact. Timeline remains outside default production modules.
+
+Read [R1 classifications and evidence](A60_R1_REMEDIATION.md), the leading R1
+section of REAL_TEST.txt and [recovery boundaries](WORKSPACE_RECOVERY.md).
+Use sealed manifests for exact candidate/source/hash identities. Repository
+post-build evidence can be newer than bundled context. Old A6.0 candidates retain
+their original known defects and are preserved for comparison and rollback.
+No VM transfer, actual Hermes/model or ARM64 hardware acceptance is claimed.
+The original B5.2 artifact remains unavailable; its two explicit skips remain.
+
+Historical contexts follow and do not override this R1 section.
+
 # Current A6.0 consolidated pre-Alpha context
 
 TL-2 (`ade6dc8`, `2150f1b`) is integrated into develop with owner authorization.

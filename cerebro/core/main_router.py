@@ -333,14 +333,17 @@ def install_module(
                 if not yes:
                     answer = registration_answer(module, root)
                     if answer == "d":
-                        typer.echo("Different workspace directory: ", err=True, nl=False)
+                        typer.echo("Different workspace directory: ", err=True)
                         try:
                             selected = sys.stdin.readline().strip()
                         except (EOFError, OSError):
                             selected = ""
                         if not selected:
                             raise ProfileError("A workspace directory is required.", "confirmation_required")
-                        root = resolve_workspace(Path(selected))
+                        from .workspaces import select
+
+                        # The explicit interactive choice replaces the validated CLI selection.
+                        root = select(directory=Path(selected))
                         continue
                     if answer not in {"y", "yes"}:
                         typer.echo(json.dumps({"status": "cancelled"}))

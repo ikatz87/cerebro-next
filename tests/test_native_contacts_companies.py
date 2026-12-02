@@ -162,12 +162,12 @@ def test_committed_graph_pending_does_not_invite_retries(workspace, monkeypatch,
     result = engine(workspace).execute(f"cerebro_{group}_create", {"name": "Committed"})
     assert result["status"] == "committed_pending_sync", result
     assert "Sensitive" not in json.dumps(result)
-    if group == "companies":
-        assert result["data"]["entity_ref"] == f"companies:company:{result["data"]["id"]}"
-    else:
-        assert result.get("data") is None  # Contacts does not return a safe ID on pending sync.
+    # TL-2 explicitly publishes the safe committed Contacts identity as well.
+    assert set(result["data"]) == {"id", "entity_ref"}
+    assert result["data"]["entity_ref"] == f"{group}:{'contact' if group == 'contacts' else 'company'}:{result['data']['id']}"
     data = call(workspace, group, "search", **({"name": "Committed"} if group == "contacts" else {}))
     assert len(data) == 1
+    assert data[0]["id"] == result["data"]["id"]
 
 
 def test_all_new_writes_require_grant_before_workspace_access(tmp_path, monkeypatch):
@@ -182,6 +182,8 @@ def test_all_new_writes_require_grant_before_workspace_access(tmp_path, monkeypa
         "companies_update": {"company_id": "A", "name": "B"},
         "companies_lifecycle": {"company_id": "A", "action": "restore"},
         "companies_relate": {"company_id": "A", "target": "B", "relation_type": "RELATED_TO"},
+        "context_contacts": {"context_ref": "timeline:entry:example", "mode": "create",
+                             "name": "A", "request_id": "denied"},
     }
     def unexpected(*args, **kwargs):
         pytest.fail("Unauthorized call accessed workspace")

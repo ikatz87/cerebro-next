@@ -38,6 +38,31 @@ def registered(base, name):
     return workspaces.register(name, root)
 
 
+@pytest.mark.parametrize("level", ["root", "group", "command"])
+@pytest.mark.parametrize("answer", ["", "n\n", "Y\n"])
+def test_module_interactive_directory_replaces_selection_and_requires_consent(isolated, level, answer):
+    first, second = isolated / "first", isolated / "second"
+    first.mkdir(mode=0o700)
+    second.mkdir(mode=0o700)
+    commands = {"root": ["-d", str(first), "modules", "install", "contacts"],
+                "group": ["modules", "-d", str(first), "install", "contacts"],
+                "command": ["modules", "install", "contacts", "-d", str(first)]}
+    result = CliRunner().invoke(app, commands[level], input=f"D\n{second}\n{answer}")
+    assert list(first.iterdir()) == []
+    assert result.stderr.count("This workspace is not registered.") == 2
+    if not answer:
+        assert result.exit_code == 1
+        assert json.loads(result.stderr.splitlines()[-1])["code"] == "confirmation_required"
+        assert list(second.iterdir()) == []
+    elif answer == "n\n":
+        assert result.exit_code == 0 and json.loads(result.stdout)["status"] == "cancelled"
+        assert list(second.iterdir()) == []
+    else:
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)["status"] == "success"
+        assert profiles.require_registration(second)["workspace_root"] == str(second)
+
+
 def test_consent_and_read_only_discovery(isolated):
     root = isolated / "new"
     for command in ("create", "register"):
@@ -297,7 +322,11 @@ def test_existing_integrations_keep_managed_destination(isolated, monkeypatch):
     bound.mkdir(mode=0o700)
     monkeypatch.setattr(next_install, "_validate_prefix", lambda prefix, **kwargs: bound)
     calls = []
-    monkeypatch.setattr(mcp_server, "serve", lambda root, args: calls.append(("mcp", root, args)))
+    prefixes = []
+    def serve(root, args, *, install_prefix):
+        prefixes.append(install_prefix)
+        calls.append(("mcp", root, args))
+    monkeypatch.setattr(mcp_server, "serve", serve)
     monkeypatch.setattr(native_bridge, "serve", lambda root, args: calls.append(("native-tools", root, args)))
     monkeypatch.setattr(hermes_notes, "serve", lambda root: calls.append(("hermes-notes", root, [])))
     for active, cwd in ((first, second), (second, first)):
@@ -308,6 +337,7 @@ def test_existing_integrations_keep_managed_destination(isolated, monkeypatch):
         next_install._launch(isolated / "prefix", ["hermes-notes"])
     assert calls == [("mcp", bound, ["serve", "--allow-write"]),
                      ("native-tools", bound, ["serve"]), ("hermes-notes", bound, [])] * 2
+    assert prefixes == [isolated / "prefix"] * 2
 
 
 def test_new_workspace_creation_failure_can_be_retried_without_new_uuid(isolated, monkeypatch):

@@ -87,6 +87,15 @@ failure leaves the original directory in place. If the existing registration
 itself is damaged, preserve that directory separately before restoring into the
 now-absent canonical path.
 
+Contacts recovery accepts the exact historical schemas 1–8 and current schema 9.
+It preserves the stored schema and database bytes; it does not migrate or downgrade
+data. A5 supports schema 8 and must reject schema 9 after application rollback.
+To use A5 again, explicitly restore a verified pre-migration schema-8 backup.
+Current recovery can restore that backup; the displaced workspace is retained
+when using `--replace`. A subsequent authorized Contacts operation may migrate
+8 to 9 with the existing migration backup. Never treat application rollback as
+data rollback. See [A6.0-R1 evidence](A60_R1_REMEDIATION.md).
+
 For replacement, the tool first moves the existing workspace into
 `.cerebro-restore-*/original`, then moves the staged workspace to the canonical
 path. Each move is a same-filesystem rename. A gap exists between the two

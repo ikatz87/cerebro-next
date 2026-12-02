@@ -1,3 +1,29 @@
+A6.0-R1 REGRESSION REMEDIATION — LOCAL CANDIDATE
+================================================
+Source branch: fix/a60-r1-regression, descended from develop b519952.
+Status: IMPLEMENTED; independent acceptance is NOT started or declared.
+Full local regression: 2684 passed, 2 historical B5.2 skips, 0 failures/errors.
+Full application feature freeze remains in force. No new features, architecture,
+Native Tools assets, Graph contract, default Timeline inclusion, NG11 or Release.
+
+R1 corrects interactive module directory selection and recovery of valid Contacts
+schema-8 backups. Directory selection still requires separate Y/yes confirmation;
+no input must return confirmation_required without writes in either directory.
+Check -d at root, modules-group and install-command levels.
+
+Recovery must preserve schema-8 backup/database bytes and workspace identity,
+retain displaced data on --replace, and preserve Contact IDs/Graph relationships.
+Explicit Contacts initialization migrates 8 to 9 with a validated migration backup.
+Application rollback does not downgrade schema 9: A5 must reject it without writes.
+Restore a verified pre-migration schema-8 backup explicitly before using A5 again.
+
+See docs/testing/A60_R1_REMEDIATION.md for classifications, checks, historical
+B5.2 skip boundaries and local delivery evidence. Use candidate.json/release.json
+and SHA256SUMS for the exact sealed identity; post-build evidence may be newer
+than bundled documentation. All earlier context below is historical.
+VM transfer, actual Hermes/model and ARM64 hardware checks remain owner-run gates.
+Use -I -B for direct installed Python execution; never modify sealed candidates.
+
 A6.0 CONSOLIDATED PRE-ALPHA VERIFICATION
 ======================================
 TL-2 is integrated into develop with owner authorization (2150f1b includes ade6dc8).

@@ -270,7 +270,8 @@ def _check_contacts(db, canonical):
     record = db.execute("SELECT schema_version FROM profile").fetchone()
     schemas = {
         1: contacts.LEGACY_SCHEMA, 2: contacts.SCHEMA_V2, 3: contacts.SCHEMA_V3, 4: contacts.SCHEMA_V4,
-        5: contacts.SCHEMA_V5, 6: contacts.SCHEMA_V6, 7: contacts.SCHEMA_V7, contacts.SCHEMA_VERSION: contacts.SCHEMA,
+        5: contacts.SCHEMA_V5, 6: contacts.SCHEMA_V6, 7: contacts.SCHEMA_V7, 8: contacts.SCHEMA_V8,
+        contacts.SCHEMA_VERSION: contacts.SCHEMA,
     }
     if record is None or record[0] not in schemas:
         raise RecoveryError("Contacts uses an unsupported schema.")

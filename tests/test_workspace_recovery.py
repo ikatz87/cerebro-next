@@ -22,6 +22,7 @@ from cerebro.core.main_router import app
 from cerebro.core.modules import install_module
 from cerebro.core.profiles import register_profile
 from cerebro.modules.bills import payments, service
+from cerebro.modules import contacts
 
 
 @pytest.fixture
@@ -89,6 +90,57 @@ def test_restore_complete_workspace_at_isolated_original_path(workspace):
     assert _cli(workspace, "contacts", "list")["contacts"][0]["name"] == "Marko"
     assert _cli(workspace, "learning", "concepts", "show", concept["id"])["data"]["id"] == concept["id"]
     assert _cli(workspace, "graph", "relations", "get", relation["relationship_uid"])["data"] == relation
+
+
+def test_schema8_recovery_preserves_data_graph_and_explicit_migration(workspace):
+    install_module(workspace, "contacts")
+    _cli(workspace, "contacts", "create", "--name", "Čedomir", "--notes", "Historical backup\nUnicode č")
+    _cli(workspace, "contacts", "create", "--name", "Ana")
+    edge = _cli(workspace, "graph", "relate", "create", "--from", "contacts:contact:1",
+                "--to", "contacts:contact:2", "--type", "KNOWS")["data"]
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
+    # Disposable historical fixture: v8 differs only by the absence of the v9 ledger.
+    with sqlite3.connect(database) as db:
+        db.execute("DROP TABLE operation_requests")
+        db.execute("UPDATE profile SET schema_version=8")
+        db.row_factory = sqlite3.Row
+        contacts._validate_profile(db, workspace, contacts.SCHEMA_V8, 8)
+        rows = db.execute("SELECT * FROM contacts ORDER BY id").fetchall()
+        records = [tuple(row) for row in rows]
+    saved = _snapshot(workspace)
+    output = workspace.parent / "schema8-backup"
+    recovery.backup(workspace, output, offline=True)
+    assert _snapshot(workspace) == saved
+    (workspace / "later.txt").write_text("Retain the replaced workspace", encoding="utf-8")
+    previous = _snapshot(workspace)
+    restored = recovery.restore(workspace, output, offline=True, replace=True)
+    assert _snapshot(Path(restored["original"])) == previous
+    assert _snapshot(workspace) == saved
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT schema_version FROM profile").fetchone() == (8,)
+    # Recovery is byte preserving; only an authorized application operation migrates.
+    install_module(workspace, "contacts")
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT schema_version FROM profile").fetchone() == (9,)
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute("SELECT * FROM contacts ORDER BY id").fetchall() == records
+    assert list(database.parent.glob("contacts-before-v9-*.sqlite3"))
+    assert _cli(workspace, "graph", "relations", "get", edge["relationship_uid"])["data"] == edge
+
+
+@pytest.mark.parametrize("version", [8, 10])
+def test_recovery_rejects_mislabeled_or_future_contacts_schema(workspace, version):
+    install_module(workspace, "contacts")
+    database = workspace / ".cerebro/contacts/contacts.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE profile SET schema_version=?", (version,))
+    before = _snapshot(workspace)
+    output = workspace.parent / "invalid-backup"
+    with pytest.raises(profiles.ProfileError if version == 8 else recovery.RecoveryError):
+        recovery.backup(workspace, output, offline=True)
+    assert _snapshot(workspace) == before
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("target", [".", ".cerebro/modules"])

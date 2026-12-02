@@ -175,12 +175,13 @@ Use a new backup path outside the disposable workspace; inspect
 [recovery](WORKSPACE_RECOVERY.md) before replacement. Verify backup integrity,
 UUIDs, records, Trash, relationships and customized skills after restore. Demonstrate
 that rolling application back to A5 with schema 9 fails closed; restore the
-pre-migration backup explicitly if old-schema operation is required. Known A6.0
-compatibility defect: the current recovery validator omits Contacts schema 8 and
-rejects its valid backup. Record this as FAIL for current-version recovery; after
-application rollback, use the retained A5 installed interpreter with `-I -B -m
-cerebro.workspace_recovery restore` to restore that schema-8 backup. The workaround
-does not resolve the compatibility defect. Re-upgrade before reusing schema 9.
+pre-migration backup explicitly if old-schema operation is required. A6.0-R1
+corrects the schema-8 recovery validator omission: current recovery must accept
+a valid schema-8 backup, preserve its bytes/schema and retain the displaced
+workspace. Test old-app compatibility only after that explicit restore. A5 must
+still reject schema 9 without writes. Re-upgrade and explicitly migrate Contacts
+before reusing schema 9. See [remediation evidence](A60_R1_REMEDIATION.md); the
+original A6.0 candidates retain the documented recovery defect.
 Tampered bundle must fail without changing the active release. Recover only marked disposable interrupted operations. Uninstall must
 retain workspace data, backups, bindings and unrelated configuration; private
 manager must support verified offline reinstall. No automatic data downgrade.

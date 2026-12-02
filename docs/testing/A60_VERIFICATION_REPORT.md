@@ -1,5 +1,9 @@
 # A6.0 consolidated pre-Alpha local verification
 
+Historical baseline report. The follow-up [A6.0-R1 remediation](A60_R1_REMEDIATION.md)
+records fixes, new verification and replacement candidate identities. The original
+results and sealed candidates below remain unchanged.
+
 **Checkpoint: REJECTED — required regression gate has unresolved failures.**
 
 TL-2 is **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
