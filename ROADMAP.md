@@ -74,9 +74,11 @@ See [A4 Hermes setup](docs/HERMES_MCP_A4.md) and [local evidence](docs/testing/A
 A5 is IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED integrated into `develop` with owner authorization on 2026-12-01
 (source `24de832665b3c177071b6ead3e6216c123f98bb5`).
 See [A5 installation](docs/INSTALLATION_A5.md) and [local evidence](docs/testing/A5_IMPLEMENTATION_REPORT.md).
-A6.0 consolidated pre-Alpha verification is in progress; independent A6 acceptance
-remains deferred. The specification defines the detailed
-boundaries and focused A1 acceptance gate.
+A6.0 consolidated local pre-Alpha verification finished with **2663 PASS, 9 FAIL,
+2 SKIPPED, 0 BLOCKED** unique automated cases and a separately confirmed schema-8
+backup recovery defect. The required gate is **REJECTED**; independent A6
+acceptance remains deferred. See [the exact evidence and candidates](docs/testing/A60_VERIFICATION_REPORT.md).
+The specification defines the detailed boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release
 authentication/trust and the separate owner decision on Native Tools deprecation

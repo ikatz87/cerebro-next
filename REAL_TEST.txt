@@ -6,6 +6,11 @@ Full application feature freeze: only confirmed defect, security, compatibility
 fixes and documentation before Alpha. Timeline is NOT a default production module.
 Native Tools remain present; Graph Protocol 1.0.0 stays frozen. No NG11 or Release.
 
+Local consolidated regression: 2663 PASS, 9 FAIL, 2 SKIPPED, 0 BLOCKED unique cases.
+The pre-Alpha gate is REJECTED; see docs/testing/A60_VERIFICATION_REPORT.md.
+Current recovery rejects valid Contacts schema-8 backups; use the documented
+retained A5 recovery workaround after rollback, and keep this defect open.
+
 Start with docs/testing/A60_ACCEPTANCE.md. Record candidate.json/release.json,
 SHA256SUMS digest, architecture, commands, exit codes and evidence for each check.
 Use disposable profiles/workspaces. Actual VM, Hermes/model and Raspberry Pi
