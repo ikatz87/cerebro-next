@@ -16,7 +16,7 @@ from uuid import uuid4
 
 _CHECKSUMS = "SHA256SUMS"
 _STAGE = re.compile(r"\.cerebro-incoming-[0-9a-f]{32}")
-_CHECKSUM_ENTRY = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)")
+_CHECKSUM_ENTRY = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*)")
 _AT_FDCWD = -100
 _RENAME_NOREPLACE = 1
 _RENAME_EXCHANGE = 2

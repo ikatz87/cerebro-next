@@ -91,7 +91,9 @@ to find subsystem guides, test plans, and historical references.
 
 VM bundles include `TESTER_README.md`, `REAL_TEST.txt`, core project documentation
 and `docs/`. Tester models should start with `TESTER_README.md`. The root
-`copy_to_vm.sh` in this checkout delivers the designated Cerebro Next candidate.
+`copy_to_vm.sh` in this checkout delivers the DIST-1 x86_64 installation bundle
+matching the designated Cerebro Next candidate. Use `--legacy-next` for the
+legacy Next testing bundle.
 Use `--print` to verify and display the candidate without connecting to the VM.
 
 A3 adds [persistent MCP bindings](docs/WORKSPACES_A3.md), explicit module/effect
@@ -1261,19 +1263,25 @@ not skip. `.venv/`, `.artifacts/`, and `dist/` are local generated artifacts.
 
 ### Cerebro Next VM delivery
 
-From this checkout, preview and transfer the designated offline development
-candidate to `ilija@192.168.122.86`:
+From this checkout, preview and transfer the DIST-1 x86_64 installation bundle
+matching `.artifacts/next/current.json` to `ilija@192.168.122.86`:
 
 ```bash
 ./copy_to_vm.sh --print
 ./copy_to_vm.sh
 ```
 
-On the VM, install the published candidate using its verified transfer receipt:
+The matching sealed bundle and its digest are read from
+`.artifacts/dist1/candidates/<candidate>/release.json`. Missing or invalid DIST-1
+artifacts stop delivery; there is no fallback or rebuild. Add `--legacy-next`
+to either command to use the legacy Next testing bundle explicitly.
+
+On the VM, install the published DIST-1 candidate using the `sha256` value
+reported by `--print` (the expected digest of `SHA256SUMS`):
 
 ```bash
 (cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
-  ./cerebro-next-install)
+  ./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human)
 ```
 
 Run `cerebro-next --version` from any directory. The installer publishes the

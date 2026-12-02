@@ -74,13 +74,15 @@ The same candidate identity, SHA-256, verification and selection rules apply.
 
 ## Transfer to a VM
 
-From the Next checkout, preview and transfer the designated candidate. SSH must
+From the Next checkout, preview and transfer the legacy Next testing candidate
+explicitly (`copy_to_vm.sh` defaults to the matching DIST-1 installation bundle;
+see [README](../../README.md#cerebro-next-vm-delivery)). SSH must
 have a trusted host key and working non-interactive authentication for
 `ilija@192.168.122.86`.
 
 ```sh
-./copy_to_vm.sh --print
-./copy_to_vm.sh
+./copy_to_vm.sh --legacy-next --print
+./copy_to_vm.sh --legacy-next
 ```
 
 The preview verifies the local candidate and displays its identity, SHA-256 and

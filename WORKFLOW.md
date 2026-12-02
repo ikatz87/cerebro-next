@@ -72,8 +72,8 @@ using [the Next delivery guide](docs/testing/NEXT_DELIVERY.md). The builder
 includes the tester context from the committed Git snapshot. Prior Next bundles
 remain available under `.artifacts/next/candidates/` and the private
 `.artifacts/next/current.json` designates a single current bundle. Verify it
-using `./copy_to_vm.sh --print`. Exercise transfer and installation with disposable
-local paths before the owner runs the actual VM commands.
+using `./copy_to_vm.sh --legacy-next --print`. Exercise transfer and installation
+with disposable local paths before the owner runs the actual VM commands.
 
 For an explicitly requested pre-integration candidate, use a clean committed task
 branch and `scripts/next_candidate.py build --source-branch BRANCH --wheel-source PATH`.
@@ -102,6 +102,13 @@ authorize integration. The A5 distribution procedure is in
 Candidates live separately under `.artifacts/dist1/candidates/`; preserve accepted
 Next/PORT artifacts and selectors. Include committed tester context before
 sealing and run focused lifecycle/recovery acceptance with two source candidates.
+
+`./copy_to_vm.sh --print` verifies the selected Next identity and its matching
+DIST-1 `linux-x86_64` bundle using the sealed `release.json` digest. Running
+`./copy_to_vm.sh` transfers it to the existing VM destination with remote integrity
+verification, a transfer receipt and atomic publication retaining previous bundles.
+Missing DIST-1 artifacts fail closed. Use `--legacy-next` (also with `--print`)
+for the original Next testing delivery. Delivery never rebuilds or changes selection.
 
 ## Authoritative legacy VM release
 
