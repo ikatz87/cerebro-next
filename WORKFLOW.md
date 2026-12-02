@@ -266,3 +266,42 @@ The full application feature freeze remains unchanged. Record
 [NG11 requirements](ROADMAP.md#ng11-requirements-for-later-owner-review) for later
 owner review only; no naming, command consolidation, production deployment or
 GitHub Release publication is authorized by this closure.
+
+## DIST-1 VM delivery integration — 2026-12-02
+
+The owner authorized fast-forward integration of `fix/dist1-vm-delivery`
+(`101754345bee0e5d805a442a1a3c6e89d18fd1ce`) into `develop`. Delivery defaults to
+the selected candidate's DIST-1 x86_64 installation bundle; `--legacy-next`
+retains the explicit Next testing delivery. Status: **IMPLEMENTED / LOCAL VERIFIED**;
+this records delivery checks and an actual transfer, not independent acceptance.
+
+After integration, the following checks passed:
+
+- `.venv/bin/python -m pytest -q tests/test_vm_delivery.py tests/test_next_candidate.py tests/test_multiarch_bundle.py tests/test_release_candidate.py`:
+  **45 passed**, one existing AnyIO/pytest deprecation warning.
+- `.venv/bin/python -m ruff check scripts/vm_delivery.py scripts/publish_vm_bundle.py tests/test_vm_delivery.py`.
+- `sh -n copy_to_vm.sh` and `git diff --check`.
+- `./copy_to_vm.sh --print` and `./copy_to_vm.sh --legacy-next --print`:
+  both verified the preserved selected identity, respectively format 4 and format 2.
+
+The actual owner-authorized transfer was executed before integration with
+`./copy_to_vm.sh` and completed with exit 0. SSH/SCP delivered candidate
+`ng-86e406b22edcba16a551df4130c72ccaf033c21c`, `linux-x86_64`, format 4, to
+`ilija@192.168.122.86:/home/ilija/profiles/ilija/cerebro_next/bundle_for_testing`.
+The VM publisher verified `SHA256SUMS` and every payload file, wrote the transfer
+receipt and atomically published the bundle. Its expected manifest SHA-256 is
+`a0c8676c7e4809b93a6165394eaba6a38d4ea80f3e802de61e5a60495b53b7d7`.
+The previous published bundle was retained at
+`/home/ilija/profiles/ilija/cerebro_next/bundle_for_testing_history/previous-kwjd8yfk/bundle_for_testing`.
+An initial transfer attempt was safely rejected because the legacy publisher
+did not allow `+` in the runtime archive name; `1017543` fixes that compatibility
+issue, with regression coverage. The successful transfer used the corrected publisher.
+
+The Next selector remains unchanged: candidate
+`ng-86e406b22edcba16a551df4130c72ccaf033c21c`, manifest SHA-256
+`48c0244f398097ffa7e02cf08c7cff03debab551aa1aec37fb07fb0e22baf07f`.
+No candidate was rebuilt or reselected, no installation was run, and no sealed
+tester context or application code was changed for this integration. No additional
+agents or independent reviewers were invoked. Independent acceptance has not
+started. The full application feature freeze and A6.0 readiness status above
+remain unchanged.
