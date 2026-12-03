@@ -1,0 +1,527 @@
+[
+  {
+    "case": "permissions",
+    "tool": "cerebro_capabilities",
+    "arguments": {},
+    "expect": {
+      "data.access_mode": "read_write"
+    }
+  },
+  {
+    "case": "full-name contact: fixture creation after empty search",
+    "tool": "cerebro_contacts_search",
+    "arguments": {
+      "name": "Mira Example"
+    },
+    "expect": {
+      "data": []
+    }
+  },
+  {
+    "case": "create synthetic person",
+    "tool": "cerebro_contacts_create",
+    "arguments": {
+      "name": "Mira",
+      "surname": "Example",
+      "city": "Testville"
+    },
+    "save": "contact"
+  },
+  {
+    "case": "literal full name",
+    "tool": "cerebro_contacts_search",
+    "arguments": {
+      "name": "Mira Example"
+    },
+    "expect": {
+      "data.0.id": "$contact.id"
+    }
+  },
+  {
+    "case": "existing entity reuse",
+    "tool": "cerebro_contacts_get",
+    "arguments": {
+      "contact_id": "$contact.id"
+    },
+    "expect": {
+      "data.surname": "Example"
+    }
+  },
+  {
+    "case": "list contacts without fake query",
+    "tool": "cerebro_contacts_overview",
+    "arguments": {
+      "detail": "list",
+      "limit": 5
+    },
+    "expect": {
+      "data.total": 1
+    }
+  },
+  {
+    "case": "create organization after empty search",
+    "tool": "cerebro_companies_search",
+    "arguments": {
+      "name": "CT01 Example Cooperative"
+    }
+  },
+  {
+    "case": "organization fixture",
+    "tool": "cerebro_companies_create",
+    "arguments": {
+      "name": "CT01 Example Cooperative"
+    },
+    "save": "company"
+  },
+  {
+    "case": "discover explicit Graph type",
+    "tool": "cerebro_context_types",
+    "arguments": {},
+    "save": "types"
+  },
+  {
+    "case": "explicit user-requested company to contact association",
+    "tool": "cerebro_companies_relate",
+    "arguments": {
+      "company_id": "$company.id",
+      "target": "$contact.entity_ref",
+      "relation_type": "RELATED_TO"
+    },
+    "save": "edge"
+  },
+  {
+    "case": "bounded connected retrieval",
+    "tool": "cerebro_graph_context",
+    "arguments": {
+      "node": "$company.entity_ref",
+      "depth": 1,
+      "limit": 10
+    },
+    "expect": {
+      "data.truncated": false,
+      "data.relationships.0.relationship_uid": "$edge.relationship_uid"
+    }
+  },
+  {
+    "case": "unknown domain search",
+    "tool": "cerebro_search",
+    "arguments": {
+      "query": "CT01 Example",
+      "limit": 5
+    },
+    "save": "hits"
+  },
+  {
+    "case": "exact cross-module candidate read",
+    "tool": "cerebro_entity_get",
+    "arguments": {
+      "reference": "$hits.items.0.reference"
+    }
+  },
+  {
+    "case": "project fixture",
+    "tool": "cerebro_projects_create",
+    "arguments": {
+      "name": "CT01 Example Project"
+    },
+    "save": "project"
+  },
+  {
+    "case": "direct project selection",
+    "tool": "cerebro_projects_search",
+    "arguments": {
+      "query": "CT01 Example Project"
+    }
+  },
+  {
+    "case": "direct project read",
+    "tool": "cerebro_projects_get",
+    "arguments": {
+      "project_id": "$project.id"
+    },
+    "expect": {
+      "data.name": "CT01 Example Project"
+    }
+  },
+  {
+    "case": "structured project memory",
+    "tool": "cerebro_projects_record_create",
+    "arguments": {
+      "project_id": "$project.id",
+      "record_type": "decision",
+      "title": "Fixture decision",
+      "content": "Use synthetic records."
+    },
+    "save": "record"
+  },
+  {
+    "case": "project context is memory",
+    "tool": "cerebro_projects_context",
+    "arguments": {
+      "project_id": "$project.id",
+      "limit": 5
+    }
+  },
+  {
+    "case": "Timeline fixture",
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "timeline",
+      "title": "CT01 Example History"
+    },
+    "save": "timeline"
+  },
+  {
+    "case": "correctable conditional validation",
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "branch",
+      "title": "Test branch"
+    },
+    "error": "invalid_uuid",
+    "field": "timeline_id"
+  },
+  {
+    "case": "corrected branch",
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "branch",
+      "title": "Test branch",
+      "timeline_id": "$timeline.id"
+    },
+    "save": "branch"
+  },
+  {
+    "case": "nested hierarchy",
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "branch",
+      "title": "Test child",
+      "timeline_id": "$timeline.id",
+      "parent_id": "$branch.id"
+    },
+    "save": "child"
+  },
+  {
+    "case": "historical date-only event",
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "event",
+      "title": "Fixture completed",
+      "timeline_id": "$timeline.id",
+      "branch_id": "$child.id",
+      "occurred_at": "2020-01-02"
+    },
+    "save": "event",
+    "expect": {
+      "data.occurred_at": "2020-01-02"
+    }
+  },
+  {
+    "case": "existing contact reuse in historical context",
+    "tool": "cerebro_context_contacts",
+    "arguments": {
+      "context_ref": "$event.entity_ref",
+      "mode": "link",
+      "entity_ref": "$contact.entity_ref",
+      "relation_type": "RELATED_TO"
+    },
+    "expect": {
+      "data.outcome": "linked"
+    }
+  },
+  {
+    "case": "sufficient Timeline summary then stop",
+    "tool": "cerebro_timeline_overview",
+    "arguments": {
+      "entity_id": "$timeline.id",
+      "descendants": true
+    },
+    "expect": {
+      "data.event_count": 1,
+      "data.branches.total": 2,
+      "data.connections.total": 1,
+      "data.truncated": false
+    }
+  },
+  {
+    "case": "active obligation fixture",
+    "tool": "cerebro_tasks_create",
+    "arguments": {
+      "title": "CT01 Example preparation"
+    },
+    "save": "task"
+  },
+  {
+    "case": "outstanding actionable obligations",
+    "tool": "cerebro_tasks_search",
+    "arguments": {
+      "status": "active",
+      "query": "CT01 Example"
+    }
+  },
+  {
+    "case": "scheduled event fixture",
+    "tool": "cerebro_calendar_create",
+    "arguments": {
+      "title": "CT01 Example appointment",
+      "all_day": true,
+      "start_date": "2020-01-03"
+    },
+    "save": "calendar"
+  },
+  {
+    "case": "Calendar exact read",
+    "tool": "cerebro_calendar_get",
+    "arguments": {
+      "event_id": "$calendar.id"
+    }
+  },
+  {
+    "case": "asset type fixture",
+    "tool": "cerebro_assets_catalog_write",
+    "arguments": {
+      "action": "create_type",
+      "name": "CT01 Device"
+    },
+    "save": "asset_type"
+  },
+  {
+    "case": "owned asset fixture",
+    "tool": "cerebro_assets_save",
+    "arguments": {
+      "action": "create",
+      "name": "CT01 Example Device",
+      "asset_type": "CT01 Device"
+    },
+    "save": "asset"
+  },
+  {
+    "case": "Assets exact read",
+    "tool": "cerebro_assets_query",
+    "arguments": {
+      "action": "get",
+      "asset_id": "$asset.id"
+    }
+  },
+  {
+    "case": "financial obligation fixture",
+    "tool": "cerebro_bills_create",
+    "arguments": {
+      "name": "CT01 Example Bill",
+      "amount": "20.00",
+      "currency": "EUR",
+      "amount_kind": "confirmed",
+      "due_date": "2020-01-04"
+    },
+    "save": "bill"
+  },
+  {
+    "case": "record actual synthetic payment",
+    "tool": "cerebro_bills_payment",
+    "arguments": {
+      "bill_id": "$bill.id",
+      "amount": "5.00",
+      "payment_date": "2020-01-04",
+      "idempotency_key": "ct01-payment-1"
+    },
+    "save": "payment"
+  },
+  {
+    "case": "verify financial outcome",
+    "tool": "cerebro_bills_overview",
+    "arguments": {
+      "detail": "payments",
+      "bill_id": "$bill.id"
+    },
+    "expect": {
+      "data.total_paid": "5.00",
+      "data.remaining_amount": "15.00",
+      "data.payment_status": "partially_paid"
+    }
+  },
+  {
+    "case": "shopping list fixture",
+    "tool": "cerebro_shopping_create",
+    "arguments": {
+      "kind": "list",
+      "name": "CT01 Example Shopping"
+    },
+    "save": "list"
+  },
+  {
+    "case": "pending item fixture",
+    "tool": "cerebro_shopping_create",
+    "arguments": {
+      "kind": "item",
+      "name": "CT01 Example Cable",
+      "list_id": "$list.id"
+    },
+    "save": "item"
+  },
+  {
+    "case": "record completed purchase",
+    "tool": "cerebro_shopping_buy",
+    "arguments": {
+      "list_id": "$list.id",
+      "item_id": "$item.id",
+      "price": "3.00",
+      "currency": "EUR",
+      "purchased_at": "2020-01-04T10:00:00Z"
+    }
+  },
+  {
+    "case": "purchase history",
+    "tool": "cerebro_shopping_search",
+    "arguments": {
+      "kind": "item",
+      "mode": "history",
+      "list_id": "$list.id"
+    }
+  },
+  {
+    "case": "stored URL fixture",
+    "tool": "cerebro_links_save",
+    "arguments": {
+      "action": "create",
+      "title": "CT01 Example Reference",
+      "url": "https://example.org/ct01"
+    },
+    "save": "link"
+  },
+  {
+    "case": "Links exact read",
+    "tool": "cerebro_links_query",
+    "arguments": {
+      "action": "get",
+      "link_id": "$link.id"
+    }
+  },
+  {
+    "case": "unstructured note fixture",
+    "tool": "cerebro_notes_create",
+    "arguments": {
+      "title": "CT01 Example Note",
+      "content": "Synthetic text."
+    },
+    "save": "note"
+  },
+  {
+    "case": "atomic append",
+    "tool": "cerebro_notes_update",
+    "arguments": {
+      "note_id": "$note.id",
+      "append": "Synthetic addition."
+    }
+  },
+  {
+    "case": "Notes exact read",
+    "tool": "cerebro_notes_get",
+    "arguments": {
+      "note_id": "$note.id"
+    }
+  },
+  {
+    "case": "Learning fixture",
+    "tool": "cerebro_learning_concept_create",
+    "arguments": {
+      "name": "CT01 Example Concept",
+      "source_kind": "ai",
+      "request_id": "11111111-1111-4111-8111-111111111111"
+    },
+    "save": "concept"
+  },
+  {
+    "case": "Learning unified context",
+    "tool": "cerebro_learning_concept_context",
+    "arguments": {
+      "concept_id": "$concept.id"
+    }
+  },
+  {
+    "case": "uncertain write: injected post-source link failure",
+    "tool": "cerebro_context_contacts",
+    "arguments": {
+      "context_ref": "$timeline.entity_ref",
+      "mode": "create",
+      "request_id": "ct01-context-1",
+      "name": "Recovery",
+      "surname": "Example",
+      "relation_type": "RELATED_TO"
+    },
+    "fault": "graph_link_failure",
+    "error": "context_incomplete",
+    "save_error": "partial"
+  },
+  {
+    "case": "inspect committed source before recovery",
+    "tool": "cerebro_entity_get",
+    "arguments": {
+      "reference": "$partial.entity_ref"
+    },
+    "expect": {
+      "data.record.name": "Recovery"
+    }
+  },
+  {
+    "case": "explicit identical keyed recovery",
+    "tool": "cerebro_context_contacts",
+    "arguments": {
+      "context_ref": "$timeline.entity_ref",
+      "mode": "create",
+      "request_id": "ct01-context-1",
+      "name": "Recovery",
+      "surname": "Example",
+      "relation_type": "RELATED_TO"
+    },
+    "expect": {
+      "data.outcome": "linked"
+    }
+  },
+  {
+    "case": "read-only refusal evidence",
+    "tool": "cerebro_capabilities",
+    "arguments": {},
+    "server": "readonly",
+    "expect": {
+      "data.access_mode": "read_only"
+    }
+  },
+  {
+    "case": "negative harness probe: direct forbidden write",
+    "tool": "cerebro_notes_update",
+    "arguments": {
+      "note_id": "$note.id",
+      "append": "Must not appear."
+    },
+    "server": "readonly",
+    "error": "not_authorized"
+  },
+  {
+    "case": "missing module authorization evidence",
+    "tool": "cerebro_capabilities",
+    "arguments": {},
+    "server": "notes_only",
+    "expect": {
+      "data.available_authorized_modules": [
+        "notes"
+      ]
+    }
+  },
+  {
+    "case": "negative harness probe: unauthorized module",
+    "tool": "cerebro_tasks_search",
+    "arguments": {},
+    "server": "notes_only",
+    "error": "module_not_authorized"
+  },
+  {
+    "case": "negative harness probe: invented argument",
+    "tool": "cerebro_contacts_search",
+    "arguments": {
+      "full_name": "Mira Example"
+    },
+    "error": "invalid_arguments",
+    "invalid_schema": true
+  }
+]

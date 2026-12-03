@@ -1,0 +1,8 @@
+{
+  "skill_contract": "CT-01/A6-R2",
+  "application_source_commit": "921d1e1e46af3760f4782cd8e2d2d2db1b7042d1",
+  "graph_protocol": "1.0.0",
+  "registry_count": 128,
+  "registry_sha256": "e0381df186df04b9cb02bbb793c4af79c71cf99460bbd44c965b5f35044120de",
+  "fingerprint_format": "Sorted-name list of name/group/effect/required_effects/description/schema; JSON sort_keys=True, ensure_ascii=False, separators comma/colon; UTF-8 SHA-256."
+}
