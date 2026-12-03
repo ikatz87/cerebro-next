@@ -77,6 +77,8 @@ def database(root: Path, *, install=False, create=True):
             connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
             try:
                 connection.row_factory = sqlite3.Row
+                from cerebro.core.access import module_allowed
+                connection.create_function("authorized_module", 1, module_allowed)
                 connection.execute("PRAGMA trusted_schema=OFF")
                 connection.execute("PRAGMA foreign_keys=ON")
                 if not install:

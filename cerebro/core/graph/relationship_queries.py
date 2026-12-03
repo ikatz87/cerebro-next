@@ -16,12 +16,9 @@ _SELECT = (
     "s.status AS source_status, sm.status AS source_module_status, "
     "t.owner_module AS target_module, t.entity_type AS target_type, t.entity_uid AS target_entity_uid, "
     "t.status AS target_status, tm.status AS target_module_status "
-    "FROM (SELECT rr.* FROM graph_relationships rr "
-    "JOIN graph_nodes aa ON aa.node_id=rr.source_node_uid "
-    "JOIN graph_nodes bb ON bb.node_id=rr.target_node_uid "
-    "WHERE authorized_module(aa.owner_module) AND authorized_module(bb.owner_module)) r "
-    "JOIN graph_nodes s ON s.node_id=r.source_node_uid "
-    "JOIN graph_nodes t ON t.node_id=r.target_node_uid "
+    "FROM graph_relationships r "
+    "JOIN graph_nodes s ON s.node_id=r.source_node_uid AND authorized_module(s.owner_module) "
+    "JOIN graph_nodes t ON t.node_id=r.target_node_uid AND authorized_module(t.owner_module) "
     "JOIN graph_modules sm ON sm.module_name=s.owner_module "
     "JOIN graph_modules tm ON tm.module_name=t.owner_module "
     "JOIN graph_relationship_types ty ON ty.name=r.relation_type"
@@ -40,8 +37,6 @@ def _connection(root, *, write=False, available_modules=None):
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             validate(db, canonical, registration)
-            from cerebro.core.access import module_allowed
-            db.create_function("authorized_module", 1, module_allowed)
             available = available_module_keys(canonical) if available_modules is None else set(available_modules)
             yield db, available
 
