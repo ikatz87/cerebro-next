@@ -1,4 +1,4 @@
-"""Verify the root transfer script and Linux publication with a local SSH/SCP substitute."""
+"""Verify explicit legacy Next transfer through the root dispatcher using local SSH/SCP substitutes."""
 
 from dataclasses import dataclass
 import hashlib
@@ -28,7 +28,7 @@ class Transfer:
 
     def invoke(self, *args, **overrides):
         return subprocess.run(
-            ["sh", self.project / "copy_to_vm.sh", *args], cwd=self.remote.parent.parent,
+            ["sh", self.project / "copy_to_vm.sh", "--legacy-next", *args], cwd=self.remote.parent.parent,
             env={**self.env, **overrides}, text=True, capture_output=True, timeout=10,
         )
 
@@ -56,7 +56,8 @@ def transfer(tmp_path):
     shutil.copyfile(ROOT / "copy_to_vm.sh", project / "copy_to_vm.sh")
     scripts = project / "scripts"
     scripts.mkdir()
-    for name in ("next_candidate.py", "next_install.py", "publish_vm_bundle.py"):
+    for name in ("vm_delivery.py", "multiarch_bundle.py", "private_runtime.py",
+                 "next_candidate.py", "next_install.py", "publish_vm_bundle.py"):
         shutil.copyfile(ROOT / "scripts" / name, scripts / name)
     artifacts = project / ".artifacts/next"
     artifacts.mkdir(parents=True, mode=0o700)

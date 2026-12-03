@@ -132,8 +132,11 @@ def verify(launcher):
                     cli("mcp", "binding", "revoke", binding["id"], "--yes")
                     assert data(await client.call_tool("cerebro_context_contacts", args))["error"]["code"] == "binding_invalid"
                 async with Client(parameters(partial), read_timeout_seconds=10) as client:
-                    assert "cerebro_context_contacts" not in {tool.name for tool in (await client.list_tools()).tools}
-                    assert data(await client.call_tool("cerebro_context_contacts", args))["error"]["code"] == "unknown_tool"
+                    assert "cerebro_context_contacts" in {tool.name for tool in (await client.list_tools()).tools}
+                    assert data(await client.call_tool("cerebro_context_contacts", args))["data"] == outcome
+                    denied = data(await client.call_tool("cerebro_notes_search", {"query": "outside grant"}))
+                    assert denied["error"]["code"] == "module_not_authorized"
+                    assert denied["error"]["retryability"] == "never"
                 async with Client(parameters(reader), read_timeout_seconds=10) as client:
                     assert "cerebro_context_contacts" not in {tool.name for tool in (await client.list_tools()).tools}
                     assert data(await client.call_tool("cerebro_context_contacts", args))["error"]["code"] == "not_authorized"
