@@ -56,7 +56,7 @@ def test_mcp_bills_and_shopping_records_round_trip_through_public_cli(reviewed):
 
 def test_read_only_registry_rejects_every_new_write_before_mutation(reviewed):
     root, _, registry = reviewed
-    reader = NativeToolEngine(root, allowed_effects=(Effect.READ,), registry=registry)
+    reader = NativeToolEngine(root, allowed_effects=(Effect.READ,), registry=registry, authorization_first=True)
     new_groups = {"assets", "bills", "links", "shopping"}
     writes = [tool for tool in reader.list_tools() if tool.group in new_groups and tool.effect is Effect.WRITE]
     assert len(writes) == 18

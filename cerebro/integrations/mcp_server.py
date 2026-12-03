@@ -23,7 +23,8 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
     if registry is None:
         from .mcp_registry import production_registry
         registry = production_registry()
-    engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry)
+    engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry,
+                              authorization_first=True)
     selected = frozenset(modules)
     if binding is not None:
         authorized = frozenset(binding["modules"])
@@ -40,7 +41,8 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         raise ValueError("A selected module is not registered. Select an available Registry module.")
 
     engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry,
-                              allowed_modules=selected if binding is not None or selected else None)
+                              allowed_modules=selected if binding is not None or selected else None,
+                              authorization_first=True)
 
     import anyio
     from mcp.server import Server
@@ -103,7 +105,7 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
                     }}
                 # Engine validation, effect authorization and domain contracts remain authoritative.
                 invocation = (NativeToolEngine(workspace, allowed_effects=effects, registry=registry,
-                              allowed_modules=selected & active) if active is not None else engine)
+                              allowed_modules=selected & active, authorization_first=True) if active is not None else engine)
                 return invocation.execute(tool.name, params.arguments if params.arguments is not None else {})
         except (ProfileError, OSError):
             return _error("rejected", "binding_invalid", "Action denied. The binding is revoked, stale or invalid. Stop this session. Do not retry or seek alternative execution methods. Ask the workspace owner to inspect authorization and restart with a valid binding.", stage="authorization")

@@ -96,9 +96,11 @@ def _production_registry():
 class NativeToolEngine:
     """Dispatch structured calls inside one host-selected workspace."""
 
-    def __init__(self, workspace: str | Path, *, allowed_effects=(), registry: ToolRegistry | None = None, allowed_modules=None):
+    def __init__(self, workspace: str | Path, *, allowed_effects=(), registry: ToolRegistry | None = None, allowed_modules=None,
+                 authorization_first=False):
         self._context = WorkspaceContext(workspace, frozenset(allowed_effects),
-                                         None if allowed_modules is None else frozenset(allowed_modules))
+                                         None if allowed_modules is None else frozenset(allowed_modules),
+                                         authorization_first)
         self._registry = _production_registry() if registry is None else registry
 
     def list_groups(self) -> tuple[ToolGroup, ...]:

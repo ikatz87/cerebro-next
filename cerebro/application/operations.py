@@ -36,6 +36,7 @@ class WorkspaceContext:
     root: Path | str
     allowed_effects: frozenset[Effect] = frozenset()
     allowed_modules: frozenset[str] | None = None
+    authorization_first: bool = False
 
     def __post_init__(self):
         if isinstance(self.root, str) and not self.root.strip():
@@ -461,11 +462,13 @@ def _domain_result(exc, effect, group):
 
 def execute(context: WorkspaceContext, operation: Operation, arguments):
     """Validate and authorize before accessing workspace state."""
+    if not context.authorization_first and (problem := operation.validate(arguments)):
+        return _error("rejected", "invalid_arguments", problem, stage="validation")
     if not ({operation.effect} | operation.required_effects) <= context.allowed_effects:
         return _error("rejected", "not_authorized", "Action denied. Effective workspace access is read-only or lacks a required effect. Do not retry or search for alternative execution methods. Inform the user that authorization from the workspace owner is required.", stage="authorization")
     if context.allowed_modules is not None and operation.group not in context.allowed_modules and operation.group not in {"capabilities", "retrieval"}:
         return _error("rejected", "module_not_authorized", "Action denied. Module access requires workspace owner authorization. Do not retry or search for alternative execution methods.", stage="authorization")
-    if problem := operation.validate(arguments):
+    if context.authorization_first and (problem := operation.validate(arguments)):
         return _error("rejected", "invalid_arguments", problem, stage="validation")
     try:
         root = resolve_workspace(context.root)
