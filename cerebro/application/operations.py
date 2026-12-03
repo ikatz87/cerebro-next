@@ -2,7 +2,9 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
+import math
 import json
 from pathlib import Path
 import re
@@ -11,6 +13,15 @@ from uuid import UUID
 
 from cerebro.core.profiles import resolve_workspace
 from cerebro.module_sdk import ModuleError
+
+
+class ArgumentError(ModuleError):
+    """Safe field-specific guidance produced only by trusted application validators."""
+
+    def __init__(self, field_name, instruction, *, code="invalid_arguments"):
+        self.field_name = field_name
+        self.instruction = instruction
+        super().__init__(f"{field_name}: {instruction}", code)
 
 
 class Effect(StrEnum):
@@ -24,6 +35,7 @@ class WorkspaceContext:
 
     root: Path | str
     allowed_effects: frozenset[Effect] = frozenset()
+    allowed_modules: frozenset[str] | None = None
 
     def __post_init__(self):
         if isinstance(self.root, str) and not self.root.strip():
@@ -47,9 +59,12 @@ class Parameter:
     items: "Parameter | None" = None
     max_items: int | None = None
     choices: tuple[str, ...] = ()
+    properties: Mapping[str, "Parameter"] = field(default_factory=dict)
+    required: tuple[str, ...] = ()
+    additional_properties: "Parameter | bool" = False
 
     def __post_init__(self):
-        if self.type not in ("string", "integer", "boolean", "array"):
+        if self.type not in ("string", "integer", "number", "boolean", "array", "object"):
             raise ValueError("Unsupported parameter type.")
 
     def schema(self):
@@ -60,6 +75,10 @@ class Parameter:
         ):
             if value is not None:
                 schema[key] = value
+        if self.type == "object":
+            schema.update(properties={key: value.schema() for key, value in self.properties.items()},
+                          required=list(self.required), additionalProperties=(self.additional_properties.schema()
+                          if isinstance(self.additional_properties, Parameter) else self.additional_properties))
         if self.items is not None:
             schema["items"] = self.items.schema()
         if self.choices:
@@ -71,8 +90,15 @@ class Parameter:
             return self.nullable
         if self.type == "integer" and type(value) is float and value.is_integer():
             value = int(value)
-        if type(value) is not {"string": str, "integer": int, "boolean": bool, "array": list}[self.type]:
+        if self.type == "number":
+            return type(value) in (int, float) and (type(value) is int or math.isfinite(value)) and (self.minimum is None or value >= self.minimum) and (self.maximum is None or value <= self.maximum)
+        if type(value) is not {"string": str, "integer": int, "boolean": bool, "array": list, "object": dict}[self.type]:
             return False
+        if self.type == "object":
+            return (set(self.required) <= value.keys() and all(
+                self.properties[key].accepts(item) if key in self.properties else
+                self.additional_properties.accepts(item) if isinstance(self.additional_properties, Parameter) else
+                self.additional_properties is True for key, item in value.items()))
         if self.type == "string":
             return ((self.min_length is None or len(value) >= self.min_length)
                     and (self.max_length is None or len(value) <= self.max_length)
@@ -86,6 +112,9 @@ class Parameter:
         return True
 
     def normalize(self, value):
+        if self.type == "object" and value is not None:
+            return {key: self.properties[key].normalize(item) if key in self.properties else item
+                    for key, item in value.items()}
         if self.type == "integer" and type(value) is float:
             return int(value)
         if self.type == "array" and self.items is not None and value is not None:
@@ -251,7 +280,23 @@ for _group, _entity in (("tasks", "task"), ("calendar", "event")):
         f"{_entity}_not_found", f"{_entity}_deleted", f"{_entity}_changed", "task_finished",
         f"{_group}_profile_mismatch", f"{_group}_schema_unsupported", f"invalid_{_group}_schema",
     })
-_STORAGE_ERRORS = {"notes_database_error", "timeline_database_error", "learning_database_error", "projects_database_error", "unsafe_path"}
+# Predictable service rejections are safe pre-commit outcomes; never label them uncertain writes.
+_VALIDATION_BY_GROUP.update({
+    "assets": frozenset("invalid_name invalid_field_name invalid_field_type invalid_property_value".split()),
+    "links": frozenset("invalid_observed_at".split()),
+    "bills": frozenset("invalid_name invalid_notes invalid_note invalid_description invalid_reference invalid_amount invalid_amount_kind invalid_amount_precision invalid_amount_state invalid_billing_period invalid_currency invalid_date invalid_filter invalid_frequency invalid_idempotency_key invalid_metric invalid_pause_boundary invalid_recurrence_range invalid_method invalid_channel currency_required amount_required".split()),
+    "shopping": frozenset("invalid_name invalid_notes invalid_note invalid_description invalid_quantity invalid_purchase_time price_required currency_required currency_conflict invalid_time_range".split()),
+    "retrieval": frozenset("invalid_entity_reference invalid_graph_depth invalid_graph_direction invalid_graph_limit invalid_graph_filter entity_type_unsupported unknown_module invalid_relationship_type".split()),
+})
+_REJECTIONS_BY_GROUP.update({
+    "notes": frozenset({"note_changed"}),
+    "assets": frozenset("asset_changed asset_deleted asset_field_conflict asset_field_not_found asset_group_ambiguous asset_group_changed asset_group_deleted asset_group_name_conflict asset_group_not_empty asset_group_not_found asset_not_found asset_type_has_properties asset_type_not_found assets_profile_mismatch assets_upgrade_required invalid_assets_schema type_name_conflict".split()),
+    "links": frozenset("duplicate_deleted_url duplicate_url invalid_links_schema link_changed link_deleted link_not_found links_profile_mismatch links_schema_unsupported links_schema_upgrade_required observation_changed observation_deleted observation_not_found".split()),
+    "bills": frozenset("bill_not_found bill_deleted category_not_found category_deleted provider_not_found provider_deleted template_not_found template_deleted payment_not_found payment_deleted category_name_conflict provider_name_conflict duplicate_payment payment_currency_conflict payment_exceeds_balance payment_inactive idempotency_conflict record_changed template_schedule_locked bills_upgrade_required bills_schema_unsupported bills_profile_mismatch invalid_bills_schema bills_integrity_error recurrence_limit_exceeded".split()),
+    "shopping": frozenset("duplicate_item duplicate_list already_purchased item_not_pending item_list_mismatch ambiguous_list shopping_list_not_found shopping_item_not_found shopping_list_deleted shopping_item_deleted shopping_record_changed shopping_profile_mismatch shopping_schema_unsupported invalid_shopping_schema".split()),
+    "retrieval": frozenset("entity_deleted entity_type_unsupported graph_entity_not_found graph_node_not_found graph_node_inactive inactive_graph_node graph_module_unavailable graph_resolution_unsupported graph_sync_required relationship_type_not_found".split()),
+})
+_STORAGE_ERRORS = {"notes_database_error", "timeline_database_error", "learning_database_error", "projects_database_error", "unsafe_path", "assets_database_error", "links_database_error", "bills_database_error", "shopping_database_error"}
 
 
 def _committed_entity(exc, group):
@@ -261,6 +306,9 @@ def _committed_entity(exc, group):
         if details.get("committed") is True and type(identifier) is int and 0 < identifier <= 9223372036854775807:
             return {"id": identifier, "entity_ref": f"contacts:contact:{identifier}"}
         return None
+    if group == "assets":
+        details = exc.details or {}
+        return {"id": details["id"]} if details.get("committed") is True and isinstance(details.get("id"), str) else None
     if group == "learning":
         identifier = getattr(exc, "concept_id", None)
     else:
@@ -274,14 +322,31 @@ def _committed_entity(exc, group):
         if parsed.version == 4 and str(parsed) == identifier:
             entity_type = {
                 "learning": "concept", "projects": "project", "companies": "company",
-                "notes": "note", "tasks": "task", "calendar": "event",
+                "notes": "note", "tasks": "task", "calendar": "event", "links": "link",
+                "assets": "asset",
+                "shopping": "item" if "item" in (exc.details or {}) else "list",
             }[group]
             return {"id": identifier, "entity_ref": f"{group}:{entity_type}:{identifier}"}
     return None
 
 
 def _error(status, code, message, *, stage="execution", data=None):
-    result = {"status": status, "error": {"code": code, "message": message, "stage": stage}}
+    if status in {"commit_unknown", "committed_pending_sync", "incomplete"}:
+        retryability, recovery = "inspect_state", "Inspect authoritative state and use existing synchronization/request-ID recovery. Do not blindly repeat writes."
+    elif stage == "authorization":
+        retryability, recovery = "never", "Stop. Ask the workspace owner to inspect authorization; do not seek another execution method."
+    elif stage == "validation":
+        retryability, recovery = "after_correction", "Correct the indicated argument before issuing a corrected request."
+    elif code == "workspace_busy":
+        retryability, recovery = "later", "Retry later with a bounded attempt; execution has not begun."
+    else:
+        retryability, recovery = "never", "Inspect the error and consult the workspace owner."
+    result = {"status": status, "error": {"code": code, "message": message, "stage": stage,
+                                        "retryability": retryability, "recovery": recovery}}
+    if stage == "validation":
+        match = re.search(r"(?:missing|schema): ([a-z_]+)\.", message)
+        if match:
+            result["error"]["field"] = match[1]
     if data is not None:
         result["data"] = data
     return result
@@ -297,7 +362,53 @@ def _json_data(data):
     return json.loads(json.dumps(data, allow_nan=False))
 
 
+# Static, path-free guidance for common scalar validation failures. Conditional
+# contracts use ArgumentError and retain their more specific required field.
+_FIELD_GUIDANCE = {
+    "invalid_amount": ("amount", "Use an exact decimal money string with supported currency precision."),
+    "invalid_amount_precision": ("amount", "Use an exact decimal string with the currency's supported fractional digits."),
+    "invalid_amount_kind": ("amount_kind", "Use unknown, estimated or confirmed; unknown has no amount."),
+    "invalid_amount_state": ("amount_kind", "Unknown requires no amount; estimated/confirmed require amount and currency."),
+    "amount_required": ("amount", "Supply amount for an estimated or confirmed obligation."),
+    "currency_required": ("currency", "Supply a supported ISO currency when an amount or price is provided."),
+    "invalid_currency": ("currency", "Supply a supported ISO currency code."),
+    "invalid_quantity": ("quantity", "Use a positive decimal string with up to six fractional digits."),
+    "invalid_purchase_time": ("purchased_at", "Use an ISO timestamp with explicit timezone."),
+    "invalid_observed_at": ("observed_at", "Use an ISO timestamp with explicit timezone."),
+    "invalid_idempotency_key": ("idempotency_key", "Use a stable 1..128 character ASCII key; retain it for identical explicit recovery."),
+    "invalid_frequency": ("frequency", "Use monthly, quarterly or yearly."),
+    "invalid_field_type": ("data_type", "Use a custom field type returned by the catalog contract."),
+    "invalid_property_value": ("properties", "Use the declared custom field value grammar; inspect its definition in the catalog."),
+    "invalid_content_revision": ("expected_revision", "Supply the current content revision returned by get."),
+}
+
+
 def _domain_result(exc, effect, group):
+    if isinstance(exc, ArgumentError):
+        result = _error("rejected", exc.code, str(exc), stage="validation")
+        result["error"].update(field=exc.field_name, recovery=exc.instruction)
+        return result
+    if exc.code in _FIELD_GUIDANCE:
+        field_name, instruction = _FIELD_GUIDANCE[exc.code]
+        result = _error("rejected", exc.code, f"{field_name}: {instruction}", stage="validation")
+        result["error"].update(field=field_name, recovery=instruction)
+        return result
+    if group == "timeline" and exc.code in {"invalid_arguments", "invalid_uuid", "invalid_timeline_date", "timeline_entity_changed"}:
+        field_name = (exc.details or {}).get("field")
+        expected = {"timeline_id": "Owning Timeline UUIDv4 is required for Branch and Event; omit for Timeline.",
+                    "expected_updated_at": "Supply the current updated_at from get before deleting; reread after a revision conflict.",
+                    "status": "Only a Timeline accepts lifecycle status; omit for Branch/Event.",
+                    "started_at": "Only a Timeline accepts started_at; omit for Branch/Event. Use a historical date or timezone-qualified timestamp.",
+                    "ended_at": "Only a Timeline accepts ended_at; omit for Branch/Event. Use a historical date or timezone-qualified timestamp.",
+                    "parent_id": "Optional parent Branch UUIDv4, allowed only for Branch.",
+                    "branch_id": "Optional owning Branch UUIDv4, allowed only for Event.",
+                    "occurred_at": "Historical YYYY-MM-DD or timezone-qualified ISO occurrence is required for Event; forbidden for Timeline/Branch."}
+        if field_name in expected:
+            result = _error("rejected", exc.code, f"{field_name}: {expected[field_name]}", stage="validation")
+            result["error"]["field"] = field_name
+            return result
+    if exc.code == "module_not_authorized":
+        return _error("rejected", exc.code, "Action denied. This endpoint is outside the module grant. Do not retry or search for alternative execution methods. Inform the user that authorization from the workspace owner is required.", stage="authorization")
     if group == "contacts" and exc.code in {"context_incomplete", "context_uncertain"}:
         return _error("incomplete" if exc.code == "context_incomplete" else "commit_unknown", exc.code,
                       "Contextual operation did not complete. Inspect state and explicitly retry the identical request.",
@@ -309,7 +420,7 @@ def _domain_result(exc, effect, group):
                       "The Timeline mutation committed. Run graph sync; do not recreate the entity.",
                       data=_json_data(entity) if isinstance(entity, dict) else None)
     if exc.code == "graph_sync_pending" and effect is Effect.WRITE:
-        if group in {"contacts", "companies", "learning", "projects", "tasks", "calendar"}:
+        if group in {"contacts", "companies", "learning", "projects", "tasks", "calendar", "assets", "links", "shopping"}:
             return _error(
                 "committed_pending_sync", exc.code, "The write committed. Graph synchronization is pending.",
                 data=_committed_entity(exc, group),
@@ -350,10 +461,12 @@ def _domain_result(exc, effect, group):
 
 def execute(context: WorkspaceContext, operation: Operation, arguments):
     """Validate and authorize before accessing workspace state."""
+    if not ({operation.effect} | operation.required_effects) <= context.allowed_effects:
+        return _error("rejected", "not_authorized", "Action denied. Effective workspace access is read-only or lacks a required effect. Do not retry or search for alternative execution methods. Inform the user that authorization from the workspace owner is required.", stage="authorization")
+    if context.allowed_modules is not None and operation.group not in context.allowed_modules and operation.group not in {"capabilities", "retrieval"}:
+        return _error("rejected", "module_not_authorized", "Action denied. Module access requires workspace owner authorization. Do not retry or search for alternative execution methods.", stage="authorization")
     if problem := operation.validate(arguments):
         return _error("rejected", "invalid_arguments", problem, stage="validation")
-    if not ({operation.effect} | operation.required_effects) <= context.allowed_effects:
-        return _error("rejected", "not_authorized", "This operation effect is not authorized.", stage="authorization")
     try:
         root = resolve_workspace(context.root)
     except ModuleError as exc:
@@ -362,8 +475,32 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
         return _domain_result(exc, Effect.READ, operation.group)
     try:
         fields = {name: operation.parameters[name].normalize(value) for name, value in arguments.items()}
-        return {"status": "ok", "data": _json_data(operation.handler(root, **fields))}
+        from cerebro.core.access import invocation_scope
+        with invocation_scope(context.allowed_modules, context.allowed_effects):
+            return {"status": "ok", "data": _json_data(operation.handler(root, **fields))}
     except ModuleError as exc:
-        return _domain_result(exc, operation.effect, operation.group)
+        result = _domain_result(exc, operation.effect, operation.group)
+        error = result.get("error", {})
+        if result["status"] == "rejected" and error.get("stage") == "validation" and "field" not in error:
+            if exc.code == "invalid_uuid":
+                candidates = [key for key, value in fields.items() if key.endswith("_id") and isinstance(value, str)]
+                invalid = []
+                for key in candidates:
+                    try:
+                        UUID(fields[key])
+                    except (ValueError, AttributeError):
+                        invalid.append(key)
+                if invalid or len(candidates) == 1:
+                    error["field"] = (invalid or candidates)[0]
+                    error["recovery"] = "Supply the full entity UUID returned by get or search for this field."
+            elif exc.code == "invalid_date":
+                for key in ("due_date", "payment_date", "start_date", "end_date", "period_start", "period_end", "effective_date", "through", "from_date"):
+                    if key in fields and fields[key] is not None:
+                        try:
+                            date.fromisoformat(fields[key])
+                        except (ValueError, TypeError):
+                            error.update(field=key, recovery="Supply a valid calendar date in YYYY-MM-DD format.")
+                            break
+        return result
     except Exception:
         return _failure(operation.effect)

@@ -78,6 +78,8 @@ def _result(root, module, resolved, available, *, require_active):
 def resolve_reference(root: Path, reference: str, *, adapters: Mapping[str, EntityResolver],
                       available_modules=None, require_active=False):
     module, entity_type, local_id = parse_reference(reference)
+    from cerebro.core.access import require_module
+    require_module(module)
     with _workspace_directory(root) as (canonical, _):
         available = _availability(canonical, available_modules)
         adapter = _adapter(module, adapters, available)

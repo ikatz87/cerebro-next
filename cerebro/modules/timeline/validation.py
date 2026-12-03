@@ -11,8 +11,8 @@ STATUSES = ("active", "paused", "completed", "cancelled")
 TRAVERSAL_LIMIT = 10000
 
 
-def invalid(message, code="invalid_arguments"):
-    raise ModuleError(message, code)
+def invalid(message, code="invalid_arguments", *, field=None):
+    raise ModuleError(message, code, details={"field": field} if field else None)
 
 
 def text(value, maximum=200, *, nullable=False):
@@ -24,14 +24,14 @@ def text(value, maximum=200, *, nullable=False):
     return value.strip()
 
 
-def identifier(value):
+def identifier(value, *, field=None):
     try:
         parsed = UUID(value)
         if parsed.version == 4 and str(parsed) == value:
             return value
     except (ValueError, TypeError, AttributeError):
         pass
-    invalid("A canonical UUIDv4 is required.", "invalid_uuid")
+    invalid(f"{field}: a canonical UUIDv4 is required." if field else "A canonical UUIDv4 is required.", "invalid_uuid", field=field)
 
 
 def timestamp(previous=None):
@@ -41,7 +41,7 @@ def timestamp(previous=None):
     return now.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def historical(value, *, future=False):
+def historical(value, *, future=False, field=None):
     if value is None:
         return None
     try:
@@ -59,7 +59,7 @@ def historical(value, *, future=False):
             return parsed.isoformat(timespec="microseconds").replace("+00:00", "Z")
     except (ValueError, OverflowError):
         pass
-    invalid("Use a historical YYYY-MM-DD date or an ISO timestamp with timezone.", "invalid_timeline_date")
+    invalid("Use a historical YYYY-MM-DD date or an ISO timestamp with timezone.", "invalid_timeline_date", field=field)
 
 
 def page(limit, offset):

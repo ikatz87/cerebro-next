@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 
 from cerebro import __version__
+from cerebro.application.operations import _error
 from cerebro.core.profiles import ProfileError, resolve_workspace
 from cerebro.native_tools import Effect, NativeToolEngine, ToolRegistry
 
@@ -19,6 +20,9 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
     if binding is not None and resolve_workspace(workspace) != Path(binding["workspace_path"]):
         raise ValueError("Server workspace differs from the persistent binding.")
     effects = (Effect.READ, Effect.WRITE) if allow_write else (Effect.READ,)
+    if registry is None:
+        from .mcp_registry import production_registry
+        registry = production_registry()
     engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry)
     selected = frozenset(modules)
     if binding is not None:
@@ -34,6 +38,9 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         selected = frozenset()
     if binding is None and selected - {group.name for group in engine.list_groups()}:
         raise ValueError("A selected module is not registered. Select an available Registry module.")
+
+    engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry,
+                              allowed_modules=selected if binding is not None or selected else None)
 
     import anyio
     from mcp.server import Server
@@ -55,12 +62,8 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         return available_modules(workspace)
 
     def permitted(tool, active):
-        # These existing operations can expose or mutate arbitrary Graph endpoints.
-        # A partial module grant must not become workspace-wide Graph authority.
-        graph_wide = {"cerebro_companies_relationships", "cerebro_companies_relate",
-                      "cerebro_context_contacts", "cerebro_timeline_context"}
-        if binding is not None and tool.name in graph_wide and not active <= selected:
-            return False
+        if tool.group in {"capabilities", "retrieval"}:
+            return True
         return ((not selected or tool.group in selected)
                 and (active is None or tool.group in active))
 
@@ -78,18 +81,32 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         try:
             with guarded():
                 tool = engine.get_tool(params.name)
-                if tool is None or not permitted(tool, available()):
-                    return {"status": "rejected", "error": {
-                        "code": "unknown_tool", "message": "The requested tool is outside the selected modules.",
-                        "stage": "lookup",
+                if tool is None:
+                    return _error("rejected", "unknown_tool", "The tool is not registered.", stage="lookup")
+                active = available()
+                if not permitted(tool, active):
+                    return _error("rejected", "module_not_authorized", "Action denied. This module is not authorized or available. Do not retry or search for alternative execution methods. Inform the user that workspace owner authorization is required.", stage="authorization")
+                if tool.name == "cerebro_capabilities":
+                    if params.arguments:
+                        return _error("rejected", "invalid_arguments", "Capabilities accepts an empty object.", stage="validation")
+                    from .mcp_bindings import available_modules
+                    usable = available_modules(workspace)
+                    granted = sorted(selected) if selected else sorted(g.name for g in engine.list_groups() if g.name not in {"capabilities", "retrieval"})
+                    return {"status": "ok", "data": {
+                        "access_mode": "read_write" if allow_write else "read_only",
+                        "effects": [str(effect) for effect in effects], "authorized_modules": granted,
+                        "available_authorized_modules": sorted(set(granted) & usable) if usable is not None else granted,
+                        "binding": {"scope": "workspace", "workspace_uuid": binding["workspace_uuid"] if binding else None,
+                                    "revision": binding["revision"] if binding else None},
+                        "restrictions": "Only explicitly granted available modules and effects. Endpoint grants apply to nested reads and Graph links.",
+                        "recovery": "Permanent denials: stop; owner authorization required. Validation: correct named fields. Uncertain writes: inspect state and recover with the original request ID; never blindly retry."
                     }}
                 # Engine validation, effect authorization and domain contracts remain authoritative.
-                return engine.execute(tool.name, params.arguments if params.arguments is not None else {})
+                invocation = (NativeToolEngine(workspace, allowed_effects=effects, registry=registry,
+                              allowed_modules=selected & active) if active is not None else engine)
+                return invocation.execute(tool.name, params.arguments if params.arguments is not None else {})
         except (ProfileError, OSError):
-            return {"status": "rejected", "error": {
-                "code": "binding_invalid", "message": "The MCP binding is no longer valid; inspect its administration state.",
-                "stage": "authorization",
-            }}
+            return _error("rejected", "binding_invalid", "Action denied. The binding is revoked, stale or invalid. Stop this session. Do not retry or seek alternative execution methods. Ask the workspace owner to inspect authorization and restart with a valid binding.", stage="authorization")
 
     async def call_tool(ctx, params):
         # Serialize validation and execution together. Never abandon or retry writes.
@@ -100,7 +117,12 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
             is_error=result["status"] != "ok",
         )
 
-    return Server("Cerebro", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
+    return Server("Cerebro", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool,
+                  instructions=(f"Effective access: {'read/write' if allow_write else 'read-only'}. "
+                                "Call cerebro_capabilities for current module grants and binding scope. "
+                                "Use only authorized tools and endpoints. Permanent authorization denial: stop and inform the user; owner authorization is required. "
+                                "Do not retry or seek alternative execution methods. Correct validation fields before retrying. "
+                                "For uncertain writes inspect state and use the existing recovery procedure; never blindly recreate records."))
 
 
 def serve(workspace: Path, arguments, *, registry: ToolRegistry | None = None, install_prefix=None):

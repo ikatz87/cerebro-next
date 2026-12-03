@@ -25,6 +25,9 @@ def search_entities(root, query, *, modules=(), entity_types=(), limit=10):
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
         raise ProfileError(f"Use a result limit from 1 to {MAX_LIMIT}.", "invalid_arguments")
 
+    from .access import require_module, module_allowed
+    for module in modules:
+        require_module(module)
     registrations = get_module_registrations()
     supported_types = {kind for registration in registrations.values() for kind in registration.searchers}
     if set(modules) - registrations.keys():
@@ -37,6 +40,8 @@ def search_entities(root, query, *, modules=(), entity_types=(), limit=10):
     with workspace(root) as canonical:
         inventory = {entry["name"]: entry for entry in list_modules(canonical)}
         for name, registration in sorted(registrations.items()):
+            if not module_allowed(name):
+                continue
             providers = {kind: search for kind, search in sorted(registration.searchers.items())
                          if not entity_types or kind in entity_types}
             entry = inventory[name]

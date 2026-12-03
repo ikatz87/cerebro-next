@@ -23,6 +23,7 @@ import pytest
 from cerebro import __version__
 from cerebro.core.modules import install_new_workspace_module
 from cerebro.integrations import mcp_server
+from cerebro.integrations.mcp_registry import production_registry
 from cerebro.native_tools import Effect, NativeToolEngine
 from scripts import next_install
 from mcp_support import registry
@@ -54,11 +55,11 @@ def managed(tmp_path, monkeypatch):
         f"import sys; sys.path[:0] = {[str(PROJECT), str(PROJECT / 'tests'), *site.getsitepackages()]!r}\n"
         "from pathlib import Path\n"
         "from scripts import next_install\n"
-        "from cerebro import native_tools\n"
+        "from cerebro.integrations import mcp_registry\n"
         "from mcp_support import registry\n"
         "if '--fixture-registry' in sys.argv:\n"
         "    sys.argv.remove('--fixture-registry')\n"
-        "    native_tools._production_registry = registry\n"
+        "    mcp_registry.production_registry = registry\n"
         "next_install._launch(Path(sys.argv[2]), sys.argv[3:])\n"
     )
     (release / "next_install.py").write_text(bootstrap)
@@ -123,7 +124,7 @@ def test_explicit_write_and_bound_workspace(managed, tmp_path, monkeypatch):
             bad = envelope(await client.call_tool("probe_set", {"text": "Denied", "workspace": str(other)}))
             assert bad["error"]["code"] == "invalid_arguments"
             outside = envelope(await client.call_tool("future_get"))
-            assert outside["error"]["code"] == "unknown_tool"
+            assert outside["error"]["code"] == "module_not_authorized"
     asyncio.run(check())
     assert json.loads((other / "probe.json").read_text()) == {"text": "other workspace"}
     assert json.loads((managed[1] / "probe.json").read_text()) == {"text": "Čačak 😀"}
@@ -140,7 +141,8 @@ def test_timeline_context_reference_integration_stdio(managed):
         async with connect(managed, "--module", "timeline", "--module", "contacts", "--allow-write", fixture=False) as client:
             tools = (await client.list_tools()).tools
             assert {tool.name for tool in tools} == {
-                tool.name for tool in NativeToolEngine(managed[1]).list_tools() if tool.group in {"timeline", "contacts"}
+                tool.name for tool in NativeToolEngine(managed[1], registry=production_registry()).list_tools()
+                if tool.group in {"timeline", "contacts", "retrieval", "capabilities"}
             }
             created = envelope(await client.call_tool("cerebro_timeline_create", {"kind": "timeline", "title": "MCP history"}))
             assert created["status"] == "ok"
@@ -174,12 +176,13 @@ def test_unauthorized_write_and_structured_errors(managed):
         async with connect(managed, "--module", "probe") as client:
             denied = envelope(await client.call_tool("probe_set", {"text": "Denied"}))
             assert denied["status"] == "rejected"
-            assert denied["error"] == {
-                "code": "not_authorized", "message": "This operation effect is not authorized.",
-                "stage": "authorization",
-            }
+            assert denied["error"]["code"] == "not_authorized"
+            assert denied["error"]["stage"] == "authorization"
+            assert denied["error"]["retryability"] == "never"
+            assert "Do not retry" in denied["error"]["message"]
+            # Authorization precedes argument validation even for malformed forbidden writes.
             invalid = envelope(await client.call_tool("probe_set", {"text": 2}))
-            assert invalid["error"]["code"] == "invalid_arguments"
+            assert invalid["error"]["code"] == "not_authorized"
             unknown = envelope(await client.call_tool("nonexistent"))
             assert unknown["error"]["code"] == "unknown_tool"
     asyncio.run(check())
@@ -221,7 +224,8 @@ def test_production_registry_read_write_and_isolation(managed, tmp_path, monkeyp
             missing = envelope(await client.call_tool("cerebro_notes_get", {"note_id": str(uuid4())}))
             assert missing["error"]["code"] == "note_not_found"
         async with connect(managed, "--module", "tasks", fixture=False) as client:
-            expected = {t.name for t in NativeToolEngine(managed[1]).list_tools(group="tasks")
+            expected = {t.name for t in NativeToolEngine(managed[1], registry=production_registry()).list_tools()
+                        if t.group in {"tasks", "retrieval", "capabilities"}
                         if t.effect is Effect.READ}
             assert {t.name for t in (await client.list_tools()).tools} == expected
     asyncio.run(check())
@@ -394,7 +398,7 @@ def test_offline_installed_launcher_stdio(offline_runtime):
         async with asyncio.timeout(15):
             async with Client(StdioServerParameters(command=str(launcher), args=["mcp", "serve"])) as client:
                 tools = (await client.list_tools()).tools
-                expected = [t for t in NativeToolEngine(workspace).list_tools() if t.effect is Effect.READ]
+                expected = [t for t in NativeToolEngine(workspace, registry=production_registry()).list_tools() if t.effect is Effect.READ]
                 assert {t.name for t in tools} == {t.name for t in expected}
     asyncio.run(check())
     assert not list(workspace.iterdir())
@@ -422,7 +426,7 @@ def test_adapter_dispatch_preserves_engine_results(tmp_path, inline_worker):
             ))
         assert (await call(reader, "probe_get")) == {"status": "ok", "data": {"text": ""}}
         assert (await call(reader, "probe_set", {"text": "Denied"}))["error"]["code"] == "not_authorized"
-        assert (await call(reader, "future_get"))["error"]["code"] == "unknown_tool"
+        assert (await call(reader, "future_get"))["error"]["code"] == "module_not_authorized"
         assert (await call(writer, "probe_set", {"text": "Živeli"}))["status"] == "ok"
         assert (await call(reader, "probe_get"))["data"] == {"text": "Živeli"}
         assert (await call(writer, "probe_set", {"text": 1}))["error"]["code"] == "invalid_arguments"

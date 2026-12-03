@@ -24,6 +24,8 @@ def module_is_active(entry):
 
 def get_entity(root, reference, *, include_deleted=False):
     module, kind, local_id = parse_reference(reference)
+    from .access import require_module
+    require_module(module)
     registration = get_module_registrations().get(module)
     if registration is None:
         raise ProfileError("Unknown entity module.", "unknown_module")

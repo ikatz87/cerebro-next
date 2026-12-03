@@ -3,7 +3,7 @@
 from cerebro.modules.notes import queries, service, validation
 
 from .references import entity_references
-from .operations import Effect, Operation, OperationRegistry, Parameter
+from .operations import ArgumentError, Effect, Operation, OperationRegistry, Parameter
 
 
 def _text(description, limit, *, nullable=False):
@@ -25,7 +25,24 @@ def _search(root, **arguments):
     return queries.list_notes(root, view="standard", require_filter=True, **arguments)
 
 
-def register_notes(registry: OperationRegistry):
+def _update_mcp(root, note_id, append=None, **fields):
+    if append is not None:
+        if fields:
+            raise ArgumentError("append", "Use append alone; omit replacement fields.")
+        return service.append_note(root, note_id, content=append)
+    return service.update_note(root, note_id, **fields)
+
+
+def _lifecycle(root, note_id, action, expected_updated_at=None):
+    if action == "restore":
+        if expected_updated_at is not None:
+            raise ArgumentError("expected_updated_at", "Allowed only for delete; omit for restore.")
+        return service.restore_note(root, note_id)
+    return service.delete_note(root, note_id, expected_updated_at=expected_updated_at)
+
+
+
+def register_notes(registry: OperationRegistry, *, mcp=False):
     registry.register(Operation(
         "cerebro_notes_create", "Create a note and return its ID and preview.", "notes", Effect.WRITE,
         entity_references(service.create_note, "notes", "note"), _NOTE_FIELDS, ("title", "content"),
@@ -35,16 +52,22 @@ def register_notes(registry: OperationRegistry):
         entity_references(queries.get_note, "notes", "note"), {"note_id": _NOTE_ID}, ("note_id",),
     ))
     registry.register(Operation(
-        "cerebro_notes_search", "Find visible notes by case-insensitive literal text. Returns ranked previews.",
-        "notes", Effect.READ, entity_references(_search, "notes", "note"), {
+        "cerebro_notes_search", "Find visible notes by case-insensitive literal text. Returns ranked previews." if not mcp else "Search visible notes; omit query for an unfiltered bounded page with pagination metadata.",
+        "notes", Effect.READ, entity_references((lambda root, **args: queries.list_notes(root, view="standard", **args)) if mcp else _search, "notes", "note"), {
             "query": _text("Literal text in title, content, category, or tags.", validation.QUERY_LIMIT),
             "limit": Parameter("integer", f"Page size. Defaults to {queries.DEFAULT_LIMIT}.",
                                minimum=1, maximum=queries.MAX_LIMIT),
             "offset": Parameter("integer", "Page offset. Defaults to 0.", minimum=0, maximum=queries.MAX_OFFSET),
-        }, ("query",),
+        }, () if mcp else ("query",),
     ))
     registry.register(Operation(
-        "cerebro_notes_update", "Update selected fields of a visible note. Omitted fields are preserved.",
-        "notes", Effect.WRITE, entity_references(service.update_note, "notes", "note"), {"note_id": _NOTE_ID, **_NOTE_FIELDS}, ("note_id",),
+        "cerebro_notes_update", "Update selected fields of a visible note. Omitted fields are preserved." if not mcp else "Update supplied note fields, or use append alone for atomic text append. Never emulate append by reading and replacing content.",
+        "notes", Effect.WRITE, entity_references(_update_mcp if mcp else service.update_note, "notes", "note"), {"note_id": _NOTE_ID, **_NOTE_FIELDS, **({"append": _NOTE_FIELDS["content"]} if mcp else {})}, ("note_id",),
         min_properties=2,
     ))
+
+    if mcp:
+        registry.register(Operation("cerebro_notes_lifecycle", "Soft delete or restore a note; preserves identity and data. Use current updated_at to guard deletion.",
+            "notes", Effect.WRITE, entity_references(_lifecycle, "notes", "note"), {
+                "note_id": _NOTE_ID, "action": Parameter("string", "Lifecycle action.", choices=("delete", "restore")),
+                "expected_updated_at": Parameter("string", "Optional current revision timestamp for deletion.", min_length=1)}, ("note_id", "action")))

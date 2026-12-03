@@ -86,16 +86,16 @@ def verify(launcher):
                     assert result(await read.call_tool("cerebro_notes_get", {"note_id": note_a["data"]["id"]}))["status"] == "ok"
                     assert result(await one.call_tool("cerebro_notes_get", {"note_id": note_b["data"]["id"]}))["status"] == "rejected"
                     assert result(await read.call_tool("cerebro_notes_create", {"title": "Denied", "content": "No"}))["error"]["code"] == "not_authorized"
-                    assert result(await one.call_tool("cerebro_tasks_list"))["error"]["code"] == "unknown_tool"
+                    assert result(await one.call_tool("cerebro_tasks_search"))["error"]["code"] == "module_not_authorized"
                     assert result(await one.call_tool("cerebro_notes_search", {"query": "First", "workspace": str(second)}))["error"]["code"] == "invalid_arguments"
                     cli("workspace", "activate", "First", "--json")
                     assert result(await two.call_tool("cerebro_notes_search", {"query": "Second"}))["data"]["matching_count"] == 1
                     checks.append("actual generic stdio startup, workspace/CWD/activation isolation, read/write and module grants")
                     cli("-d", first, "modules", "disable", "notes", "--json")
-                    assert (await one.list_tools()).tools == []
-                    assert result(await one.call_tool("cerebro_notes_get", {"note_id": note_a["data"]["id"]}))["error"]["code"] == "unknown_tool"
+                    assert {t.name for t in (await one.list_tools()).tools} == {"cerebro_capabilities", "cerebro_search", "cerebro_entity_get", "cerebro_graph_context"}
+                    assert result(await one.call_tool("cerebro_notes_get", {"note_id": note_a["data"]["id"]}))["error"]["code"] == "module_not_authorized"
                     cli("-d", first, "modules", "enable", "notes", "--json")
-                    assert result(await one.call_tool("cerebro_tasks_list"))["error"]["code"] == "unknown_tool"
+                    assert result(await one.call_tool("cerebro_tasks_search"))["error"]["code"] == "module_not_authorized"
                     checks.append("disabled modules hidden and rejected; enable preserves fixed grants")
 
                     def cli_writes():

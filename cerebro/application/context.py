@@ -10,7 +10,7 @@ from typing import Callable
 from cerebro.module_sdk import Graph, ModuleError, parse_reference, workspace
 from cerebro.core.graph.relationships import list_types
 
-from .operations import Effect, Operation, Parameter
+from .operations import ArgumentError, Effect, Operation, Parameter
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ def contextual_link(root, integration, *, context_ref, mode="link", entity_ref=N
                                      entity_ref=entity_ref, query=query, relation_type=relation_type,
                                      request_id=request_id, fields=fields)
         if request_id is not None or fields:
-            raise ModuleError("Creation fields and request_id require create or find_or_create.", "invalid_arguments")
+            raise ArgumentError("mode", "Creation fields and request_id require create or find_or_create; omit them for linking.")
         if mode == "find_or_link" and entity_ref is None:
             if query is None:
                 return {"outcome": "clarification_required", "required": ["query or entity_ref"]}
@@ -91,9 +91,11 @@ def contextual_create(root, integration, *, context_ref, mode, entity_ref, query
     from cerebro.core.operation_requests import validate_request_id
 
     if entity_ref is not None or (mode == "create" and query is not None):
-        raise ModuleError("Creation uses contact fields; use link with a selected entity_ref and omit query.",
-                          "invalid_arguments")
-    validate_request_id(request_id)
+        raise ArgumentError("mode", "Creation uses contact fields; use link with a selected entity_ref and omit query.")
+    try:
+        validate_request_id(request_id)
+    except ModuleError as exc:
+        raise ArgumentError("request_id", "Create/find_or_create requires 1..128 ASCII letters/digits/_.:-, starting with a letter or digit. Reuse identically only for explicit recovery.") from exc
     problem = integration.create.validate(fields)
     if problem:
         raise ModuleError(problem, "invalid_arguments")

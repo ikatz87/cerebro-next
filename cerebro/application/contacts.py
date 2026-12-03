@@ -4,7 +4,7 @@ from cerebro.module_sdk import ModuleError
 from cerebro.modules import contacts as service, contacts_groups as groups
 
 from .references import entity_references
-from .operations import Effect, Operation, Parameter
+from .operations import ArgumentError, Effect, Operation, Parameter
 
 
 _ID = Parameter("integer", "Workspace-local Contact ID; never a name.", minimum=1, maximum=9223372036854775807)
@@ -54,7 +54,7 @@ def _lifecycle(root, contact_id, action, expected_updated_at=None):
         return _brief(service.change_trash_state(root, contact_id))
     preview = service.deletion_preview(root, contact_id)
     if expected_updated_at is None or preview["updated_at"] != expected_updated_at:
-        raise ModuleError("Review the current contact before deleting.", "contact_changed")
+        raise ArgumentError("expected_updated_at", "Supply current updated_at from get before deleting; reread after a revision conflict.", code="contact_changed")
     return _brief(service.change_trash_state(root, contact_id, delete=True, expected=preview))
 
 
@@ -77,7 +77,10 @@ def _read(root, handler, **arguments):
     return handler(root, **arguments)
 
 
-def _overview(root, detail="statistics", limit=50):
+def _overview(root, detail="statistics", limit=50, offset=0):
+    if detail == "list":
+        page = service.page_contacts(root, limit=limit, offset=offset)
+        return {**page, "items": [_brief(item) for item in page["items"]]}
     handlers = {"statistics": service.contacts_stats, "recent": service.recent_contacts,
                 "trash": service.trash_contacts, "audit": service.contacts_audit}
     result = _read(root, handlers[detail], **({"limit": limit} if detail == "recent" else {}))
@@ -98,23 +101,23 @@ def _group_read(root, name=None):
 def _group_write(root, action, name, contact_id=None, confirm=False):
     if action in {"add", "remove"}:
         if contact_id is None or confirm:
-            raise ModuleError("Membership requires a contact ID.", "invalid_contact")
+            raise ArgumentError("contact_id", "Membership add/remove requires contact_id and forbids confirm.", code="invalid_contact")
         return groups.change_membership(root, name, contact_id, remove=action == "remove")
     if contact_id is not None:
-        raise ModuleError("Contact ID is only for membership changes.", "invalid_contact")
+        raise ArgumentError("contact_id", "Allowed only for membership add/remove; omit for create/delete.", code="invalid_contact")
     if action == "create":
         return groups.create_group(root, name)
     if not confirm:
-        raise ModuleError("Group deletion requires explicit confirmation.", "confirmation_required")
+        raise ArgumentError("confirm", "Group delete requires confirm=true after inspecting memberships.", code="confirmation_required")
     return groups.delete_group(root, name, expected=groups.group_deletion_preview(root, name))
 
 
-def register_contacts(registry):
+def register_contacts(registry, *, mcp=False):
     def add(name, description, effect, handler, parameters, required=(), minimum=0):
         registry.register(Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
                                     handler, parameters, required, minimum))
 
-    add("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name.",
+    add("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name." if not mcp else "Search people: query alone uses existing fuzzy ranking; with other filters it matches literal full names. name accepts first/surname/full name; first_name/surname are separate. phone/email filter primary fields. Use overview detail=list to list without a query; use universal retrieval for explicit cross-module links.",
         Effect.READ, _search, {
             **{key: Parameter("string", "Search filter.", min_length=1, max_length=200) for key in
                ("query", "name", "first_name", "surname", "email", "phone", "city", "country", "company",
@@ -137,9 +140,9 @@ def register_contacts(registry):
         Effect.WRITE, _lifecycle, {"contact_id": _ID,
             "action": Parameter("string", "Lifecycle action.", choices=("delete", "restore")),
             "expected_updated_at": _TEXT}, ("contact_id", "action"))
-    add("overview", "Contact statistics, recent edits, Trash or audit history.", Effect.READ, _overview,
-        {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit")),
-         "limit": _LIMIT})
+    add("overview", "Contact statistics, recent edits, Trash or audit history." if not mcp else "List all contacts without a query: detail=list, limit/offset; stable ID order and explicit pagination. Also statistics/recent/trash/audit.", Effect.READ, _overview,
+        {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit", "list") if mcp else ("statistics", "recent", "trash", "audit")),
+         "limit": _LIMIT, **({"offset": Parameter("integer", "Listing page offset; default 0.", minimum=0, maximum=1000000)} if mcp else {})})
     add("groups", "List registered groups, or members of one named group.", Effect.READ, entity_references(_group_read, "contacts", "contact", paths=(("members",),)), {"name": _NAME})
     add("group_update", "Create/delete a group or add/remove membership. Delete requires confirm=true.",
         Effect.WRITE, _group_write, {"name": _NAME, "contact_id": _ID,

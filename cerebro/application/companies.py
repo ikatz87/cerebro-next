@@ -1,11 +1,11 @@
 """Native Companies operations using public domain and Graph services."""
 
 from cerebro.core.graph.relationships import list_types
-from cerebro.module_sdk import Graph, ModuleError
+from cerebro.module_sdk import Graph
 from cerebro.modules.companies import service
 
 from .references import entity_references
-from .operations import Effect, Operation, Parameter
+from .operations import ArgumentError, Effect, Operation, Parameter
 
 
 _ID = Parameter("string", "Company UUID, never a company name.", min_length=1)
@@ -33,7 +33,7 @@ def _lifecycle(root, company_id, action, expected_updated_at=None):
     if action == "restore":
         return service.restore_company(root, company_id)
     if expected_updated_at is None:
-        raise ModuleError("Review the current company before deleting.", "company_changed")
+        raise ArgumentError("expected_updated_at", "Supply current updated_at from get before deleting.", code="company_changed")
     return service.delete_company(root, company_id, expected_updated_at=expected_updated_at)
 
 

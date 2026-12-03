@@ -87,21 +87,28 @@ def create(root, *, kind, title, description=None, timeline_id=None, parent_id=N
         v.invalid("Unsupported Timeline status.")
     if kind == "timeline":
         if any(value is not None for value in (timeline_id, parent_id, branch_id, occurred_at)):
-            v.invalid("A Timeline has no parent or occurrence date.")
+            v.invalid("A Timeline forbids timeline_id, parent_id, branch_id and occurred_at.",
+                      field=next(key for key, value in {"timeline_id": timeline_id, "parent_id": parent_id, "branch_id": branch_id, "occurred_at": occurred_at}.items() if value is not None))
     else:
-        v.identifier(timeline_id)
+        v.identifier(timeline_id, field="timeline_id")
         if started_at is not None or ended_at is not None or status != "active":
-            v.invalid("Only a Timeline has a lifecycle status and start/end dates.")
+            v.invalid("Only a Timeline has a lifecycle status and start/end dates.",
+                      field="started_at" if started_at is not None else "ended_at" if ended_at is not None else "status")
         if kind == "branch" and (branch_id is not None or occurred_at is not None):
-            v.invalid("A Branch has no event ownership or occurrence date.")
+            v.invalid("A Branch forbids branch_id and occurred_at; use parent_id for its parent Branch.",
+                      field="branch_id" if branch_id is not None else "occurred_at")
         if kind == "event" and (parent_id is not None or occurred_at is None):
-            v.invalid("An Event requires occurred_at and cannot contain branches.")
+            v.invalid("An Event requires historical occurred_at and forbids parent_id; use branch_id for its Branch.",
+                      field="parent_id" if parent_id is not None else "occurred_at")
+    for field, value in (("parent_id", parent_id), ("branch_id", branch_id)):
+        if value is not None:
+            v.identifier(value, field=field)
     identifier = str(uuid4())
     stamp = v.timestamp()
     fields = dict(id=identifier, kind=kind, title=v.text(title), description=v.text(description, 10000, nullable=True),
                   timeline_id=timeline_id, parent_id=parent_id, branch_id=branch_id,
-                  status=status if kind == "timeline" else None, started_at=v.historical(started_at),
-                  ended_at=v.historical(ended_at), occurred_at=v.historical(occurred_at),
+                  status=status if kind == "timeline" else None, started_at=v.historical(started_at, field="started_at"),
+                  ended_at=v.historical(ended_at, field="ended_at"), occurred_at=v.historical(occurred_at, field="occurred_at"),
                   created_at=stamp, updated_at=stamp, deleted_at=None)
     with write(root, identifier) as (db, result):
         validate_ownership(db, fields)
@@ -129,7 +136,7 @@ def update(root, entity_id, *, expected_updated_at=None, **changes):
             if key in {"title", "description"}:
                 changes[key] = v.text(value, 200 if key == "title" else 10000, nullable=key == "description")
             elif key in {"started_at", "ended_at", "occurred_at"}:
-                changes[key] = v.historical(value)
+                changes[key] = v.historical(value, field=key)
                 if key == "occurred_at" and value is None:
                     v.invalid("An Event requires occurred_at.")
             elif key == "status" and value not in v.STATUSES:
@@ -151,7 +158,7 @@ def lifecycle(root, entity_id, *, action, expected_updated_at=None):
         deleting = action == "delete"
         if deleting and old["deleted_at"] is None:
             if expected_updated_at is None or expected_updated_at != old["updated_at"]:
-                v.invalid("Review the current entity before deleting.", "timeline_entity_changed")
+                v.invalid("Review the current entity before deleting.", "timeline_entity_changed", field="expected_updated_at")
             if db.execute("SELECT 1 FROM entities WHERE deleted_at IS NULL AND "
                           "(timeline_id=? OR parent_id=? OR branch_id=?) LIMIT 1",
                           (entity_id, entity_id, entity_id)).fetchone():

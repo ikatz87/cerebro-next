@@ -47,7 +47,7 @@ def server(env, binding, **kwargs):
                                     install_prefix=env.prefix, **kwargs)
 
 
-async def call(instance, name, **arguments):
+async def call(instance, name, /, **arguments):
     result = await instance.get_request_handler("tools/call").handler(
         None, CallToolRequestParams(name=name, arguments=arguments))
     assert json.loads(result.content[0].text) == result.structured_content
@@ -102,16 +102,16 @@ def test_effects_modules_transport_and_no_implicit_new_grants(environment):
         assert all(t.annotations.read_only_hint for t in await discover(reader))
         assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["status"] == "ok"
         assert (await call(reader, "cerebro_notes_create", title="Denied", content="No"))["error"]["code"] == "not_authorized"
-        assert (await call(reader, "cerebro_tasks_list"))["error"]["code"] == "unknown_tool"
+        assert (await call(reader, "cerebro_tasks_search"))["error"]["code"] == "module_not_authorized"
         assert (await call(reader, "cerebro_notes_get", note_id=note["id"], workspace=str(env.second)))["error"]["code"] == "invalid_arguments"
         modules.install_new_workspace_module(env.first, "tasks")
-        assert all(t.name.startswith("cerebro_notes_") for t in await discover(reader))
+        assert all(t.name.startswith("cerebro_notes_") or t.name in {"cerebro_capabilities", "cerebro_search", "cerebro_entity_get", "cerebro_graph_context"} for t in await discover(reader))
         modules.set_module_enabled(env.first, "tasks", False)
         modules.set_module_enabled(env.first, "tasks", True)
-        assert (await call(reader, "cerebro_tasks_list"))["error"]["code"] == "unknown_tool"
+        assert (await call(reader, "cerebro_tasks_search"))["error"]["code"] == "module_not_authorized"
         modules.set_module_enabled(env.first, "notes", False)
-        assert await discover(reader) == []
-        assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["error"]["code"] == "unknown_tool"
+        assert {t.name for t in await discover(reader)} == {"cerebro_capabilities", "cerebro_search", "cerebro_entity_get", "cerebro_graph_context"}
+        assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["error"]["code"] == "module_not_authorized"
         modules.set_module_enabled(env.first, "notes", True)
         assert (await call(reader, "cerebro_notes_get", note_id=note["id"]))["status"] == "ok"
     asyncio.run(check())
@@ -284,22 +284,33 @@ def test_concurrent_cli_service_and_mcp_preserve_all_writes(environment):
 
 
 def test_graph_wide_tools_do_not_expand_partial_module_grants(environment):
+    from cerebro.modules.companies import service as companies
+    from cerebro.modules.contacts import create_contact
+
     env = environment
     modules.install_new_workspace_module(env.first, "companies")
     modules.install_new_workspace_module(env.first, "contacts")
+    company = companies.create_company(env.first, name="Granted company")
+    contact = create_contact(env.first, name="Restricted person")
     partial = grant(env, modules=["companies"], allow_write=True)
     instance = server(env, partial, allow_write=True)
 
     async def check():
         names = {tool.name for tool in await discover(instance)}
-        assert "cerebro_companies_create" in names
-        assert "cerebro_companies_relationships" not in names
-        assert "cerebro_companies_relate" not in names
-        assert (await call(instance, "cerebro_companies_relationships", company_id=1))["error"]["code"] == "unknown_tool"
+        assert {"cerebro_companies_create", "cerebro_companies_relationships", "cerebro_companies_relate"} <= names
+        allowed = await call(instance, "cerebro_companies_relationships", company_id=company["id"])
+        assert allowed["status"] == "ok"
+        denied = await call(instance, "cerebro_companies_relate", company_id=company["id"],
+                            target=f"contacts:contact:{contact['id']}", relation_type="RELATED_TO")
+        assert denied["error"]["code"] == "module_not_authorized"
+        assert denied["error"]["retryability"] == "never"
         complete = grant(env, modules=["all"], allow_write=True, identity=partial["id"])
-        names = {tool.name for tool in await discover(server(env, complete, allow_write=True))}
-        assert "cerebro_companies_relationships" in names
+        expanded = server(env, complete, allow_write=True)
+        names = {tool.name for tool in await discover(expanded)}
         assert "cerebro_context_contacts" in names
+        linked = await call(expanded, "cerebro_companies_relate", company_id=company["id"],
+                            target=f"contacts:contact:{contact['id']}", relation_type="RELATED_TO")
+        assert linked["status"] == "ok"
     asyncio.run(check())
 
 

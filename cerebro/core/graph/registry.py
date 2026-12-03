@@ -22,6 +22,8 @@ def validate(db, canonical, registration):
 
 
 def _serialize(row, available_modules):
+    from cerebro.core.access import require_module
+    require_module(row["module_key"])
     result = dict(row)
     if available_modules is not None and result["module_key"] not in available_modules:
         result["status"] = "unavailable"
@@ -38,7 +40,8 @@ def list_entities(root: Path, *, module_key=None, entity_type=None, status="acti
             from cerebro.core.modules import available_module_keys
             available_modules = available_module_keys(canonical)
         rows = db.execute(f"SELECT {COLUMNS} FROM graph_nodes ORDER BY owner_module, entity_type, entity_uid")
-        result = [_serialize(row, available_modules) for row in rows]
+        from cerebro.core.access import module_allowed
+        result = [_serialize(row, available_modules) for row in rows if module_allowed(row["module_key"])]
         return [row for row in result if (module_key is None or row["module_key"] == module_key)
                 and (entity_type is None or row["entity_type"] == entity_type)
                 and (status is None or row["status"] == status)]
@@ -64,6 +67,8 @@ def resolve_entity(root: Path, module_key: str, entity_type: str, entity_uid: st
 def get_node(root: Path, node_uid: str, *, available_modules=None):
     row = _find_node(root, "node_id=?", (node_uid,), available_modules)
     if row is None:
+        from cerebro.core.access import require_module
+        require_module(None)
         raise ProfileError("Graph node was not found.", "graph_node_not_found")
     return row
 

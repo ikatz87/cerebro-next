@@ -2,7 +2,7 @@
 
 from cerebro.modules.timeline import queries, service, validation as v
 
-from .operations import Effect, Operation, Parameter
+from .operations import ArgumentError, Effect, Operation, Parameter
 
 ID = Parameter("string", "Canonical entity UUIDv4 from a Timeline result.", min_length=36, max_length=36)
 TEXT = Parameter("string", "Text value.", min_length=1, max_length=200)
@@ -17,13 +17,19 @@ FIELDS = {"title": TEXT, "description": Parameter("string", "Description; null c
           "branch_id": Parameter("string", "Event Branch UUID; null attaches directly to Timeline.", nullable=True, max_length=36)}
 
 
+def _create(root, **fields):
+    if fields.get("kind") in {"branch", "event"} and "status" in fields:
+        raise ArgumentError("status", "Only Timeline accepts status; omit it for Branch/Event.")
+    return service.create(root, **fields)
+
+
 def register_timeline(registry):
     def add(name, description, effect, handler, params, required=(), minimum=0):
         registry.register(Operation(f"cerebro_timeline_{name}", description, "timeline", effect,
                                     handler, params, required, minimum))
 
-    add("create", "Create a Timeline, optional nested Branch, or historical Event. Other domains remain separately owned.",
-        Effect.WRITE, service.create, {"kind": Parameter("string", "Entity kind.", choices=v.KINDS),
+    add("create", "Create: timeline requires kind/title, forbids timeline_id/parent_id/branch_id/occurred_at. branch requires owning timeline_id; optional parent_id is a Branch UUID, forbids branch_id/occurred_at. event requires timeline_id and historical occurred_at; optional branch_id is a Branch UUID, forbids parent_id/status/start/end. Other domains retain ownership.",
+        Effect.WRITE, _create, {"kind": Parameter("string", "Entity kind.", choices=v.KINDS),
                                      "timeline_id": ID, **FIELDS}, ("kind", "title"))
     add("get", "Read one Timeline entity including its description.", Effect.READ, service.get_entity,
         {"entity_id": ID, "include_deleted": Parameter("boolean", "Include Trash.")}, ("entity_id",))

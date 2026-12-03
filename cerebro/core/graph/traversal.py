@@ -31,7 +31,11 @@ def _validate_options(depth, direction, limit, max_depth, relationship_limit, ca
 def _node(db, uid, available, node_status):
     row = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE node_id=?", (uid,)).fetchone()
     if row is None:
+        from cerebro.core.access import require_module
+        require_module(None)
         raise ProfileError("Graph node was not found in this workspace.", "graph_node_not_found")
+    from cerebro.core.access import require_module
+    require_module(row["module_key"])
     node = dict(row)
     node["stored_status"] = node["status"]
     module = db.execute("SELECT status FROM graph_modules WHERE module_name=?", (node["module_key"],)).fetchone()

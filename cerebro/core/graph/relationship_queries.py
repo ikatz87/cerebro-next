@@ -16,7 +16,10 @@ _SELECT = (
     "s.status AS source_status, sm.status AS source_module_status, "
     "t.owner_module AS target_module, t.entity_type AS target_type, t.entity_uid AS target_entity_uid, "
     "t.status AS target_status, tm.status AS target_module_status "
-    "FROM graph_relationships r "
+    "FROM (SELECT rr.* FROM graph_relationships rr "
+    "JOIN graph_nodes aa ON aa.node_id=rr.source_node_uid "
+    "JOIN graph_nodes bb ON bb.node_id=rr.target_node_uid "
+    "WHERE authorized_module(aa.owner_module) AND authorized_module(bb.owner_module)) r "
     "JOIN graph_nodes s ON s.node_id=r.source_node_uid "
     "JOIN graph_nodes t ON t.node_id=r.target_node_uid "
     "JOIN graph_modules sm ON sm.module_name=s.owner_module "
@@ -37,6 +40,8 @@ def _connection(root, *, write=False, available_modules=None):
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             validate(db, canonical, registration)
+            from cerebro.core.access import module_allowed
+            db.create_function("authorized_module", 1, module_allowed)
             available = available_module_keys(canonical) if available_modules is None else set(available_modules)
             yield db, available
 
@@ -58,7 +63,11 @@ def _node(db, node_uid, available, *, require_active=False):
         (node_uid,),
     ).fetchone()
     if row is None:
+        from cerebro.core.access import require_module
+        require_module(None)
         raise ProfileError("Graph node was not found in this workspace.", "graph_node_not_found")
+    from cerebro.core.access import require_module
+    require_module(row["owner_module"])
     if require_active:
         if row["owner_module"] not in available or row["module_status"] != "installed":
             raise ProfileError("Relationship endpoint module is unavailable.", "module_unavailable")

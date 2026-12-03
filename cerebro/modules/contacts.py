@@ -667,6 +667,21 @@ def list_contacts(root):
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
+def page_contacts(root, *, limit=50, offset=0):
+    """Read a bounded active-contact page in stable local-ID order."""
+    _limit(limit)
+    if type(offset) is not int or not 0 <= offset <= 1000000:
+        raise ProfileError("Offset must be an integer from 0 to 1000000.", "invalid_pagination")
+    with _read_database(root) as db:
+        total = db.execute("SELECT count(*) FROM contacts WHERE deleted_at IS NULL").fetchone()[0]
+        rows = db.execute("SELECT id, name, surname, phone, email, city, company, is_favorite, updated_at "
+                          "FROM contacts WHERE deleted_at IS NULL ORDER BY id LIMIT ? OFFSET ?", (limit, offset))
+        items = [dict(row) for row in rows]
+    next_offset = offset + len(items)
+    return {"items": items, "total": total, "limit": limit, "offset": offset,
+            "next_offset": next_offset if next_offset < total else None, "has_more": next_offset < total}
+
+
 @contextmanager
 def _read_database(root):
     from cerebro.core.modules import ensure_module_enabled
@@ -805,7 +820,7 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                     continue
                 if phone is not None and phone not in re.sub(r"[^0-9]", "", contact["phone"] or ""):
                     continue
-                names = [contact["name"].casefold(), (contact["surname"] or "").casefold()]
+                names = [contact["name"].casefold(), (contact["surname"] or "").casefold(), full_name.casefold()]
                 if not all(any(value in part for part in names) for value in name_filters):
                     continue
                 if city is not None and city not in (contact["city"] or "").casefold():
