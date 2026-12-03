@@ -2,7 +2,8 @@
 
 Owner baseline: accepted investigation at `ab8db18`, supplemented by the full
 A6-R2 owner authorization. Development branch: `feature/a6-r2-stabilization`.
-Runtime milestone: `dd2261a`; administrative milestone: `2321d47`.
+Runtime milestones: `dd2261a` and Graph connection correction `e44103e`;
+administrative milestone: `2321d47`.
 **IMPLEMENTED; final local verification and immutable delivery evidence follow below.**
 **INDEPENDENT ACCEPTANCE REQUIRED.** Integration into develop, release publication
 and actual VM changes have not been performed or authorized by this implementation.
@@ -96,7 +97,10 @@ Link observations, project records and other unsupported kinds gain no Graph IDs
   modules, workspace binding scope/revision and concise restrictions/recovery.
   Valid bindings retain this tool with all domain modules unavailable. A stale or
   revoked binding cannot use it successfully. Initialization is under 100 words;
-  tested capability responses are below 2 KiB UTF-8.
+  measured initialization is 58 English words. Compact structured capability data
+  is 775 bytes for default read/write and 797 with Timeline; the complete
+  serialized SDK CallToolResult (including both text and structured content) is
+  1,776 / 1,826 bytes respectively, below 2 KiB UTF-8.
 - Known forbidden or unavailable module calls return `module_not_authorized`;
   genuinely unknown tool names retain `unknown_tool`. Authorization is checked
   before malformed-argument correction. `binding_invalid` and `not_authorized`
@@ -129,7 +133,7 @@ omitted. Reproduce current measurements with:
 .venv/bin/python -I scripts/measure_mcp_schema.py
 ```
 
-The baseline was independently recomputed from the `ab8db18` Git source archive
+The baseline was recomputed from the `ab8db18` Git source archive
 using the same installed MCP SDK and serialization (no application state writes).
 The first three baseline byte counts also match the accepted investigation.
 
@@ -237,3 +241,99 @@ The immutable candidate, manifest digests, offline installation/upgrade checks,
 selector previews and exact VM commands are recorded after sealing below. Use
 `candidate.json`, `release.json` and trusted SHA-256 values for artifact identity;
 never refresh or modify a sealed bundle to update tester context.
+
+### Provisional e702441 candidate and installed checks (superseded)
+
+This provisional artifact is retained, not selected as the final stabilization
+candidate. The full regression found that raw Graph connections used by adjacency
+plan checks lacked the authorization SQL function. `e44103e` registers it on every
+Graph connection and keeps filtering in existing endpoint joins, preserving base
+rowid/index ordering. The corrected security/Graph/Protocol set passed 101 tests;
+separate security/performance follow-up passed 13 with no blocking findings.
+A fresh replacement must use the corrected source and its own manifest.
+
+Provisional source: `e702441bde369333f6677db7e93946c9918e8408`.
+Candidate: `ng-e702441bde369333f6677db7e93946c9918e8408`.
+The earlier acceptance-harness/test/report commits did not change application or
+installer payloads. The subsequent Graph connection correction requires a fresh
+artifact; no provisional sealed files were modified.
+
+| Artifact | SHA-256 of SHA256SUMS | Manifest files |
+| --- | --- | ---: |
+| Next testing | `f56ecfa2e771e977f3df726b15e0802943ec7f7a8104b0abe8231b693b45eaf7` | 164 |
+| DIST-1 x86_64 (default VM transfer) | `71dde335895b238d1960367a0f052a683de6bcd96f53e1c25d827ca5020abe41` | 177 |
+| DIST-1 aarch64 | `7cfa14a76e903c6c046ecfe055cf96a472203a0c3f80242005bdbaec15f5c57c` | 177 |
+
+All three contain the identical application wheel, SHA-256
+`444faec8a71c8b747aa86877f2e2f1d9a1af6bc6789649fa589d486d985f83ea`.
+All manifests passed strict checksum verification; 107 bundled documentation files
+plus every required root tester/project document were compared byte-for-byte to
+the source commit. Existing wheelhouses and pinned private runtimes were used
+without fetching dependencies. Prior candidates remain available for rollback.
+
+Installed/distribution evidence in ignored local `.artifacts/a6-r2-*` logs:
+
+- `bundle-verification.json`: all three artifacts, source identities, manifests
+  and committed tester context passed.
+- `offline-install.json`: fresh Next installation passed outside the checkout.
+  The first attempted disposable prefix under the checkout was rejected by the
+  existing unsafe-ancestor policy; no permissions were changed, and the check
+  was rerun in a private temporary directory.
+- `installed-smoke.json`: installed isolated interpreter and actual MCP stdio,
+  128 writable / 59 read-only tools, every new production interface, universal
+  references, Contacts listing/full name, Notes append, historical Timeline,
+  direct write denial before validation and live capability revocation passed.
+- `check_mcp_bindings.json`: installed real stdio, persistent grants, concurrent
+  CLI/MCP writes, workspace/CWD/activation isolation, disabled modules, revision,
+  revocation, restart and narrowed transport passed.
+- `check_tl2_candidate.json`: installed process interruption before/after domain
+  and Graph commit, identical request recovery, CLI create/find/link, request
+  conflict, authorized partial-grant replay, ungranted module denial, read-only
+  filtering, live revocation and Timeline provenance passed. The old harness
+  expected the coarse all-modules filter; its assertions were updated to verify
+  permitted endpoint replay and actual ungranted-module denial.
+- `migration.json`: real A5 `ng-24de832665b3c177071b6ead3e6216c123f98bb5` schema-8
+  backup → schema 9 → old-app rejection → byte-preserving restore → old-app read
+  → re-upgrade passed, preserving Unicode/Trash/Contact IDs/Graph edge identity.
+- `upgrade-legacy.json`: complete installed lifecycle with the harness's intended
+  A4 baseline `ng-548d02bed5edaf6216637b92d0ff87b1717cb252` passed: upgrade/rollback,
+  receipt inode, CLI selection, grants/Hermes/Native fixture/data retention,
+  integrity rejection, interruption recovery, unknown-file deletion refusal,
+  uninstall/reinstall and real stdio after reinstall. The first run instead used
+  the newer R1 baseline and passed upgrade/rollback/preservation before failing
+  the harness's legacy-only uninstall expectation (R1 releases have ownership
+  inventories and are not legacy). That attempt is not reported as an overall
+  lifecycle pass; its log is retained as `upgrade.stderr`.
+
+The full regression additionally exposed an older transfer test fixture that
+copied the new root dispatcher without its dependencies. The fixture now copies
+the actual helper set and invokes explicit `--legacy-next` for its historical
+transport tests; all existing integrity/tamper/preservation assertions remain.
+The legacy and default transfer suites together passed 27 tests. No production
+transfer script was changed to accommodate a test.
+
+### Owner VM commands
+
+After reviewing the selected local candidate, the owner runs from the repository:
+
+```sh
+./copy_to_vm.sh --print
+./copy_to_vm.sh
+ssh ilija@192.168.122.86
+```
+
+Then on the VM:
+
+```sh
+cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing
+cat candidate.json
+./cerebro-next-install --sha256 TRUSTED_SHA256_FROM_REVIEWED_COPY_TO_VM_PRINT --human
+cerebro-next --version
+```
+
+This is the existing default DIST-1 shared-installation procedure. If the existing
+installation uses a custom prefix, retain that known prefix with `--prefix`;
+never select a new prefix to work around a conflict. The original Next testing
+path remains explicitly available with `./copy_to_vm.sh --legacy-next`; do not
+mix its checksum/installer with the DIST-1 commands above. No transfer or VM
+installation was executed during local implementation.
