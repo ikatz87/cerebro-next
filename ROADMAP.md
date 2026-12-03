@@ -86,6 +86,13 @@ A6.0-R1: **LOCAL VERIFIED / COMPLETED**.
 A6.0: **LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE**.
 Independent acceptance has not started. The existing verified candidate
 `ng-86e406b22edcba16a551df4130c72ccaf033c21c` is preserved without rebuilding. See [classifications, recovery evidence and new delivery](docs/testing/A60_R1_REMEDIATION.md).
+A6-R2 full stabilization is implemented on `feature/a6-r2-stabilization` under
+owner authorization against accepted investigation `ab8db18`. Endpoint-scoped MCP
+authorization, permission guidance, production coverage and conservative administrative
+fixes are included. Final local checks/delivery and the independent Luna/Gemma plan:
+[A6-R2 evidence](docs/testing/A6_R2_STABILIZATION_IMPLEMENTATION.md). Integration into
+develop and independent Hermes acceptance remain owner gates; prior candidates stay
+available for rollback. No release or NG11 transition is included.
 The specification defines the detailed boundaries and focused A1 acceptance gate.
 
 Timeline default inclusion, A4 Hermes format compatibility, A5 GitHub Release

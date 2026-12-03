@@ -1,3 +1,23 @@
+# Current A6-R2 stabilization candidate
+
+Pre-integration branch: `feature/a6-r2-stabilization`. Owner-approved investigation
+baseline: `ab8db18`. Integration into develop and release publication remain
+unauthorized. **IMPLEMENTED; independent acceptance required.** Read the leading
+A6-R2 section in REAL_TEST.txt and [implementation/evidence/acceptance plan](A6_R2_STABILIZATION_IMPLEMENTATION.md).
+Use sealed candidate.json/release.json and SHA256SUMS for exact identity; post-build
+evidence in the repository can be newer than the bundled context.
+
+F10 endpoint authorization and F14 permission awareness are the first acceptance
+gates. Run identical focused Hermes scenarios on GPT-6 Luna and Gemma4:26b; record
+actual calls/context rather than inferring savings from tool counts. Test all
+production MCP modules, CLI interoperability, read-only/partial grants, live
+revocation, no forbidden metadata, contextual uncertain-write recovery, upgrade
+and preserved data. Timeline stays independently installed and explicitly granted.
+New MCP tools do not expand Native manifests; Graph Protocol remains 1.0.0.
+The owner performs VM transfer/installation; no VM or model acceptance is claimed.
+
+Historical context follows and does not override this section.
+
 # Current A6.0-R1 remediation candidate
 
 The owner authorized integration of `fix/a60-r1-regression` into `develop` on

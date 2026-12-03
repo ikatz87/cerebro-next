@@ -1,3 +1,39 @@
+A6-R2 FULL STABILIZATION — PRE-INTEGRATION CANDIDATE
+==================================================
+Owner-approved baseline: ab8db18 and full A6-R2 implementation authorization.
+Branch: feature/a6-r2-stabilization. Integration into develop is NOT authorized.
+IMPLEMENTED; final local regression/delivery evidence is recorded in
+  docs/testing/A6_R2_STABILIZATION_IMPLEMENTATION.md
+INDEPENDENT ACCEPTANCE REQUIRED: GPT-6 Luna and Gemma4:26b Hermes sessions.
+Use candidate.json/release.json and SHA256SUMS for exact source/artifact identity.
+This section supersedes historical candidate instructions below.
+
+Security: Timeline-only overview/context must never expose an ungranted Contact.
+Check direct canonical refs and Graph UIDs, restricted intermediates/history,
+counts/pagination, disabled modules, contextual precreate/request ledger, partial
+module grants, stale revisions and live stdio revocation. No forbidden side effects.
+Capabilities remains discoverable for every valid binding, even with modules
+unavailable. Permanent denial must stop the model; no alternate tool/CLI retries.
+Read-only writes stay hidden and direct forbidden calls stay denied.
+
+Coverage: default 119 read/write or 53 read-only MCP tools; with explicit Timeline
+128 or 59. Native remains 86 default / 95 registered including Timeline.
+Test Contacts overview detail=list and natural full-name filters; Timeline owning
+timeline_id, parent_id (Branch), branch_id (Event), historical occurred_at.
+Test universal search -> exact source -> explicit Graph context, not inferred links.
+Test Assets, Bills, Links, Shopping and Notes list/atomic append/lifecycle through
+MCP and CLI. Bills and unsupported record kinds must gain no Graph identity.
+Read/write effects, workspace isolation, exact money, original IDs/data, migration,
+upgrade/rollback/recovery and shared installation guarantees must remain intact.
+
+Owner transfers and installs manually. Do not modify the existing agent-lab VM
+from development. No release publication, automatic permission repair, unmanaged
+legacy MCP replacement, Native expansion, NG11, scheduler or cloud functionality.
+Record exact model calls, time and actual prompt/context tokens; schema bytes do
+not measure token savings. Use -I -B for private installed interpreter checks.
+
+Historical context follows.
+
 A6.0-R1 REGRESSION REMEDIATION — LOCAL CANDIDATE
 ================================================
 Owner-authorized integration into develop on 2026-12-02 includes 86e406b and 8771472.

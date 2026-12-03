@@ -1,13 +1,47 @@
 # NG9.1.1: local MCP stdio
 
-The managed Next launcher exposes the existing `NativeToolEngine` and
-`ToolRegistry` through the official `mcp==2.3.0` SDK. The adapter runs locally
+The managed Next launcher executes application operations through `NativeToolEngine`
+and a dedicated MCP `ToolRegistry` composition using the official `mcp==2.3.0` SDK. The adapter runs locally
 over stdin/stdout; it starts no HTTP listener and requires no background service.
 NG9.2 is **ACCEPTED / VERIFIED** following owner-confirmed independent VM and
 Hermes functional acceptance with `gemma4:26b` on candidate
 `ng-0b97ef2fa0f4cb574f062d78f4a91fc4ac643086`. See the
 [acceptance checkpoint](testing/NG92_ACCEPTANCE_CHECKPOINT.md). The sealed
 candidate is unchanged; NG6.2.1 acceptance remains frozen in its own scope.
+
+## A6-R2 permission-aware workflows
+
+A6-R2 adds MCP-only coverage while retaining the frozen Native inventory. Start
+with `cerebro_capabilities` for effective effects/modules, binding scope/revision
+and recovery instructions. It remains discoverable for valid bindings even if no
+domain module is available. Initialization instructions give the same short policy;
+clients that do not forward them can use capabilities as the portable fallback.
+
+Persistent grants remain explicit. Installing a module never expands a grant or
+removes previously authorized Graph functionality. Endpoint grants apply through
+nested summaries, canonical references, node UIDs, relationship writes and bounded
+traversal. Permanent authorization denial means stop and inform the user; do not
+look for another tool or CLI execution path. Correct validation fields before a
+corrected call. Inspect state before recovering pending/uncertain writes.
+
+For cross-module work use `cerebro_search` for candidate source references,
+`cerebro_entity_get` for exact records, and `cerebro_graph_context` for explicit
+Graph edges with direction/type and direct/descendant provenance. Search matches
+do not establish relationships. Bills and other non-Graph records have source
+retrieval only.
+
+Contacts listing: `cerebro_contacts_overview` with `{"detail":"list","limit":20,"offset":0}`.
+Contacts literal `name` and filtered `query` also match joined full names; query
+alone retains fuzzy ranking. Notes listing: `cerebro_notes_search` with no query.
+Atomic append: `cerebro_notes_update` with `note_id` and `append`, omitting
+replacement fields. `cerebro_notes_lifecycle` supports soft delete/restore.
+Assets, Bills, Links and Shopping now expose their production domain workflows;
+inspect each compact schema for kind/action-specific required fields.
+
+Default fully granted MCP discovery is 119 read/write or 53 read-only tools;
+explicit Timeline adds 9/6. [A6-R2 contracts, measurements and acceptance](testing/A6_R2_STABILIZATION_IMPLEMENTATION.md)
+record local evidence and independent model gates. No model token savings are
+claimed from tool counts or schema bytes.
 
 ## Start and select modules
 
