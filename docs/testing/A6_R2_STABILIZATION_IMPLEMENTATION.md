@@ -2,7 +2,8 @@
 
 Owner baseline: accepted investigation at `ab8db18`, supplemented by the full
 A6-R2 owner authorization. Development branch: `feature/a6-r2-stabilization`.
-Runtime milestones: `dd2261a` and Graph connection correction `e44103e`;
+Runtime milestones: `dd2261a`, Graph connection correction `e44103e`,
+and Native validation compatibility correction `aeea2aa`;
 administrative milestone: `2321d47`.
 **IMPLEMENTED; final local verification and immutable delivery evidence follow below.**
 **INDEPENDENT ACCEPTANCE REQUIRED.** Integration into develop, release publication
@@ -103,7 +104,9 @@ Link observations, project records and other unsupported kinds gain no Graph IDs
   1,776 / 1,826 bytes respectively, below 2 KiB UTF-8.
 - Known forbidden or unavailable module calls return `module_not_authorized`;
   genuinely unknown tool names retain `unknown_tool`. Authorization is checked
-  before malformed-argument correction. `binding_invalid` and `not_authorized`
+  before malformed-argument correction on MCP. Native retains validation-first
+  precedence; both transports authorize before workspace access or handlers.
+  `binding_invalid` and `not_authorized`
   retain their meanings and explicitly instruct agents to stop.
 - Error envelopes retain status/code/message/stage and uncertain-write meanings;
   add `retryability` (`never`, `after_correction`, `later`, `inspect_state`),
@@ -171,10 +174,33 @@ Focused checks and local reviews:
   it is not counted as a completed regression. Final full regression: pending.
 - Ruff and diff checks: passed before final regression; final results follow.
 
-Three bounded implementation/review agents contributed: Assets/Links and a
-separate review of root authorization; Bills/Shopping and transport test updates;
-administrative fixes and separate domain coverage QA. Reviews examined actual
+Three bounded implementation/review agents contributed: `assets_links` (Assets/Links
+and a separate review of root authorization), `bills_shopping` (Bills/Shopping and
+transport test updates), and `admin` (administrative fixes and separate domain coverage QA). Reviews examined actual
 changes and disposable execution evidence; they are not Hermes model acceptance.
+
+## Changed files and commits
+
+Changes are confined to the authorized repository:
+
+- Application adapters: `application/{assets,bills,links,shopping,retrieval}.py`,
+  existing Contacts/Notes/Timeline/context/Companies adapters, `operations.py`.
+- Authorization and navigation: `core/access.py`, source entity/search readers,
+  Graph registry/resolver/relationship queries/storage/traversal, MCP registry/server
+  and the compatible optional Native engine scope argument.
+- Domain corrections: Contacts full-name/read-only listing and Timeline validation.
+- Administration: `tool_manager.py`, profile/workspace checks, Hermes integration
+  and `scripts/dist_install.py`.
+- Checks: dedicated A6 authorization/interfaces/security/coverage/domain tests,
+  affected existing transport/admin tests, installed binding/TL-2 harnesses and
+  `scripts/measure_mcp_schema.py`.
+- Documentation: this report, REAL_TEST.txt, ROADMAP.md, MCP/administration guides,
+  documentation map and Next tester entry point.
+
+Implementation commits: `2321d47`, `dd2261a`, `e702441`, `015ef46`, `e44103e`,
+`0de8e23`, `aeea2aa`. The final evidence-only commit follows the completed regression and
+selection checks. Reproduce the exact file list with
+`git diff --name-only ab8db18..feature/a6-r2-stabilization`.
 
 ## Remaining limitations and deferred scope
 
@@ -242,75 +268,72 @@ selector previews and exact VM commands are recorded after sealing below. Use
 `candidate.json`, `release.json` and trusted SHA-256 values for artifact identity;
 never refresh or modify a sealed bundle to update tester context.
 
-### Provisional e702441 candidate and installed checks (superseded)
+### Graph-corrected preliminary candidate (superseded)
 
-This provisional artifact is retained, not selected as the final stabilization
-candidate. The full regression found that raw Graph connections used by adjacency
-plan checks lacked the authorization SQL function. `e44103e` registers it on every
-Graph connection and keeps filtering in existing endpoint joins, preserving base
-rowid/index ordering. The corrected security/Graph/Protocol set passed 101 tests;
-separate security/performance follow-up passed 13 with no blocking findings.
-A fresh replacement must use the corrected source and its own manifest.
+The final Native compatibility checks found four legacy Native assertions that
+require validation-before-authorization precedence. `aeea2aa` preserves that default
+and enables authorization-first exclusively for MCP transport construction.
+The original Native tests remain unchanged; 126 affected tests and a separate
+44-case security/binding review pass. This source change requires a fresh final
+artifact; the preliminary artifact below remains retained and unselected.
 
-Provisional source: `e702441bde369333f6677db7e93946c9918e8408`.
-Candidate: `ng-e702441bde369333f6677db7e93946c9918e8408`.
-The earlier acceptance-harness/test/report commits did not change application or
-installer payloads. The subsequent Graph connection correction requires a fresh
-artifact; no provisional sealed files were modified.
+Preliminary source: `0de8e23112f3658e74b4082cf3e5ad7f7fe16fec`.
+Candidate: `ng-0de8e23112f3658e74b4082cf3e5ad7f7fe16fec`.
+The preliminary `ng-e702441bde369333f6677db7e93946c9918e8408` artifact is retained
+and superseded. No sealed files were overwritten. Final selection follows the
+completed corrected-source regression below.
 
 | Artifact | SHA-256 of SHA256SUMS | Manifest files |
 | --- | --- | ---: |
-| Next testing | `f56ecfa2e771e977f3df726b15e0802943ec7f7a8104b0abe8231b693b45eaf7` | 164 |
-| DIST-1 x86_64 (default VM transfer) | `71dde335895b238d1960367a0f052a683de6bcd96f53e1c25d827ca5020abe41` | 177 |
-| DIST-1 aarch64 | `7cfa14a76e903c6c046ecfe055cf96a472203a0c3f80242005bdbaec15f5c57c` | 177 |
+| Next testing | `d8793dc3efe6f69e84fa03218cbb3643e1cbd58f3b37c56063cd8c468fbcc566` | 164 |
+| DIST-1 x86_64 (default VM transfer) | `5981e07447bbfffb07229261e5daa1ccbebe504fb2a35be387e463ebcb5b222d` | 177 |
+| DIST-1 aarch64 | `8fb9f2de61d4cf83e737b1e2913844aa0d9953fdb4b9b64cc1e1deaa0d96f62e` | 177 |
 
 All three contain the identical application wheel, SHA-256
-`444faec8a71c8b747aa86877f2e2f1d9a1af6bc6789649fa589d486d985f83ea`.
+`e2f32dcd96fd7fc1c5cb080bd9053ef8200799bb571a60454cecc9f61f101c1d`.
 All manifests passed strict checksum verification; 107 bundled documentation files
-plus every required root tester/project document were compared byte-for-byte to
-the source commit. Existing wheelhouses and pinned private runtimes were used
-without fetching dependencies. Prior candidates remain available for rollback.
+plus all required root tester/project documents match the source commit byte for
+byte. Existing wheelhouses and pinned private runtimes were used offline. Previous
+accepted and provisional candidates remain available. Repository post-build reports
+may be newer than the sealed tester context; manifests remain authoritative.
 
-Installed/distribution evidence in ignored local `.artifacts/a6-r2-*` logs:
+Corrected-candidate installed/distribution checks all passed, using isolated
+interpreters outside the source checkout and disposable local data:
 
-- `bundle-verification.json`: all three artifacts, source identities, manifests
-  and committed tester context passed.
-- `offline-install.json`: fresh Next installation passed outside the checkout.
-  The first attempted disposable prefix under the checkout was rejected by the
-  existing unsafe-ancestor policy; no permissions were changed, and the check
-  was rerun in a private temporary directory.
-- `installed-smoke.json`: installed isolated interpreter and actual MCP stdio,
-  128 writable / 59 read-only tools, every new production interface, universal
-  references, Contacts listing/full name, Notes append, historical Timeline,
-  direct write denial before validation and live capability revocation passed.
-- `check_mcp_bindings.json`: installed real stdio, persistent grants, concurrent
-  CLI/MCP writes, workspace/CWD/activation isolation, disabled modules, revision,
-  revocation, restart and narrowed transport passed.
-- `check_tl2_candidate.json`: installed process interruption before/after domain
-  and Graph commit, identical request recovery, CLI create/find/link, request
-  conflict, authorized partial-grant replay, ungranted module denial, read-only
-  filtering, live revocation and Timeline provenance passed. The old harness
-  expected the coarse all-modules filter; its assertions were updated to verify
-  permitted endpoint replay and actual ungranted-module denial.
-- `migration.json`: real A5 `ng-24de832665b3c177071b6ead3e6216c123f98bb5` schema-8
-  backup → schema 9 → old-app rejection → byte-preserving restore → old-app read
-  → re-upgrade passed, preserving Unicode/Trash/Contact IDs/Graph edge identity.
-- `upgrade-legacy.json`: complete installed lifecycle with the harness's intended
-  A4 baseline `ng-548d02bed5edaf6216637b92d0ff87b1717cb252` passed: upgrade/rollback,
-  receipt inode, CLI selection, grants/Hermes/Native fixture/data retention,
-  integrity rejection, interruption recovery, unknown-file deletion refusal,
-  uninstall/reinstall and real stdio after reinstall. The first run instead used
-  the newer R1 baseline and passed upgrade/rollback/preservation before failing
-  the harness's legacy-only uninstall expectation (R1 releases have ownership
-  inventories and are not legacy). That attempt is not reported as an overall
-  lifecycle pass; its log is retained as `upgrade.stderr`.
+| Evidence under ignored `.artifacts/a6-r2-final-*` | Result |
+| --- | --- |
+| `bundle-verification.json` | Three artifact identities/manifests and committed tester context pass |
+| `offline-install.json` | Fresh Next installation passes; no permission policy changes |
+| `smoke.json` | Real stdio 128 writable / 59 read-only tools; all new production interfaces; universal source/Graph references; Contacts list/full name; Notes append; historical Timeline; direct denial and live capability revocation pass |
+| `bindings.json` | Persistent grants, concurrent installed CLI/MCP writes, workspace/CWD/activation isolation, disabled modules, stale revision, revocation, restart and narrowed transport pass |
+| `tl2.json` | Process exits before/after source/Graph commit, identical request recovery, CLI create/find/link, conflict, authorized partial replay, forbidden module, reader filtering, revocation and provenance pass |
+| `migration.json` | Actual A5 schema-8 Unicode/Trash/Graph fixture, byte-preserving backup/restore, explicit schema 9 migration, old-app rejection/recovery and re-upgrade preserve IDs/data/edge |
+| `lifecycle.json` | A4-to-current upgrade/rollback, receipt inode, CLI selection, grants/Hermes/Native fixture/data retention, integrity rejection, interruption recovery, unknown-file refusal, uninstall/reinstall and real stdio after reinstall pass |
 
-The full regression additionally exposed an older transfer test fixture that
-copied the new root dispatcher without its dependencies. The fixture now copies
-the actual helper set and invokes explicit `--legacy-next` for its historical
-transport tests; all existing integrity/tamper/preservation assertions remain.
-The legacy and default transfer suites together passed 27 tests. No production
-transfer script was changed to accommodate a test.
+Installation baselines: A4 `ng-548d02bed5edaf6216637b92d0ff87b1717cb252` for the
+full legacy lifecycle harness; real A5
+`ng-24de832665b3c177071b6ead3e6216c123f98bb5` for schema-8 recovery. R1-to-new
+upgrade/rollback/preservation also passed before the initial harness hit its
+legacy-only uninstall expectation: R1 has ownership inventories and is not a
+legacy release. That attempt is not an overall lifecycle pass; its retained log
+is `.artifacts/a6-r2-upgrade.stderr`. The complete intended A4 harness and all
+corrected-candidate checks above subsequently passed.
+
+Verification corrections were evidence-driven:
+
+- The first disposable prefix under the checkout was rejected by existing unsafe
+  ancestor policy; installation passed in a private temporary directory without
+  changing filesystem permissions.
+- The historical TL-2 harness expected the removed coarse all-modules filter.
+  It now verifies authorized partial endpoint replay and actual forbidden-module
+  denial. The transfer fixture now copies the current dispatcher's dependencies
+  and selects explicit legacy mode; integrity/tamper/preservation assertions remain.
+  Legacy/default transport suites passed 27 tests.
+- Three full-regression Graph query-plan checks exposed missing SQL function
+  registration on raw Graph connections. `e44103e` registers it once per connection
+  and filters in existing endpoint joins, retaining base rowid/index ordering.
+  Corrected Graph/security/Protocol checks passed 101 tests, and a separate
+  security/performance follow-up passed 13 with no blocking findings.
 
 ### Owner VM commands
 
