@@ -5,7 +5,7 @@ A6-R2 owner authorization. Development branch: `feature/a6-r2-stabilization`.
 Runtime milestones: `dd2261a`, Graph connection correction `e44103e`,
 and Native validation compatibility correction `aeea2aa`;
 administrative milestone: `2321d47`.
-**IMPLEMENTED; final local verification and immutable delivery evidence follow below.**
+**IMPLEMENTED / LOCAL VERIFIED.**
 **INDEPENDENT ACCEPTANCE REQUIRED.** Integration into develop, release publication
 and actual VM changes have not been performed or authorized by this implementation.
 
@@ -13,22 +13,22 @@ and actual VM changes have not been performed or authorized by this implementati
 
 | Finding | Resolution | Evidence / boundary |
 | --- | --- | --- |
-| F01 | Implemented | Receipt/source/header/full bytecode payload ownership checks, descriptor-relative unlink and rollback; unknown files retained and reported. `test_tool_manager.py`. |
-| F02 | Implemented | All prefix conflict branches identify requested prefix, conflicting path, reason and manual safe recovery. `test_dist_lifecycle.py`. |
-| F03 | Implemented | Registry path, UID, mode and required policy in trusted administration; no permission repair. `test_workspace_registry.py`. |
-| F04 | Implemented | Hermes path/ownership/mode diagnostics; unchanged fail-closed policy. `test_hermes_mcp.py`. |
-| F05 | Implemented | All eleven production modules have practical MCP workflows; Notes append/list/lifecycle included. Coverage table below. |
-| F06 | Implemented | `cerebro_contacts_overview(detail="list", limit, offset)` reads compact active records in stable local-ID order through read-only storage. |
-| F07 | Implemented | Three MCP-only universal read tools reuse existing authoritative search/entity/Graph services. |
-| F08 | Implemented | Recognizable legacy Cerebro commands/arguments/wrappers under any server key block changes before binding-store access. Manual migration only. |
-| F09 | Implemented | Literal full-name matching also checks joined first/surname; fuzzy scoring and dedicated primary phone/email semantics preserved. |
-| F10 | Implemented | Invocation-local module/effect scope, endpoint checks before source hydration, SQL edge filtering before pagination/scanning, no restricted traversal bridges; coarse all-active-module filter removed. |
-| F11 | Implemented | Plain conditional descriptions plus server checks, field-specific owning Timeline/parent Branch/Event Branch/date/status errors; contextual request IDs, lifecycle revisions and group memberships clarified. |
-| F12 | Implemented | Explicit Graph context with direction/type/source references and direct/descendant provenance; domain context remains domain-owned. |
-| F13 | Implemented | Search candidates → exact source retrieval → bounded explicit Graph context; no inferred links or invented identities. |
-| F14 | Implemented | Always-discoverable capabilities for valid bindings, short initialization guidance, permanent stop instructions and machine-readable retry/recovery classification. |
+| F01 | LOCAL VERIFIED | Receipt/source/header/full bytecode payload ownership checks, descriptor-relative unlink and rollback; unknown files retained and reported. `test_tool_manager.py`. |
+| F02 | LOCAL VERIFIED | All prefix conflict branches identify requested prefix, conflicting path, reason and manual safe recovery. `test_dist_lifecycle.py`. |
+| F03 | LOCAL VERIFIED | Registry path, UID, mode and required policy in trusted administration; no permission repair. `test_workspace_registry.py`. |
+| F04 | LOCAL VERIFIED | Hermes path/ownership/mode diagnostics; unchanged fail-closed policy. `test_hermes_mcp.py`. |
+| F05 | LOCAL VERIFIED | All eleven production modules have practical MCP workflows; Notes append/list/lifecycle included. Coverage table below. |
+| F06 | LOCAL VERIFIED | `cerebro_contacts_overview(detail="list", limit, offset)` reads compact active records in stable local-ID order through read-only storage. |
+| F07 | LOCAL VERIFIED | Three MCP-only universal read tools reuse existing authoritative search/entity/Graph services. |
+| F08 | LOCAL VERIFIED | Recognizable legacy Cerebro commands/arguments/wrappers under any server key block changes before binding-store access. Manual migration only. |
+| F09 | LOCAL VERIFIED | Literal full-name matching also checks joined first/surname; fuzzy scoring and dedicated primary phone/email semantics preserved. |
+| F10 | LOCAL VERIFIED | Invocation-local module/effect scope, endpoint checks before source hydration, SQL edge filtering before pagination/scanning, no restricted traversal bridges; coarse all-active-module filter removed. |
+| F11 | LOCAL VERIFIED | Plain conditional descriptions plus server checks, field-specific owning Timeline/parent Branch/Event Branch/date/status errors; contextual request IDs, lifecycle revisions and group memberships clarified. |
+| F12 | LOCAL VERIFIED | Explicit Graph context with direction/type/source references and direct/descendant provenance; domain context remains domain-owned. |
+| F13 | LOCAL VERIFIED | Search candidates → exact source retrieval → bounded explicit Graph context; no inferred links or invented identities. |
+| F14 | LOCAL VERIFIED | Always-discoverable capabilities for valid bindings, short initialization guidance, permanent stop instructions and machine-readable retry/recovery classification. |
 
-These are implementation/local verification findings, not independent Hermes
+These are completed implementation/local verification findings, not independent Hermes
 acceptance or a claim that observed model behavior has already improved.
 
 ## Authorization correction
@@ -80,7 +80,9 @@ stale/revoked bindings, live stdio revocation and workspace isolation.
 | Optional Timeline | 9 | 6 | Existing hierarchy/history/context/overview/lifecycle, improved validation |
 | **With Timeline** | **128** | **59** | Timeline still requires explicit installation and grants |
 
-Exactly 33 additions; each individual ceiling is met. Read and write actions have
+The MCP registry has 128 definitions including nine optional Timeline operations;
+fully granted default binding discovery returns 119. Exactly 33 additions; each
+individual ceiling is met. Read and write actions have
 separate classifications. Read-only discovery hides writes and direct invocation
 denies them before argument correction. No shell/path import/export, installation,
 backup, binding or permission-administration tools were introduced.
@@ -171,8 +173,14 @@ Focused checks and local reviews:
 - Adversarial security follow-up: 10 passed; prior Graph traversal/security set:
   32 passed. Coverage QA: 18 passed. No remaining blocking findings in those scopes.
 - An early full run was interrupted after 151 passes to finish validation guidance;
-  it is not counted as a completed regression. Final full regression: pending.
-- Ruff and diff checks: passed before final regression; final results follow.
+  it is not counted as a completed regression.
+- Final source `545390c`: **2,783 passed, 2 skipped, 0 failed/errors**, one existing
+  AnyIO `PytestRemovedIn10Warning`, 1,521.16 seconds. Command:
+  `.venv/bin/python -m pytest -q --junitxml=.artifacts/a6-r2-regression-545390c.xml`.
+  Both skips are the original B5.2 artifact-dependent engine lifecycle cases; no
+  new stabilization test was skipped. XML confirms 2,785 cases and zero failures/errors.
+- Final `.venv/bin/python -m ruff check`, whitespace/diff checks and five added
+  documentation-link checks passed.
 
 Three bounded implementation/review agents contributed: `assets_links` (Assets/Links
 and a separate review of root authorization), `bills_shopping` (Bills/Shopping and
@@ -198,7 +206,7 @@ Changes are confined to the authorized repository:
   documentation map and Next tester entry point.
 
 Implementation commits: `2321d47`, `dd2261a`, `e702441`, `015ef46`, `e44103e`,
-`0de8e23`, `aeea2aa`. The final evidence-only commit follows the completed regression and
+`0de8e23`, `aeea2aa`, `545390c`. The final evidence-only commit follows the completed regression and
 selection checks. Reproduce the exact file list with
 `git diff --name-only ab8db18..feature/a6-r2-stabilization`.
 
@@ -268,29 +276,22 @@ selector previews and exact VM commands are recorded after sealing below. Use
 `candidate.json`, `release.json` and trusted SHA-256 values for artifact identity;
 never refresh or modify a sealed bundle to update tester context.
 
-### Graph-corrected preliminary candidate (superseded)
+### Final immutable candidate and installed checks
 
-The final Native compatibility checks found four legacy Native assertions that
-require validation-before-authorization precedence. `aeea2aa` preserves that default
-and enables authorization-first exclusively for MCP transport construction.
-The original Native tests remain unchanged; 126 affected tests and a separate
-44-case security/binding review pass. This source change requires a fresh final
-artifact; the preliminary artifact below remains retained and unselected.
-
-Preliminary source: `0de8e23112f3658e74b4082cf3e5ad7f7fe16fec`.
-Candidate: `ng-0de8e23112f3658e74b4082cf3e5ad7f7fe16fec`.
-The preliminary `ng-e702441bde369333f6677db7e93946c9918e8408` artifact is retained
-and superseded. No sealed files were overwritten. Final selection follows the
-completed corrected-source regression below.
+Source: `545390c68d24a1c33a0a91dfed9cc215f7a64e52`.
+Candidate: `ng-545390c68d24a1c33a0a91dfed9cc215f7a64e52`.
+The preliminary e702441 and 0de8e23 candidates remain retained and superseded;
+no sealed files were overwritten. Final selection follows the completed final-source
+regression. Post-build documentation does not alter candidate contents.
 
 | Artifact | SHA-256 of SHA256SUMS | Manifest files |
 | --- | --- | ---: |
-| Next testing | `d8793dc3efe6f69e84fa03218cbb3643e1cbd58f3b37c56063cd8c468fbcc566` | 164 |
-| DIST-1 x86_64 (default VM transfer) | `5981e07447bbfffb07229261e5daa1ccbebe504fb2a35be387e463ebcb5b222d` | 177 |
-| DIST-1 aarch64 | `8fb9f2de61d4cf83e737b1e2913844aa0d9953fdb4b9b64cc1e1deaa0d96f62e` | 177 |
+| Next testing | `a8de3ad9d46dd6cf738b73808b0c05b926ba535bfb8d8a5fb5f3cc666729aacf` | 164 |
+| DIST-1 x86_64 (default VM transfer) | `8283fe6340df6592e1d3dcaf24155e15957bf7cfd49a18037be06d0764b90044` | 177 |
+| DIST-1 aarch64 | `021cf6f7828a7d0a01920f0c0c30a00dd4ebf535b93d9e31f764b79bc93b9ff0` | 177 |
 
 All three contain the identical application wheel, SHA-256
-`e2f32dcd96fd7fc1c5cb080bd9053ef8200799bb571a60454cecc9f61f101c1d`.
+`315237a92a0d8afdb382890554a710ed2b54bbd3836d9ee08e81b70fc5235737`.
 All manifests passed strict checksum verification; 107 bundled documentation files
 plus all required root tester/project documents match the source commit byte for
 byte. Existing wheelhouses and pinned private runtimes were used offline. Previous
@@ -300,11 +301,11 @@ may be newer than the sealed tester context; manifests remain authoritative.
 Corrected-candidate installed/distribution checks all passed, using isolated
 interpreters outside the source checkout and disposable local data:
 
-| Evidence under ignored `.artifacts/a6-r2-final-*` | Result |
+| Evidence under ignored `.artifacts/a6-r2-delivery-*` | Result |
 | --- | --- |
 | `bundle-verification.json` | Three artifact identities/manifests and committed tester context pass |
 | `offline-install.json` | Fresh Next installation passes; no permission policy changes |
-| `smoke.json` | Real stdio 128 writable / 59 read-only tools; all new production interfaces; universal source/Graph references; Contacts list/full name; Notes append; historical Timeline; direct denial and live capability revocation pass |
+| `smoke.json` | Frozen Native validation-first and MCP authorization-first; real stdio 128 writable / 59 read-only tools; all new production interfaces; universal source/Graph references; Contacts list/full name; Notes append; historical Timeline; direct denial and live capability revocation pass |
 | `bindings.json` | Persistent grants, concurrent installed CLI/MCP writes, workspace/CWD/activation isolation, disabled modules, stale revision, revocation, restart and narrowed transport pass |
 | `tl2.json` | Process exits before/after source/Graph commit, identical request recovery, CLI create/find/link, conflict, authorized partial replay, forbidden module, reader filtering, revocation and provenance pass |
 | `migration.json` | Actual A5 schema-8 Unicode/Trash/Graph fixture, byte-preserving backup/restore, explicit schema 9 migration, old-app rejection/recovery and re-upgrade preserve IDs/data/edge |
@@ -334,6 +335,12 @@ Verification corrections were evidence-driven:
   and filters in existing endpoint joins, retaining base rowid/index ordering.
   Corrected Graph/security/Protocol checks passed 101 tests, and a separate
   security/performance follow-up passed 13 with no blocking findings.
+- A later full attempt completed with 2,779 passed, four Native validation-order
+  failures and two known skips. `aeea2aa` preserves Native validation-first and
+  opts MCP explicitly into authorization-first, without changing the old Native
+  assertions. The corrected affected suite passed 126 tests and a separate
+  security/binding review passed 44. The final-source full regression above
+  confirms the corrected behavior.
 
 ### Owner VM commands
 
@@ -350,7 +357,7 @@ Then on the VM:
 ```sh
 cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing
 cat candidate.json
-./cerebro-next-install --sha256 TRUSTED_SHA256_FROM_REVIEWED_COPY_TO_VM_PRINT --human
+./cerebro-next-install --sha256 8283fe6340df6592e1d3dcaf24155e15957bf7cfd49a18037be06d0764b90044 --human
 cerebro-next --version
 ```
 
@@ -360,3 +367,23 @@ never select a new prefix to work around a conflict. The original Next testing
 path remains explicitly available with `./copy_to_vm.sh --legacy-next`; do not
 mix its checksum/installer with the DIST-1 commands above. No transfer or VM
 installation was executed during local implementation.
+
+
+### Final selection and integration boundary
+
+The candidate was selected using its expected Next manifest digest and reverified
+through `scripts/next_candidate.py verify`. Both root previews passed without any
+network transfer: `./copy_to_vm.sh --print` selects the matching DIST-1 x86_64
+artifact and `./copy_to_vm.sh --legacy-next --print` selects the matching Next
+artifact. Their candidate/source/wheel identities agree. The prior selector was
+retained locally in `.artifacts/a6-r2-previous-selector.json`; prior candidates
+remain unchanged. Application and installation/delivery files still match source
+`545390c` byte for byte; the closing change is this post-build report only.
+
+All approved local implementation and verification work is complete. No confirmed
+local blocking findings remain. The two original B5.2 cases are unavailable;
+actual independent Hermes Luna/Gemma and ARM64 hardware acceptance remain separate
+owner gates. No VM transfer, VM installation, develop integration, main change or
+release publication was performed. Development branch push and its final closing
+commit are reported in the final handoff; a push does not authorize integration or
+independent acceptance.
