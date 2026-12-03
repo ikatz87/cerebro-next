@@ -1,0 +1,116 @@
+[
+  {
+    "tool": "cerebro_capabilities",
+    "arguments": {}
+  },
+  {
+    "tool": "cerebro_contacts_create",
+    "arguments": {
+      "name": "Mira",
+      "surname": "Example",
+      "city": "Testville"
+    },
+    "save": "contact"
+  },
+  {
+    "tool": "cerebro_contacts_create",
+    "arguments": {
+      "name": "Mira",
+      "surname": "Tester",
+      "city": "Elsewhere"
+    },
+    "save": "distractor"
+  },
+  {
+    "tool": "cerebro_companies_create",
+    "arguments": {
+      "name": "CT01 Example Cooperative"
+    },
+    "save": "company"
+  },
+  {
+    "tool": "cerebro_context_types",
+    "arguments": {},
+    "save": "types"
+  },
+  {
+    "tool": "cerebro_companies_relate",
+    "arguments": {
+      "company_id": "$company.id",
+      "target": "$contact.entity_ref",
+      "relation_type": "RELATED_TO"
+    },
+    "save": "edge"
+  },
+  {
+    "tool": "cerebro_projects_create",
+    "arguments": {
+      "name": "CT01 Example Project"
+    },
+    "save": "project"
+  },
+  {
+    "tool": "cerebro_projects_record_create",
+    "arguments": {
+      "project_id": "$project.id",
+      "record_type": "decision",
+      "title": "Fixture decision",
+      "content": "Use synthetic records."
+    },
+    "save": "record"
+  },
+  {
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "timeline",
+      "title": "CT01 Example History"
+    },
+    "save": "timeline"
+  },
+  {
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "branch",
+      "title": "Test branch",
+      "timeline_id": "$timeline.id"
+    },
+    "save": "branch"
+  },
+  {
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "branch",
+      "title": "Test child",
+      "timeline_id": "$timeline.id",
+      "parent_id": "$branch.id"
+    },
+    "save": "child"
+  },
+  {
+    "tool": "cerebro_timeline_create",
+    "arguments": {
+      "kind": "event",
+      "title": "Fixture completed",
+      "timeline_id": "$timeline.id",
+      "branch_id": "$child.id",
+      "occurred_at": "2020-01-02"
+    },
+    "save": "event"
+  },
+  {
+    "tool": "cerebro_context_contacts",
+    "arguments": {
+      "context_ref": "$event.entity_ref",
+      "mode": "link",
+      "entity_ref": "$contact.entity_ref",
+      "relation_type": "RELATED_TO"
+    }
+  },
+  {
+    "tool": "cerebro_tasks_create",
+    "arguments": {
+      "title": "CT01 Example preparation"
+    },
+    "save": "task"
+  }
+]

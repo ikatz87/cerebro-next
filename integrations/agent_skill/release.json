@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "version": "ct01-996a065",
+  "source_commit": "996a065272396604915f9fe3375f23b7f5991cad",
+  "files": {
+    "SKILL.md": "e6873dff015d7069bce82756856e8520501dd58a0ef7e20e082dfa8f730f61eb",
+    "examples/traces.json": "ef55c48dfd6e6ad0641e8b33f12fc2a1338373f9f84b012a93eed9d85d9798fd",
+    "examples/workflows.md": "e2afac060b4e8ec800232c52d44c8cbcde9d8dc735b0d4b14770ab1d64a97b72",
+    "references/authorization.md": "9561c4beb5340f57369925f78ce10529e6f10b16542a25a1136f1fb006aef3df",
+    "references/compatibility.md": "e09c9007ee2399254380dded31e1201c03b1a51895214bd0d73479ac381abe19",
+    "references/contract.json": "510d96eaef7d2d87798d6b59d58b059c53717fc90c73aef177485dd0ef2a98f4",
+    "references/error-recovery.md": "287db7544cb7cbbeffa4bd5db55d67aa0efedc6f4b825679d13bbffb75b55ee8",
+    "references/graph.md": "7f9f96f5f6d92097eb5f5eb9a4eeb1474c7d8db3847efaec8f3070ad0dd34ecf",
+    "references/modules/assets.md": "bf4e86a1be2e153bb5e393d8ad57d8d569e7eb107eca35c3089407bda11d185c",
+    "references/modules/bills.md": "b7bffa8c4d44dc7f283bb33d37db2da8c2790fa886525789628474e67a53c8f0",
+    "references/modules/calendar.md": "e6df50a16cb33895446fa28978ed5a5bd3fb2a8908d749f6a1fe0375d93e2ffa",
+    "references/modules/companies.md": "61eab9ef236675d8b9627baea1d293f8d71e5eedd7900e4a0ce9ad3ec36f0f81",
+    "references/modules/contacts.md": "1420e8e267c3124a4d45e7d34abbc17d367b914bf857f9d055af33cce9326a03",
+    "references/modules/learning.md": "2ea2a8cf0db12eadbefbf2c5c49667ef349fbfdae9a8d397ea28e9fa1c91f1a7",
+    "references/modules/links.md": "bd5e1ee4cbb605ab34ba7e8f7cb0205658b44b7934f2d063383f1e93f105198d",
+    "references/modules/notes.md": "1525f2b4ef33ca523f0639ad6b858bb224565e6e5ac9d3d32f6357dce53b6aa9",
+    "references/modules/projects.md": "9223e993e0a3a6b2f10be07e46138f3c93d6031cd51a2de5ce3ad8d0d7f96cd8",
+    "references/modules/shopping.md": "aa36d32f35ca3b914013c4818b4f728553bc65f5e9013984ed71e0c110e81c97",
+    "references/modules/tasks.md": "90c2d3971f2dd6f91e08816a9ecb407b1ef507e3ce615d81a8b38ab06a3c67f5",
+    "references/modules/timeline.md": "59fd8f70130874fc0551d36262dfda5a29b9348be3a35eb0732da547407ebc7d",
+    "references/retrieval.md": "5e1a30d4c85b57aa2a2e1d57d5f2805d70752c55c82264474933d8b9d506f343",
+    "references/tool-inventory.md": "c9f7b4fc8e4b19658f0ed91d1e29c06c2b7be7584994dc534d0feee77897d207"
+  }
+}

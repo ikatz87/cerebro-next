@@ -1,0 +1,18 @@
+{
+  "upstream": "https://github.com/NousResearch/hermes-agent",
+  "source_commit": "d923a5eb487a17c0a68801bba9ef0f56c81040a8",
+  "files": {
+    "tools/skills_tool.py": "a5fac64ae3c2f2496cd7da46aacd396d6a50a0dd5d9f4ef4d1ba2d8d7ba9df2f",
+    "agent/skill_utils.py": "fbf04204de0e7ab29e694aea2b099f971955e94223866b8abee545855eb2d3d0",
+    "agent/prompt_builder.py": "660e7a2c311adf1b794c7b81c83090ea1b6f07619bd79be152c2f3c099ec0f05",
+    "agent/system_prompt.py": "fb2bd1db3e4343511751bc24c7ce4e5aaa39dae8a1567b89436a7f441dd03c4f",
+    "agent/skill_commands.py": "47c3d33fc40e1ea91f96da5e86dd477ea69a82add4e8a9a3a0ebac4122289b0a",
+    "hermes_constants.py": "8d55a41452b625061f1f2e2f507a7e7ffb2a396e711afcc7aee28b03a6e8fa9d",
+    "hermes_cli/profiles.py": "f65320d57dfe6bd670c139b5b2c394eb6150cf67b9536b8a82e95f0ea0180f14",
+    "hermes_cli/config.py": "a1667a958f52aa6201200bde354c3a380d79d49fd7635aeee3a3ebb23533a788",
+    "tools/skills_tool_plugin.py": "fd4b8a07379bc14b196c1f41c473495423a9306d5542c1c6dfcad9abf6786e6c",
+    "hermes_cli/tools_config.py": "43fe9f97de62893fd7d372067adb979e41ecec32f5fec9fd6d0fba7474f91664",
+    "model_tools.py": "fbb40d0058e3edd6c4e1608b8db9e922aaf38d2c9d0438c3811c6d6b01b45340",
+    "toolsets.py": "7674a11eeebcc06b7c83c816fca0bc6982107870f5615375d2ffc5dbe6044eaa"
+  }
+}
