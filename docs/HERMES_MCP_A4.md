@@ -51,6 +51,17 @@ empty root `{}` and empty `mcp_servers: {}` are supported. Generated stdio entri
 use `command`, `args`, `env`, with the absolute managed `bin/cerebro-next` launcher,
 a persistent binding UUID and explicit XDG binding-store location. The managed
 server name is `cerebro-next`; another entry under that name is a conflict.
+Setup also rejects recognizable unmanaged Cerebro commands, module invocations,
+or wrapper arguments under any other server key before changing bindings or
+configuration (`legacy_mcp_conflict`). Opaque wrappers without recognizable
+Cerebro signatures cannot be identified automatically.
+
+For manual migration, back up the profile's `config.yaml`, inspect each reported
+server's command/arguments and its workspace and permission scope, and identify
+which entry is actually legacy. Using Hermes configuration procedures, manually
+remove or disable only that confirmed legacy entry, preserving unrelated servers.
+Then rerun the managed setup preview and authorize the explicit new binding.
+There is no automatic replacement, adoption, or grant expansion.
 
 Profile discovery uses `~/.hermes` for `--profile default`, and
 `~/.hermes/profiles/NAME` for exact lowercase named profiles (1–64 letters/digits,

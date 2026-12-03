@@ -31,11 +31,16 @@ class ProfileError(Exception):
         self.details = details
 
 
-def _check_directory(info: os.stat_result, *, private: bool) -> None:
+def _check_directory(info: os.stat_result, *, private: bool, path=None,
+                     context="Workspace directory", recovery=None) -> None:
     forbidden = 0o077 if private else 0o022
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & forbidden:
         requirement = ("Cerebro storage must be owned by the workspace user and private (mode 0700 for directories)."
                        if private else "Workspace directory must be owned by the current user and writable only by that user.")
+        if path is not None:
+            requirement = (f"{context}: {path} (uid {info.st_uid}, expected uid {os.getuid()}, "
+                           f"mode {stat.S_IMODE(info.st_mode):04o}). {requirement} "
+                           + (recovery or "Inspect ownership and permissions; request an owner-authorized targeted correction."))
         raise ProfileError(requirement, "unsafe_permissions")
 
 

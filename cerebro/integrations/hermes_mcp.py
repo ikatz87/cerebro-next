@@ -77,7 +77,8 @@ def profile_directory(options):
     for parent in (root, *(() if path == root else (root / "profiles", path))):
         if parent.resolve() != parent:
             reject("Symlinked Hermes profiles are unsupported.")
-        _check_directory(parent.stat(), private=False)
+        _check_directory(parent.stat(), private=False, path=parent, context="Hermes directory",
+                         recovery="Inspect this Hermes path and request an owner-authorized targeted correction; no permissions were changed.")
     if options.profile != "default" and os.path.lexists(root / "profiles/.deleted" / options.profile):
         reject("Deleted Hermes profile cannot be configured.")
     # Hermes can load backend selectors from both root and profile dotenv files.
@@ -95,7 +96,7 @@ def profile_directory(options):
             os.close(env_fd)
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        _check_directory(os.fstat(fd), private=False)
+        _check_directory(os.fstat(fd), private=False, path=path, context="Hermes profile directory")
         with _workspace_lock(fd):
             # Require a configuration file: an arbitrary directory is not a profile.
             read_config(fd)
@@ -195,6 +196,24 @@ def entry_for(prefix, binding):
             "env": {"XDG_CONFIG_HOME": str(bindings.config_path().parents[2])}}
 
 
+def legacy_conflicts(data):
+    """Find recognizable unmanaged Cerebro launchers without executing wrappers."""
+    conflicts = []
+    signature = re.compile(r"(?i)(?:^|[^a-z0-9])cerebro(?:[-_.][a-z0-9]+)*(?:$|[^a-z0-9])")
+    for name, entry in data.get("mcp_servers", {}).items():
+        if name == SERVER:
+            continue  # The exact managed key has stricter receipt/binding checks.
+        command, args = entry.get("command"), entry.get("args", [])
+        values = ([command] if isinstance(command, str) else [])
+        if isinstance(args, list):
+            values.extend(value for value in args if isinstance(value, str))
+        elif isinstance(args, str):
+            values.append(args)
+        if any(signature.search(value) for value in values):
+            conflicts.append(name)
+    return sorted(conflicts)
+
+
 def publish(fd, original, output):
     if read_config(fd) != original:
         reject("Hermes configuration changed concurrently; retry after inspecting it.")
@@ -219,6 +238,12 @@ def execute(prefix, options):
     with profile_directory(options) as (path, fd):
         original = read_config(fd)
         _, data, _ = parse(original)
+        if conflicts := legacy_conflicts(data):
+            raise ProfileError("Likely conflicting unmanaged Cerebro MCP server entries: "
+                               + ", ".join(conflicts) + ". Recognizable command/argument or wrapper configuration requires manual inspection. "
+                               "Back up config.yaml, inspect the launcher and workspace/grants, then manually remove or disable only "
+                               "the confirmed legacy entry using Hermes configuration procedures. Rerun setup afterward; "
+                               "no binding or configuration was changed.", "legacy_mcp_conflict")
         client = f"hermes:{path}"
         if len(client) > 200:
             reject("Hermes profile path exceeds the binding client identity limit.")

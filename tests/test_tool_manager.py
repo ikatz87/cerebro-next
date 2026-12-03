@@ -326,12 +326,12 @@ def test_io_failure_rolls_back_managed_files(installation, monkeypatch, action):
         monkeypatch.setattr(manager.os, "replace", replace)
         args = ("--allow-write",)
     else:
-        original = Path.unlink
+        original = manager.os.unlink
         def unlink(path, *args, **kwargs):
-            if path == target / "binding.json":
+            if path == "binding.json" and kwargs.get("dir_fd") is not None:
                 raise OSError("injected unlink failure")
             return original(path, *args, **kwargs)
-        monkeypatch.setattr(Path, "unlink", unlink)
+        monkeypatch.setattr(manager.os, "unlink", unlink)
         args = ()
     code, output, _ = invoke(installation, "tools", action, "--directory", str(project), "--json", *args)
     assert code == 1, output
@@ -836,23 +836,28 @@ def test_profile_explicit_disable_is_preserved(installation, monkeypatch, runtim
 
 
 def test_profile_uninstall_failure_restores_settings_and_files(installation, monkeypatch, runtime_api):
+    import py_compile
+
     target = configure_runtime_profile(installation, monkeypatch, runtime_api)
     command(installation, "install", "hermes", "--profile", "tester", "--groups", "all", "--yes")
+    compiled = Path(py_compile.compile(str(target / "__init__.py"), doraise=True))
+    bytecode = compiled.read_bytes()
     settings = runtime_api.snapshot()
     before = {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()}
-    unlink = Path.unlink
+    unlink = manager.os.unlink
     failed = False
     def fail_once(path, *args, **kwargs):
         nonlocal failed
-        if path == target / "binding.json" and not failed:
+        if path == "binding.json" and kwargs.get("dir_fd") is not None and not failed:
             failed = True
             raise OSError("modeled unlink failure")
         return unlink(path, *args, **kwargs)
-    monkeypatch.setattr(Path, "unlink", fail_once)
+    monkeypatch.setattr(manager.os, "unlink", fail_once)
     code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
     assert code == 1, output
     assert runtime_api.snapshot() == settings
     assert {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()} == before
+    assert compiled.read_bytes() == bytecode
 
 
 def test_public_activation_and_automatic_doctor_are_delegated(installation, monkeypatch, runtime_api):
@@ -979,3 +984,93 @@ def test_absent_uninstall_reports_incomplete_final_verification(installation, mo
     code, output, _ = invoke(installation, "tools", "uninstall", "--profile", "tester", "--json")
     assert code == 1 and json.loads(output)["code"] == "hermes_cleanup_incomplete"
     assert "incomplete" in output and "configuration_cleanup" not in json.loads(output)
+
+
+def test_uninstall_removes_only_validated_managed_bytecode(installation):
+    import py_compile
+
+    prefix, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    source = target / "__init__.py"
+    compiled = Path(py_compile.compile(str(source), doraise=True))
+    compiled.chmod(0o600)
+    unknown = compiled.parent / "foreign.pyc"
+    unknown.write_bytes(b"unverifiable bytecode")
+    personal = target / "personal.txt"
+    personal.write_text("keep")
+    result = command(installation, "uninstall", "--directory", str(project))
+    assert not compiled.exists()
+    assert (Path(result["backup"]) / "__pycache__" / compiled.name).is_file()
+    assert unknown.read_bytes() == b"unverifiable bytecode" and personal.read_text() == "keep"
+    assert result["retained_unknown_files"] == ["__pycache__", "personal.txt"]
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink", "invalid", "unsafe", "different_code", "stale"])
+def test_uninstall_preserves_unverifiable_caches(installation, kind):
+    import py_compile
+
+    _, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    source = target / "__init__.py"
+    compiled = Path(py_compile.compile(str(source), doraise=True))
+    original = compiled.read_bytes()
+    if kind == "symlink":
+        compiled.unlink()
+        compiled.symlink_to(target / "personal.pyc")
+        (target / "personal.pyc").write_bytes(original)
+    elif kind == "hardlink":
+        os.link(compiled, target / "personal.pyc")
+    elif kind == "invalid":
+        compiled.write_bytes(b"not bytecode")
+    elif kind == "unsafe":
+        compiled.chmod(0o666)
+    elif kind == "different_code":
+        compiled.write_bytes(original[:16] + b"foreign payload")
+    elif kind == "stale":
+        compiled.write_bytes(original[:8] + b"\x00" * 8 + original[16:])
+    before = compiled.read_bytes()
+    result = command(installation, "uninstall", "--directory", str(project))
+    assert compiled.read_bytes() == before
+    assert "__pycache__" in result["retained_unknown_files"]
+
+
+def test_uninstall_removes_empty_validated_cache_directory(installation):
+    import py_compile
+
+    _, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    py_compile.compile(str(target / "__init__.py"), doraise=True)
+    command(installation, "uninstall", "--directory", str(project))
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("invalidation", ["checked_hash", "unchecked_hash"])
+def test_uninstall_validates_hash_based_managed_caches(installation, invalidation):
+    import py_compile
+
+    _, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    mode = getattr(py_compile.PycInvalidationMode, invalidation.upper())
+    compiled = Path(py_compile.compile(str(target / "__init__.py"), doraise=True, invalidation_mode=mode))
+    result = command(installation, "uninstall", "--directory", str(project))
+    assert not compiled.exists() and result["retained_unknown_files"] == []
+
+
+def test_uninstall_never_follows_cache_directory_symlink(installation, tmp_path):
+    import py_compile
+
+    _, _, project = installation
+    command(installation, "install", "hermes", "--directory", str(project), "--groups", "notes")
+    target = manager.destination(directory=project)
+    compiled = Path(py_compile.compile(str(target / "__init__.py"), doraise=True))
+    foreign = tmp_path / "foreign-cache"
+    compiled.parent.rename(foreign)
+    compiled.parent.symlink_to(foreign, target_is_directory=True)
+    before = {p.name: p.read_bytes() for p in foreign.iterdir()}
+    result = command(installation, "uninstall", "--directory", str(project))
+    assert {p.name: p.read_bytes() for p in foreign.iterdir()} == before
+    assert compiled.parent.is_symlink() and result["retained_unknown_files"] == ["__pycache__"]

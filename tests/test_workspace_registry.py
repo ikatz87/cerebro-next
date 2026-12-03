@@ -467,3 +467,17 @@ def test_selected_status_does_not_open_other_workspace(isolated, monkeypatch):
 
     monkeypatch.setattr(profiles, "_workspace_directory", only_selected)
     assert run("-w", "First", "workspace", "status")["workspace"]["name"] == "First"
+
+
+def test_registry_permission_diagnostics_identify_ancestor(isolated, monkeypatch):
+    state = isolated / "unsafe-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o775)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    with pytest.raises(profiles.ProfileError) as caught:
+        workspaces._mkdir(workspaces.registry_path().parent, registry=True)
+    assert caught.value.code == "unsafe_permissions"
+    text = str(caught.value)
+    assert str(state) in text and "0775" in text and "XDG_STATE_HOME" in text and "uid" in text
+    assert state.stat().st_mode & 0o777 == 0o775
+    assert not (state / "cerebro").exists()

@@ -325,3 +325,39 @@ def test_cli_argument_errors_are_structured():
     error = json.loads(result.stderr)
     assert not error["ok"] and error["error"]["code"] == "invalid_arguments"
     assert error["error"]["recovery"]
+
+
+def test_prefix_conflict_reports_prefix_marker_reason_and_recovery(tmp_path):
+    ancestor = tmp_path / "workspace"
+    ancestor.mkdir(mode=0o700)
+    marker = ancestor / ".cerebro"
+    marker.mkdir(mode=0o700)
+    requested = ancestor / "new-prefix"
+    with pytest.raises(rt.LifecycleError) as caught:
+        dist.initialize(requested)
+    assert caught.value.code == "prefix_conflict"
+    assert str(requested) in str(caught.value) and str(marker) in str(caught.value)
+    assert "nesting" in str(caught.value) and "separate dedicated prefix" in caught.value.recovery
+    assert marker.is_dir() and not requested.exists()
+
+
+def test_public_prefix_conflict_reports_both_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    prefix = tmp_path / ".local/bin/install"
+    with pytest.raises(rt.LifecycleError) as caught:
+        dist.public_plan(prefix)
+    assert caught.value.code == "prefix_conflict"
+    assert str(prefix) in str(caught.value) and str(tmp_path / ".local/bin/cerebro-next") in str(caught.value)
+    assert "dedicated prefix" in caught.value.recovery and not prefix.exists()
+
+
+def test_bundle_prefix_conflict_reports_both_paths(tmp_path, monkeypatch):
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    monkeypatch.setattr(dist, "host", lambda data: None)
+    prefix = bundle / "installation"
+    with pytest.raises(rt.LifecycleError) as caught:
+        dist.install(bundle, digest, prefix)
+    assert caught.value.code == "prefix_conflict"
+    assert str(prefix) in str(caught.value) and str(bundle) in str(caught.value)
+    assert "sealed bundle" in caught.value.recovery
+    assert not prefix.exists() and (bundle / "SHA256SUMS").is_file()

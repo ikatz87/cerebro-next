@@ -338,3 +338,50 @@ def test_alternate_backends_and_overlays_rejected_before_changes(setup, monkeypa
     assert error.value.code == "invalid_hermes_configuration"
     assert "secret-fixture" not in str(error.value)
     assert not bindings.config_path().exists() and config(env).read_bytes() == before
+
+
+@pytest.mark.parametrize("entry", [
+    {"command": "/legacy/bin/cerebro", "args": ["mcp", "serve"]},
+    {"command": "/legacy/bin/cerebro-next", "args": ["mcp", "serve"]},
+    {"command": "/usr/bin/python3", "args": ["-m", "cerebro", "mcp", "serve"]},
+    {"command": "/bin/sh", "args": ["-c", "exec /legacy/bin/cerebro mcp serve"]},
+    {"command": "/scripts/start-cerebro.sh", "args": []},
+])
+def test_legacy_mcp_any_key_stops_before_mutation(setup, entry):
+    original = config(setup).read_bytes()
+    data = yaml.safe_load(original)
+    data["mcp_servers"]["arbitrary-agent-name"] = entry
+    config(setup).write_text(yaml.safe_dump(data))
+    before = config(setup).read_bytes()
+    with pytest.raises(profiles.ProfileError, match="arbitrary-agent-name") as caught:
+        run(setup)
+    assert caught.value.code == "legacy_mcp_conflict"
+    assert config(setup).read_bytes() == before and not bindings.config_path().exists()
+    assert not list(config(setup).parent.glob("*backup*"))
+
+
+def test_hermes_permission_diagnostics_name_path_and_policy(setup):
+    parent = setup.hermes_root / "profiles"
+    parent.chmod(0o775)
+    with pytest.raises(profiles.ProfileError) as caught:
+        run(setup)
+    assert caught.value.code == "unsafe_permissions"
+    text = str(caught.value)
+    assert str(parent) in text and "0775" in text and "uid" in text and "owner-authorized" in text
+    assert parent.stat().st_mode & 0o777 == 0o775
+    assert not bindings.config_path().exists()
+
+
+@pytest.mark.parametrize("command", ["update", "uninstall"])
+def test_legacy_conflict_preserves_existing_binding_and_configuration(setup, command):
+    run(setup)
+    data = yaml.safe_load(config(setup).read_text())
+    data["mcp_servers"]["old-alias"] = {"command": "/legacy/bin/cerebro", "args": ["mcp", "serve"]}
+    config(setup).write_text(yaml.safe_dump(data))
+    before_config = config(setup).read_bytes()
+    before_bindings = bindings.config_path().read_bytes()
+    with pytest.raises(profiles.ProfileError) as caught:
+        run(setup, command)
+    assert caught.value.code == "legacy_mcp_conflict"
+    assert config(setup).read_bytes() == before_config
+    assert bindings.config_path().read_bytes() == before_bindings

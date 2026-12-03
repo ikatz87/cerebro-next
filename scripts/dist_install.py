@@ -80,7 +80,9 @@ def initialize(prefix):
     for ancestor in (prefix, *prefix.parents):
         for marker in (".cerebro", ".cerebro-engine", "cerebro-install.json", base.INSTALLATION):
             if os.path.lexists(ancestor / marker):
-                runtimes.fail("prefix_conflict", "Refusing to nest inside an existing installation or workspace.")
+                runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with existing marker {ancestor / marker}: "
+                              "nesting inside an installation or workspace is forbidden.",
+                              "Choose a separate dedicated prefix outside this workspace or installation. Inspect the marker manually; do not remove it automatically.")
     prefix.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".dist-init-", dir=prefix.parent) as temporary:
         staged = Path(temporary) / "installation"
@@ -203,7 +205,9 @@ def public_plan(prefix, *, replace=False, yes=False):
         base._validate_ancestors(path)
         target = prefix / "bin" / name
         if path.is_relative_to(prefix) or prefix.is_relative_to(path.parent):
-            runtimes.fail("prefix_conflict", "Public commands and application prefix must be separate.")
+            runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with public command path {path}: "
+                          "public commands and application prefix must be separate.",
+                          "Choose a dedicated prefix outside the public command directory; preserve existing commands.")
         previous = None
         if os.path.lexists(path):
             info = path.lstat()
@@ -353,7 +357,9 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
     host(json.loads((bundle / "target.json").read_text()))
     runtime = runtimes.descriptor(json.loads((bundle / "runtime.json").read_text()))
     if bundle.is_relative_to(prefix) or prefix.is_relative_to(bundle):
-        runtimes.fail("prefix_conflict", "Bundle and installation prefix must be separate.")
+        runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with bundle path {bundle}: "
+                      "bundle and installation prefix must not contain one another.",
+                      "Keep the sealed bundle and choose a separate dedicated installation prefix.")
     plan = public_plan(prefix, replace=replace_public, yes=yes) if public else None
     initialize(prefix)
     with base._locked(prefix):

@@ -46,17 +46,20 @@ def default_directory(name):
     return _xdg("XDG_DATA_HOME", ".local/share") / "workspaces" / validate_name(name)
 
 
-def _mkdir(path):
+def _mkdir(path, *, registry=False):
     """Create missing owned directories without accepting symlink destinations."""
     if path.resolve() != path:
         raise ProfileError("Use a canonical directory without symbolic links.", "unsafe_path")
     if not path.exists():
-        _mkdir(path.parent)
+        _mkdir(path.parent, registry=registry)
         try:
             path.mkdir(mode=0o700)
         except FileExistsError:
             pass
-    _check_directory(path.lstat(), private=False)
+    _check_directory(path.lstat(), private=False, path=path,
+                     context="Workspace registry directory or ancestor" if registry else "Workspace directory",
+                     recovery=("Inspect this path; request an owner-authorized targeted correction or choose a safe "
+                               "XDG_STATE_HOME. No permissions were changed.") if registry else None)
 
 
 @contextmanager
@@ -68,7 +71,7 @@ def _registry(*, write=False):
         # Match workspace registration's ordinary-user boundary before any writes.
         if os.getuid() == 0 or os.getuid() != os.geteuid():
             raise ProfileError("Workspace management requires an ordinary user without sudo.", "unsupported_identity")
-        _mkdir(path.parent)
+        _mkdir(path.parent, registry=True)
     try:
         fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
@@ -79,7 +82,8 @@ def _registry(*, write=False):
     except OSError as exc:
         raise ProfileError("Cannot safely access the workspace registry.", "unsafe_path") from exc
     try:
-        _check_directory(os.fstat(fd), private=True)
+        _check_directory(os.fstat(fd), private=True, path=path.parent, context="Workspace registry directory",
+                         recovery="Inspect this path; request an owner-authorized targeted correction or choose a safe XDG_STATE_HOME.")
         with _workspace_lock(fd):
             try:
                 record = _read_file(fd, path.name, missing=True)

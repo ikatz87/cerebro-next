@@ -3,7 +3,9 @@
 from contextlib import contextmanager, nullcontext
 import fcntl
 import hashlib
+import importlib.util
 import json
+import marshal
 import os
 from pathlib import Path
 import re
@@ -11,6 +13,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from uuid import uuid4
 
@@ -360,6 +363,71 @@ def _cleanup_plan(target, prefix, profile, state):
     return hermes_runtime.prepare_cleanup(runtime_hermes, profile, toolsets)
 
 
+def _identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+@contextmanager
+def _managed_caches(target, receipt):
+    """Pin and validate only bytecode provably derived from the receipt-owned source."""
+    root_fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    cache_fd = None
+    candidates = []
+    source_info = None
+    try:
+        try:
+            source_fd = os.open("__init__.py", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root_fd)
+            with os.fdopen(source_fd, "rb") as source:
+                source_info = os.fstat(source.fileno())
+                source_bytes = source.read(2 * 1024 * 1024 + 1)
+            if (not stat.S_ISREG(source_info.st_mode) or source_info.st_uid != os.getuid()
+                    or source_info.st_nlink != 1 or source_info.st_mode & 0o022
+                    or _hash(source_bytes) != receipt["files"]["__init__.py"]):
+                raise OSError("Managed source cannot prove bytecode ownership.")
+            cache_fd = os.open("__pycache__", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+            cache_info = os.fstat(cache_fd)
+            if cache_info.st_uid != os.getuid() or cache_info.st_mode & 0o022:
+                os.close(cache_fd)
+                cache_fd = None
+                raise OSError("Cache directory ownership or permissions are unsafe.")
+            pattern = re.compile(r"__init__\." + re.escape(sys.implementation.cache_tag) + r"(?:\.opt-([12]))?\.pyc")
+            for name in sorted(os.listdir(cache_fd)):
+                match = pattern.fullmatch(name)
+                if not match:
+                    continue
+                try:
+                    descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=cache_fd)
+                    with os.fdopen(descriptor, "rb") as stream:
+                        info = os.fstat(stream.fileno())
+                        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                                or info.st_mode & 0o022 or info.st_size > 2 * 1024 * 1024):
+                            continue
+                        content = stream.read(2 * 1024 * 1024 + 1)
+                    if len(content) < 16 or content[:4] != importlib.util.MAGIC_NUMBER:
+                        continue
+                    flags = int.from_bytes(content[4:8], "little")
+                    if flags == 0:
+                        valid = (int.from_bytes(content[8:12], "little") == int(source_info.st_mtime) & 0xffffffff
+                                 and int.from_bytes(content[12:16], "little") == source_info.st_size & 0xffffffff)
+                    else:
+                        valid = flags in {1, 3} and content[8:16] == importlib.util.source_hash(source_bytes)
+                    # Never deserialize untrusted marshal data. Compare against locally compiled managed code.
+                    code = compile(source_bytes, str(target / "__init__.py"), "exec",
+                                   dont_inherit=True, optimize=int(match[1] or 0))
+                    expected = marshal.dumps(code)
+                    if valid and content[16:] == expected:
+                        candidates.append((name, content, stat.S_IMODE(info.st_mode), _identity(info)))
+                except (OSError, ValueError, SyntaxError):
+                    continue  # Unknown, foreign, stale or concurrently replaced caches remain untouched.
+        except OSError:
+            pass
+        yield root_fd, cache_fd, candidates, source_info
+    finally:
+        if cache_fd is not None:
+            os.close(cache_fd)
+        os.close(root_fd)
+
+
 def uninstall(target, prefix, *, profile=None):
     if not profile and not inspect(target, prefix)["installed"]:
         return {"installation": "absent", "target": str(target)}
@@ -381,21 +449,49 @@ def uninstall(target, prefix, *, profile=None):
             raise IntegrationError("Uninstall this profile-managed integration with --profile.", "profile_required")
         runtime = _cleanup_plan(target, prefix, profile, state) if profile else None
         backup = _backup(target, (*FILES, RECEIPT))
-        removed, cleanup = [], {}
-        try:
-            with hermes_runtime.transaction(runtime_hermes, runtime) if runtime else nullcontext():
-                for name in (*FILES, RECEIPT):
-                    (target / name).unlink()
-                    removed.append(name)
-                if runtime:
-                    cleanup = hermes_runtime.verify_cleanup(runtime_hermes, runtime)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            for name in removed:
-                _write(target / name, *_read(Path(backup) / name))
-            raise
+        removed, cleanup, removed_caches = [], {}, []
+        with _managed_caches(target, record) as (root_fd, cache_fd, caches, source_info):
+            try:
+                with hermes_runtime.transaction(runtime_hermes, runtime) if runtime else nullcontext():
+                    # Validate source identity before removing anything derived from it.
+                    if caches and _identity(os.stat("__init__.py", dir_fd=root_fd, follow_symlinks=False)) != _identity(source_info):
+                        caches = []
+                    for name, content, mode, identity in caches:
+                        if _identity(os.stat(name, dir_fd=cache_fd, follow_symlinks=False)) != identity:
+                            continue
+                        cache_backup = Path(backup) / "__pycache__"
+                        cache_backup.mkdir(mode=0o700, exist_ok=True)
+                        _write(cache_backup / name, content, mode)
+                        # Recheck after backup, immediately before descriptor-relative removal.
+                        if _identity(os.stat(name, dir_fd=cache_fd, follow_symlinks=False)) == identity:
+                            os.unlink(name, dir_fd=cache_fd)
+                            removed_caches.append((name, content, mode))
+                    for name in (*FILES, RECEIPT):
+                        os.unlink(name, dir_fd=root_fd)
+                        removed.append(name)
+                    if runtime:
+                        cleanup = hermes_runtime.verify_cleanup(runtime_hermes, runtime)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                for name in removed:
+                    _write(target / name, *_read(Path(backup) / name))
+                for name, content, mode in removed_caches:
+                    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=cache_fd)
+                    with os.fdopen(descriptor, "wb") as stream:
+                        stream.write(content)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                        os.fchmod(stream.fileno(), mode)
+                raise
+            if cache_fd is not None and not os.listdir(cache_fd):
+                cache_info = os.fstat(cache_fd)
+                linked = os.stat("__pycache__", dir_fd=root_fd, follow_symlinks=False)
+                if (linked.st_dev, linked.st_ino) == (cache_info.st_dev, cache_info.st_ino):
+                    os.rmdir("__pycache__", dir_fd=root_fd)
+        retained = sorted(entry.name for entry in target.iterdir())
         if not any(target.iterdir()):
             target.rmdir()
-    return {"installation": "uninstalled", "target": str(target), "backup": backup, **cleanup}
+    return {"installation": "uninstalled", "target": str(target), "backup": backup,
+            "retained_unknown_files": retained, **cleanup}
 
 
 def activation(target, profile):

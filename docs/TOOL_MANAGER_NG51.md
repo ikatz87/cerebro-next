@@ -111,13 +111,20 @@ bindings, symbolic links, hardlinked files, unsafe permissions and invalid
 receipts fail closed. Modified managed files can be backed up and replaced by
 update; uninstall refuses to delete modified files.
 
-Uninstall removes only the four managed integration files. Unrelated files,
+Uninstall removes the four managed integration files and provably derived managed
+Python bytecode. Cache cleanup requires an owned, non-symlinked directory, safe
+owned singly linked files, recognized current-interpreter names, a valid source
+header, and a payload matching freshly compiled receipt-owned source. Unverifiable,
+foreign, stale, or unsafe caches are retained. Validated caches are backed up and
+restored on an ordinary uninstall failure; only empty directories are removed.
+The result reports retained unknown top-level entries in `retained_unknown_files`.
+Unrelated files,
 other plugins and all Cerebro workspace data survive. The NG6.2.1 lifecycle
 correction removes exactly identified Cerebro toolset references and this plugin from enabled/disabled lists, even after the plugin
 directory was removed manually. It verifies cleanup and never deletes entries
 by prefix. Unrelated settings and workspace data survive; see the runtime
 contract above. Missing directory alone no longer certifies cleanup. Backups
-and incidental Python cache files remain available for manual inspection.
+and unverified Python cache files remain available for manual inspection.
 
 
 ## NG5.3 interactive installer corrections
