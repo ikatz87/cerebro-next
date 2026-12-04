@@ -1,3 +1,16 @@
+# REC-1 — local storage foundation, no promotion
+
+REC-1 adds explicit central recovery storage primitives only. It does not yet
+make ordinary mutations recoverable or change acknowledgment behavior. See
+[REC-1 contracts and local verification](../RECOVERY_STORAGE_REC1.md).
+Use only synthetic workspaces and isolated XDG_STATE_HOME. Check catalog access
+and pending intent after deleting the disposable source, private permissions,
+UUID contention and fail-closed metadata handling. No automatic retention,
+snapshot generation, restore orchestration, mutation hooks or services exist.
+The fresh local task-branch candidate remains unselected. Preserve all existing
+selectors and candidates; no VM transfer, promotion, merge or deployment is
+approved. Independent owner acceptance remains pending.
+
 # Workspace discovery compatibility follow-up — no candidate promotion
 
 Branch: `feature/local-workspace-discovery-compat`, based on `2da872a`.

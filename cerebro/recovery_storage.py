@@ -1,0 +1,294 @@
+"""REC-1 storage contracts; no mutation hooks, snapshots or restore execution."""
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+from types import MappingProxyType
+from uuid import UUID
+
+from cerebro.core import profiles
+from cerebro.core.modules import _publish_file, _read_file
+from cerebro.core.workspaces import _xdg
+
+
+FORMAT_VERSION = 1
+_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_ACTIVE = ContextVar("recovery_locks", default=())
+
+
+class RecoveryStorageError(ValueError):
+    """Unsafe storage, incompatible metadata or invalid lock ordering."""
+
+
+def _uuid(value):
+    if not isinstance(value, str) or str(UUID(value)) != value:
+        raise RecoveryStorageError("Use a canonical lowercase UUID.")
+    return value
+
+
+def _path(value):
+    path = Path(value)
+    if (not path.is_absolute() or any(c in str(value) for c in "\0\r\n")
+            or ".." in path.parts or path.resolve() != path):
+        raise RecoveryStorageError("Use an absolute canonical path without symbolic links.")
+    return path
+
+
+def _separate(workspace, storage):
+    if workspace.is_relative_to(storage) or storage.is_relative_to(workspace):
+        raise RecoveryStorageError("Workspace and recovery storage must not overlap.")
+
+
+@dataclass(frozen=True)
+class GenerationManifest:
+    """Immutable v1 metadata for a future verified offline backup payload.
+
+    Publication will require fsync of payload, manifest, generation directory,
+    non-overwriting rename and parent fsync before acknowledging a mutation.
+    Merely constructing or storing metadata is never publication.
+    """
+
+    workspace_id: str
+    generation_id: str
+    workspace_path: str
+    archive_sha256: str
+    archive_size: int
+    parent_generation: str | None = None
+    format_version: int = FORMAT_VERSION
+    archive: str = "workspace.tar"
+
+    def __post_init__(self):
+        _uuid(self.workspace_id)
+        _uuid(self.generation_id)
+        _path(self.workspace_path)
+        if self.parent_generation is not None:
+            _uuid(self.parent_generation)
+        if (type(self.format_version) is not int or self.format_version != FORMAT_VERSION
+                or self.archive != "workspace.tar"
+                or not isinstance(self.archive_sha256, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", self.archive_sha256)
+                or type(self.archive_size) is not int or self.archive_size < 0
+                or self.parent_generation == self.generation_id):
+            raise RecoveryStorageError("Invalid or unsupported generation manifest.")
+
+
+@dataclass(frozen=True)
+class PendingOperation:
+    """Central intent, never proof of a successful mutation or generation."""
+
+    workspace_id: str
+    operation_id: str
+    generation_id: str
+    kind: str
+    phase: str = "prepared"
+    format_version: int = FORMAT_VERSION
+
+    def __post_init__(self):
+        for value in (self.workspace_id, self.operation_id, self.generation_id):
+            _uuid(value)
+        if (type(self.format_version) is not int or self.format_version != FORMAT_VERSION
+                or self.kind not in ("mutation", "snapshot", "restore")
+                or self.phase not in ("prepared", "source_committed", "generation_published")):
+            raise RecoveryStorageError("Invalid or unsupported pending operation.")
+
+
+@contextmanager
+def _directory(path, *, create=False, private=True):
+    """Walk from / through pinned, non-symlink ancestors; never chmod existing data."""
+    fd = os.open("/", _DIRECTORY)
+    system_uid = os.fstat(fd).st_uid
+    try:
+        for index, part in enumerate(path.parts[1:]):
+            if create:
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                # Also sync existing entries: a prior failed fsync may have left
+                # a visible directory whose creation was never durably recorded.
+                os.fsync(fd)
+            child = os.open(part, _DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            info = os.fstat(fd)
+            # Shared sticky /tmp is allowed for disposable tests. Other writable
+            # ancestors and ancestors belonging to another ordinary uid fail.
+            if (info.st_uid not in (system_uid, os.getuid())
+                    or info.st_mode & 0o022 and not (info.st_uid == system_uid and info.st_mode & stat.S_ISVTX)):
+                raise RecoveryStorageError("Unsafe recovery storage ancestor.")
+            if index == len(path.parts) - 2:
+                profiles._check_directory(info, private=private)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def _lock(fd, identity):
+    active = _ACTIVE.get()
+    if profiles._ACTIVE_WORKSPACE_LOCKS.get() or identity in active:
+        raise RecoveryStorageError("Lock order: catalog, UUID, workspace; recovery locks are not reentrant.")
+    if active and (identity == "catalog" or active != ("catalog",)):
+        raise RecoveryStorageError("Acquire at most one UUID lock after the catalog lock.")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        raise RecoveryStorageError("Recovery storage is busy; retry after the active operation.") from exc
+    token = _ACTIVE.set((*active, identity))
+    try:
+        yield
+    finally:
+        _ACTIVE.reset(token)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def _json(record):
+    return (json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n").encode()
+
+
+def _read(fd, name):
+    value = _read_file(fd, name, missing=True)
+    if value is None:
+        return None
+    try:
+        record = json.loads(value[0])
+    except (ValueError, UnicodeError, RecursionError) as exc:
+        raise RecoveryStorageError("Invalid recovery metadata; no repair was attempted.") from exc
+    if not isinstance(record, dict):
+        raise RecoveryStorageError("Recovery metadata must be a JSON object; no repair was attempted.")
+    return record
+
+
+class RecoveryStorage:
+    """Per-user central storage, independent of installation and workspace paths."""
+
+    def __init__(self):
+        self.root = _path(_xdg("XDG_STATE_HOME", ".local/state") / "recovery")
+
+    @contextmanager
+    def _root(self, *, create=False):
+        if os.getuid() == 0 or os.getuid() != os.geteuid():
+            raise RecoveryStorageError("Recovery storage requires an ordinary user without sudo.")
+        with _directory(self.root, create=create) as fd:
+            version = _read(fd, "format.json")
+            expected = {"format_version": FORMAT_VERSION, "uid": os.getuid()}
+            if version is None and create:
+                # Serialize initial format creation using the persistent root inode.
+                with _lock(fd, "catalog"):
+                    version = _read(fd, "format.json")
+                    if version is None:
+                        _publish_file(fd, "format.json", _json(expected))
+                        version = expected
+            if version != expected or any(type(version[k]) is not int for k in expected):
+                raise RecoveryStorageError("Unsupported recovery format or owner.")
+            yield fd
+
+    @contextmanager
+    def workspace(self, workspace_id):
+        """Open an existing catalog entry by UUID, even if its source is gone."""
+        workspace_id = _uuid(workspace_id)
+        with self._root(), _directory(self.root / workspace_id) as fd, _lock(fd, workspace_id):
+            entry = _read(fd, "catalog.json")
+            self._validate_entry(entry, workspace_id)
+            workspace = WorkspaceRecovery(fd, entry)
+            try:
+                yield workspace
+            finally:
+                workspace._fd = None
+
+    def _validate_entry(self, entry, workspace_id):
+        if (not isinstance(entry, dict) or set(entry) != {"format_version", "workspace_id", "workspace_path", "uid"}
+                or type(entry["format_version"]) is not int or entry["format_version"] != FORMAT_VERSION
+                or type(entry["uid"]) is not int or entry["uid"] != os.getuid()
+                or entry["workspace_id"] != workspace_id):
+            raise RecoveryStorageError("Invalid recovery catalog entry.")
+        _separate(_path(entry["workspace_path"]), self.root)
+
+    def catalog(self):
+        """Discover recorded UUIDs without consulting source directories."""
+        entries = []
+        with self._root() as fd, _lock(fd, "catalog"):
+            for name in sorted(os.listdir(fd)):
+                if name == "format.json" or name.startswith(".module-"):
+                    continue
+                with self.workspace(_uuid(name)) as workspace:
+                    entries.append(dict(workspace.entry))
+        return entries
+
+    def register(self, workspace):
+        """Explicitly register an existing workspace; never modify its data."""
+        workspace = _path(workspace)
+        _separate(workspace, self.root)
+        if profiles._ACTIVE_WORKSPACE_LOCKS.get() or _ACTIVE.get():
+            raise RecoveryStorageError("Register recovery before acquiring workspace locks.")
+        self._check_physical_layout(workspace)
+        # Read identity without holding a workspace lock across central lock acquisition.
+        identity = profiles.require_registration(workspace)["profile_id"]
+        _uuid(identity)
+        with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
+            with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
+                # Revalidate under ordered locks before publishing the path binding.
+                if profiles.require_registration(workspace)["profile_id"] != identity:
+                    raise RecoveryStorageError("Workspace identity changed during registration.")
+                expected = {"format_version": FORMAT_VERSION, "workspace_id": identity,
+                            "workspace_path": str(workspace), "uid": os.getuid()}
+                existing = _read(fd, "catalog.json")
+                if existing is None:
+                    _publish_file(fd, "catalog.json", _json(expected))
+                else:
+                    self._validate_entry(existing, identity)
+                    if existing != expected:
+                        raise RecoveryStorageError("Recovery UUID already belongs to another workspace binding.")
+                os.fsync(fd)
+        return identity
+
+    def _check_physical_layout(self, workspace):
+        # Reuse backup's physical containment/mount checks. This scans directory
+        # metadata only, before creating central state; no payload is captured.
+        from cerebro.workspace_recovery import _check_external_destination, _mount_id
+
+        ancestor = self.root
+        while not ancestor.exists():
+            ancestor = ancestor.parent
+        with _directory(workspace, private=False) as source_fd:
+            _check_external_destination(source_fd, ancestor.stat(), _mount_id(source_fd))
+            if self.root.exists():
+                with _directory(self.root) as storage_fd:
+                    _check_external_destination(storage_fd, os.fstat(source_fd), _mount_id(storage_fd))
+
+
+class WorkspaceRecovery:
+    """Methods require the enclosing RecoveryStorage.workspace context."""
+
+    def __init__(self, fd, entry):
+        self._fd = fd
+        self.entry = MappingProxyType(entry)
+
+    def pending(self):
+        if self._fd is None:
+            raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
+        record = _read(self._fd, "pending.json")
+        if record is None:
+            return None
+        try:
+            pending = PendingOperation(**record)
+        except (TypeError, ValueError) as exc:
+            raise RecoveryStorageError("Invalid pending operation.") from exc
+        if pending.workspace_id != self.entry["workspace_id"]:
+            raise RecoveryStorageError("Pending operation belongs to another workspace.")
+        return pending
+
+    def begin(self, pending):
+        if not isinstance(pending, PendingOperation) or pending.phase != "prepared":
+            raise RecoveryStorageError("Begin requires a prepared pending operation.")
+        if pending.workspace_id != self.entry["workspace_id"]:
+            raise RecoveryStorageError("Pending operation belongs to another workspace.")
+        if self.pending() is not None:
+            raise RecoveryStorageError("A pending operation already exists; preserve it for reconciliation.")
+        _publish_file(self._fd, "pending.json", _json(asdict(pending)))

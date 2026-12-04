@@ -4,6 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+REC-1 recovery storage: **IMPLEMENTED — INDEPENDENT ACCEPTANCE PENDING**.
+Central per-user catalog, existing workspace UUID bindings, private metadata,
+immutable generation/pending contracts and ordered UUID locking are isolated
+from mutation execution. No snapshots, restore orchestration or retention runs.
+See [REC-1 scope and evidence](docs/RECOVERY_STORAGE_REC1.md). Candidates remain
+unselected; no promotion or integration is authorized.
+
 Current architecture checkpoint: **ARCH-1 / A0 VERIFIED / COMPLETED (documentation only)**.
 ARCH-1 is the **FROZEN IMPLEMENTATION BASELINE**; changes to its approved
 contracts or phase boundaries require explicit owner approval.
