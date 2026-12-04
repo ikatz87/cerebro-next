@@ -1,6 +1,7 @@
 """Named workspace registry and CLI selection; integrations use profiles directly."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -233,38 +234,67 @@ def name_for_root(root):
         return next((entry["name"] for entry in state["workspaces"] if entry["root"] == str(root)), None)
 
 
+@dataclass(frozen=True)
+class WorkspaceSelection:
+    root: Path
+    source: str
+    name: str | None
+
+
+def _local_root(cwd):
+    """Probe exact entries without hiding access failures or following links."""
+    for candidate, root in ((cwd / "workspace", cwd / "workspace"), (cwd / ".cerebro", cwd)):
+        try:
+            candidate.lstat()
+        except FileNotFoundError:
+            continue
+        return root
+    return cwd.parent if cwd.name == ".cerebro" else None
+
+
 def _select(state, selector=None, directory=None, *, legacy=None, allow_missing_legacy=False):
     if selector is not None and directory is not None:
         raise ProfileError("Supply either --workspace or --directory, not both.", "workspace_selector_conflict")
     if selector is not None:
-        return _validated(_lookup(state, selector))
+        entry = _lookup(state, selector)
+        return WorkspaceSelection(_validated(entry), "EXPLICIT", entry["name"])
     if directory is not None:
         root = resolve_workspace(directory)
+        source = "EXPLICIT"
     else:
         cwd = Path.cwd()
-        # A broken profile at the exact CWD must not redirect to active state.
-        if os.path.lexists(cwd / ".cerebro"):
-            root = resolve_workspace(cwd)
-            try:
-                require_registration(root)
-            except ProfileError as exc:
-                if exc.code != "workspace_not_registered":
-                    raise
+        # Inspect only these layouts. Even a dangling symlink is a candidate:
+        # validation must reject it rather than redirect to the active workspace.
+        local = _local_root(cwd)
+        source = "LOCAL"
+        if local is not None:
+            root = resolve_workspace(local)
+            require_registration(root)
+            from .initialization import initialization_status
+            status = initialization_status(root)
+            if status["state"] == "incomplete":
+                raise ProfileError("Local workspace initialization is incomplete; use workspace initialize --directory ROOT --yes explicitly.",
+                                   "workspace_initialization_incomplete")
         elif state["active"] is not None:
-            return _validated(_lookup(state, state["active"]))
+            entry = _lookup(state, state["active"])
+            return WorkspaceSelection(_validated(entry), "GLOBAL", entry["name"])
         else:
             # Existing launcher destinations and unregistered module installation
             # remain usable; domain access still requires local registration.
             if allow_missing_legacy and legacy is not None and not os.path.lexists(legacy):
-                return Path(legacy).absolute()
+                return WorkspaceSelection(Path(legacy).absolute(), source, None)
             root = resolve_workspace(legacy if legacy is not None else cwd)
     entry = next((item for item in state["workspaces"] if item["root"] == str(root)), None)
     if entry:
         _validated(entry)
-    return root
+    return WorkspaceSelection(root, source, entry["name"] if entry else None)
 
 
 def select(selector=None, directory=None, *, legacy=None, allow_missing_legacy=False):
+    return select_details(selector, directory, legacy=legacy, allow_missing_legacy=allow_missing_legacy).root
+
+
+def select_details(selector=None, directory=None, *, legacy=None, allow_missing_legacy=False):
     # A registry identity at the selected root must agree with local metadata.
     try:
         with _registry() as state:
@@ -275,7 +305,7 @@ def select(selector=None, directory=None, *, legacy=None, allow_missing_legacy=F
 
 def activate(selector=None, directory=None):
     with _registry(write=True) as state:
-        root = _select(state, selector, directory)
+        root = _select(state, selector, directory).root
         require_registration(root)
         entry = next((item for item in state["workspaces"] if item["root"] == str(root)), None)
         if entry is None:

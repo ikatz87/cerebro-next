@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 
 from . import workspaces
-from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, workspace_selectors
+from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, workspace_selection, workspace_selectors
 from .profiles import ProfileError, require_registration
 
 
@@ -94,7 +94,8 @@ def status():
         profile = require_registration(root)
         from .initialization import initialization_status
         return {"workspace": {"initialization": initialization_status(root), "root": str(root), "profile_id": profile["profile_id"],
-                              "uid": profile["uid"], "name": workspaces.name_for_root(root)}}
+                              "uid": profile["uid"], "name": workspaces.name_for_root(root),
+                              "source": workspace_selection().source}}
     _result(action)
 
 

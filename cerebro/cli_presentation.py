@@ -194,6 +194,7 @@ class OutputMode:
     help: bool = False
     raw: list[str] = field(default_factory=list)
     literal_document: bool = False
+    workspace_shown: bool = False
 
 
 class OutputStream:
@@ -230,7 +231,14 @@ class OutputStream:
                 if payload.get("operation") == "skill" and isinstance(data, dict) and "markdown" in data:
                     self.stream.write(data["markdown"])
                 else:
-                    ResultRenderer(self.stream).render(payload, command)
+                    renderer = ResultRenderer(self.stream)
+                    from cerebro.core.cli_common import workspace_selection
+                    selection = workspace_selection()
+                    if selection is not None and not self.mode.workspace_shown:
+                        renderer.line(f"Workspace: {selection.name or selection.root.name} [{selection.source}]")
+                        renderer.line("")
+                        self.mode.workspace_shown = True
+                    renderer.render(payload, command)
                     self.skip_newline = not output.endswith("\n")
             else:
                 self.stream.write(output)

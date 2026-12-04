@@ -68,25 +68,42 @@ name or UUID. Matching retries are idempotent and validate identity first.
 Selection order for both CLIs is:
 
 1. Explicit `--workspace`/`-w` name or UUID, or `--directory`/`-d` directory.
-2. Registered exact CWD (including legacy registrations not yet named).
+2. First local layout: `CWD/workspace/`, CWD containing `.cerebro/`, or CWD
+   itself named `.cerebro/` (resolve its parent). Legacy registrations need not
+   be indexed in the named registry.
 3. Persisted active CLI workspace.
 4. `workspace_not_registered` for domain/status operations with no registration.
 
-Never search ancestors, siblings or children. An unregistered nested directory
+Never recursively search ancestors or descendants. The literal child name
+`workspace` triggers discovery even without registration; invalid candidates
+fail closed. Local resolution validates identity, registration, permissions and
+initialization using existing contracts. Legacy `not_requested` initialization
+remains supported; malformed or incomplete requested initialization fails.
+Resolution never creates, registers, initializes or activates a workspace.
+An unregistered nested directory
 may use an explicitly activated workspace; it does not inherit its parent's
-registration. A present but broken CWD profile never redirects to active state.
+registration. A present but broken local candidate never redirects to active state.
 An invalid explicit or active target fails; there is no fallback. UUID/owner/root,
 permission, link, schema or registry validation failures are not repaired.
 
 Compatibility entry points are retained: standalone discovery can inspect an
 unregistered exact directory, and authorized module installation can register it.
-Without an explicit selection, registered CWD or active choice, the managed
+Without an explicit selection, local candidate or active choice, the managed
 launcher retains its original installation workspace destination, including the
 existing `user_workspace` testing layout. Its path-only `cerebro-next workspace`,
 `setup-notes`, and `workspace backup/restore` remain available. Recovery may
 restore the original missing managed directory; an invalid active selection still
 fails. Existing domain commands, aliases, arguments, skills and result envelopes
 are preserved; the root workspace command and `-w` are additive.
+
+Human-readable Next operation output identifies the bound workspace as
+`Workspace: NAME [LOCAL|GLOBAL|EXPLICIT]` (one source, no pipe characters).
+Unnamed legacy workspaces use the root directory name. `GLOBAL` refers only to
+the current OS user's persisted active CLI selection, never a shared database.
+The compatibility fallback with no active selection uses `LOCAL`.
+Existing JSON operation payloads are unchanged; structured `workspace status`
+adds the `workspace.source` field. MCP uses explicit profile resolution and does
+not participate in local CLI discovery or source presentation.
 
 Selectors may appear at existing directory argument levels. Different directory
 values conflict. Combining a name/UUID selector with a directory conflicts even

@@ -37,18 +37,26 @@ def workspace_selectors(root=None):
 
 def resolve_workspace(root: Path | None = None) -> Path:
     """Resolve once per CLI selection; integrations use profiles directly."""
-    from .workspaces import select
+    from .workspaces import select, select_details
 
     selector, directory = workspace_selectors(root)
     context = click.get_current_context(silent=True)
     cache = context.find_root().meta.setdefault("cerebro_workspace_selection", {}) if context else {}
     key = (selector, str(directory.absolute()) if directory is not None else None)
     if key not in cache:
-        cache[key] = select(selector, directory, legacy=managed_workspace.get())
+        cache[key] = select_details(selector, directory, legacy=managed_workspace.get())
     else:
         # Activation in another process must not redirect an in-flight operation.
-        select(directory=cache[key])
-    return cache[key]
+        select(directory=cache[key].root)
+    if context:
+        context.find_root().meta["cerebro_workspace"] = cache[key]
+    return cache[key].root
+
+
+def workspace_selection():
+    """Return the bound CLI selection without discovering or opening storage."""
+    context = click.get_current_context(silent=True)
+    return context.find_root().meta.get("cerebro_workspace") if context else None
 
 
 

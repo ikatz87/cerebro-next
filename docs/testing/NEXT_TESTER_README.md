@@ -1,3 +1,27 @@
+# Current local workspace discovery candidate
+
+Task branch: `feature/local-workspace-discovery`; integration is not authorized.
+The owner authorized a local pre-integration candidate. Read the leading local
+workspace discovery section of REAL_TEST.txt. Use disposable workspace data;
+verify all three exact local layouts, global fallback, explicit overrides,
+invalid-candidate failure, source display, JSON compatibility and MCP isolation.
+Use candidate.json and SHA256SUMS for exact identity. Local verification is
+separate from owner-run VM/model acceptance. No independent acceptance is claimed.
+
+Local checks (2026-12-04): 501 focused pytest cases passed, no remaining failures:
+305 workspace discovery/registry/consent/initialization/isolation and Next CLI;
+76 module inventory; 68 CLI discovery/Graph/recovery/candidate/delivery;
+52 MCP binding/server cases. Ruff passed for application code and changed tests;
+Git diff whitespace checks passed. Earlier assertions assuming implicit access to
+unregistered local metadata were updated to require rejection and verify the
+preserved explicit-directory behavior. MCP runs stalled in the sandbox AnyIO
+loop and were interrupted; the full 52-case MCP group passed outside the sandbox.
+No additional agents or independent reviewers were used. VM/model acceptance
+and merge approval remain pending. No schema, Graph Protocol, module architecture,
+MCP authorization or installation architecture changes were made.
+
+Historical context follows.
+
 # Current A6-R2 stabilization candidate
 
 Pre-integration branch: `feature/a6-r2-stabilization`. Owner-approved investigation

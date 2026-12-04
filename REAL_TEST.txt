@@ -1,3 +1,22 @@
+LOCAL WORKSPACE DISCOVERY — PRE-INTEGRATION CANDIDATE
+===================================================
+Branch: feature/local-workspace-discovery. No merge is authorized.
+Implementation and local synthetic checks do not establish independent acceptance.
+Use candidate.json and SHA256SUMS for the exact source and artifact identity.
+With disposable independent workspaces and a persisted active CLI workspace:
+- Run contacts list/create from agent/workspace's parent, workspace root and
+  workspace/.cerebro. Confirm local data and Workspace: NAME [LOCAL].
+- Run from unrelated and deeper nested directories: confirm active data [GLOBAL].
+- Override with -w NAME and -d ROOT: confirm explicit data [EXPLICIT].
+- Leave an invalid workspace child (missing/broken profile, unsafe permissions,
+  symlink or malformed/incomplete initialization): reads/writes must fail without
+  touching global data or creating/registering/initializing local storage.
+- Compare two agent directories: each must retain its own independent contacts.
+- Confirm --json operation payloads remain unchanged; workspace status includes
+  workspace.source. Confirm persisted active selection and MCP bindings stay fixed.
+Owner performs VM transfer, installation and model acceptance manually.
+Historical context follows.
+
 A6-R2 FULL STABILIZATION — PRE-INTEGRATION CANDIDATE
 ==================================================
 Owner-approved baseline: ab8db18 and full A6-R2 implementation authorization.

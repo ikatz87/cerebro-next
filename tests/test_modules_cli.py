@@ -68,7 +68,13 @@ def test_module_directory_without_manifest_is_incomplete(tmp_path, monkeypatch, 
     monkeypatch.chdir(workspace)
     before = {path.relative_to(workspace): path.read_bytes()
               for path in workspace.rglob("*") if path.is_file()}
-    result = CliRunner().invoke(app, ["modules", "list", "--json"])
+    runner = CliRunner()
+    if not registered:
+        rejected = runner.invoke(app, ["modules", "list", "--json"])
+        assert rejected.exit_code == 1
+        assert json.loads(rejected.stderr)["code"] == "workspace_not_registered"
+    # Explicit inspection retains the inventory contract for unregistered data.
+    result = runner.invoke(app, ["-d", str(workspace), "modules", "list", "--json"])
     assert result.exit_code == 0, result.output
     entries = json.loads(result.stdout)["modules"]
     assert next(entry for entry in entries if entry["name"] == module)["status"] == "incomplete"

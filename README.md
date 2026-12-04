@@ -186,13 +186,20 @@ cerebro contacts list
 ```
 
 Workspace selection uses explicit `--workspace`/`-w` name or UUID, or
-`--directory`/`-d`; then the registered exact CWD; then the persisted active CLI
-workspace. Invalid selected targets fail without fallback. Subdirectories do not
+`--directory`/`-d`; then the first local layout: `CWD/workspace/`, CWD containing
+`.cerebro/`, or CWD being `.cerebro/` (use its parent); then the persisted active CLI
+workspace of the current OS user. Invalid local candidates fail without fallback.
+No recursive search is performed. Other subdirectories do not
 inherit parent registration. With no active choice, standalone discovery and
 explicitly authorized installation retain their exact-directory behavior; managed
 launchers retain their original destination. Domain operations require a valid
 registration and never create one during reads. See [A1 workspace management](docs/WORKSPACES_A1.md)
 for XDG storage, names, precedence, consent, retry and integration isolation.
+
+Human-readable Next operation results start with `Workspace: NAME [LOCAL]`,
+`[GLOBAL]` or `[EXPLICIT]`; unnamed legacy registrations use the root directory
+name. `GLOBAL` means this user's persisted active workspace. JSON operation
+envelopes remain unchanged; `workspace status` adds `workspace.source`.
 
 ```sh
 cerebro workspace create Personal --yes

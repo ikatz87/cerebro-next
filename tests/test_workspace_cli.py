@@ -229,7 +229,8 @@ def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace, monke
         raise profiles.ProfileError("Synthetic database installation failure", "database_error")
 
     monkeypatch.setattr(contacts, "install_contacts", fail_install)
-    result = CliRunner().invoke(app, ["modules", "install", "contacts", "-y"])
+    # Explicit recovery retains its contract; implicit discovery rejects a missing profile.
+    result = CliRunner().invoke(app, ["-d", str(workspace), "modules", "install", "contacts", "-y"])
     assert result.exit_code == 1
     assert '"code": "database_error"' in result.stderr
     assert database.read_bytes() == before
