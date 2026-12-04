@@ -1,4 +1,39 @@
-# Current local workspace discovery candidate
+# Workspace discovery compatibility follow-up — no candidate promotion
+
+Branch: `feature/local-workspace-discovery-compat`, based on `2da872a`.
+Owner decision: historical audit evidence is not a prerequisite; do not investigate
+it further. The currently verified state is:
+
+- Installed VM candidate: `ng-545390c68d24a1c33a0a91dfed9cc215f7a64e52`.
+- Local selected rollback baseline: `ng-2da872a689ddb313c81d112f5e8e60d1d2b840d5`.
+- Historical audit candidate identity: **unverified**.
+
+Both candidates and the current selector must be preserved. Any fresh local
+build stays unselected: no candidate selection, VM deployment, Timeline changes
+or integration. A new promotion or merge needs
+explicit owner approval. Earlier candidate and test results below describe the
+baseline only and do not certify this follow-up or the independent CLI audit.
+
+Check conflicting local layouts (including invalid candidates), explicit overrides,
+canonical/symlink handling and no fallback on local failure. Check root help,
+version and independent commands with resolution disabled; JSON and scripted
+formats must remain clean. Check administrative commands and authorized incomplete
+initialization retry. Discovery is a routing convenience, not a security boundary.
+It cannot restrict an agent with unrestricted terminal or filesystem access.
+
+Local follow-up checks: 314 distinct focused pytest cases passed (42 local
+discovery/compatibility, 271 CLI/help/registry/consent/initialization/Next/discovery,
+one persistent MCP binding regression outside the sandbox). The first help run
+had six failures from Rich wrapping a footer phrase; the corrected footer passed
+all help tests. Ruff passed for application code and changed tests; Git diff
+whitespace checks passed. No full regression or independent acceptance was run.
+The selected baseline payload and the older retained Next candidate both passed
+manifest verification; the selector remained byte-for-byte unchanged (SHA-256
+`4dced15a762516a78c95a00f6b1cb448ece7ee4c9b3f8e424ec4a17d7d60ea76`).
+No additional agents or independent reviewers were used. Historical audit identity
+remains unverified; its evidence was not investigated further.
+
+# Baseline local workspace discovery candidate
 
 Task branch: `feature/local-workspace-discovery`; integration is not authorized.
 The owner authorized a local pre-integration candidate. Read the leading local

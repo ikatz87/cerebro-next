@@ -35,16 +35,16 @@ def workspace_selectors(root=None):
     return selectors[0] if selectors else None, directories[0] if directories else None
 
 
-def resolve_workspace(root: Path | None = None) -> Path:
+def resolve_workspace(root: Path | None = None, *, allow_incomplete: bool = False) -> Path:
     """Resolve once per CLI selection; integrations use profiles directly."""
     from .workspaces import select, select_details
 
     selector, directory = workspace_selectors(root)
     context = click.get_current_context(silent=True)
     cache = context.find_root().meta.setdefault("cerebro_workspace_selection", {}) if context else {}
-    key = (selector, str(directory.absolute()) if directory is not None else None)
+    key = (selector, str(directory.absolute()) if directory is not None else None, allow_incomplete)
     if key not in cache:
-        cache[key] = select_details(selector, directory, legacy=managed_workspace.get())
+        cache[key] = select_details(selector, directory, legacy=managed_workspace.get(), allow_incomplete=allow_incomplete)
     else:
         # Activation in another process must not redirect an in-flight operation.
         select(directory=cache[key].root)

@@ -242,17 +242,23 @@ class WorkspaceSelection:
 
 
 def _local_root(cwd):
-    """Probe exact entries without hiding access failures or following links."""
+    """Probe all supported layouts; ambiguity requires an explicit selector."""
+    candidates = []
     for candidate, root in ((cwd / "workspace", cwd / "workspace"), (cwd / ".cerebro", cwd)):
         try:
             candidate.lstat()
         except FileNotFoundError:
             continue
-        return root
-    return cwd.parent if cwd.name == ".cerebro" else None
+        candidates.append(root)
+    if cwd.name == ".cerebro":
+        candidates.append(cwd.parent)
+    if len(candidates) > 1:
+        raise ProfileError("Multiple local workspace candidates detected. Use --workspace or --directory explicitly.",
+                           "workspace_local_conflict")
+    return candidates[0] if candidates else None
 
 
-def _select(state, selector=None, directory=None, *, legacy=None, allow_missing_legacy=False):
+def _select(state, selector=None, directory=None, *, legacy=None, allow_missing_legacy=False, allow_incomplete=False):
     if selector is not None and directory is not None:
         raise ProfileError("Supply either --workspace or --directory, not both.", "workspace_selector_conflict")
     if selector is not None:
@@ -272,7 +278,7 @@ def _select(state, selector=None, directory=None, *, legacy=None, allow_missing_
             require_registration(root)
             from .initialization import initialization_status
             status = initialization_status(root)
-            if status["state"] == "incomplete":
+            if status["state"] == "incomplete" and not allow_incomplete:
                 raise ProfileError("Local workspace initialization is incomplete; use workspace initialize --directory ROOT --yes explicitly.",
                                    "workspace_initialization_incomplete")
         elif state["active"] is not None:
@@ -294,17 +300,26 @@ def select(selector=None, directory=None, *, legacy=None, allow_missing_legacy=F
     return select_details(selector, directory, legacy=legacy, allow_missing_legacy=allow_missing_legacy).root
 
 
-def select_details(selector=None, directory=None, *, legacy=None, allow_missing_legacy=False):
+def select_details(selector=None, directory=None, *, legacy=None, allow_missing_legacy=False, allow_incomplete=False):
     # A registry identity at the selected root must agree with local metadata.
     try:
         with _registry() as state:
-            return _select(state, selector, directory, legacy=legacy, allow_missing_legacy=allow_missing_legacy)
+            return _select(state, selector, directory, legacy=legacy, allow_missing_legacy=allow_missing_legacy,
+                           allow_incomplete=allow_incomplete)
     except OSError as exc:
         raise ProfileError("Cannot safely resolve the selected CLI workspace.", "unsafe_path") from exc
 
 
 def activate(selector=None, directory=None):
     with _registry(write=True) as state:
+        # Administrative activation retains its exact-CWD/active semantics;
+        # local operation routing must not implicitly change activation.
+        if selector is None and directory is None:
+            cwd = Path.cwd()
+            if os.path.lexists(cwd / ".cerebro") or state["active"] is None:
+                directory = cwd
+            else:
+                selector = state["active"]
         root = _select(state, selector, directory).root
         require_registration(root)
         entry = next((item for item in state["workspaces"] if item["root"] == str(root)), None)

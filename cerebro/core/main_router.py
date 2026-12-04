@@ -59,7 +59,7 @@ contacts_app = typer.Typer(help="Manage personal knowledge in the current worksp
 
 
 class EngineGroup(TyperGroup):
-    """Keep command dispatch intact while showing workspace availability in help."""
+    """Keep command dispatch and root help independent of workspace resolution."""
 
     def parse_args(self, ctx, args):
         try:
@@ -79,7 +79,7 @@ class EngineGroup(TyperGroup):
 
         from .cli_help import workspace_help
 
-        hidden, note = workspace_help(ctx.params.get("directory"))
+        hidden, note = workspace_help()
         view = copy(self)
         view.commands = {name: command for name, command in self.commands.items() if name not in hidden}
         view.epilog = note

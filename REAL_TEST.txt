@@ -1,3 +1,16 @@
+WORKSPACE DISCOVERY COMPATIBILITY FOLLOW-UP — NO PROMOTION
+========================================================
+Branch: feature/local-workspace-discovery-compat. No merge/VM deployment authorized.
+Installed VM: ng-545390c68d24a1c33a0a91dfed9cc215f7a64e52.
+Local selected rollback baseline: ng-2da872a689ddb313c81d112f5e8e60d1d2b840d5.
+Historical audit candidate identity: unverified; further investigation deferred
+by owner decision. Preserve both candidates and the current selector unchanged.
+Any fresh local build must remain unselected. Check conflicting layouts, explicit override,
+symlink/canonical behavior, workspace-independent help/version/clock/skills,
+clean scripted/JSON output and existing administrative/lifecycle behavior.
+Local routing is not a filesystem access or cross-interface authorization boundary.
+Timeline Branch/Event fixes are outside this task. Historical baseline follows.
+
 LOCAL WORKSPACE DISCOVERY — PRE-INTEGRATION CANDIDATE
 ===================================================
 Branch: feature/local-workspace-discovery. No merge is authorized.

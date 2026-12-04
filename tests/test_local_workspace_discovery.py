@@ -1,6 +1,7 @@
 """Deterministic CLI discovery using disposable workspaces and databases."""
 
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -134,21 +135,22 @@ def test_invalid_child_fails_closed_without_writes(environment, monkeypatch, tmp
     assert run("-w", "Global", "contacts", "list")["contacts"] == []
 
 
-def test_child_name_has_priority_and_registration_need_not_be_indexed(environment, monkeypatch):
+def test_conflicting_child_and_root_require_explicit_selection(environment, monkeypatch):
     parent = environment["AgentA"]
     child = parent / "workspace"
     child.mkdir(mode=0o700)
     profiles.register_profile(child)
     monkeypatch.chdir(parent)
-    status = run("workspace", "status")["workspace"]
+    result = CliRunner().invoke(app, ["workspace", "status"])
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["code"] == "workspace_local_conflict"
+    status = run("-d", str(child), "workspace", "status")["workspace"]
     assert status["root"] == str(child)
     assert status["name"] is None
-    assert status["source"] == "LOCAL"
+    assert status["source"] == "EXPLICIT"
 
 
 def test_discovery_access_failure_never_falls_back(environment, monkeypatch):
-    from pathlib import Path
-
     monkeypatch.chdir(environment["AgentA"].parent)
     original = Path.lstat
 
@@ -161,3 +163,149 @@ def test_discovery_access_failure_never_falls_back(environment, monkeypatch):
     with pytest.raises(profiles.ProfileError) as rejected:
         workspaces.select()
     assert rejected.value.code == "unsafe_path"
+
+
+@pytest.mark.parametrize("layout", ["root_child", "metadata_child", "metadata_root"])
+@pytest.mark.parametrize("valid", [False, True])
+def test_all_conflicting_layouts_fail_without_fallback(environment, monkeypatch, layout, valid):
+    root = environment["AgentA"]
+    cwd = root if layout == "root_child" else root / ".cerebro"
+    other = cwd / "workspace" if layout != "metadata_root" else cwd
+    if other != cwd:
+        other.mkdir(mode=0o700)
+    if valid:
+        profiles.register_profile(other)
+    elif layout == "metadata_root":
+        (cwd / ".cerebro").mkdir(mode=0o700)
+    monkeypatch.chdir(cwd)
+    before = workspaces.registry_path().read_bytes()
+    for args in (("workspace", "status"), ("contacts", "list"),
+                 ("contacts", "create", "--name", "Forbidden")):
+        result = CliRunner().invoke(app, list(args))
+        assert result.exit_code == 1, result.output
+        assert json.loads(result.stderr)["code"] == "workspace_local_conflict"
+    assert run("-w", "Global", "workspace", "status")["workspace"]["source"] == "EXPLICIT"
+    assert run("-d", str(root), "workspace", "status")["workspace"]["root"] == str(root)
+    assert run("-w", "Global", "contacts", "list")["contacts"] == []
+    assert workspaces.registry_path().read_bytes() == before
+
+
+def test_cwd_alias_uses_physical_root_but_explicit_symlinks_are_rejected(environment, tmp_path, monkeypatch):
+    root = environment["AgentA"]
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    monkeypatch.chdir(alias)
+    assert Path.cwd() == root
+    status = run("workspace", "status")["workspace"]
+    assert (status["root"], status["source"]) == (str(root), "LOCAL")
+    for directory in (alias, root / ".." / "workspace"):
+        result = CliRunner().invoke(app, ["-d", str(directory), "workspace", "status"])
+        assert result.exit_code == 1
+        assert json.loads(result.stderr)["code"] == "unsafe_path"
+
+
+def test_symlinked_metadata_fails_without_fallback(environment, monkeypatch):
+    root = environment["AgentA"]
+    metadata = root / ".cerebro"
+    saved = root / "saved-metadata"
+    metadata.rename(saved)
+    metadata.symlink_to(saved, target_is_directory=True)
+    monkeypatch.chdir(root)
+    before = workspaces.registry_path().read_bytes()
+    with pytest.raises(profiles.ProfileError):
+        workspaces.select()
+    assert workspaces.registry_path().read_bytes() == before
+
+
+def test_unnamed_registration_remains_usable(environment, tmp_path, monkeypatch):
+    root = tmp_path / "unnamed"
+    root.mkdir(mode=0o700)
+    profiles.register_profile(root)
+    monkeypatch.chdir(root)
+    status = run("workspace", "status")["workspace"]
+    assert (status["root"], status["name"], status["source"]) == (str(root), None, "LOCAL")
+    assert sorted(path.name for path in (root / ".cerebro").iterdir()) == ["profile.json"]
+
+
+@pytest.mark.parametrize("args", [("--help",), ("--version",), ("skill",), ("graph", "skill"),
+                                  ("calendar", "now"), ("contacts", "list", "--help")])
+def test_independent_commands_never_resolve_workspace(environment, monkeypatch, args):
+    from cerebro import next_cli
+    from cerebro.core import cli_common
+
+    monkeypatch.chdir(environment["AgentA"].parent)
+    (environment["AgentA"] / ".cerebro/profile.json").write_text("{")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Workspace-independent commands must not resolve a workspace")
+
+    monkeypatch.setattr(cli_common, "workspace_selectors", unexpected)
+    monkeypatch.setattr(next_cli, "version", lambda _: "0.4.28")
+    result = CliRunner().invoke(app, list(args))
+    assert result.exit_code == 0, result.output
+    assert "Workspace:" not in result.output
+    for options in (args, ("--json", *args)):
+        code, stdout, stderr = invoke(environment["Global"], *options)
+        assert code == 0, (stdout, stderr)
+        assert "Workspace:" not in stdout + stderr
+
+
+@pytest.mark.parametrize("json_position", ["root", "group", "command"])
+def test_machine_outputs_have_no_workspace_header(environment, monkeypatch, json_position):
+    root = environment["AgentA"]
+    monkeypatch.chdir(root.parent)
+    args = {"root": ("--json", "contacts", "list"), "group": ("contacts", "--json", "list"),
+            "command": ("contacts", "list", "--json")}[json_position]
+    code, stdout, stderr = invoke(environment["Global"], *args)
+    assert code == 0, stderr
+    assert json.loads(stdout) == run("contacts", "list")
+    assert "Workspace:" not in stdout + stderr
+    code, stdout, stderr = invoke(environment["Global"], "workspace")
+    assert code == 0 and stdout.strip() == str(root), stderr
+    code, stdout, stderr = invoke(environment["Global"], "contacts", "skill")
+    assert code == 0 and "Workspace:" not in stdout, stderr
+
+
+@pytest.mark.parametrize("location,expected", [("agent", "Global"), ("root", "AgentA")])
+def test_administrative_activation_retains_exact_cwd_semantics(environment, monkeypatch, location, expected):
+    root = environment["AgentA"]
+    if location == "root":
+        # Operations conflict here; administrative activation still uses exact CWD.
+        (root / "workspace").mkdir(mode=0o700)
+    monkeypatch.chdir(root.parent if location == "agent" else root)
+    assert run("workspace", "activate")["workspace"]["name"] == expected
+    assert run("workspace", "activate", "AgentB")["workspace"]["name"] == "AgentB"
+    assert run("workspace", "activate", "-d", str(root))["workspace"]["name"] == "AgentA"
+
+
+def test_administration_is_independent_of_invalid_local_candidate(environment, tmp_path, monkeypatch):
+    monkeypatch.chdir(environment["AgentA"].parent)
+    (environment["AgentA"] / ".cerebro/profile.json").write_text("{")
+    assert len(run("workspace", "list")["workspaces"]) == 3
+    created = run("workspace", "create", "Created", "-d", str(tmp_path / "new"), "-y")["workspace"]
+    assert created["initialization"]["ready"]
+    registered = tmp_path / "registered"
+    registered.mkdir(mode=0o700)
+    assert run("workspace", "register", "Registered", "-d", str(registered), "-y")["workspace"]["root"] == str(registered)
+    assert run("workspace", "activate", "Global")["workspace"]["name"] == "Global"
+
+
+def test_explicit_initialization_retry_remains_available(environment, monkeypatch):
+    from cerebro.core.initialization import DEFAULT_MODULES
+
+    root = environment["AgentA"]
+    state = root / ".cerebro/initialization.json"
+    state.write_text(json.dumps({"version": 1, "root": str(root),
+                                 "profile_id": profiles.require_registration(root)["profile_id"],
+                                 "modules": list(DEFAULT_MODULES), "state": "initializing"}))
+    state.chmod(0o600)
+    monkeypatch.chdir(root)
+    rejected = CliRunner().invoke(app, ["workspace", "status"])
+    assert rejected.exit_code == 1 and "workspace_initialization_incomplete" in rejected.stderr
+    before = workspaces.registry_path().read_bytes()
+    confirmation = CliRunner().invoke(app, ["workspace", "initialize"], input="")
+    assert confirmation.exit_code == 1 and "confirmation_required" in confirmation.stderr
+    assert json.loads(state.read_text())["state"] == "initializing"
+    assert run("workspace", "initialize", "-y")["initialization"]["ready"]
+    assert workspaces.registry_path().read_bytes() == before
+    assert run("workspace", "status")["workspace"]["initialization"]["ready"]

@@ -26,10 +26,12 @@ Hermes functional verification of all 12 scenarios. Shopping 1.0.0 is
 See [Shopping usage](#shopping), the [roadmap](ROADMAP.md), and the
 [acceptance record](REAL_TEST.txt).
 
-Workspace-aware root help was accepted in Engine 0.4.22 and is
+Historical workspace-aware root help was accepted in Engine 0.4.22 and is
 **ACCEPTED / FEATURE COMPLETE** after independent Hermes functional acceptance
 (15 PASS, 0 FAIL, 0 BLOCKED). See `REAL_TEST.txt` at commit
 `505c2799b94b53d5c86fed03c9597fb8dac97b96`.
+The current workspace-independent navigation is described below; this historical
+acceptance does not certify the new behavior.
 
 Calendar C1 is **ACCEPTED** in Engine 0.4.21 after independent Hermes
 functional testing and targeted retesting. Calendar 1.0.0 is
@@ -186,7 +188,7 @@ cerebro contacts list
 ```
 
 Workspace selection uses explicit `--workspace`/`-w` name or UUID, or
-`--directory`/`-d`; then the first local layout: `CWD/workspace/`, CWD containing
+`--directory`/`-d`; then one unambiguous local layout: `CWD/workspace/`, CWD containing
 `.cerebro/`, or CWD being `.cerebro/` (use its parent); then the persisted active CLI
 workspace of the current OS user. Invalid local candidates fail without fallback.
 No recursive search is performed. Other subdirectories do not
@@ -196,10 +198,18 @@ launchers retain their original destination. Domain operations require a valid
 registration and never create one during reads. See [A1 workspace management](docs/WORKSPACES_A1.md)
 for XDG storage, names, precedence, consent, retry and integration isolation.
 
+Local probes run in the order listed above. Multiple different local candidates
+fail with `workspace_local_conflict`; use an explicit selector to disambiguate.
+Discovery is a routing convenience, not an authorization or security boundary.
+It does not restrict an agent with unrestricted filesystem or terminal access.
+
 Human-readable Next operation results start with `Workspace: NAME [LOCAL]`,
 `[GLOBAL]` or `[EXPLICIT]`; unnamed legacy registrations use the root directory
 name. `GLOBAL` means this user's persisted active workspace. JSON operation
 envelopes remain unchanged; `workspace status` adds `workspace.source`.
+Use `--json` for scripted operation results. Raw workspace path queries and skill
+documents retain their formats without workspace headers. Root help, version and
+workspace-independent commands do not resolve a workspace.
 
 ```sh
 cerebro workspace create Personal --yes
@@ -352,14 +362,12 @@ the selected workspace. A supported legacy override points inside that workspace
 | `service start/stop/enable/disable/status/uninstall` | Legacy service operations |
 | `ps` | Legacy engine status shortcut |
 
-`cerebro --help` shows Engine commands and the functionality available in the
-exact current directory. Use `cerebro -d PATH --help` to select a different
-workspace. A nested directory has its own registration. Root help shows
-Graph when the selected workspace has initialized, readable Graph
-infrastructure and shows domain commands with an active installation.
-Global module management and Engine administration remain visible in every
-directory. Use `cerebro calendar now` to read the clock without registration
-or Calendar installation.
+`cerebro --help` shows workspace-independent navigation, module management and
+Engine administration without resolving a workspace or opening databases.
+Use `cerebro capabilities` or `cerebro modules list` to inspect the selected
+workspace, and `cerebro MODULE --help` for domain commands. Explicit selectors
+apply to operations, not help rendering. Use `cerebro calendar now` to read the
+clock without registration or Calendar installation.
 
 Read the [Cerebro Application Skill](docs/skills/cerebro-application/SKILL.md)
 with `cerebro skill`. Search the selected workspace with
@@ -442,8 +450,8 @@ replacing an existing workspace.
 `cerebro modules contacts ...` remains a compatibility alias using the same
 implementation. Known uninstalled modules return `module_not_installed` with
 installation/discovery guidance; unknown root commands return `unknown_command`.
-Nothing is installed by invoking a data command. Root help lists installed usable
-Contacts; Learning foundation remains discoverable in help before installation.
+Nothing is installed by invoking a data command. Root help provides navigation;
+Contacts and Learning command help remains accessible before installation.
 `modules list` shows the bundled catalog. Planned Learning domain features are not advertised as commands.
 
 Operation results use JSON stdout, errors JSON stderr and exit 1. Group usage

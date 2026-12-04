@@ -108,7 +108,7 @@ def initialize(
     def action():
         from .initialization import initialize_workspace
         from .main_router import confirm_operation
-        root = resolve_workspace(directory)
+        root = resolve_workspace(directory, allow_incomplete=True)
         if not yes and not confirm_operation(
             "Initialize production modules in this workspace? [y/N]", {"Y", "y", "yes", "YES"},
             require_input=True, nonblocking=True, workspace={"root": str(root)},

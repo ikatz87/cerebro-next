@@ -68,11 +68,24 @@ name or UUID. Matching retries are idempotent and validate identity first.
 Selection order for both CLIs is:
 
 1. Explicit `--workspace`/`-w` name or UUID, or `--directory`/`-d` directory.
-2. First local layout: `CWD/workspace/`, CWD containing `.cerebro/`, or CWD
+2. One unambiguous local layout: `CWD/workspace/`, CWD containing `.cerebro/`, or CWD
    itself named `.cerebro/` (resolve its parent). Legacy registrations need not
    be indexed in the named registry.
 3. Persisted active CLI workspace.
 4. `workspace_not_registered` for domain/status operations with no registration.
+
+The local probes run in the listed order, but no layout wins over a conflicting
+local candidate. All three supported layouts are considered before selection.
+More than one candidate root returns `workspace_local_conflict`, including when
+one candidate is invalid. An explicit selector bypasses implicit discovery and
+disambiguates the choice. Conflict detection precedes registration/initialization
+validation; a single invalid candidate still fails without global fallback.
+
+Candidate entries are probed with `lstat`, including symlinks, dangling symlinks
+and nondirectories. Existing canonical-path validation rejects symlinked selected
+paths and symlinked metadata. CWD uses the physical directory returned by the OS:
+entering through a shell symlink resolves the canonical physical workspace root.
+Explicit aliases and noncanonical paths retain their existing rejection behavior.
 
 Never recursively search ancestors or descendants. The literal child name
 `workspace` triggers discovery even without registration; invalid candidates
@@ -104,6 +117,23 @@ The compatibility fallback with no active selection uses `LOCAL`.
 Existing JSON operation payloads are unchanged; structured `workspace status`
 adds the `workspace.source` field. MCP uses explicit profile resolution and does
 not participate in local CLI discovery or source presentation.
+
+Use `--json` for scripted operation responses: no workspace header is added to
+JSON stdout or stderr. Raw workspace path queries and skill documents retain
+their existing formats. Root help is a workspace-independent navigation view;
+it does not resolve selectors or inspect registration, module state or databases.
+Use `capabilities` and `modules list` for workspace availability. Version output,
+Application/Graph skills, module help and `calendar now` remain independent too.
+
+Administrative create/register/list and explicit activation retain their existing
+contracts. Activation without selectors retains exact-CWD/active semantics rather
+than operation-routing discovery. Authorized `workspace initialize --yes` can
+retry incomplete initialization; ordinary implicit operations still reject it.
+
+Local discovery is a routing convenience, not an authorization or security
+boundary. It cannot prevent an agent with unrestricted filesystem or terminal
+access from discovering or accessing other workspaces. Workspace security and
+cross-interface authorization are outside this change's scope.
 
 Selectors may appear at existing directory argument levels. Different directory
 values conflict. Combining a name/UUID selector with a directory conflicts even

@@ -81,7 +81,7 @@ def test_persistence_identity_and_no_cli_activation_dependency(environment, monk
         (env.second / "workspace").mkdir(mode=0o700)
         with pytest.raises(profiles.ProfileError) as rejected:
             workspaces.select()
-        assert rejected.value.code == "workspace_not_registered"
+        assert rejected.value.code == "workspace_local_conflict"
         a = await call(one, "cerebro_notes_create", title="Only A", content="first")
         b = await call(two, "cerebro_notes_create", title="Only B", content="second")
         assert a["status"] == b["status"] == "ok"
