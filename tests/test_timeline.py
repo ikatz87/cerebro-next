@@ -60,6 +60,53 @@ def snapshot(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
+@pytest.fixture(params=[("timeline",), ("modules", "timeline")], ids=["direct", "modules"])
+def timeline_route(request):
+    return request.param
+
+
+@pytest.mark.parametrize("status", [None, "active", "paused", "completed", "cancelled"])
+def test_cli_create_timeline_status(root, timeline_route, status):
+    options = [] if status is None else ["--status", status]
+    item = cli(root, *timeline_route, "create", "CLI Timeline", *options)["data"]
+    assert item["kind"] == "timeline"
+    assert item["status"] == (status or "active")
+    assert cli(root, *timeline_route, "get", item["id"])["data"] == {**item, "description": None}
+    assert Graph(root).resolve(item["entity_ref"])["local_id"] == item["id"]
+
+
+def test_cli_create_branch_and_event_without_status(root, timeline_route):
+    owner = cli(root, *timeline_route, "create", "CLI Timeline")["data"]
+    child = cli(root, *timeline_route, "create", "CLI Branch", "--kind", "branch",
+                "--timeline-id", owner["id"])["data"]
+    event = cli(root, *timeline_route, "create", "CLI Event", "--kind", "event",
+                "--timeline-id", owner["id"], "--branch-id", child["id"],
+                "--occurred-at", "1998-05-03")["data"]
+    assert child["kind"] == "branch" and child["timeline_id"] == owner["id"]
+    assert event["kind"] == "event" and event["timeline_id"] == owner["id"]
+    assert event["branch_id"] == child["id"] and event["occurred_at"] == "1998-05-03"
+    for item in (child, event):
+        assert "status" not in item
+        assert cli(root, *timeline_route, "get", item["id"])["data"] == {**item, "description": None}
+        assert Graph(root).resolve(item["entity_ref"])["local_id"] == item["id"]
+
+
+@pytest.mark.parametrize("kind", ["branch", "event"])
+@pytest.mark.parametrize("status", ["active", "paused", "completed", "cancelled"])
+def test_cli_reject_non_timeline_status_without_partial_records(root, timeline_route, kind, status):
+    owner = cli(root, *timeline_route, "create", "CLI Timeline")["data"]
+    options = ["--occurred-at", "1998-05-03"] if kind == "event" else []
+    before = snapshot(root)
+    result = cli(root, *timeline_route, "create", "Rejected", "--kind", kind,
+                 "--timeline-id", owner["id"], "--status", status, *options, code=1)
+    assert result["code"] == "invalid_arguments"
+    assert "Only Timeline accepts status" in result["message"]
+    assert snapshot(root) == before
+    items = cli(root, *timeline_route, "search", "--kind", "all")["data"]
+    assert items["total"] == 1
+    assert [item["id"] for item in items["items"]] == [owner["id"]]
+
+
 def test_install_authorization_standalone_and_identity(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     result = cli(tmp_path, "modules", "install", "timeline", code=1)

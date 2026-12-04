@@ -73,11 +73,15 @@ def invoke(group, operation_name, **arguments):
 @app.command("create", cls=JsonCommand)
 def create(title: str, kind: Kind = Kind.TIMELINE, description: str | None = None,
            timeline_id: str | None = None, parent_id: str | None = None, branch_id: str | None = None,
-           status: Status = Status.ACTIVE, started_at: str | None = None, ended_at: str | None = None,
+           status: Annotated[Status | None, typer.Option(
+               help="Timeline-only lifecycle status; defaults to active. Omit for Branch/Event."
+           )] = None, started_at: str | None = None, ended_at: str | None = None,
            occurred_at: str | None = None):
     """Create a Timeline (default), Branch or historical Event."""
     fields = {key: value for key, value in locals().items() if value is not None}
-    fields["kind"], fields["status"] = kind.value, status.value
+    fields["kind"] = kind.value
+    if status is not None:
+        fields["status"] = status.value
     invoke("timeline", "create", **fields)
 
 
