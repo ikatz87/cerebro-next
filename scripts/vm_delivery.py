@@ -69,15 +69,35 @@ def transfer(project, host, *, print_only=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True)
-    parser.add_argument("--print", action="store_true", dest="print_only")
+    parser.add_argument("--print", "--dry-run", action="store_true", dest="print_only",
+                        help="Verify and preview locally, without SSH/SCP or VM writes.")
     parser.add_argument("--legacy-next", action="store_true", help="Deliver the legacy Next testing bundle instead.")
+    skills = parser.add_mutually_exclusive_group()
+    skills.add_argument("--skill-only", action="store_true", help="Deliver only the CT-02 Agent Skill sidecar.")
+    skills.add_argument("--with-skill", action="store_true", help="Deliver application and separate CT-02 sidecar.")
     args = parser.parse_args()
+    if args.skill_only and args.legacy_next:
+        parser.error("--skill-only cannot be combined with --legacy-next")
     try:
-        if args.legacy_next:
-            result = legacy.transfer(legacy.PROJECT, legacy.PROJECT / ".artifacts/next", args.host,
-                                     print_only=args.print_only)
+        def application(print_only):
+            if args.legacy_next:
+                return legacy.transfer(legacy.PROJECT, legacy.PROJECT / ".artifacts/next", args.host,
+                                       print_only=print_only)
+            return transfer(legacy.PROJECT, args.host, print_only=print_only)
+
+        if args.skill_only or args.with_skill:
+            import skill_sidecar
+
+            with skill_sidecar.prepared(legacy.PROJECT, args.host) as (record, root):
+                result = {"skill": record}
+                if args.with_skill:
+                    result["application"] = application(True)
+                if not args.print_only:
+                    if args.with_skill:
+                        result["application"] = application(False)
+                    skill_sidecar.transfer(legacy.PROJECT, record, root)
         else:
-            result = transfer(legacy.PROJECT, args.host, print_only=args.print_only)
+            result = application(args.print_only)
         print(json.dumps(result, sort_keys=True, indent=2))
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:

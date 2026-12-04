@@ -209,3 +209,23 @@ recovery without rebuilding is needed. Keep backups in a separate location
 from the branch, installed workspace and build artifacts. The source bundle
 contains committed history. It excludes workspace data, wheel caches and
 ignored build artifacts.
+
+## CT-02.1 Agent Skill sidecar
+
+Agent Skill integration has a separate delivery destination alongside the application
+bundle, never inside a sealed candidate. `./copy_to_vm.sh` includes the latest
+skill sidecar alongside the selected application by default.
+Use `./copy_to_vm.sh --skill-only --print` (or `--dry-run`) for local verification
+without SSH/SCP. After explicit owner approval, `./copy_to_vm.sh --skill-only`
+transfers just the sidecar to
+`/home/ilija/profiles/ilija/cerebro_next/agent_skill_for_testing`.
+`--with-skill` explicitly selects application plus separate sidecar; each has its
+own integrity checks and retained predecessors. A combined transfer is sequential,
+not atomic across both packages. No A6-R2 rebuild, selector update or profile
+activation is needed or performed for sidecar-only delivery.
+
+See the [CT-02 integration guide](../../integrations/agent_skill/README.md#exact-vm-commands--no-automatic-activation)
+for package verification and exact installer preview/install/verify/uninstall
+commands against an existing disposable Hermes test profile. The installer resolves
+the existing interpreter from the actual launcher and checks its installation;
+unsupported or mismatched runtimes block installation without dependency changes.

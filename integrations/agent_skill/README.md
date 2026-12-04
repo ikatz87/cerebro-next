@@ -89,61 +89,112 @@ that lock. Byte checks reject observed concurrent config changes. No hostile
 same-UID isolation, multi-file atomic transaction or power-loss guarantee is claimed.
 Interrupted operations leave a journal and refuse further activation until recovery.
 
-## Owner commands on the VM — execute only after approval
+## CT-02.1 delivery — owner approval required for transfer
 
-First transfer this reviewed sidecar/source snapshot through an approved channel;
-do not rebuild, replace or select an application candidate. From a source checkout,
-an owner can export just the integration and pinned skill, with an unused output:
+The root dispatcher delivers the selected application and latest skill sidecar by default. These commands
+only inspect local files; neither SSH nor SCP is invoked:
 
 ```sh
-git archive --format=tar --output=/ABS/NEW/ct02-skill-sidecar.tar \
-  feature/ct-02-agent-skill-integration \
-  integrations/agent_skill docs/skills/cerebro-agent
+./copy_to_vm.sh --print
+./copy_to_vm.sh --skill-only --print
+./copy_to_vm.sh --skill-only --dry-run
+./copy_to_vm.sh --with-skill --dry-run
 ```
 
-Extract to a **new** private directory on the VM, preserving the current application
-installation. Set `ct02_dir` to that extracted root and `hermes_source` to the
-existing trusted Hermes checkout, not its profile directory. The default interpreter
-is `hermes_source/.venv/bin/python`; add `--hermes-python /ABS/EXISTING/PYTHON`
-if that installation uses a different interpreter. These commands install no packages.
+After owner approval, transfer only this sidecar (no candidate lookup/rebuild),
+or transfer both independent packages with the default command:
 
 ```sh
-ct02_dir=/ABS/EXTRACTED/CT02
+./copy_to_vm.sh --skill-only
+# Only when application delivery is also approved (equivalent to --with-skill):
+./copy_to_vm.sh
+```
+
+`--legacy-next` still selects the legacy application path and may be combined with
+`--with-skill`; combining it with `--skill-only` is an error. Both previews verify
+all selected packages before network access. Combined publication is sequential,
+application first; if the sidecar transfer fails the application may already have
+been delivered. Each package retains its own predecessors. No cross-package
+transaction, activation, profile edit or dependency installation occurs.
+
+The predictable sidecar destination on `ilija@192.168.122.86` is:
+
+```text
+/home/ilija/profiles/ilija/cerebro_next/
+  bundle_for_testing/                    existing application, untouched by --skill-only
+  agent_skill_for_testing/               CT-02 tooling and pinned CT-01 docs
+  agent_skill_for_testing_history/       previous sidecars retained for rollback
+```
+
+The sidecar includes the installer, Hermes bridge/runtime resolver, pinned source
+contract, release manifest, all 22 pinned skill documents, this guide, integrity
+verifier, and evaluation scenarios/fixtures/blank results. It excludes Engine code,
+profiles and caches. The maintainer validator and repository pytest harness require
+a source checkout and its existing development environment; they are not VM
+installation prerequisites. Evaluation files support the manual independent run.
+
+Delivery snapshots an explicit allowlist in a private local temporary directory.
+`SHA256SUMS` covers every payload file. Its digest travels separately over SSH;
+the VM validates file types, links, exact inventory and every hash before atomic
+publication. Corrupt/incomplete copies leave the previous sidecar active and retain
+the failed staging directory for diagnosis. The transfer receipt records the digest.
+Take `skill.sha256` from the **approved local preview**, independently of the VM
+copy, for subsequent verification; hashes establish integrity, not authenticity.
+
+## Exact VM commands — no automatic activation
+
+Run these as the ordinary owner after approved transfer. Set the source to the
+existing trusted Hermes checkout and the profile to an **existing disposable test
+profile**; do not select a production profile. Confirm available IDs with
+`hermes profile list`. The profile and its config must already exist. Custom roots
+must be selected explicitly. Stop sessions/editors for the selected test profile.
+
+```sh
+ct02_dir=/home/ilija/profiles/ilija/cerebro_next/agent_skill_for_testing
+sidecar_sha256='<skill.sha256 from the approved local preview>'
 hermes_source=/ABS/EXISTING/hermes-agent
+hermes_launcher="$(command -v hermes)"
+hermes_root="$HOME/.hermes"
+test_profile=ct02_eval
 cd "$HOME"
-hermes profile list
 
-# Preview only: no --yes, no profile changes.
-python3 "$ct02_dir/integrations/agent_skill/install.py" install \
-  --hermes-root "$HOME/.hermes" --profile cerebro_next \
-  --hermes-source "$hermes_source"
-python3 "$ct02_dir/integrations/agent_skill/install.py" install \
-  --hermes-root "$HOME/.hermes" --profile cerebro_mcp \
-  --hermes-source "$hermes_source"
+# Verify the delivered package before running its installer.
+python3 -I -B "$ct02_dir/integrations/agent_skill/verify_sidecar.py" \
+  --sha256 "$sidecar_sha256"
+
+# Preview: no --yes, no profile changes.
+python3 -B "$ct02_dir/integrations/agent_skill/install.py" install \
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher"
+
+# Install only after reviewing the preview and approving this test profile.
+python3 -B "$ct02_dir/integrations/agent_skill/install.py" install \
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher" --yes
+
+python3 -B "$ct02_dir/integrations/agent_skill/install.py" verify \
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher"
 ```
 
-These names follow the requested personal/business mapping; confirm the existing
-profile IDs with `hermes profile list` before applying. A Hermes profile ID is
-independent of an MCP server key/binding ID. Do not rename an existing server or
-binding to match an example. A custom Hermes root must be specified explicitly.
+Interpreter discovery defaults to the `hermes` executable on PATH; the commands
+above pin that launcher explicitly. Symlinks, Python shebangs (including
+`/usr/bin/env python`) and simple shell wrappers with literal/variable assignments
+and a unique absolute Python `exec` are supported. The resolver never executes the
+Hermes launcher, sources shell code, searches arbitrary Python installations, or
+assumes `venv`/`.venv`. It probes the selected existing executable with `-I -B`,
+checks its reported identity and requires `hermes_cli` to resolve to the selected
+source checkout through that interpreter's installed environment. It preserves
+the executable's venv path rather than resolving its symlink to a system Python.
+The existing bridge then validates required runtime imports and supported APIs in
+an isolated profile snapshot before any profile change.
 
-After approving each displayed target and stopping its sessions:
-
-```sh
-python3 "$ct02_dir/integrations/agent_skill/install.py" install \
-  --hermes-root "$HOME/.hermes" --profile cerebro_next \
-  --hermes-source "$hermes_source" --yes
-python3 "$ct02_dir/integrations/agent_skill/install.py" install \
-  --hermes-root "$HOME/.hermes" --profile cerebro_mcp \
-  --hermes-source "$hermes_source" --yes
-
-python3 "$ct02_dir/integrations/agent_skill/install.py" verify \
-  --hermes-root "$HOME/.hermes" --profile cerebro_next \
-  --hermes-source "$hermes_source"
-python3 "$ct02_dir/integrations/agent_skill/install.py" verify \
-  --hermes-root "$HOME/.hermes" --profile cerebro_mcp \
-  --hermes-source "$hermes_source"
-```
+Missing, foreign, ambiguous or unsupported launchers fail closed. Dynamic shell
+wrappers, aliases, functions, `uv run` and source trees not importable in the existing
+interpreter's isolated environment are not automatically supported. For a reviewed
+installation using such a launcher, supply `--hermes-python /ABS/EXISTING/PYTHON`
+instead of `--hermes-launcher`; it must pass the same source/identity probe. Do not
+install dependencies or guess a fallback interpreter to bypass a refusal.
 
 `verify` checks ownership/hashes, effective config selection, metadata discovery,
 exact main resolution, full main auto-load and explicit readability of all twelve
@@ -152,29 +203,23 @@ not connect to an MCP server, infer binding permissions or call an LLM. A report
 `installed:false` is an uninstalled state, not readiness. No production installation
 or live binding inspection has been performed during CT-02.
 
-Start **new** ordinary sessions with `hermes -p cerebro_next` and
-`hermes -p cerebro_mcp`. In each, request: “Use the Cerebro connection to inspect
-its effective capabilities and report its access mode and authorized modules.
-Do not change records.” Confirm actual returned personal access is read/write with
-Timeline available, and business access is read-only. If either differs, stop
-and let the owner inspect the binding; this installer never changes grants.
-Inspect the host-visible prompt/loaded-skill evidence to confirm the main skill
-was present before inference. To check progressive loading, ask the agent to use
-`skill_view` for only `references/modules/contacts.md`; inspect the loaded documents.
-Do not ask it to create a production record as a smoke test. Use the independent
-[synthetic acceptance suite](evaluation/SCENARIOS.md) for write/refusal testing.
+Start a **new** ordinary session for the selected disposable profile. Request a
+read-only capabilities inspection first, then follow the independent
+[synthetic acceptance suite](evaluation/SCENARIOS.md). Confirm the main guide was
+loaded before inference and use `skill_view` to inspect a nested module reference.
+Do not infer access from a profile name or change production bindings for testing.
 
 ## Uninstall, interruption recovery and rollback
 
-Preview by omitting `--yes`. Repeat these commands for either selected profile:
+Preview by omitting `--yes`. Use the same selected test profile:
 
 ```sh
-python3 "$ct02_dir/integrations/agent_skill/install.py" uninstall \
-  --hermes-root "$HOME/.hermes" --profile cerebro_next \
-  --hermes-source "$hermes_source" --yes
-python3 "$ct02_dir/integrations/agent_skill/install.py" uninstall \
-  --hermes-root "$HOME/.hermes" --profile cerebro_mcp \
-  --hermes-source "$hermes_source" --yes
+python3 -B "$ct02_dir/integrations/agent_skill/install.py" uninstall \
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher"
+python3 -B "$ct02_dir/integrations/agent_skill/install.py" uninstall \
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher" --yes
 ```
 
 Uninstall removes only an auto-load entry introduced by this installer and moves
@@ -189,8 +234,8 @@ managed state with the original profile/source selection:
 
 ```sh
 python3 "$ct02_dir/integrations/agent_skill/install.py" recover \
-  --hermes-root "$HOME/.hermes" --profile cerebro_next \
-  --hermes-source "$hermes_source" --yes
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher" --yes
 ```
 
 Recovery restores the prior auto-load leaf and active version, preserves other
@@ -208,8 +253,8 @@ managed files or receipt. Roll back an upgrade to a retained version:
 
 ```sh
 python3 "$ct02_dir/integrations/agent_skill/install.py" rollback \
-  --hermes-root "$HOME/.hermes" --profile cerebro_next \
-  --hermes-source "$hermes_source" --version ct01-996a065 --yes
+  --hermes-root "$hermes_root" --profile "$test_profile" \
+  --hermes-source "$hermes_source" --hermes-launcher "$hermes_launcher" --version ct01-996a065 --yes
 ```
 
 After rollback/reinstall, verify and start a fresh session. Rollback from the first

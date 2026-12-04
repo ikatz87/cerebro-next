@@ -58,7 +58,8 @@ def _validate_next_ancestors(destination: Path) -> None:
 
 def _validate_destination(destination: Path, *, create: bool = False, next_delivery: bool = False) -> None:
     parent = destination.parent
-    if not destination.is_absolute() or destination.name != "bundle_for_testing" or parent.resolve() != parent:
+    if (not destination.is_absolute() or destination.name not in {"bundle_for_testing", "agent_skill_for_testing"}
+            or parent.resolve() != parent):
         raise ValueError("Invalid fixed VM bundle path.")
     if next_delivery:
         _validate_next_ancestors(destination)
@@ -176,7 +177,7 @@ def publish(destination: Path, incoming: Path, expected_digest: str, *, next_del
             _rename(incoming, destination, _RENAME_NOREPLACE)
             return None
 
-        history = parent / "bundle_for_testing_history"
+        history = parent / f"{destination.name}_history"
         history.mkdir(mode=0o700, exist_ok=True)
         _owned_directory(history)
         slot = Path(mkdtemp(prefix="previous-", dir=history))

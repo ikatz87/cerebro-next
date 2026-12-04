@@ -16,6 +16,10 @@ import tempfile
 from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+from runtime import RuntimeRefusal, resolve_python  # noqa: E402
+
 REPO = HERE.parents[1]
 NAME = 'cerebro-agent'
 STATE = '.cerebro-agent-skill'
@@ -420,6 +424,7 @@ def main():
     parser.add_argument('--profile', required=True)
     parser.add_argument('--hermes-source', type=Path, required=True)
     parser.add_argument('--hermes-python', type=Path)
+    parser.add_argument('--hermes-launcher', type=Path, help='Existing Hermes launcher (default: PATH)')
     parser.add_argument('--version', help='Retained release identifier for rollback')
     parser.add_argument('--package', type=Path, default=REPO / 'docs/skills/cerebro-agent')
     parser.add_argument('--manifest', type=Path, default=HERE / 'release.json')
@@ -442,9 +447,10 @@ def main():
         for name, digest in contract['files'].items():
             if sha(regular(source / name, trusted_source=True)) != digest:
                 raise Refusal('Hermes source contract differs; audit compatibility before installation')
-        python = args.hermes_python or source / '.venv/bin/python'
-        if not python.is_absolute() or not python.exists():
-            raise Refusal('Specify the existing Hermes interpreter; no dependencies are installed')
+        try:
+            python = resolve_python(source, python=args.hermes_python, launcher=args.hermes_launcher)
+        except RuntimeRefusal as error:
+            raise Refusal(str(error)) from error
         deployment = Deployment(profile, Bridge(source, python, profile))
         with profile_lock(profile):
             if args.action == 'verify':
