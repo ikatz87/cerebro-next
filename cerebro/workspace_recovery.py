@@ -120,7 +120,7 @@ def _check_external_destination(source_fd, destination, mount_id):
                 _check_external_destination(child, destination, mount_id)
 
 
-def _capture(archive, fd, name, mount_id):
+def _capture(archive, fd, name, mount_id, *, transform=None):
     info = os.fstat(fd)
     if (info.st_uid != os.getuid() or _mount_id(fd) != mount_id or info.st_mode & 0o7000
             or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
@@ -137,13 +137,16 @@ def _capture(archive, fd, name, mount_id):
                 raise RecoveryError(f"Unsupported workspace entry: {name}/{child}")
             child_fd = os.open(child, CAPTURE_FLAGS, dir_fd=fd)
             try:
-                _capture(archive, child_fd, f"{name}/{child}", mount_id)
+                _capture(archive, child_fd, f"{name}/{child}", mount_id, transform=transform)
             finally:
                 os.close(child_fd)
     else:
         item.size = info.st_size
         with os.fdopen(os.dup(fd), "rb") as source:
-            archive.addfile(item, source)
+            if transform is None:
+                archive.addfile(item, source)
+            else:
+                transform(archive, item, source)
     after = os.fstat(fd)
     if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (info.st_size, info.st_mtime_ns, info.st_ctime_ns):
         raise RecoveryError(f"Workspace changed during capture: {name}")

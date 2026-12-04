@@ -9,6 +9,7 @@ requirements, [ROADMAP](../ROADMAP.md) for delivered scope, and
 
 | Task | Entry point | Implementation / focused tests |
 | --- | --- | --- |
+| REC-2 consistent snapshots | [Publication, validation, measurements and limitations](RECOVERY_SNAPSHOTS_REC2.md) | `recovery_snapshots.py`, `recovery_validation.py`; `test_recovery_snapshots.py` |
 | REC-1 recovery storage | [Contracts, scope and local verification](RECOVERY_STORAGE_REC1.md) | `recovery_storage.py`; synthetic `test_recovery_storage.py`; no mutation hooks or snapshots |
 | A6-R2 stabilization | [Implementation, coverage, security and acceptance](testing/A6_R2_STABILIZATION_IMPLEMENTATION.md), [MCP workflows](MCP_STDIO_NG911.md#a6-r2-permission-aware-workflows) | Endpoint grants; MCP-only registry; 119/53 default tools; independent acceptance required |
 | A6.0 pre-Alpha | [Independent procedures](testing/A60_ACCEPTANCE.md), [baseline evidence](testing/A60_VERIFICATION_REPORT.md), [R1 remediation and candidates](testing/A60_R1_REMEDIATION.md) | A6.0 LOCAL VERIFIED — READY FOR INDEPENDENT ACCEPTANCE; full feature freeze; independent acceptance not started |

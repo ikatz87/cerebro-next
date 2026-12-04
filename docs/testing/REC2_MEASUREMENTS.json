@@ -1,0 +1,180 @@
+{
+  "cases": [
+    {
+      "catalog_before": {
+        "allocated_bytes": 4096,
+        "logical_bytes": 163
+      },
+      "generation_to_source_ratio": 1.0423453618151972,
+      "generations": [
+        {
+          "allocated_bytes": 1531904,
+          "logical_bytes": 1518915
+        },
+        {
+          "allocated_bytes": 1531904,
+          "logical_bytes": 1518914
+        },
+        {
+          "allocated_bytes": 1531904,
+          "logical_bytes": 1518914
+        }
+      ],
+      "median_duration_seconds": 0.714868105998903,
+      "median_generation_bytes": 1518914,
+      "median_workspace_lock_seconds": 0.17221566000080202,
+      "note_rows": 100,
+      "samples": [
+        {
+          "archive_size": 1515520,
+          "duration_seconds": 0.7293724490009481,
+          "lock_seconds": 0.17221566000080202,
+          "lock_wait_seconds": 2.6377001631772146e-05,
+          "staging_bytes_after_extraction": 2972808,
+          "state": "synchronized"
+        },
+        {
+          "archive_size": 1515520,
+          "duration_seconds": 0.714868105998903,
+          "lock_seconds": 0.17548322400034522,
+          "lock_wait_seconds": 2.532700091251172e-05,
+          "staging_bytes_after_extraction": 2972808,
+          "state": "synchronized"
+        },
+        {
+          "archive_size": 1515520,
+          "duration_seconds": 0.7075833790004253,
+          "lock_seconds": 0.16640566299975035,
+          "lock_wait_seconds": 2.882999979192391e-05,
+          "staging_bytes_after_extraction": 2972808,
+          "state": "synchronized"
+        }
+      ],
+      "source": {
+        "allocated_bytes": 1564672,
+        "logical_bytes": 1457208
+      }
+    },
+    {
+      "catalog_before": {
+        "allocated_bytes": 4096,
+        "logical_bytes": 165
+      },
+      "generation_to_source_ratio": 1.0031656732131926,
+      "generations": [
+        {
+          "allocated_bytes": 20201472,
+          "logical_bytes": 20186436
+        },
+        {
+          "allocated_bytes": 20201472,
+          "logical_bytes": 20186436
+        },
+        {
+          "allocated_bytes": 20201472,
+          "logical_bytes": 20186436
+        }
+      ],
+      "median_duration_seconds": 0.8884530760005873,
+      "median_generation_bytes": 20186436,
+      "median_workspace_lock_seconds": 0.21629023899731692,
+      "note_rows": 10000,
+      "samples": [
+        {
+          "archive_size": 20183040,
+          "duration_seconds": 0.9165988530003233,
+          "lock_seconds": 0.2227161500013608,
+          "lock_wait_seconds": 2.485699951648712e-05,
+          "staging_bytes_after_extraction": 40305854,
+          "state": "synchronized"
+        },
+        {
+          "archive_size": 20183040,
+          "duration_seconds": 0.8884530760005873,
+          "lock_seconds": 0.21629023899731692,
+          "lock_wait_seconds": 3.41949998983182e-05,
+          "staging_bytes_after_extraction": 40305854,
+          "state": "synchronized"
+        },
+        {
+          "archive_size": 20183040,
+          "duration_seconds": 0.8671123550011544,
+          "lock_seconds": 0.2057772490006755,
+          "lock_wait_seconds": 2.750699786702171e-05,
+          "staging_bytes_after_extraction": 40305854,
+          "state": "synchronized"
+        }
+      ],
+      "source": {
+        "allocated_bytes": 20230144,
+        "logical_bytes": 20122734
+      }
+    },
+    {
+      "catalog_before": {
+        "allocated_bytes": 4096,
+        "logical_bytes": 166
+      },
+      "generation_to_source_ratio": 1.0003349538946698,
+      "generations": [
+        {
+          "allocated_bytes": 190189568,
+          "logical_bytes": 190170438
+        },
+        {
+          "allocated_bytes": 190189568,
+          "logical_bytes": 190170438
+        },
+        {
+          "allocated_bytes": 190189568,
+          "logical_bytes": 190170438
+        }
+      ],
+      "median_duration_seconds": 2.9702311049986747,
+      "median_generation_bytes": 190170438,
+      "median_workspace_lock_seconds": 0.5700448670031619,
+      "note_rows": 100000,
+      "samples": [
+        {
+          "archive_size": 190167040,
+          "duration_seconds": 2.422680161998869,
+          "lock_seconds": 0.4398550419973617,
+          "lock_wait_seconds": 2.754900197032839e-05,
+          "staging_bytes_after_extraction": 380273881,
+          "state": "synchronized"
+        },
+        {
+          "archive_size": 190167040,
+          "duration_seconds": 2.9702311049986747,
+          "lock_seconds": 0.5700448670031619,
+          "lock_wait_seconds": 2.5979999918490648e-05,
+          "staging_bytes_after_extraction": 380273881,
+          "state": "synchronized"
+        },
+        {
+          "archive_size": 190167040,
+          "duration_seconds": 3.216828037999221,
+          "lock_seconds": 0.6351570560000255,
+          "lock_wait_seconds": 3.257899879827164e-05,
+          "staging_bytes_after_extraction": 380273881,
+          "state": "synchronized"
+        }
+      ],
+      "source": {
+        "allocated_bytes": 190218240,
+        "logical_bytes": 190106761
+      }
+    }
+  ],
+  "fixture": "All 12 modules installed; synchronized Notes+Graph records; Notes disabled with retained data",
+  "locks": {
+    "contended_workspace_timeout_seconds": 5.000319859998854,
+    "uuid_acquire_release_median_seconds": 0.0001118889995268546,
+    "workspace_acquire_release_median_seconds": 2.4674500309629366e-05
+  },
+  "note_content_bytes": 1024,
+  "platform": "Linux-6.17.0-29-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "repetitions": 3,
+  "sqlite": "3.45.1"
+}

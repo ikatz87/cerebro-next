@@ -1,3 +1,13 @@
+# REC-2 — consistent full recovery generations, no promotion
+
+Read ../RECOVERY_SNAPSHOTS_REC2.md for the explicit snapshot/list commands,
+consistency boundary, supported journal mode, measurements and limitations.
+Use only synthetic workspace data with isolated XDG_STATE_HOME. No mutation hooks,
+restore orchestration, automatic retention or background worker is enabled.
+A fresh local candidate is prepared from the committed REC-2 task branch and
+remains unselected. Preserve existing selectors. No transfer, promotion, merge or
+deployment is authorized; independent owner acceptance remains pending.
+
 # REC-1 — local storage foundation, no promotion
 
 REC-1 adds explicit central recovery storage primitives only. It does not yet

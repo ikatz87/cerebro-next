@@ -1,0 +1,290 @@
+"""Explicit, consistent full recovery generations; no automatic mutation hooks."""
+
+from contextlib import closing, contextmanager
+import argparse
+from dataclasses import asdict
+from datetime import datetime, timezone
+from hashlib import file_digest, sha256
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import tarfile
+import time
+import sys
+from uuid import uuid4
+
+from cerebro.core import modules, profiles
+from cerebro.recovery_storage import (
+    GenerationManifest, RecoveryStorage, RecoveryStorageError, _json, _read, _uuid,
+)
+from cerebro import workspace_recovery as backup
+
+
+MANIFEST = "manifest.json"
+STATE = "state.json"
+METADATA_SUMS = "metadata.sha256"
+BACKUP_BUSY_TIMEOUT = 5.0
+
+
+@contextmanager
+def _locked_workspace(workspace):
+    with profiles._workspace_directory(workspace) as opened:
+        try:
+            yield opened
+        except OSError as exc:
+            # Preserve actionable capture/ENOSPC diagnostics instead of the
+            # profile context's generic OSError-to-unsafe_path translation.
+            raise RecoveryStorageError(f"Snapshot capture failed: {exc}") from exc
+
+
+def _copy_database(source, destination):
+    """Backup a pinned clean DELETE-mode database without opening it writable."""
+    source.seek(0)
+    header = source.read(100)
+    if not header.startswith(b"SQLite format 3\x00") or header[18:20] != b"\x01\x01":
+        raise RecoveryStorageError("Recovery requires supported clean DELETE-journal databases.")
+    # The workspace lock excludes all cooperating writers. immutable=1 prevents
+    # SQLite from creating source sidecars or attempting hot-journal recovery.
+    uri = f"file:/proc/self/fd/{source.fileno()}?mode=ro&immutable=1"
+    descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    os.close(descriptor)
+    busy_since = None
+
+    def progress(status, remaining, total):
+        nonlocal busy_since
+        if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            now = time.monotonic()
+            if busy_since is None:
+                busy_since = now
+            if now - busy_since >= BACKUP_BUSY_TIMEOUT:
+                raise RecoveryStorageError("SQLite backup remained busy for five seconds.")
+        else:
+            busy_since = None
+
+    with closing(sqlite3.connect(uri, uri=True)) as incoming, closing(sqlite3.connect(destination)) as outgoing:
+        incoming.execute("PRAGMA trusted_schema=OFF")
+        incoming.backup(outgoing, pages=256, progress=progress, sleep=0.01)
+    with destination.open("rb") as stream:
+        os.fsync(stream.fileno())
+
+
+def _write(fd, name, record):
+    modules._publish_file(fd, name, _json(record))
+
+
+def _metadata(fd, manifest, state):
+    _write(fd, MANIFEST, asdict(manifest))
+    _write(fd, STATE, state)
+    sums = {name: sha256(modules._read_file(fd, name)[0]).hexdigest() for name in (MANIFEST, STATE)}
+    _write(fd, METADATA_SUMS, sums)
+
+
+def _check_sidecars(root, databases):
+    for path in databases.values():
+        for suffix in ("-journal", "-wal", "-shm"):
+            if os.path.lexists(path.with_name(path.name + suffix)):
+                raise RecoveryStorageError(f"Managed SQLite sidecar requires investigation: {path.relative_to(root)}{suffix}")
+
+
+def snapshot(workspace, *, storage=None, generation_id=None):
+    """Publish a new immutable full generation, retaining failures in staging.
+
+    Successful return means the generation's rename and directory fsync completed.
+    The latest pointer is advisory and may fail independently after publication.
+    """
+    from cerebro.recovery_validation import database_paths, validate_snapshot
+
+    started = time.monotonic()
+    storage = RecoveryStorage() if storage is None else storage
+    workspace = Path(workspace)
+    identity = storage.register(workspace)
+    generation = str(uuid4()) if generation_id is None else _uuid(generation_id)
+    with storage.workspace(identity) as catalog:
+        central_pending = catalog.pending()
+        uuid_fd = catalog._fd
+        uuid_path = storage.root / identity
+        with modules._child(uuid_fd, "staging", create=True) as staging_fd, \
+                modules._child(uuid_fd, "generations", create=True) as generations_fd:
+            os.fsync(uuid_fd)
+            try:
+                os.stat(generation, dir_fd=generations_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise FileExistsError("Recovery generation already exists.")
+            os.mkdir(generation, mode=0o700, dir_fd=staging_fd)
+            os.fsync(staging_fd)
+            # Paths under pinned descriptors cannot be redirected by ancestor moves.
+            stage = Path(f"/proc/self/fd/{staging_fd}") / generation
+            package = stage / "package"
+            package.mkdir(mode=0o700)
+            work = stage / "work"
+            work.mkdir(mode=0o700)
+            lock_started = time.monotonic()
+            with _locked_workspace(workspace) as (canonical, private_fd):
+                lock_acquired = time.monotonic()
+                # _workspace_directory yields the .cerebro fd; the root inode
+                # is already locked until this context exits.
+                registration = profiles._read_registration(private_fd, canonical)
+                if registration["profile_id"] != identity:
+                    raise RecoveryStorageError("Workspace identity changed before snapshot capture.")
+                with backup._open_dir(canonical, noatime=True) as source_fd:
+                    info = os.fstat(source_fd)
+                    if (info.st_dev, info.st_ino) not in profiles._ACTIVE_WORKSPACE_LOCKS.get():
+                        raise RecoveryStorageError("Workspace directory changed after acquiring its lock.")
+                    databases = database_paths(canonical)
+                    _check_sidecars(canonical, databases)
+                    archive_names = {"workspace/" + path.relative_to(canonical).as_posix()
+                                     for path in databases.values()}
+
+                    def capture(archive, item, source):
+                        if item.name not in archive_names:
+                            archive.addfile(item, source)
+                            return
+                        copied = work / "database.sqlite3"
+                        _copy_database(source, copied)
+                        with copied.open("rb") as stream:
+                            item.size = os.fstat(stream.fileno()).st_size
+                            item.mode = 0o600
+                            archive.addfile(item, stream)
+                        copied.unlink()
+
+                    with (package / backup.ARCHIVE).open("xb") as stream:
+                        os.fchmod(stream.fileno(), 0o600)
+                        with tarfile.open(fileobj=stream, mode="w:") as archive:
+                            backup._capture(archive, source_fd, backup.ARCHIVE_ROOT,
+                                            backup._mount_id(source_fd), transform=capture)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    backup._check_locked_path(canonical, source_fd)
+            lock_seconds = time.monotonic() - lock_acquired
+            lock_wait_seconds = lock_acquired - lock_started
+            with (package / backup.ARCHIVE).open("rb") as stream:
+                digest = file_digest(stream, "sha256").hexdigest()
+            with backup._open_dir(package) as package_fd:
+                modules._publish_file(package_fd, backup.CHECKSUM, f"{digest}  {backup.ARCHIVE}\n".encode("ascii"))
+                staged_workspace, checked_digest = backup._stage_backup(package, work)
+                if checked_digest != digest:
+                    raise RecoveryStorageError("Snapshot changed during staging.")
+                staging_bytes = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file())
+                state = validate_snapshot(staged_workspace, canonical)
+                state["central_pending"] = None if central_pending is None else asdict(central_pending)
+                if central_pending is not None and state["state"] == "synchronized":
+                    state["state"] = "recoverable_pending"
+                state.update(created_at=datetime.now(timezone.utc).isoformat(),
+                             lock_seconds=lock_seconds, lock_wait_seconds=lock_wait_seconds,
+                             capture_seconds=time.monotonic() - started)
+                manifest = GenerationManifest(identity, generation, str(canonical), digest,
+                                              (package / backup.ARCHIVE).stat().st_size)
+                _metadata(package_fd, manifest, state)
+                os.fsync(package_fd)
+            backup._sync_dir(stage)
+            backup._check_locked_path(uuid_path, uuid_fd)
+            destination = Path(f"/proc/self/fd/{generations_fd}") / generation
+            backup._rename_new(package, destination)
+            # The generation is acknowledged only after the destination and source
+            # parent directory entries are durable. The previous generation stays.
+            os.fsync(generations_fd)
+            backup._sync_dir(stage)
+            os.fsync(staging_fd)
+            backup._check_locked_path(uuid_path, uuid_fd)
+            result = {"workspace_id": identity, "generation_id": generation,
+                      "path": str(uuid_path / "generations" / generation),
+                      "archive_sha256": digest, "archive_size": manifest.archive_size,
+                      "staging_bytes_after_extraction": staging_bytes,
+                      "state": state["state"], "lock_seconds": lock_seconds,
+                      "lock_wait_seconds": lock_wait_seconds,
+                      "duration_seconds": time.monotonic() - started}
+            try:
+                # Validate existing pointer file safety before replacing it. Its
+                # contents never determine generation discovery or publication.
+                modules._read_file(uuid_fd, "latest.json", missing=True)
+                modules._publish_file(uuid_fd, "latest.json", _json({"generation_id": generation}), replace=True)
+            except (OSError, profiles.ProfileError) as exc:
+                result["pointer_error"] = str(exc)
+            # Remove only this operation's disposable validation data on success.
+            # Failures and process interruption retain their isolated staging tree.
+            try:
+                shutil.rmtree(stage)
+                os.fsync(staging_fd)
+            except OSError as exc:
+                result["staging_cleanup_error"] = str(exc)
+            return result
+
+
+def _verify_generation(fd, identity, generation):
+    sums = _read(fd, METADATA_SUMS)
+    if not isinstance(sums, dict) or set(sums) != {MANIFEST, STATE}:
+        raise RecoveryStorageError("Generation metadata checksums are missing or invalid.")
+    records = {}
+    for name in (MANIFEST, STATE):
+        value = modules._read_file(fd, name)
+        if sha256(value[0]).hexdigest() != sums[name]:
+            raise RecoveryStorageError("Generation metadata checksum mismatch.")
+        records[name] = _read(fd, name)
+    try:
+        manifest = GenerationManifest(**records[MANIFEST])
+    except (TypeError, ValueError) as exc:
+        raise RecoveryStorageError("Generation manifest is invalid.") from exc
+    if manifest.workspace_id != identity or manifest.generation_id != generation:
+        raise RecoveryStorageError("Generation manifest identity mismatch.")
+    with backup._backup_file(fd, backup.ARCHIVE) as stream:
+        if (os.fstat(stream.fileno()).st_size != manifest.archive_size
+                or file_digest(stream, "sha256").hexdigest() != manifest.archive_sha256):
+            raise RecoveryStorageError("Generation archive checksum mismatch.")
+    with backup._backup_file(fd, backup.CHECKSUM) as stream:
+        if stream.read(256) != f"{manifest.archive_sha256}  {backup.ARCHIVE}\n".encode("ascii"):
+            raise RecoveryStorageError("Generation archive checksum file mismatch.")
+    state = records[STATE]
+    if (not isinstance(state, dict) or state.get("workspace_id") != identity
+            or state.get("state") not in ("synchronized", "recoverable_pending", "recoverable_incomplete")):
+        raise RecoveryStorageError("Invalid generation state metadata.")
+    return {"manifest": asdict(manifest), "state": state}
+
+
+def generations(workspace_id, *, storage=None):
+    """Discover verified generations without latest.json or the original source.
+
+    Invalid published directories are reported individually and never hide a
+    preceding valid generation. Staging trees are never returned as generations.
+    """
+    storage = RecoveryStorage() if storage is None else storage
+    result = {"valid": [], "invalid": []}
+    with storage.workspace(workspace_id) as catalog:
+        with modules._child(catalog._fd, "generations", missing=True) as parent_fd:
+            if parent_fd is None:
+                return result
+            for name in sorted(os.listdir(parent_fd)):
+                try:
+                    _uuid(name)
+                    with modules._child(parent_fd, name) as fd:
+                        record = _verify_generation(fd, workspace_id, name)
+                    if record["manifest"]["workspace_path"] != catalog.entry["workspace_path"]:
+                        raise RecoveryStorageError("Generation workspace binding mismatch.")
+                    result["valid"].append(record)
+                except (ValueError, TypeError, OSError, profiles.ProfileError) as exc:
+                    result["invalid"].append({"generation_id": name, "error": str(exc)})
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    create = actions.add_parser("snapshot", help="Explicitly publish a full recovery generation.")
+    create.add_argument("--workspace", type=Path, required=True)
+    discover = actions.add_parser("list", help="Verify/discover generations without the source workspace.")
+    discover.add_argument("--workspace-id", required=True)
+    args = parser.parse_args()
+    try:
+        result = snapshot(args.workspace) if args.action == "snapshot" else generations(args.workspace_id)
+    except (OSError, ValueError, sqlite3.Error, profiles.ProfileError,
+            backup.RecoveryError, backup.ModuleError) as exc:
+        print(_json({"status": "error", "message": str(exc)}).decode(), end="", file=sys.stderr)
+        return 1
+    print(_json(result).decode(), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
