@@ -3,6 +3,7 @@
 from unicodedata import normalize
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from . import service, validation as validate
@@ -32,6 +33,7 @@ def _values(db, provider_id, name, description, notes):
     return name, name_key, description, notes
 
 
+@protect
 def create_provider(root, name, *, description=None, notes=None):
     with service._records(root, write=True) as db:
         provider_id, now = str(uuid4()), validate.utc_now()
@@ -43,6 +45,7 @@ def create_provider(root, name, *, description=None, notes=None):
         return _provider(service._row(db, "providers", provider_id))
 
 
+@protect
 def get_provider(root, provider_id):
     with service._records(root) as db:
         return _provider(service._row(db, "providers", validate.identifier(provider_id)))
@@ -61,6 +64,7 @@ def resolve_provider_id(db, reference):
     return service._row(db, "providers", provider_id)["id"]
 
 
+@protect
 def list_providers(root, *, status="active"):
     filters = service._lifecycle_filter(status)
     where = " WHERE " + filters[0] if filters else ""
@@ -69,6 +73,7 @@ def list_providers(root, *, status="active"):
         return {"items": [_provider(dict(row)) for row in rows]}
 
 
+@protect
 def update_provider(root, provider_id, **changes):
     if not changes or changes.keys() - set(_FIELDS):
         raise ModuleError("Provide at least one supported field to update.", "invalid_arguments")
@@ -84,6 +89,7 @@ def update_provider(root, provider_id, **changes):
         return _provider(service._row(db, "providers", provider_id))
 
 
+@protect
 def change_provider_lifecycle(root, provider_id, *, deleted, expected_updated_at=None):
     return _provider(service._change_lifecycle(root, "providers", provider_id, deleted=deleted,
                                                expected_updated_at=expected_updated_at))

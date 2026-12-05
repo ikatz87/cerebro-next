@@ -20,6 +20,18 @@ PROJECT = Path(__file__).resolve().parents[1]
 DATABASE = Path(".cerebro/assets/assets.sqlite3")
 
 
+def _assert_error_code(payload, expected):
+    diagnostic = payload["error"] if isinstance(payload.get("error"), dict) else payload
+    expected_codes = {expected} if isinstance(expected, str) else expected
+    if diagnostic["code"] == "mutation_partial_commit":
+        assert diagnostic["original_code"] in expected_codes, payload
+        assert diagnostic["domain_changes_may_be_committed"] is True, payload
+        assert diagnostic["recovery_published"] is True, payload
+        assert diagnostic["generation_id"], payload
+    else:
+        assert diagnostic["code"] in expected_codes, payload
+
+
 def source_environment():
     env = {**os.environ, "PYTHONPATH": str(PROJECT), "NO_COLOR": "1"}
     env.pop("HERMES_SKILLS_DIR", None)
@@ -42,7 +54,8 @@ def cli(tmp_path):
             payload = json.loads(result.stderr.splitlines()[-1])
             expected = {error} if isinstance(error, str) else error
             diagnostic = payload["error"] if isinstance(payload["error"], dict) else payload
-            assert payload["status"] == "error" and diagnostic["code"] in expected, payload
+            assert payload["status"] == "error", payload
+            _assert_error_code(payload, expected)
             assert diagnostic["message"]
         else:
             payload = json.loads(result.stdout)
@@ -101,15 +114,33 @@ def test_install_discovery_authorization_and_repeat_initialization(cli, tmp_path
 
 
 def test_concurrent_first_install_preserves_a_single_database(cli, tmp_path):
+    from cerebro.core.profiles import require_registration
+    from cerebro.recovery_snapshots import generations
+
     def install(_):
-        return cli("modules", "install", "assets", "-d", tmp_path, "-y")
+        result = subprocess.run(
+            [sys.executable, "-m", "cerebro", "modules", "install", "assets", "-d", str(tmp_path), "-y"],
+            cwd=tmp_path, env=source_environment(), text=True, capture_output=True, timeout=30,
+        )
+        if result.returncode:
+            assert result.returncode == 1 and not result.stdout
+            payload = json.loads(result.stderr.splitlines()[-1])
+            assert payload["code"] == "recovery_busy", payload
+            assert payload["domain_changes_may_be_committed"] is False
+            return None
+        return json.loads(result.stdout)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        results = list(executor.map(install, range(2)))
-    assert {result["installation"] for result in results} == {"installed", "already_installed"}
-    assert results[0]["profile_id"] == results[1]["profile_id"]
-    assert results[0]["database_id"] == results[1]["database_id"]
+        outcomes = list(executor.map(install, range(2)))
+    results = [result for result in outcomes if result is not None]
+    assert results
+    assert sum(result["installation"] == "installed" for result in results) == 1
+    assert all(result["installation"] in {"installed", "already_installed"} for result in results)
+    assert len({result["profile_id"] for result in results}) == 1
+    assert len({result["database_id"] for result in results}) == 1
     assert cli("assets", "list")["data"]["items"] == []
+    identity = require_registration(tmp_path)["profile_id"]
+    assert len(generations(identity)["valid"]) == 1
 
 
 def test_install_retries_after_process_stops_during_schema_creation(cli, tmp_path):
@@ -761,7 +792,8 @@ def test_graph_failure_after_commit_reports_asset_id_and_retries(cli, assets, se
                                           "--property", "ram_gb=8"])
     assert result.exit_code == 1 and not result.stdout
     error = json.loads(result.stderr)
-    assert error["code"] == "graph_sync_pending" and error["committed"] is True
+    _assert_error_code(error, "graph_sync_pending")
+    assert error["committed"] is True
     assert "cerebro graph sync" in error["message"]
     aid = error["id"]
     assert assets("get", aid)["properties"] == {"ram_gb": 8}
@@ -833,7 +865,7 @@ def test_deleted_asset_is_not_a_usable_endpoint_while_graph_delivery_is_pending(
         retry = runner.invoke(app, command)
     assert first.exit_code == retry.exit_code == 1
     assert json.loads(first.stderr) == json.loads(retry.stderr)
-    assert json.loads(retry.stderr)["code"] == "graph_sync_pending"
+    _assert_error_code(json.loads(retry.stderr), "graph_sync_pending")
     deleted = assets("get", aid, "--include-deleted")
     assert deleted["deleted_at"] and set(_pending(tmp_path / DATABASE)) == {aid}
     assert cli("graph", "nodes", "get", node["node_uid"])["data"]["status"] == "active"

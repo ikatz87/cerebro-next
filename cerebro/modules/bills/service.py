@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import unicodedata
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.core.modules import list_modules
 from cerebro.core.profiles import resolve_workspace
 from cerebro.module_sdk import ModuleError, workspace
@@ -37,6 +38,7 @@ def _records(root, *, write=False):
         yield db
 
 
+@protect
 def status(root):
     try:
         with _installed(root) as canonical, storage.transaction(canonical, audit=True) as (db, metadata, version, _):
@@ -47,6 +49,7 @@ def status(root):
         raise
 
 
+@protect
 def skill(root):
     with _installed(root) as canonical:
         return storage.read_skill(canonical)
@@ -117,6 +120,7 @@ def _insert_bill(db, values, now):
     return record_id
 
 
+@protect
 def create_bill(root, name, **fields):
     previous = dict.fromkeys(BILL_FIELDS)
     previous["amount_kind"] = "unknown"
@@ -126,6 +130,7 @@ def create_bill(root, name, **fields):
         return _bill(_row(db, "bills", record_id))
 
 
+@protect
 def get_bill(root, record_id, *, include_deleted=False):
     with _records(root) as db:
         row = _row(db, "bills", validate.identifier(record_id))
@@ -146,6 +151,7 @@ def _check_payment_capacity(bill, total):
         raise ModuleError("Active payments would exceed the confirmed bill amount.", "payment_exceeds_balance")
 
 
+@protect
 def update_bill(root, record_id, **changes):
     if not changes:
         raise ModuleError("Provide at least one field to update.", "invalid_arguments")
@@ -186,6 +192,7 @@ def _fold(value):
     return unicodedata.normalize("NFC", value).casefold()
 
 
+@protect
 def list_bills(root, *, status="active", category_id=None, provider_id=None, due_date=None, due_from=None, due_to=None,
                amount_kind=None, name=None, limit=-1):
     filters = _lifecycle_filter(status)
@@ -218,6 +225,7 @@ def list_bills(root, *, status="active", category_id=None, provider_id=None, due
         return {"items": [_bill(dict(row)) for row in rows]}
 
 
+@protect
 def get_category(root, record_id):
     with _records(root) as db:
         return _row(db, "categories", validate.identifier(record_id))
@@ -230,6 +238,7 @@ def _category_name(db, name, record_id):
     return name
 
 
+@protect
 def create_category(root, name):
     with _records(root, write=True) as db:
         record_id, now = str(uuid4()), validate.utc_now()
@@ -239,6 +248,7 @@ def create_category(root, name):
         return _row(db, "categories", record_id)
 
 
+@protect
 def update_category(root, record_id, name):
     record_id = validate.identifier(record_id)
     with _records(root, write=True) as db:
@@ -250,6 +260,7 @@ def update_category(root, record_id, name):
         return _row(db, "categories", record_id)
 
 
+@protect
 def list_categories(root, *, status="active"):
     filters = _lifecycle_filter(status)
     where = " WHERE " + filters[0] if filters else ""
@@ -275,9 +286,11 @@ def _change_lifecycle(root, table, record_id, *, deleted, expected_updated_at=No
         return _set_lifecycle(db, table, validate.identifier(record_id), deleted, expected_updated_at)
 
 
+@protect
 def change_bill_lifecycle(root, record_id, *, deleted, expected_updated_at=None):
     return _bill(_change_lifecycle(root, "bills", record_id, deleted=deleted, expected_updated_at=expected_updated_at))
 
 
+@protect
 def change_category_lifecycle(root, record_id, *, deleted, expected_updated_at=None):
     return _change_lifecycle(root, "categories", record_id, deleted=deleted, expected_updated_at=expected_updated_at)

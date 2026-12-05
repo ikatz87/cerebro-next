@@ -3,6 +3,7 @@
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from . import groups, properties, storage
@@ -42,6 +43,7 @@ def _asset(db, value, include_deleted=False):
     return {**dict(row), "properties": properties.read_values(db, identifier)}
 
 
+@protect
 def create_type(root, name, description=None):
     name = _name(name, "Type name")
     if description is not None and (not isinstance(description, str)
@@ -61,11 +63,13 @@ def create_type(root, name, description=None):
     return record
 
 
+@protect
 def list_types(root):
     with storage.database(root) as db:
         return [dict(row) for row in db.execute("SELECT * FROM asset_types ORDER BY name COLLATE NOCASE,id")]
 
 
+@protect
 def get_type(root, type_id):
     identifier = _uuid(type_id)
     with storage.database(root) as db:
@@ -75,6 +79,7 @@ def get_type(root, type_id):
         return dict(row)
 
 
+@protect
 def add_field(root, asset_type, name, data_type, description=None):
     name = properties.field_name(name)
     if data_type not in properties.DATA_TYPES:
@@ -91,17 +96,20 @@ def add_field(root, asset_type, name, data_type, description=None):
         return record
 
 
+@protect
 def list_fields(root, asset_type):
     with storage.database(root) as db:
         return list(properties.definitions(db, _type(db, asset_type)["id"]).values())
 
 
+@protect
 def get_field(root, asset_type, name):
     name = properties.field_name(name)
     with storage.database(root) as db:
         return properties.require_field(properties.definitions(db, _type(db, asset_type)["id"]), name)
 
 
+@protect
 def create_asset(root, name, asset_type, *, group=None, property_options=(), **fields):
     if any(value is not None and (not isinstance(value, str) or any(0xD800 <= ord(char) <= 0xDFFF for char in value))
            for value in fields.values()):
@@ -129,12 +137,14 @@ def create_asset(root, name, asset_type, *, group=None, property_options=(), **f
         return _asset(db, record["id"])
 
 
+@protect
 def get_asset(root, asset_id, include_deleted=False):
     with storage.database(root) as db:
         db.execute("BEGIN")
         return _asset(db, asset_id, include_deleted)
 
 
+@protect
 def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=None, location=None,
                 status="active", property_options=(), group=None, ungrouped=False,
                 limit=None, offset=None, last=None, view="short"):
@@ -196,6 +206,7 @@ def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=No
     return page_result(records, count, limit, offset, filters)
 
 
+@protect
 def update_asset(root, asset_id, *, group=None, clear_group=False, property_options=(), clear_properties=(),
                  **changes):
     allowed = {"name", "asset_type", "manufacturer", "model", "serial_number", "location", "description"}
@@ -239,6 +250,7 @@ def update_asset(root, asset_id, *, group=None, clear_group=False, property_opti
         return _asset(db, current["id"])
 
 
+@protect
 def delete_asset(root, asset_id, expected_updated_at=None):
     with write_entity(root, asset_id) as db:
         current = _asset(db, asset_id, include_deleted=True)
@@ -252,6 +264,7 @@ def delete_asset(root, asset_id, expected_updated_at=None):
         return _asset(db, current["id"], include_deleted=True)
 
 
+@protect
 def restore_asset(root, asset_id):
     with write_entity(root, asset_id) as db:
         current = _asset(db, asset_id, include_deleted=True)
@@ -264,6 +277,7 @@ def restore_asset(root, asset_id):
         return _asset(db, current["id"])
 
 
+@protect
 def skill(root):
     with storage.database(root):
         pass

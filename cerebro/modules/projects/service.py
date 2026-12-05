@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from .fields import ProjectStatus, normalize, text
@@ -55,6 +56,7 @@ def _write_project(root, identifier):
                 ) from exc
 
 
+@protect
 def create_project(root, *, name, status=ProjectStatus.PLANNED, **fields):
     data = normalize(fields | {"name": name, "status": status})
     identifier = str(uuid4())
@@ -67,6 +69,7 @@ def create_project(root, *, name, status=ProjectStatus.PLANNED, **fields):
         return _get(db, identifier)
 
 
+@protect
 def get_project(root, identifier, *, include_deleted=False):
     identifier = _identifier(identifier)
     with transaction(root) as db:
@@ -77,6 +80,7 @@ def _fold(value):
     return unicodedata.normalize("NFC", value.casefold())
 
 
+@protect
 def list_projects(root, *, name=None, trash=False, limit=-1):
     condition = "deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"
     parameters = ()
@@ -90,6 +94,7 @@ def list_projects(root, *, name=None, trash=False, limit=-1):
         return [dict(row) for row in db.execute(f"SELECT * FROM projects WHERE {condition} ORDER BY {order} LIMIT ?", (*parameters, limit))]
 
 
+@protect
 def update_project(root, identifier, **fields):
     identifier = _identifier(identifier)
     if not fields:
@@ -107,10 +112,12 @@ def update_project(root, identifier, **fields):
         return _get(db, identifier)
 
 
+@protect
 def delete_project(root, identifier, *, expected_updated_at=None):
     return _set_deleted(root, identifier, deleted=True, expected_updated_at=expected_updated_at)
 
 
+@protect
 def restore_project(root, identifier):
     return _set_deleted(root, identifier, deleted=False)
 

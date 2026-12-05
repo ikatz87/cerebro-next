@@ -6,6 +6,7 @@ import re
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from .storage import database
@@ -157,6 +158,7 @@ def _write_task(root, identifier):
                 ) from exc
 
 
+@protect
 def create_task(root, *, title, description=None, priority="normal", activity_key=None, due_at=None,
                 status="active", started_at=None, completed_at=None):
     if status not in _ACTIVE_FINISHED:
@@ -183,6 +185,7 @@ def create_task(root, *, title, description=None, priority="normal", activity_ke
     return result
 
 
+@protect
 def get_task(root, task_id, *, include_deleted=False, view="full"):
     identifier = _uuid(task_id)
     _validate_view(view)
@@ -195,6 +198,7 @@ def _fold(value):
     return unicodedata.normalize("NFC", value.casefold()) if value is not None else None
 
 
+@protect
 def list_tasks(root, *, status="active", priority=None, activity_key=None, query=None, due_before=None,
                due_after=None, deleted=False, limit=DEFAULT_LIMIT, offset=0, view="standard"):
     if status not in (*_ACTIVE_FINISHED, "all"):
@@ -250,6 +254,7 @@ _UPDATE_VALIDATORS = {"title": _title, "description": _description, "priority": 
                       "activity_key": validate_activity_key, "due_at": _due_at}
 
 
+@protect
 def update_task(root, task_id, **changes):
     if not changes or not changes.keys() <= _UPDATE_VALIDATORS.keys():
         raise ModuleError("Provide one or more supported task fields to update.", "invalid_arguments")
@@ -260,6 +265,7 @@ def update_task(root, task_id, **changes):
     return result
 
 
+@protect
 def start_task(root, task_id, *, started_at=None):
     identifier = _uuid(task_id)
     stamp = _parse_timestamp(started_at, "Start time")
@@ -272,6 +278,7 @@ def start_task(root, task_id, *, started_at=None):
     return result
 
 
+@protect
 def finish_task(root, task_id, *, completed_at=None):
     identifier = _uuid(task_id)
     stamp = _parse_timestamp(completed_at, "Completion time")
@@ -286,6 +293,7 @@ def finish_task(root, task_id, *, completed_at=None):
     return result
 
 
+@protect
 def reopen_task(root, task_id):
     identifier = _uuid(task_id)
     with _write_task(root, identifier) as (db, result):
@@ -295,6 +303,7 @@ def reopen_task(root, task_id):
     return result
 
 
+@protect
 def delete_task(root, task_id, *, expected_updated_at=None):
     identifier = _uuid(task_id)
     with _write_task(root, identifier) as (db, result):
@@ -309,6 +318,7 @@ def delete_task(root, task_id, *, expected_updated_at=None):
     return result
 
 
+@protect
 def restore_task(root, task_id):
     identifier = _uuid(task_id)
     with _write_task(root, identifier) as (db, result):

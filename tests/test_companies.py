@@ -19,6 +19,18 @@ DATABASE = Path(".cerebro/companies/companies.sqlite3")
 COMMANDS = ("create", "list", "get", "find", "update", "delete", "restore", "skill")
 
 
+def _assert_error_code(payload, expected):
+    diagnostic = payload["error"] if isinstance(payload.get("error"), dict) else payload
+    expected_codes = {expected} if isinstance(expected, str) else expected
+    if diagnostic["code"] == "mutation_partial_commit":
+        assert diagnostic["original_code"] in expected_codes, payload
+        assert diagnostic["domain_changes_may_be_committed"] is True, payload
+        assert diagnostic["recovery_published"] is True, payload
+        assert diagnostic["generation_id"], payload
+    else:
+        assert diagnostic["code"] in expected_codes, payload
+
+
 @pytest.fixture
 def cli(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -36,9 +48,11 @@ def cli(tmp_path, monkeypatch):
             response = json.loads(result.stderr.splitlines()[-1])
             assert response["status"] == "error"
             if args[0] == "graph":
-                assert response["error"]["code"] == error and response["error"]["message"]
+                _assert_error_code(response, error)
+                assert response["error"]["message"]
             else:
-                assert response["code"] == error and response["error"] == response["message"]
+                _assert_error_code(response, error)
+                assert response["error"] == response["message"]
             return response
         response = json.loads(result.stdout)
         assert response["status"] == status

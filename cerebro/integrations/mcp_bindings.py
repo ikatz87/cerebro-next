@@ -104,7 +104,7 @@ def store(*, write=False):
         return
     try:
         _check_directory(os.fstat(fd), private=True)
-        with _workspace_lock(fd):
+        with _workspace_lock(fd, domain=False):
             record = _read_file(fd, path.name, missing=True)
             try:
                 state = json.loads(record[0]) if record else empty

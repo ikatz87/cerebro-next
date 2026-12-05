@@ -330,6 +330,7 @@ def test_moved_backup_parent_cannot_redirect_publication(workspace, monkeypatch)
 
 @pytest.mark.parametrize("error", [OSError(errno.ENOSPC, "Simulated disk full"), KeyboardInterrupt()])
 def test_failed_capture_never_publishes_backup(workspace, monkeypatch, error):
+    before_entries = set(workspace.parent.iterdir())
     output = workspace.parent / "backup"
 
     def fail(*args):
@@ -338,7 +339,7 @@ def test_failed_capture_never_publishes_backup(workspace, monkeypatch, error):
     monkeypatch.setattr(recovery, "_capture", fail)
     with pytest.raises(type(error)):
         recovery.backup(workspace, output, offline=True)
-    assert set(workspace.parent.iterdir()) == {workspace}
+    assert set(workspace.parent.iterdir()) == before_entries
 
 
 def test_interruption_between_renames_preserves_original_for_recovery(workspace):

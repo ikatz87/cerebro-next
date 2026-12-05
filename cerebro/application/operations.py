@@ -338,7 +338,7 @@ def _error(status, code, message, *, stage="execution", data=None):
         retryability, recovery = "never", "Stop. Ask the workspace owner to inspect authorization; do not seek another execution method."
     elif stage == "validation":
         retryability, recovery = "after_correction", "Correct the indicated argument before issuing a corrected request."
-    elif code == "workspace_busy":
+    elif code in {"workspace_busy", "recovery_busy"}:
         retryability, recovery = "later", "Retry later with a bounded attempt; execution has not begun."
     else:
         retryability, recovery = "never", "Inspect the error and consult the workspace owner."
@@ -385,6 +385,18 @@ _FIELD_GUIDANCE = {
 
 
 def _domain_result(exc, effect, group):
+    if exc.code in {"recovery_busy", "recovery_initialization_failed"}:
+        result = _error("rejected", exc.code, str(exc))
+        result["error"]["domain_changes_may_be_committed"] = False
+        return result
+    if exc.code in {"recovery_publication_failed", "recovery_pending", "mutation_partial_commit"}:
+        data = None
+        if exc.code == "mutation_partial_commit" and (exc.details or {}).get("original_code") == "graph_sync_pending":
+            data = _committed_entity(exc, group)
+        result = _error("error", exc.code, str(exc), data=data)
+        result["error"]["domain_changes_may_be_committed"] = True
+        result["error"]["retry_original_operation"] = False
+        return result
     if isinstance(exc, ArgumentError):
         result = _error("rejected", exc.code, str(exc), stage="validation")
         result["error"].update(field=exc.field_name, recovery=exc.instruction)
@@ -479,7 +491,12 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
     try:
         fields = {name: operation.parameters[name].normalize(value) for name, value in arguments.items()}
         from cerebro.core.access import invocation_scope
-        with invocation_scope(context.allowed_modules, context.allowed_effects):
+        from contextlib import nullcontext
+        from cerebro.mutation import mutation_scope
+        # Bootstrap services establish their own reserved identity scope. Pure
+        # handlers that need no workspace storage retain their read-only contract.
+        scope = mutation_scope(root) if (root / ".cerebro/profile.json").exists() else nullcontext()
+        with invocation_scope(context.allowed_modules, context.allowed_effects), scope:
             return {"status": "ok", "data": _json_data(operation.handler(root, **fields))}
     except ModuleError as exc:
         result = _domain_result(exc, operation.effect, operation.group)

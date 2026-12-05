@@ -5,8 +5,11 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+
+from cerebro.mutation_sqlite import connect as protected_connect
 from uuid import UUID, uuid4
 
+from cerebro.mutation import before_change, protect
 from cerebro.core.profiles import (
     ProfileError, _check_file, _read_registration, _workspace_directory, resolve_workspace,
 )
@@ -46,6 +49,7 @@ def database(root: Path, *, install=False, create=True):
             created = False
             if install and create:
                 try:
+                    before_change()
                     fd = os.open(FILENAME, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
                                  0o600, dir_fd=directory_fd)
                 except FileExistsError:
@@ -74,7 +78,7 @@ def database(root: Path, *, install=False, create=True):
             finally:
                 os.close(header_fd)
             mode = "rw" if install else "ro"
-            connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
+            connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
             try:
                 connection.row_factory = sqlite3.Row
                 from cerebro.core.access import module_allowed
@@ -123,6 +127,7 @@ def _validate_schema(connection):
 def _backup(connection, directory_fd, version):
     """Create a verified, private SQLite snapshot before a future risky upgrade."""
     filename = f"graph-before-v{version}-{uuid4()}.sqlite3"
+    before_change()
     fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     try:
         target = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode=rw", uri=True)
@@ -140,6 +145,7 @@ def _backup(connection, directory_fd, version):
     return filename
 
 
+@protect
 def ensure_graph(root: Path, module_name: str, module_schema_version: int):
     if (not isinstance(module_name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", module_name)
             or type(module_schema_version) is not int or module_schema_version < 1):
@@ -172,6 +178,7 @@ def ensure_graph(root: Path, module_name: str, module_schema_version: int):
                 "database": str(canonical / ".cerebro" / FILENAME)}
 
 
+@protect
 def read_status(root: Path) -> dict:
     with database(root) as (connection, canonical, registration, _, _):
         connection.execute("BEGIN")
@@ -193,6 +200,7 @@ def read_status(root: Path) -> dict:
                 "migrations_valid": True, "integrity": "ok"}
 
 
+@protect
 def mark_unavailable(root: Path, module_name: str):
     """Preserve Graph data when a module is disabled; support pre-Graph workspaces."""
     try:
@@ -210,6 +218,7 @@ def mark_unavailable(root: Path, module_name: str):
             raise
 
 
+@protect
 def upgrade_graph(root: Path):
     """Explicit recovery upgrades existing Graph without activating any module."""
     with database(root, install=True, create=False) as (db, canonical, registration, _, directory_fd):

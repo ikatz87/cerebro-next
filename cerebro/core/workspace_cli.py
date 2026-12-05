@@ -37,10 +37,7 @@ def _register(name, directory, yes, *, create):
             workspace={"name": name, "root": str(root.absolute())},
         ):
             return {"status": "cancelled"}
-        entry = workspaces.register(name, root, create=create)
-        if create:
-            from .initialization import initialize_workspace
-            entry["initialization"] = initialize_workspace(Path(entry["root"]))
+        entry = workspaces.register(name, root, create=create, initialize=create)
         return {"workspace": entry}
 
     _result(action)

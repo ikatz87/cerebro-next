@@ -1,0 +1,326 @@
+"""Synchronous, nestable application mutation protection.
+
+Recovery publication is part of acknowledgment, never an asynchronous follow-up.
+Persistent writers call ``before_change`` before their first possible write.
+"""
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from functools import wraps
+from hashlib import file_digest, sha256
+import inspect
+import os
+from pathlib import Path
+import stat
+from uuid import uuid4
+
+
+_ACTIVE = ContextVar("cerebro_mutation_scope", default=None)
+_INTERNAL = ContextVar("cerebro_recovery_internal", default=False)
+
+
+@contextmanager
+def recovery_internal():
+    """Prevent recovery's own reads and publications from becoming mutations."""
+    token = _INTERNAL.set(True)
+    try:
+        yield
+    finally:
+        _INTERNAL.reset(token)
+
+
+def is_internal():
+    return _INTERNAL.get()
+
+
+def _fingerprint(root):
+    """Hash durable contents and modes, excluding access/change timestamps.
+
+    Use pinned no-follow descriptors and REC-2 archive safety checks. This first
+    full-generation implementation deliberately pays full content scan cost.
+    """
+    from cerebro import workspace_recovery as backup
+
+    digest = sha256()
+
+    def visit(fd, name, mount):
+        info = os.fstat(fd)
+        if (info.st_uid != os.getuid() or backup._mount_id(fd) != mount
+                or info.st_mode & 0o7000
+                or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+            raise backup.RecoveryError(f"Unsupported workspace entry: {name}")
+        digest.update(name.encode("utf-8", errors="surrogateescape") + b"\0")
+        digest.update(str(stat.S_IMODE(info.st_mode)).encode() + b"\0")
+        if stat.S_ISDIR(info.st_mode):
+            for child in sorted(os.listdir(fd)):
+                child_fd = os.open(child, backup.CAPTURE_FLAGS, dir_fd=fd)
+                try:
+                    visit(child_fd, f"{name}/{child}", mount)
+                finally:
+                    os.close(child_fd)
+        else:
+            with os.fdopen(os.dup(fd), "rb") as stream:
+                digest.update(file_digest(stream, "sha256").digest())
+        after = os.fstat(fd)
+        if (info.st_size, info.st_mtime_ns, info.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise backup.RecoveryError(f"Workspace changed while checking mutation state: {name}")
+
+    with backup._open_dir(root, noatime=True) as fd:
+        visit(fd, "workspace", backup._mount_id(fd))
+        backup._check_locked_path(root, fd)
+    return digest.hexdigest()
+
+
+def _pending_update(scope, phase):
+    from dataclasses import asdict, replace
+    from cerebro.core import modules
+    from cerebro.recovery_storage import _json
+
+    pending = replace(scope.pending, phase=phase)
+    modules._publish_file(scope.catalog._fd, "pending.json", _json(asdict(pending)), replace=True)
+    scope.pending = pending
+
+
+def _clear_pending(scope):
+    # Retain the intent: failed cleanup must never erase the only blocking record.
+    from dataclasses import asdict
+    from cerebro.core import modules
+    from cerebro.recovery_storage import _json
+
+    if scope.catalog.pending() != scope.pending:
+        raise ValueError("Recovery pending intent changed during mutation.")
+    modules._publish_file(scope.catalog._fd, "completion.json", _json(asdict(scope.pending)), replace=True)
+
+
+def _has_baseline(scope):
+    from cerebro.core import modules, profiles
+    from cerebro.recovery_snapshots import _verify_generation
+    from cerebro.recovery_storage import _uuid
+
+    with modules._child(scope.catalog._fd, "generations", missing=True) as parent:
+        if parent is None:
+            return False
+        for generation in sorted(os.listdir(parent), reverse=True):
+            try:
+                _uuid(generation)
+                with modules._child(parent, generation) as fd:
+                    record = _verify_generation(fd, scope.identity, generation)
+                if record["manifest"]["workspace_path"] == str(scope.root):
+                    return True
+            except (OSError, ValueError, TypeError, profiles.ProfileError):
+                continue
+    return False
+
+
+@dataclass
+class _Scope:
+    root: Path
+    storage: object
+    catalog: object
+    identity: str
+    initial: str
+    new: bool = False
+    pending: object = None
+    generation: object = None
+
+
+def before_change():
+    """Durably prepare recovery before any possible persistent domain change.
+
+    Database authorizers and shared filesystem writers invoke this hook. It is
+    idempotent within the outer logical operation and performs no domain writes.
+    """
+    if _INTERNAL.get():
+        return
+    scope = _ACTIVE.get()
+    if scope is None:
+        from cerebro.core.profiles import ProfileError
+        raise ProfileError("Persistent workspace changes require a mutation scope.", "mutation_scope_required")
+    if scope.pending is not None:
+        return
+    from cerebro.core.profiles import ProfileError
+    from cerebro.recovery_snapshots import _snapshot_locked
+    from cerebro.recovery_storage import PendingOperation
+
+    with recovery_internal():
+        if scope.catalog.pending() is not None:
+            raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
+                               "recovery_pending", details={"domain_changes_may_be_committed": True})
+        if not scope.new and not _has_baseline(scope):
+            _snapshot_locked(scope.root, storage=scope.storage, catalog=scope.catalog, include_pending=False)
+        pending = PendingOperation(scope.identity, str(uuid4()), str(uuid4()), "mutation")
+        scope.catalog.begin(pending)
+        scope.pending = pending
+
+
+def _publication_error(exc):
+    from cerebro.core.profiles import ProfileError
+    return ProfileError(
+        "Recovery publication failed. Domain changes may already be committed. "
+        "Do not repeat the original operation; re-establish recovery protection before further mutations.",
+        "recovery_publication_failed", details={"domain_changes_may_be_committed": True,
+                                               "recovery_error": str(exc)})
+
+
+@contextmanager
+def _new_workspace_directory(root):
+    from cerebro import workspace_recovery as backup
+    from cerebro.core import profiles
+
+    canonical = root.resolve(strict=True)
+    if canonical != root:
+        raise profiles.ProfileError("Use a canonical workspace directory.", "unsafe_path")
+    with backup._open_dir(canonical) as fd, profiles._workspace_lock(fd):
+        profiles._check_directory(os.fstat(fd), private=False)
+        if os.path.lexists(canonical / ".cerebro/profile.json"):
+            raise profiles.ProfileError("Workspace registration appeared during initialization.", "profile_mismatch")
+        yield canonical, None
+
+
+@contextmanager
+def mutation_scope(root, *, storage=None, new_identity=None):
+    """Hold ordered UUID/workspace locks through one durable logical mutation.
+
+    Pure reads acquire locks but create no baseline, intent or generation.
+    The initial baseline and intent are prepared lazily by ``before_change``.
+    """
+    if _INTERNAL.get():
+        yield None
+        return
+    from cerebro.core import profiles
+    from cerebro.recovery_storage import RecoveryStorage
+    from cerebro.recovery_snapshots import _snapshot_locked
+
+    root = Path(root).absolute()
+    active = _ACTIVE.get()
+    if active is not None:
+        if active.root != root:
+            raise profiles.ProfileError("Nested mutation scopes must use the same workspace.", "mutation_workspace_conflict")
+        yield active
+        return
+    storage = RecoveryStorage() if storage is None else storage
+    with recovery_internal():
+        identity = storage.register(root) if new_identity is None else storage.register_new(root, new_identity)
+    with storage.workspace(identity) as catalog:
+        with recovery_internal():
+            directory = (profiles._workspace_directory(root) if new_identity is None
+                         else _new_workspace_directory(root))
+            canonical, private_fd = directory.__enter__()
+        try:
+            if new_identity is None:
+                registration = profiles._read_registration(private_fd, canonical)
+                if registration["profile_id"] != identity:
+                    raise profiles.ProfileError("Workspace identity changed before mutation.", "profile_mismatch")
+            initial = _fingerprint(canonical)
+            scope = _Scope(canonical, storage, catalog, identity, initial, new_identity is not None)
+            token = _ACTIVE.set(scope)
+            domain_error = None
+            changed = False
+            try:
+                try:
+                    yield scope
+                except BaseException as exc:
+                    domain_error = exc
+                    raise
+                finally:
+                    with recovery_internal():
+                        try:
+                            changed = _fingerprint(canonical) != initial
+                            if changed and scope.pending is None:
+                                # An unsupported writer bypassed the preparation gate.
+                                # Freeze the workspace rather than acknowledge success.
+                                from cerebro.recovery_storage import PendingOperation
+                                scope.pending = PendingOperation(identity, str(uuid4()), str(uuid4()), "mutation")
+                                catalog.begin(scope.pending)
+                                raise ValueError("Persistent change bypassed recovery preparation.")
+                            if scope.pending is not None:
+                                if changed:
+                                    _pending_update(scope, "source_committed")
+                                    scope.generation = _snapshot_locked(
+                                        canonical, storage=storage, catalog=catalog,
+                                        generation_id=scope.pending.generation_id, include_pending=False)
+                                    _pending_update(scope, "generation_published")
+                                _clear_pending(scope)
+                        except BaseException as exc:
+                            # Fingerprint/validation may fail before a changed
+                            # decision. Preserve an intent rather than unblock a
+                            # possibly committed operation on the next request.
+                            if scope.pending is None:
+                                from cerebro.recovery_storage import PendingOperation
+                                pending = PendingOperation(identity, str(uuid4()), str(uuid4()), "mutation")
+                                try:
+                                    if catalog.pending() is None:
+                                        catalog.begin(pending)
+                                        scope.pending = pending
+                                except (OSError, ValueError, profiles.ProfileError):
+                                    pass
+                            raise _publication_error(exc) from exc
+                    if changed and domain_error is not None and scope.generation is not None:
+                        raise profiles.ProfileError(
+                            "Operation failed after committed changes; current state is durably protected. "
+                            "Do not repeat the original operation automatically. " + str(domain_error),
+                            "mutation_partial_commit", details={
+                                **(getattr(domain_error, "details", None) or {}),
+                                "domain_changes_may_be_committed": True,
+                                "recovery_published": True,
+                                "generation_id": scope.generation["generation_id"],
+                                "original_error": str(domain_error),
+                                "original_code": getattr(domain_error, "code", None),
+                            }) from domain_error
+            finally:
+                _ACTIVE.reset(token)
+        finally:
+            with recovery_internal():
+                directory.__exit__(None, None, None)
+
+
+def protect(function):
+    """Wrap a root-taking service function in a nestable logical scope."""
+    signature = inspect.signature(function)
+    root_name = next(iter(signature.parameters))
+
+    @wraps(function)
+    def protected(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        with mutation_scope(bound.arguments[root_name]):
+            return function(*args, **kwargs)
+
+    return protected
+
+
+def reestablish_protection(root, *, storage=None):
+    """Explicitly protect current committed state without replaying domain work."""
+    from cerebro.core import profiles
+    from cerebro.recovery_storage import RecoveryStorage
+    from cerebro.recovery_snapshots import _snapshot_locked
+
+    if _ACTIVE.get() is not None:
+        raise profiles.ProfileError("Re-establish recovery outside a mutation scope.", "mutation_scope_active")
+    storage = RecoveryStorage() if storage is None else storage
+    with recovery_internal():
+        identity = storage.register(Path(root))
+        with storage.workspace(identity) as catalog, profiles._workspace_directory(Path(root)):
+            pending = catalog.pending()
+            result = _snapshot_locked(Path(root), storage=storage, catalog=catalog, include_pending=False)
+            if pending is not None:
+                scope = _Scope(Path(root), storage, catalog, identity, "", pending=pending)
+                _clear_pending(scope)
+            return result
+
+
+def before_path_change(directory_fd):
+    """Prepare writes in the active workspace, excluding central metadata."""
+    if is_internal():
+        return
+    scope = _ACTIVE.get()
+    if scope is not None:
+        path = Path(os.readlink(f"/proc/self/fd/{directory_fd}"))
+        if path.is_relative_to(scope.root):
+            before_change()
+
+
+def current_scope():
+    """Return the active logical operation for bootstrap composition."""
+    return _ACTIVE.get()

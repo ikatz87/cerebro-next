@@ -4,8 +4,11 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import sqlite3
+
+from cerebro.mutation_sqlite import connect as protected_connect
 from uuid import UUID, uuid4
 
+from cerebro.mutation import before_change
 from cerebro.core.modules import _child
 from cerebro.core.profiles import (
     ProfileError, _check_file, _database_present, _read_registration, _workspace_directory, resolve_workspace,
@@ -59,6 +62,7 @@ def _database_file(directory_fd, install, sidecars_present):
     # A killed process must not leave an empty file at the live database path.
     # Only publish after SQLite commits and closes the initialized database.
     staging = f".learning-init-{uuid4()}.sqlite3"
+    before_change()
     fd = os.open(staging, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     os.close(fd)
     try:
@@ -113,7 +117,7 @@ def _connect(directory_fd, filename, mode):
                                "invalid_learning_schema")
     finally:
         os.close(header_fd)
-    connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+    connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
     try:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA trusted_schema=OFF")
@@ -158,6 +162,7 @@ def _validate_schema(connection):
 def backup_database(connection, directory_fd, purpose):
     """Create a verified, private SQLite snapshot for migration or Graph repair."""
     filename = f"learning-before-{purpose}-{uuid4()}.sqlite3"
+    before_change()
     fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     try:
         target = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode=rw", uri=True)

@@ -2,6 +2,8 @@
 
 import json
 
+from cerebro.mutation import protect
+
 from .profiles import ProfileError, _read_registration, _workspace_directory
 from .modules import (
     _json, _publish_file, _read_file, _registration, _require_current_storage,
@@ -74,6 +76,7 @@ def initialization_status(root):
                 "pending_modules": pending, "graph_error": graph_error, "module_errors": module_errors}
 
 
+@protect
 def initialize_workspace(root):
     """Caller must authorize initialization; retries retain all committed data."""
     with _workspace_directory(root) as (canonical, fd):

@@ -61,11 +61,19 @@ def test_explicit_registration_preserves_legacy_contacts(workspace):
     installation = install_contacts(workspace)
     contact = create_contact(workspace, "Test", "Legacy", "+381600000000")
     marker = workspace / ".cerebro/profile.json"
+    original_registration = marker.read_bytes()
     marker.unlink()  # Reproduce the previous layout, which had only Contacts metadata.
     database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
     with pytest.raises(ProfileError):
         install_contacts(workspace)
+    with pytest.raises(ProfileError) as missing_identity:
+        register_profile(workspace)
+    assert missing_identity.value.code == "profile_mismatch"
+    assert not marker.exists()
+    assert database.read_bytes() == before
+    marker.write_bytes(original_registration)
+    marker.chmod(0o600)
     register_profile(workspace)
     assert database.read_bytes() == before
     assert list_contacts(workspace) == [contact]

@@ -239,7 +239,9 @@ def test_explicit_migration_required_without_data_changes(isolated):
     before = path.read_bytes()
     with pytest.raises(profiles.ProfileError) as error:
         initialization.initialize_workspace(root)
-    assert error.value.code == "migration_required"
+    assert error.value.code == "mutation_partial_commit"
+    assert error.value.details["original_code"] == "migration_required"
+    assert error.value.details["recovery_published"] is True
     assert path.read_bytes() == before
     assert not initialization.initialization_status(root)["ready"]
     # Existing explicit install remains the migration authorization boundary.
@@ -251,7 +253,9 @@ def test_explicit_migration_required_without_data_changes(isolated):
     assert not initialization.initialization_status(root)["ready"]
     with pytest.raises(profiles.ProfileError) as error:
         initialization.initialize_workspace(root)
-    assert error.value.code == "migration_required"
+    assert error.value.code == "mutation_partial_commit"
+    assert error.value.details["original_code"] == "migration_required"
+    assert error.value.details["recovery_published"] is True
     assert path.read_bytes() == before
     modules.install_module(root, "learning")
     initialization.initialize_workspace(root)

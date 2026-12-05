@@ -279,7 +279,9 @@ def test_concurrent_writer_waits_for_coherent_capture(workspace, tmp_path, monke
 
     def writer():
         started.set()
-        return notes.create_note(workspace, title="After capture", content="Concurrent writer")
+        from cerebro.mutation import recovery_internal
+        with recovery_internal():
+            return notes.create_note(workspace, title="After capture", content="Concurrent writer")
 
     with ThreadPoolExecutor(max_workers=1) as executor:
         def copy(source, destination):
@@ -361,3 +363,11 @@ def test_workspace_inode_replacement_is_rejected(workspace, monkeypatch):
     with pytest.raises(RecoveryStorageError, match="directory changed"):
         recovery.snapshot(workspace)
     assert not recovery.generations(identity)["valid"]
+
+
+@pytest.fixture(autouse=True)
+def explicit_recovery_layer():
+    """Exercise explicit REC-1/2 contracts independently of automatic REC-3 hooks."""
+    from cerebro.mutation import recovery_internal
+    with recovery_internal():
+        yield

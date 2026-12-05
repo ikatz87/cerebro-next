@@ -4,6 +4,7 @@ from datetime import date
 from itertools import islice
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from . import service, validation as validate
@@ -60,6 +61,7 @@ def _get(db, template_id):
     return {**row, "pauses": _pauses(db, template_id)}
 
 
+@protect
 def create_template(root, name, *, frequency, start_date, **fields):
     previous = dict.fromkeys(_TEMPLATE_FIELDS)
     previous["amount_kind"] = "unknown"
@@ -74,6 +76,7 @@ def create_template(root, name, *, frequency, start_date, **fields):
         return _get(db, template_id)
 
 
+@protect
 def get_template(root, template_id, *, include_deleted=False):
     with service._records(root) as db:
         row = _get(db, validate.identifier(template_id))
@@ -82,6 +85,7 @@ def get_template(root, template_id, *, include_deleted=False):
         return row
 
 
+@protect
 def list_templates(root, *, status="active", provider_id=None):
     filters = service._lifecycle_filter(status)
     with service._records(root) as db:
@@ -96,6 +100,7 @@ def list_templates(root, *, status="active", provider_id=None):
         return {"items": [_format_money(dict(row)) for row in rows]}
 
 
+@protect
 def update_template(root, template_id, **changes):
     if not changes:
         raise ModuleError("Provide at least one field to update.", "invalid_arguments")
@@ -118,6 +123,7 @@ def update_template(root, template_id, **changes):
         return _get(db, template_id)
 
 
+@protect
 def change_template_lifecycle(root, template_id, *, deleted, expected_updated_at=None):
     template_id = validate.identifier(template_id)
     with service._records(root, write=True) as db:
@@ -125,6 +131,7 @@ def change_template_lifecycle(root, template_id, *, deleted, expected_updated_at
         return {**_format_money(row), "pauses": _pauses(db, template_id)}
 
 
+@protect
 def change_pause(root, template_id, effective_date, *, resume=False):
     template_id, boundary = validate.identifier(template_id), _required_date(effective_date)
     with service._records(root, write=True) as db:
@@ -210,6 +217,7 @@ def _occurrence_result(db, due, template_id, template):
     return item
 
 
+@protect
 def schedule(root, *, through, from_date=None, template_id=None, generate=False):
     upper = date.fromisoformat(_required_date(through))
     lower = date.fromisoformat(_required_date(from_date)) if from_date is not None else (

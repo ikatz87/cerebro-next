@@ -17,6 +17,8 @@ import time
 from typing import Iterator
 from uuid import UUID, uuid4
 
+from cerebro.mutation_sqlite import connect as protected_connect
+
 
 PROFILE_VERSION = 1
 REGISTRATION_REQUIRED = "Current directory is not a registered Cerebro workspace."
@@ -61,15 +63,16 @@ def _check_sidecars(directory_fd: int) -> None:
 
 _WORKSPACE_LOCK_TIMEOUT = 5.0
 _WORKSPACE_LOCK_POLL_INTERVAL = 0.05
+_ACTIVE_FILE_LOCKS = ContextVar("cerebro_file_locks", default=())
 _ACTIVE_WORKSPACE_LOCKS = ContextVar("cerebro_workspace_locks", default=())
 
 
 @contextmanager
-def _workspace_lock(descriptor):
+def _workspace_lock(descriptor, *, domain=True):
     """Serialize cooperating workspace operations, including nested database calls."""
     info = os.fstat(descriptor)
     identity = (info.st_dev, info.st_ino)
-    active = _ACTIVE_WORKSPACE_LOCKS.get()
+    active = _ACTIVE_FILE_LOCKS.get()
     if identity in active:
         yield
         return
@@ -84,11 +87,14 @@ def _workspace_lock(descriptor):
                 raise ProfileError("Workspace is busy. Wait for the other operation to finish and retry.",
                                    "workspace_busy") from exc
             time.sleep(min(remaining, _WORKSPACE_LOCK_POLL_INTERVAL))
-    token = _ACTIVE_WORKSPACE_LOCKS.set((*active, identity))
+    file_token = _ACTIVE_FILE_LOCKS.set((*active, identity))
+    token = _ACTIVE_WORKSPACE_LOCKS.set((*_ACTIVE_WORKSPACE_LOCKS.get(), identity)) if domain else None
     try:
         yield
     finally:
-        _ACTIVE_WORKSPACE_LOCKS.reset(token)
+        if token is not None:
+            _ACTIVE_WORKSPACE_LOCKS.reset(token)
+        _ACTIVE_FILE_LOCKS.reset(file_token)
         fcntl.flock(descriptor, fcntl.LOCK_UN)
 
 
@@ -97,6 +103,20 @@ def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tupl
     """Pin this workspace's private storage; only registration may create it."""
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         raise ProfileError("Profile and module commands require an ordinary user without sudo.", "unsupported_identity")
+    from cerebro.mutation import is_internal, mutation_scope
+    if not is_internal():
+        with mutation_scope(root):
+            from cerebro.mutation import recovery_internal
+            # Only opening is internal; callers must keep write interception active.
+            with recovery_internal():
+                opened = _workspace_directory(root, register=register)
+                value = opened.__enter__()
+            try:
+                yield value
+            finally:
+                with recovery_internal():
+                    opened.__exit__(None, None, None)
+        return
     descriptors: list[int] = []
     locks = ExitStack()
     try:
@@ -160,7 +180,8 @@ def _read_registration(directory_fd: int, root: Path, *, noatime: bool = False) 
 
 def require_registration(root: Path) -> dict:
     """Require explicit registration without creating directories or files."""
-    with _workspace_directory(root) as (canonical, directory_fd):
+    from cerebro.mutation import recovery_internal
+    with recovery_internal(), _workspace_directory(root) as (canonical, directory_fd):
         return _read_registration(directory_fd, canonical)
 
 
@@ -194,7 +215,40 @@ def resolve_workspace(root: Path | None = None) -> Path:
         raise ProfileError("Cannot safely resolve the selected workspace directory. Check that it exists and is searchable.", "unsafe_path") from exc
 
 
+@contextmanager
+def registration_scope(root):
+    """Reserve or retain an identity for one complete bootstrap operation."""
+    from cerebro.mutation import mutation_scope, recovery_internal, current_scope
+    if current_scope() is not None:
+        with mutation_scope(root) as scope:
+            yield scope
+        return
+    with recovery_internal():
+        try:
+            require_registration(root)
+        except ProfileError as error:
+            if error.code != "workspace_not_registered":
+                raise
+            if (Path(root) / ".cerebro").exists() and any((Path(root) / ".cerebro").rglob("*.sqlite3")):
+                raise ProfileError("Retained databases require their original workspace identity; registration was not changed.", "profile_mismatch")
+            identity = str(uuid4())
+        else:
+            identity = None
+    with mutation_scope(root, new_identity=identity) as scope:
+        yield scope
+
+
 def register_profile(root: Path) -> dict:
+    from cerebro.mutation import is_internal, before_change
+    if is_internal():
+        return _register_profile(root)
+    with registration_scope(root) as scope:
+        if scope.new:
+            before_change()
+        return _register_profile(root, identity=scope.identity)
+
+
+def _register_profile(root: Path, *, identity=None) -> dict:
     """Register this exact workspace once, preserving existing module data."""
     engine = _installation_root()
     if engine is not None and root.absolute().is_relative_to(engine):
@@ -208,7 +262,7 @@ def register_profile(root: Path) -> dict:
         else:
             return {"status": "already_registered", **profile}
         profile = {"root": str(canonical), "workspace_root": str(canonical),
-                   "uid": os.getuid(), "profile_id": str(uuid4()),
+                   "uid": os.getuid(), "profile_id": identity or str(uuid4()),
                    "schema_version": PROFILE_VERSION}
         # Publish a complete file atomically without replacing existing registration.
         temporary = f".profile-{uuid4()}.tmp"
@@ -274,6 +328,8 @@ def contacts_database(root: Path, *, install: bool = False, readonly: bool = Fal
                     # same-UID replacement races are outside the documented boundary.
                     if _database_present(module_fd):
                         raise ProfileError("Contacts migration destination appeared; nothing was overwritten.", "database_conflict")
+                    from cerebro.mutation import before_change
+                    before_change()
                     os.rename("contacts.sqlite3", "contacts.sqlite3", src_dir_fd=directory_fd,
                               dst_dir_fd=module_fd)
                     os.fsync(directory_fd)
@@ -307,6 +363,8 @@ def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool
     created = False
     try:
         if install:
+            from cerebro.mutation import before_change
+            before_change()
             try:
                 file_fd = os.open("contacts.sqlite3", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                   0o600, dir_fd=directory_fd)
@@ -338,7 +396,7 @@ def _open_contacts_database(directory_fd: int, canonical: Path, *, install: bool
                 os.close(descriptor)
         # SQLite resolves sidecars relative to the pinned private directory.
         mode = "ro" if readonly else "rw"
-        connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/contacts.sqlite3?mode={mode}",
+        connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/contacts.sqlite3?mode={mode}",
                                      uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA trusted_schema=OFF")

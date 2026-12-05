@@ -10,6 +10,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.core.profiles import ProfileError
 from cerebro.modules import contacts as c
 
@@ -119,6 +120,7 @@ def read_records(path):
     return records
 
 
+@protect
 def import_contacts(root, path):
     records = read_records(path)
     validated = []
@@ -169,6 +171,7 @@ def import_contacts(root, path):
     return {"operation": "import", "imported": len(validated), "id_map": mapping}
 
 
+@protect
 def export_contacts(root, path):
     kind = file_format(path)
     contacts = c.list_contacts(root)

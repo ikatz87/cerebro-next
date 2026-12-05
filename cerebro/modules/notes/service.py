@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from . import validation
@@ -47,6 +48,7 @@ def _write(root, identifier):
                 ) from exc
 
 
+@protect
 def create_note(root, *, title, content, category=None, tags=None, pinned=False):
     identifier = str(uuid4())
     fields = _encode_tags({
@@ -74,6 +76,7 @@ def _save(db, result, current, changes):
     result.update(view_record({**current, **effective}, "standard"), changed=True)
 
 
+@protect
 def update_note(root, note_id, **changes):
     if not changes or not changes.keys() <= EDITABLE_FIELDS.keys():
         raise ModuleError("Provide one or more supported note fields to update.", "invalid_arguments")
@@ -84,6 +87,7 @@ def update_note(root, note_id, **changes):
     return result
 
 
+@protect
 def append_note(root, note_id, *, content):
     addition = validation.content(content)
     identifier = validation.note_id(note_id)
@@ -94,6 +98,7 @@ def append_note(root, note_id, *, content):
     return result
 
 
+@protect
 def delete_note(root, note_id, *, expected_updated_at=None):
     identifier = validation.note_id(note_id)
     with _write(root, identifier) as (db, result):
@@ -108,6 +113,7 @@ def delete_note(root, note_id, *, expected_updated_at=None):
     return result
 
 
+@protect
 def restore_note(root, note_id):
     identifier = validation.note_id(note_id)
     with _write(root, identifier) as (db, result):

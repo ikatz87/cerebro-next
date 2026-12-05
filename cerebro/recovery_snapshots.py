@@ -93,124 +93,143 @@ def snapshot(workspace, *, storage=None, generation_id=None):
     Successful return means the generation's rename and directory fsync completed.
     The latest pointer is advisory and may fail independently after publication.
     """
+    from cerebro.mutation import recovery_internal
+
+    with recovery_internal():
+        started = time.monotonic()
+        storage = RecoveryStorage() if storage is None else storage
+        workspace = Path(workspace)
+        identity = storage.register(workspace)
+        with storage.workspace(identity) as catalog:
+            return _snapshot_locked(workspace, storage=storage, catalog=catalog,
+                                    generation_id=generation_id, started=started)
+
+
+def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started=None,
+                     include_pending=True):
+    """Publish using the caller's existing UUID lock; workspace lock is nestable.
+
+    Mutation callers retain their outer workspace lock through validation and
+    durable publication. Public explicit snapshots preserve REC-2 lock duration.
+    """
     from cerebro.recovery_validation import database_paths, validate_snapshot
 
-    started = time.monotonic()
-    storage = RecoveryStorage() if storage is None else storage
-    workspace = Path(workspace)
-    identity = storage.register(workspace)
+    started = time.monotonic() if started is None else started
+    identity = catalog.entry["workspace_id"]
     generation = str(uuid4()) if generation_id is None else _uuid(generation_id)
-    with storage.workspace(identity) as catalog:
-        central_pending = catalog.pending()
-        uuid_fd = catalog._fd
-        uuid_path = storage.root / identity
-        with modules._child(uuid_fd, "staging", create=True) as staging_fd, \
-                modules._child(uuid_fd, "generations", create=True) as generations_fd:
-            os.fsync(uuid_fd)
-            try:
-                os.stat(generation, dir_fd=generations_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                pass
-            else:
-                raise FileExistsError("Recovery generation already exists.")
-            os.mkdir(generation, mode=0o700, dir_fd=staging_fd)
-            os.fsync(staging_fd)
-            # Paths under pinned descriptors cannot be redirected by ancestor moves.
-            stage = Path(f"/proc/self/fd/{staging_fd}") / generation
-            package = stage / "package"
-            package.mkdir(mode=0o700)
-            work = stage / "work"
-            work.mkdir(mode=0o700)
-            lock_started = time.monotonic()
-            with _locked_workspace(workspace) as (canonical, private_fd):
-                lock_acquired = time.monotonic()
-                # _workspace_directory yields the .cerebro fd; the root inode
-                # is already locked until this context exits.
-                registration = profiles._read_registration(private_fd, canonical)
-                if registration["profile_id"] != identity:
-                    raise RecoveryStorageError("Workspace identity changed before snapshot capture.")
-                with backup._open_dir(canonical, noatime=True) as source_fd:
-                    info = os.fstat(source_fd)
-                    if (info.st_dev, info.st_ino) not in profiles._ACTIVE_WORKSPACE_LOCKS.get():
-                        raise RecoveryStorageError("Workspace directory changed after acquiring its lock.")
-                    databases = database_paths(canonical)
-                    _check_sidecars(canonical, databases)
-                    archive_names = {"workspace/" + path.relative_to(canonical).as_posix()
-                                     for path in databases.values()}
+    observed_pending = catalog.pending()
+    central_pending = observed_pending if include_pending else None
+    uuid_fd = catalog._fd
+    uuid_path = storage.root / identity
+    with modules._child(uuid_fd, "staging", create=True) as staging_fd, \
+            modules._child(uuid_fd, "generations", create=True) as generations_fd:
+        os.fsync(uuid_fd)
+        try:
+            os.stat(generation, dir_fd=generations_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise FileExistsError("Recovery generation already exists.")
+        os.mkdir(generation, mode=0o700, dir_fd=staging_fd)
+        os.fsync(staging_fd)
+        # Paths under pinned descriptors cannot be redirected by ancestor moves.
+        stage = Path(f"/proc/self/fd/{staging_fd}") / generation
+        package = stage / "package"
+        package.mkdir(mode=0o700)
+        work = stage / "work"
+        work.mkdir(mode=0o700)
+        lock_started = time.monotonic()
+        with _locked_workspace(workspace) as (canonical, private_fd):
+            lock_acquired = time.monotonic()
+            # _workspace_directory yields the .cerebro fd; the root inode
+            # is already locked until this context exits.
+            registration = profiles._read_registration(private_fd, canonical)
+            if registration["profile_id"] != identity:
+                raise RecoveryStorageError("Workspace identity changed before snapshot capture.")
+            with backup._open_dir(canonical, noatime=True) as source_fd:
+                info = os.fstat(source_fd)
+                if (info.st_dev, info.st_ino) not in profiles._ACTIVE_WORKSPACE_LOCKS.get():
+                    raise RecoveryStorageError("Workspace directory changed after acquiring its lock.")
+                databases = database_paths(canonical)
+                _check_sidecars(canonical, databases)
+                archive_names = {"workspace/" + path.relative_to(canonical).as_posix()
+                                 for path in databases.values()}
 
-                    def capture(archive, item, source):
-                        if item.name not in archive_names:
-                            archive.addfile(item, source)
-                            return
-                        copied = work / "database.sqlite3"
-                        _copy_database(source, copied)
-                        with copied.open("rb") as stream:
-                            item.size = os.fstat(stream.fileno()).st_size
-                            item.mode = 0o600
-                            archive.addfile(item, stream)
-                        copied.unlink()
+                def capture(archive, item, source):
+                    if item.name not in archive_names:
+                        archive.addfile(item, source)
+                        return
+                    copied = work / "database.sqlite3"
+                    _copy_database(source, copied)
+                    with copied.open("rb") as stream:
+                        item.size = os.fstat(stream.fileno()).st_size
+                        item.mode = 0o600
+                        archive.addfile(item, stream)
+                    copied.unlink()
 
-                    with (package / backup.ARCHIVE).open("xb") as stream:
-                        os.fchmod(stream.fileno(), 0o600)
-                        with tarfile.open(fileobj=stream, mode="w:") as archive:
-                            backup._capture(archive, source_fd, backup.ARCHIVE_ROOT,
-                                            backup._mount_id(source_fd), transform=capture)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                    backup._check_locked_path(canonical, source_fd)
-            lock_seconds = time.monotonic() - lock_acquired
-            lock_wait_seconds = lock_acquired - lock_started
-            with (package / backup.ARCHIVE).open("rb") as stream:
-                digest = file_digest(stream, "sha256").hexdigest()
-            with backup._open_dir(package) as package_fd:
-                modules._publish_file(package_fd, backup.CHECKSUM, f"{digest}  {backup.ARCHIVE}\n".encode("ascii"))
-                staged_workspace, checked_digest = backup._stage_backup(package, work)
-                if checked_digest != digest:
-                    raise RecoveryStorageError("Snapshot changed during staging.")
-                staging_bytes = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file())
-                state = validate_snapshot(staged_workspace, canonical)
-                state["central_pending"] = None if central_pending is None else asdict(central_pending)
-                if central_pending is not None and state["state"] == "synchronized":
-                    state["state"] = "recoverable_pending"
-                state.update(created_at=datetime.now(timezone.utc).isoformat(),
-                             lock_seconds=lock_seconds, lock_wait_seconds=lock_wait_seconds,
-                             capture_seconds=time.monotonic() - started)
-                manifest = GenerationManifest(identity, generation, str(canonical), digest,
-                                              (package / backup.ARCHIVE).stat().st_size)
-                _metadata(package_fd, manifest, state)
-                os.fsync(package_fd)
-            backup._sync_dir(stage)
-            backup._check_locked_path(uuid_path, uuid_fd)
-            destination = Path(f"/proc/self/fd/{generations_fd}") / generation
-            backup._rename_new(package, destination)
-            # The generation is acknowledged only after the destination and source
-            # parent directory entries are durable. The previous generation stays.
-            os.fsync(generations_fd)
-            backup._sync_dir(stage)
+                with (package / backup.ARCHIVE).open("xb") as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    with tarfile.open(fileobj=stream, mode="w:") as archive:
+                        backup._capture(archive, source_fd, backup.ARCHIVE_ROOT,
+                                        backup._mount_id(source_fd), transform=capture)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                backup._check_locked_path(canonical, source_fd)
+        lock_seconds = time.monotonic() - lock_acquired
+        lock_wait_seconds = lock_acquired - lock_started
+        with (package / backup.ARCHIVE).open("rb") as stream:
+            digest = file_digest(stream, "sha256").hexdigest()
+        with backup._open_dir(package) as package_fd:
+            modules._publish_file(package_fd, backup.CHECKSUM, f"{digest}  {backup.ARCHIVE}\n".encode("ascii"))
+            staged_workspace, checked_digest = backup._stage_backup(package, work)
+            if checked_digest != digest:
+                raise RecoveryStorageError("Snapshot changed during staging.")
+            staging_bytes = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file())
+            state = validate_snapshot(staged_workspace, canonical)
+            state["central_pending"] = None if central_pending is None else asdict(central_pending)
+            state["covered_intent"] = (asdict(observed_pending)
+                                       if observed_pending is not None and not include_pending else None)
+            if central_pending is not None and state["state"] == "synchronized":
+                state["state"] = "recoverable_pending"
+            state.update(created_at=datetime.now(timezone.utc).isoformat(),
+                         lock_seconds=lock_seconds, lock_wait_seconds=lock_wait_seconds,
+                         capture_seconds=time.monotonic() - started)
+            manifest = GenerationManifest(identity, generation, str(canonical), digest,
+                                          (package / backup.ARCHIVE).stat().st_size)
+            _metadata(package_fd, manifest, state)
+            os.fsync(package_fd)
+        backup._sync_dir(stage)
+        backup._check_locked_path(uuid_path, uuid_fd)
+        destination = Path(f"/proc/self/fd/{generations_fd}") / generation
+        backup._rename_new(package, destination)
+        # The generation is acknowledged only after the destination and source
+        # parent directory entries are durable. The previous generation stays.
+        os.fsync(generations_fd)
+        backup._sync_dir(stage)
+        os.fsync(staging_fd)
+        backup._check_locked_path(uuid_path, uuid_fd)
+        result = {"workspace_id": identity, "generation_id": generation,
+                  "path": str(uuid_path / "generations" / generation),
+                  "archive_sha256": digest, "archive_size": manifest.archive_size,
+                  "staging_bytes_after_extraction": staging_bytes,
+                  "state": state["state"], "lock_seconds": lock_seconds,
+                  "lock_wait_seconds": lock_wait_seconds,
+                  "duration_seconds": time.monotonic() - started}
+        try:
+            # Validate existing pointer file safety before replacing it. Its
+            # contents never determine generation discovery or publication.
+            modules._read_file(uuid_fd, "latest.json", missing=True)
+            modules._publish_file(uuid_fd, "latest.json", _json({"generation_id": generation}), replace=True)
+        except (OSError, profiles.ProfileError) as exc:
+            result["pointer_error"] = str(exc)
+        # Remove only this operation's disposable validation data on success.
+        # Failures and process interruption retain their isolated staging tree.
+        try:
+            shutil.rmtree(stage)
             os.fsync(staging_fd)
-            backup._check_locked_path(uuid_path, uuid_fd)
-            result = {"workspace_id": identity, "generation_id": generation,
-                      "path": str(uuid_path / "generations" / generation),
-                      "archive_sha256": digest, "archive_size": manifest.archive_size,
-                      "staging_bytes_after_extraction": staging_bytes,
-                      "state": state["state"], "lock_seconds": lock_seconds,
-                      "lock_wait_seconds": lock_wait_seconds,
-                      "duration_seconds": time.monotonic() - started}
-            try:
-                # Validate existing pointer file safety before replacing it. Its
-                # contents never determine generation discovery or publication.
-                modules._read_file(uuid_fd, "latest.json", missing=True)
-                modules._publish_file(uuid_fd, "latest.json", _json({"generation_id": generation}), replace=True)
-            except (OSError, profiles.ProfileError) as exc:
-                result["pointer_error"] = str(exc)
-            # Remove only this operation's disposable validation data on success.
-            # Failures and process interruption retain their isolated staging tree.
-            try:
-                shutil.rmtree(stage)
-                os.fsync(staging_fd)
-            except OSError as exc:
-                result["staging_cleanup_error"] = str(exc)
-            return result
+        except OSError as exc:
+            result["staging_cleanup_error"] = str(exc)
+        return result
 
 
 def _verify_generation(fd, identity, generation):
@@ -275,9 +294,17 @@ def main():
     create.add_argument("--workspace", type=Path, required=True)
     discover = actions.add_parser("list", help="Verify/discover generations without the source workspace.")
     discover.add_argument("--workspace-id", required=True)
+    repair = actions.add_parser("reprotect", help="Protect current committed state without replaying the original operation.")
+    repair.add_argument("--workspace", type=Path, required=True)
     args = parser.parse_args()
     try:
-        result = snapshot(args.workspace) if args.action == "snapshot" else generations(args.workspace_id)
+        if args.action == "snapshot":
+            result = snapshot(args.workspace)
+        elif args.action == "reprotect":
+            from cerebro.mutation import reestablish_protection
+            result = reestablish_protection(args.workspace)
+        else:
+            result = generations(args.workspace_id)
     except (OSError, ValueError, sqlite3.Error, profiles.ProfileError,
             backup.RecoveryError, backup.ModuleError) as exc:
         print(_json({"status": "error", "message": str(exc)}).decode(), end="", file=sys.stderr)

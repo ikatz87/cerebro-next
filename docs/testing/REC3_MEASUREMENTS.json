@@ -1,0 +1,402 @@
+{
+  "comparator": "Same service code under recovery_internal(); REC-2-equivalent without automatic protection, not a separate historical checkout",
+  "concurrent": {
+    "policy": "Simultaneous attempts; no automatic retry after fail-fast UUID contention",
+    "published_after": {
+      "allocated_bytes": 12292096,
+      "generation_count": 8,
+      "logical_bytes": 12182019
+    },
+    "samples": [
+      {
+        "clients": [
+          {
+            "error_code": null,
+            "role": "cli",
+            "seconds": 2.233292533999929,
+            "status": "success"
+          },
+          {
+            "error_code": null,
+            "role": "mcp",
+            "seconds": 0.9682672809999531,
+            "status": "ok"
+          }
+        ],
+        "generation_delta": 2,
+        "successful_mutations": 2,
+        "wall_seconds": 2.2567955419999635
+      },
+      {
+        "clients": [
+          {
+            "error_code": null,
+            "role": "cli",
+            "seconds": 2.4703289639999184,
+            "status": "success"
+          },
+          {
+            "error_code": null,
+            "role": "mcp",
+            "seconds": 1.1067178270000113,
+            "status": "ok"
+          }
+        ],
+        "generation_delta": 2,
+        "successful_mutations": 2,
+        "wall_seconds": 2.5069566989998293
+      },
+      {
+        "clients": [
+          {
+            "error_code": null,
+            "role": "cli",
+            "seconds": 2.2947275889998764,
+            "status": "success"
+          },
+          {
+            "error_code": null,
+            "role": "mcp",
+            "seconds": 1.3891014990001622,
+            "status": "ok"
+          }
+        ],
+        "generation_delta": 2,
+        "successful_mutations": 2,
+        "wall_seconds": 2.316414137000038
+      }
+    ],
+    "transport": "Independent CLI dispatch and MCP tools/call handler processes; no stdio wire/startup timing"
+  },
+  "concurrent_service": {
+    "policy": "Simultaneous attempts; no automatic retry after fail-fast UUID contention",
+    "published_after": {
+      "allocated_bytes": 12292096,
+      "generation_count": 8,
+      "logical_bytes": 12182024
+    },
+    "samples": [
+      {
+        "clients": [
+          {
+            "error_code": null,
+            "role": "cli",
+            "seconds": 1.7034374499999103,
+            "status": "success"
+          },
+          {
+            "error_code": null,
+            "role": "service",
+            "seconds": 0.8368973280000773,
+            "status": "ok"
+          }
+        ],
+        "generation_delta": 2,
+        "successful_mutations": 2,
+        "wall_seconds": 1.7232460029999856
+      },
+      {
+        "clients": [
+          {
+            "error_code": null,
+            "role": "cli",
+            "seconds": 1.7002649400001246,
+            "status": "success"
+          },
+          {
+            "error_code": null,
+            "role": "service",
+            "seconds": 0.8370111519998318,
+            "status": "ok"
+          }
+        ],
+        "generation_delta": 2,
+        "successful_mutations": 2,
+        "wall_seconds": 1.719862644999921
+      },
+      {
+        "clients": [
+          {
+            "error_code": null,
+            "role": "cli",
+            "seconds": 1.6514457319999565,
+            "status": "success"
+          },
+          {
+            "error_code": null,
+            "role": "service",
+            "seconds": 0.828754323000112,
+            "status": "ok"
+          }
+        ],
+        "generation_delta": 2,
+        "successful_mutations": 2,
+        "wall_seconds": 1.6734595369998715
+      }
+    ],
+    "transport": "Independent CLI dispatch and direct-service processes; no process startup timing"
+  },
+  "execution_notes": [
+    "Notes, imports and CLI/direct-service measurements ran inside the sandbox alongside focused tests.",
+    "MCP handler callbacks hung in sandbox AnyIO; the CLI/MCP-only run completed outside sandbox with approval.",
+    "CLI/MCP measurements invoke real dispatch and tools/call handler in independent processes, excluding process startup and stdio wire overhead."
+  ],
+  "fixture": "All 12 modules initialized; Notes and Graph populated; 1024-byte note content by default",
+  "imports": [
+    {
+      "comparator_caveat": "Both modes append unique records; protected imports run after comparator imports.",
+      "generation_logical_bytes_delta": 5396408,
+      "protected_generation_deltas": [
+        1,
+        1,
+        1
+      ],
+      "protected_import": {
+        "maximum_seconds": 0.8424891550000666,
+        "median_seconds": 0.8331616279999707,
+        "samples_seconds": [
+          0.8325077350000356,
+          0.8424891550000666,
+          0.8331616279999707
+        ]
+      },
+      "published_after": {
+        "allocated_bytes": 8499200,
+        "generation_count": 5,
+        "logical_bytes": 8434225
+      },
+      "rec2_equivalent_import": {
+        "maximum_seconds": 0.04450664600017262,
+        "median_seconds": 0.04377998999984811,
+        "samples_seconds": [
+          0.04125542199994925,
+          0.04377998999984811,
+          0.04450664600017262
+        ]
+      },
+      "records_per_import": 100,
+      "repetitions": 3
+    },
+    {
+      "comparator_caveat": "Both modes append unique records; protected imports run after comparator imports.",
+      "generation_logical_bytes_delta": 12646327,
+      "protected_generation_deltas": [
+        1,
+        1,
+        1
+      ],
+      "protected_import": {
+        "maximum_seconds": 1.174265632000015,
+        "median_seconds": 1.0869690139998056,
+        "samples_seconds": [
+          1.0869690139998056,
+          1.0221136479999586,
+          1.174265632000015
+        ]
+      },
+      "published_after": {
+        "allocated_bytes": 15753216,
+        "generation_count": 5,
+        "logical_bytes": 15684144
+      },
+      "rec2_equivalent_import": {
+        "maximum_seconds": 0.14121627100007572,
+        "median_seconds": 0.12744953800006442,
+        "samples_seconds": [
+          0.11327092900000935,
+          0.12744953800006442,
+          0.14121627100007572
+        ]
+      },
+      "records_per_import": 1000,
+      "repetitions": 3
+    }
+  ],
+  "limitations": [
+    "Local warm-cache observations; no VM, Pi, cache flush, power-loss or slow-disk measurements",
+    "Other tests may run concurrently; timings are observations, not an SLA",
+    "Workspace sizes grow Notes+Graph; other modules are initialized but empty except bulk Contacts",
+    "Storage counts logical/allocated bytes after operations, not instrumented peak staging"
+  ],
+  "note_content_bytes": 1024,
+  "notes": [
+    {
+      "bytes_per_generation_mean": 1527782.3333333333,
+      "first_existing_workspace_mutation_seconds": 3.2529709880000155,
+      "first_mutation_generations": 2,
+      "median_latency_multiplier": 18.276136106485794,
+      "notes_rows": 100,
+      "protected_create": {
+        "maximum_seconds": 1.7673864490000142,
+        "median_seconds": 1.7196441200001118,
+        "samples_seconds": [
+          1.711998800000174,
+          1.7196441200001118,
+          1.7673864490000142
+        ]
+      },
+      "published_after": {
+        "allocated_bytes": 23138304,
+        "generation_count": 15,
+        "logical_bytes": 22916735
+      },
+      "rec2_equivalent_create": {
+        "maximum_seconds": 0.10069876100010333,
+        "median_seconds": 0.0940923240000302,
+        "samples_seconds": [
+          0.10069876100010333,
+          0.08356443599996055,
+          0.0940923240000302
+        ]
+      },
+      "sequential": {
+        "generation_delta": 10,
+        "generation_logical_bytes_delta": 15291477,
+        "maximum_seconds": 2.1363235700000587,
+        "median_seconds": 1.7121670134999931,
+        "operation_count": 10,
+        "samples_seconds": [
+          1.8569371330002014,
+          1.6970328679999511,
+          1.7202683200000592,
+          2.1363235700000587,
+          2.0316016109998145,
+          1.7135760170001504,
+          1.6872615940001197,
+          1.4452025549999234,
+          1.7107580099998358,
+          1.6173024459999397
+        ],
+        "total_seconds": 17.616264124000054
+      },
+      "source_after": {
+        "allocated_bytes": 1572864,
+        "logical_bytes": 1470459
+      },
+      "source_before": {
+        "allocated_bytes": 1560576,
+        "logical_bytes": 1458171
+      }
+    },
+    {
+      "bytes_per_generation_mean": 20176188.666666668,
+      "first_existing_workspace_mutation_seconds": 2.734818070000074,
+      "first_mutation_generations": 2,
+      "median_latency_multiplier": 9.414276537281514,
+      "notes_rows": 10000,
+      "protected_create": {
+        "maximum_seconds": 1.8810614879998866,
+        "median_seconds": 1.823750266999923,
+        "samples_seconds": [
+          1.823750266999923,
+          1.8810614879998866,
+          1.170061811000096
+        ]
+      },
+      "published_after": {
+        "allocated_bytes": 302837760,
+        "generation_count": 15,
+        "logical_bytes": 302642830
+      },
+      "rec2_equivalent_create": {
+        "maximum_seconds": 0.19776602699994328,
+        "median_seconds": 0.19372176499996385,
+        "samples_seconds": [
+          0.193588722999948,
+          0.19776602699994328,
+          0.19372176499996385
+        ]
+      },
+      "sequential": {
+        "generation_delta": 10,
+        "generation_logical_bytes_delta": 201761888,
+        "maximum_seconds": 2.0037331300000005,
+        "median_seconds": 1.160358788500048,
+        "operation_count": 10,
+        "samples_seconds": [
+          1.1371719480000593,
+          1.1962297899999612,
+          1.1408168719999594,
+          1.1543556050000916,
+          1.1528391129998,
+          1.191737109000087,
+          1.1540940219999811,
+          1.1663619720000042,
+          1.3456395729999713,
+          2.0037331300000005
+        ],
+        "total_seconds": 12.642979133999916
+      },
+      "source_after": {
+        "allocated_bytes": 20221952,
+        "logical_bytes": 20119547
+      },
+      "source_before": {
+        "allocated_bytes": 20213760,
+        "logical_bytes": 20111355
+      }
+    },
+    {
+      "bytes_per_generation_mean": 190068028.66666666,
+      "first_existing_workspace_mutation_seconds": 8.001033734000202,
+      "first_mutation_generations": 2,
+      "median_latency_multiplier": 2.85292630338245,
+      "notes_rows": 100000,
+      "protected_create": {
+        "maximum_seconds": 5.285705057999849,
+        "median_seconds": 5.075752964000003,
+        "samples_seconds": [
+          5.075752964000003,
+          5.285705057999849,
+          4.784131303000095
+        ]
+      },
+      "published_after": {
+        "allocated_bytes": 2851287040,
+        "generation_count": 15,
+        "logical_bytes": 2851020430
+      },
+      "rec2_equivalent_create": {
+        "maximum_seconds": 1.795512121999991,
+        "median_seconds": 1.779139179999902,
+        "samples_seconds": [
+          1.795512121999991,
+          1.779139179999902,
+          1.7787806530000125
+        ]
+      },
+      "sequential": {
+        "generation_delta": 10,
+        "generation_logical_bytes_delta": 1900680288,
+        "maximum_seconds": 4.654864635999957,
+        "median_seconds": 4.451641685500022,
+        "operation_count": 10,
+        "samples_seconds": [
+          4.60762703499995,
+          4.63739587200007,
+          4.645879386999923,
+          4.654864635999957,
+          4.470874962999915,
+          4.3977458829999705,
+          4.3327846079998835,
+          4.361438703999966,
+          4.347295010000153,
+          4.4324084080001285
+        ],
+        "total_seconds": 44.888314505999915
+      },
+      "source_after": {
+        "allocated_bytes": 190115840,
+        "logical_bytes": 190009339
+      },
+      "source_before": {
+        "allocated_bytes": 190115840,
+        "logical_bytes": 190009339
+      }
+    }
+  ],
+  "platform": "Linux-6.17.0-29-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "repetitions": 3,
+  "sqlite": "3.45.1"
+}

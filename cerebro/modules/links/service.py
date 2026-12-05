@@ -6,6 +6,7 @@ import json
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from ..web_url import validate_web_url
@@ -113,6 +114,7 @@ def _write_link(root, link_id):
                 ) from exc
 
 
+@protect
 def create_link(root, *, url, title, description=None, category=None, tags=None):
     url = validate_web_url(url)
     title = _text(title, "Title")
@@ -132,11 +134,13 @@ def create_link(root, *, url, title, description=None, category=None, tags=None)
         return _get(db, link_id)
 
 
+@protect
 def get_link(root, link_id, *, include_deleted=False):
     with transaction(root) as db:
         return _get(db, link_id, include_deleted=include_deleted)
 
 
+@protect
 def list_links(root, *, url=None, title=None, description=None, category=None, tags=None, status="active", limit=-1):
     clauses = []
     parameters = []
@@ -169,6 +173,7 @@ def list_links(root, *, url=None, title=None, description=None, category=None, t
         )]
 
 
+@protect
 def update_link(root, link_id, **changes):
     if "url" in changes:
         changes["url"] = validate_web_url(changes["url"])
@@ -193,6 +198,7 @@ def update_link(root, link_id, **changes):
         return _get(db, current["id"])
 
 
+@protect
 def delete_link(root, link_id, *, expected_updated_at=None):
     with _write_link(root, link_id) as db:
         current = _get(db, link_id, include_deleted=True)
@@ -205,6 +211,7 @@ def delete_link(root, link_id, *, expected_updated_at=None):
         return _get(db, current["id"], include_deleted=True)
 
 
+@protect
 def restore_link(root, link_id):
     with _write_link(root, link_id) as db:
         current = _get(db, link_id, include_deleted=True)

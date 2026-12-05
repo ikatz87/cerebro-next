@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from . import validation as v
@@ -30,6 +31,7 @@ def current(db, entity_id, kind=None, *, include_deleted=False):
     return dict(row)
 
 
+@protect
 def get_entity(root, entity_id, *, include_deleted=False, kind=None):
     v.boolean(include_deleted)
     with database(root) as db:
@@ -79,6 +81,7 @@ def validate_ownership(db, fields):
             parent = current(db, parent["parent_id"], "branch") if parent["parent_id"] else None
 
 
+@protect
 def create(root, *, kind, title, description=None, timeline_id=None, parent_id=None, branch_id=None,
            status="active", started_at=None, ended_at=None, occurred_at=None):
     if kind not in v.KINDS:
@@ -118,6 +121,7 @@ def create(root, *, kind, title, description=None, timeline_id=None, parent_id=N
     return result
 
 
+@protect
 def update(root, entity_id, *, expected_updated_at=None, **changes):
     v.identifier(entity_id)
     if not changes:
@@ -149,6 +153,7 @@ def update(root, entity_id, *, expected_updated_at=None, **changes):
     return result
 
 
+@protect
 def lifecycle(root, entity_id, *, action, expected_updated_at=None):
     v.identifier(entity_id)
     if action not in ("delete", "restore"):

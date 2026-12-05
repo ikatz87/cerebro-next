@@ -15,6 +15,18 @@ from cerebro.modules.shopping import service, storage
 from cerebro.modules.shopping.graph_adapter import ShoppingAdapter, ShoppingSession
 
 
+def _assert_error_code(payload, expected):
+    diagnostic = payload["error"] if isinstance(payload.get("error"), dict) else payload
+    expected_codes = {expected} if isinstance(expected, str) else expected
+    if diagnostic["code"] == "mutation_partial_commit":
+        assert diagnostic["original_code"] in expected_codes, payload
+        assert diagnostic["domain_changes_may_be_committed"] is True, payload
+        assert diagnostic["recovery_published"] is True, payload
+        assert diagnostic["generation_id"], payload
+    else:
+        assert diagnostic["code"] in expected_codes, payload
+
+
 def invoke(root, *args, error=None, input=None):
     result = CliRunner().invoke(app, ["-d", str(root), *args], input=input, catch_exceptions=False)
     assert result.exit_code == (1 if error else 0), result.output
@@ -30,7 +42,7 @@ def root(tmp_path):
 def shop(root, *args, error=None, input=None):
     result = invoke(root, "shopping", *args, error=error, input=input)
     if error:
-        assert result["code"] == error, result
+        _assert_error_code(result, error)
         return result
     return result.get("data", result)
 
@@ -90,7 +102,8 @@ def _concurrent_add(root):
     try:
         return "created", service.add_item(root, "Lidl", name="Yogurt")["id"]
     except ModuleError as exc:
-        return exc.code, exc.details["existing_item"]["id"]
+        assert exc.code in {"duplicate_item", "recovery_busy"}
+        return exc.code, exc.details["existing_item"]["id"] if exc.code == "duplicate_item" else None
 
 
 def test_concurrent_adds_share_one_identity(root):
@@ -98,8 +111,8 @@ def test_concurrent_adds_share_one_identity(root):
     with ProcessPoolExecutor(max_workers=5) as pool:
         results = list(pool.map(_concurrent_add, [root] * 10))
     assert [status for status, _ in results].count("created") == 1
-    assert [status for status, _ in results].count("duplicate_item") == 9
-    assert len({identifier for _, identifier in results}) == 1
+    assert all(status in {"created", "duplicate_item", "recovery_busy"} for status, _ in results)
+    assert len({identifier for status, identifier in results if status != "recovery_busy"}) == 1
     with storage.database(root, write=True) as db:
         fields = dict(db.execute("SELECT * FROM items").fetchone())
         fields["id"] = str(uuid4())

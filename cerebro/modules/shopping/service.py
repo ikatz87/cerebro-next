@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from . import validation as valid
@@ -89,6 +90,7 @@ def _check_item_identity(db, fields, shopping_list):
         )
 
 
+@protect
 def create_list(root, *, name, list_type="shopping", category=None, description=None):
     fields = {"name": name, "category": category, "description": description}
     values = {key: _LIST_VALIDATORS[key](value) for key, value in fields.items()}
@@ -100,6 +102,7 @@ def create_list(root, *, name, list_type="shopping", category=None, description=
     return result
 
 
+@protect
 def update_list(root, selector, **changes):
     if not changes or not changes.keys() <= _LIST_VALIDATORS.keys():
         raise ModuleError("Provide a supported list field to update.", "invalid_arguments")
@@ -122,6 +125,7 @@ def _item_changes(current, changes):
     return values
 
 
+@protect
 def add_item(root, selector, *, name, quantity="1", unit=None, category=None, note=None, brand=None,
              target_price=None, currency=None, url=None):
     changes = {"name": name, "quantity": quantity, "unit": unit, "category": category, "note": note, "brand": brand,
@@ -144,6 +148,7 @@ def _require_pending(item, *, buying=False):
         )
 
 
+@protect
 def edit_item(root, item_id, **changes):
     if not changes or not changes.keys() <= (_ITEM_VALIDATORS.keys() | {"target_price", "currency"}):
         raise ModuleError("Provide a supported pending item field to edit.", "invalid_arguments")
@@ -158,6 +163,7 @@ def edit_item(root, item_id, **changes):
     return result
 
 
+@protect
 def buy_item(root, selector, item_id, *, price=None, currency=None, purchased_at=None):
     identifier = valid.identifier(item_id)
     with _write(root, "item") as (db, result):
@@ -177,6 +183,7 @@ def buy_item(root, selector, item_id, *, price=None, currency=None, purchased_at
     return result
 
 
+@protect
 def trash_preview(root, record_id, *, kind, include_deleted):
     with database(root) as db:
         current = by_id(db, kind, valid.identifier(record_id), include_deleted=include_deleted)
@@ -186,6 +193,7 @@ def trash_preview(root, record_id, *, kind, include_deleted):
         return current
 
 
+@protect
 def change_trash(root, record_id, *, kind, delete, expected_updated_at=None):
     identifier = valid.identifier(record_id)
     with _write(root, kind) as (db, result):

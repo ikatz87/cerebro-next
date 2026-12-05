@@ -11,6 +11,7 @@ import sqlite3
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import before_change, protect
 from cerebro.core import operation_requests as request_ledger
 from cerebro.core.profiles import ProfileError, contacts_database
 
@@ -142,6 +143,7 @@ def _backup_before_migration(connection, target_version=7):
     """Čuva proverljiv SQLite snapshot pre nadogradnje šeme."""
     source = Path(connection.execute("PRAGMA database_list").fetchone()[2])
     destination = source.parent / f"contacts-before-v{target_version}-{uuid4()}.sqlite3"
+    before_change()
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         target = sqlite3.connect(destination)
@@ -337,6 +339,7 @@ def _migrate_groups(connection):
     connection.execute("UPDATE profile SET schema_version = ?", (6,))
 
 
+@protect
 def install_contacts(root: Path) -> dict:
     """Instalira ili migrira Contacts u registrovanom prostoru bez gubitka podataka."""
     with contacts_database(root, install=True) as (connection, canonical, created):
@@ -571,6 +574,7 @@ def _replace_relations(connection, contact_id, encoded):
             _insert_relation(connection, contact_id, relation)
 
 
+@protect
 def remove_relation(root, contact_id, target_id):
     """Atomski uklanja sve tipove veze između dva kontakta bez vlasništva strane."""
     _identifier(contact_id)
@@ -597,6 +601,7 @@ def _duplicate(connection, values, contact_id=None):
             raise ProfileError("This exact contact already exists.", "duplicate_contact")
 
 
+@protect
 def create_contact(root, name, surname=None, phone=None, *, request_id=None, request_scope=None, **fields):
     """Kreira kontakt sa opcionim podacima i referencama na kontakte istog profila."""
     if phone is not None:
@@ -629,6 +634,7 @@ def create_contact(root, name, surname=None, phone=None, *, request_id=None, req
         raise
 
 
+@protect
 def prepare_contact_request(root, request_id, *, name, surname=None, phone=None, request_scope=None, **fields):
     """Trajno vezuje zahtev pre pretrage i čita samo potvrđeni rezultat."""
     if phone is not None:
@@ -659,6 +665,7 @@ def _insert_contact(connection, values):
     return _contact(_row(connection, cursor.lastrowid), connection)
 
 
+@protect
 def list_contacts(root):
     """Vraća kontakte i veze iz zasebne tabele u istom snimku baze."""
     with _database(root) as connection, connection:
@@ -667,6 +674,7 @@ def list_contacts(root):
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
+@protect
 def page_contacts(root, *, limit=50, offset=0):
     """Read a bounded active-contact page in stable local-ID order."""
     _limit(limit)
@@ -694,6 +702,7 @@ def _read_database(root):
             yield connection
 
 
+@protect
 def get_contact(root, contact_id, *, include_deleted=False, readonly=False):
     """Razrešava relacije prema tekućim imenima kontakata bez čuvanja dupliranih imena."""
     _identifier(contact_id)
@@ -715,6 +724,7 @@ def get_contact(root, contact_id, *, include_deleted=False, readonly=False):
         return {**contact, "resolved_relations": resolved}
 
 
+@protect
 def update_contact(root, contact_id, **fields):
     """Atomski primenjuje proverene delimične izmene i čuva nepromenljiva polja."""
     _identifier(contact_id)
@@ -753,6 +763,7 @@ def _search_score(query, texts):
     return similarity if similarity >= 0.7 else 0.0
 
 
+@protect
 def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                   first_name=None, surname=None, email=None, phone=None, company=None,
                   group=None, country=None, category=None, favorite=None,
@@ -841,6 +852,7 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
         return [item[2] for item in matches[:limit]]
 
 
+@protect
 def contacts_stats(root):
     """Broji kontakte i članstva u kolekcijama uz deterministički redosled učestalosti."""
     with _database(root) as connection:
@@ -857,6 +869,7 @@ def contacts_stats(root):
         return {"total_contacts": total, "groups": counts(groups), "tags": counts(tags), "last_updated": last_updated}
 
 
+@protect
 def recent_contacts(root, limit=10):
     """Vraća nedavno izmenjene kontakte, a jednaka vremena razrešava opadajućim ID-jem."""
     _limit(limit)
@@ -866,6 +879,7 @@ def recent_contacts(root, limit=10):
         )]
 
 
+@protect
 def change_trash_state(root, contact_id, *, delete=False, expected=None):
     """Atomski menja Trash stanje i beleži minimalni audit snimak."""
     from datetime import datetime, timezone
@@ -890,6 +904,7 @@ def change_trash_state(root, contact_id, *, delete=False, expected=None):
         return _contact(_row(connection, contact_id, include_deleted=True), connection)
 
 
+@protect
 def deletion_preview(root, contact_id):
     """Vraća tačan sirovi zapis za potvrdu i kasniju proveru promene."""
     _identifier(contact_id)
@@ -900,6 +915,7 @@ def deletion_preview(root, contact_id):
         return dict(row)
 
 
+@protect
 def trash_contacts(root):
     """Vraća samo minimalne podatke obrisanih kontakata bez isteka roka."""
     with _database(root) as connection:
@@ -907,6 +923,7 @@ def trash_contacts(root):
             "SELECT id, name, surname, deleted_at FROM contacts WHERE deleted_at IS NOT NULL ORDER BY id")]
 
 
+@protect
 def contacts_audit(root):
     """Čita istoriju bez menjanja ili otkrivanja nepotrebnih ličnih polja."""
     with _database(root) as connection:

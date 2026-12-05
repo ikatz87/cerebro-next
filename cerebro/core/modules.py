@@ -9,6 +9,8 @@ import stat
 from uuid import uuid4
 
 from .paths import get_skills_dir, validate_skills_path, workspace_skills_path
+from cerebro.mutation import protect
+
 from .profiles import ProfileError, _check_directory, _read_registration, _workspace_directory, _workspace_lock, register_profile, require_registration, resolve_workspace
 
 
@@ -134,6 +136,8 @@ def _read_file(directory_fd, name, *, missing=False):
 
 def _write_file(directory_fd, name, content):
     """Publish a new private file without overwriting an existing file."""
+    from cerebro.mutation import before_path_change
+    before_path_change(directory_fd)
     descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                          0o600, dir_fd=directory_fd)
     try:
@@ -180,6 +184,9 @@ def _json(content):
 def _child(parent_fd, name, *, create=False, missing=False):
     """Open a private subdirectory without following links."""
     if create:
+        if not os.path.lexists(f"/proc/self/fd/{parent_fd}/{name}"):
+            from cerebro.mutation import before_path_change
+            before_path_change(parent_fd)
         try:
             os.mkdir(name, mode=0o700, dir_fd=parent_fd)
         except FileExistsError:
@@ -218,6 +225,9 @@ def _skills(base, name, *, create=False):
         for part in base.parts[1:]:
             if create:
                 try:
+                    from cerebro.mutation import before_path_change
+                    if not os.path.lexists(f"/proc/self/fd/{descriptor}/{part}"):
+                        before_path_change(descriptor)
                     os.mkdir(part, mode=0o700, dir_fd=descriptor)
                 except FileExistsError:
                     pass
@@ -337,6 +347,21 @@ def _installation_skills_dir(root, name):
 
 
 def install_new_workspace_module(root, name):
+    from cerebro.mutation import mutation_scope, recovery_internal
+    with recovery_internal():
+        try:
+            require_registration(root)
+        except ProfileError as error:
+            if error.code != "workspace_not_registered":
+                raise
+            identity = str(uuid4())
+        else:
+            identity = None
+    with mutation_scope(root, new_identity=identity):
+        return _install_new_workspace_module(root, name)
+
+
+def _install_new_workspace_module(root, name):
     """Roll back only new installation paths if automatic registration/install fails.
 
     Never recurse or remove pre-existing paths. Directory descriptors and no-follow
@@ -426,6 +451,7 @@ def install_new_workspace_module(root, name):
         os.close(root_fd)
 
 
+@protect
 def install_module(root, name, *, allow_migrations=True):
     """Install code and database; preserve legacy Skills and discover instructions via CLI."""
     descriptor = _descriptor(name)
@@ -488,8 +514,12 @@ def install_module(root, name, *, allow_migrations=True):
                 synchronize(canonical, registration.adapter)
             receipt["state"] = "installed"
             _replace_file(module_fd, "module.json", _json(receipt))
+            from cerebro.mutation import before_path_change
+            before_path_change(modules_fd)
             os.unlink(f"{name}.disabled", dir_fd=modules_fd)
             if _marker(modules_fd, name, canonical, profile, suffix="inactive"):
+                from cerebro.mutation import before_path_change
+                before_path_change(modules_fd)
                 os.unlink(f"{name}.inactive", dir_fd=modules_fd)
             os.fsync(modules_fd)
             return {**result, "status": "already_installed" if previous else "installed",
@@ -534,6 +564,7 @@ def build_module_plan(root, name):
         raise ProfileError("Module removal targets cannot be safely inspected.", "unsafe_module") from exc
 
 
+@protect
 def execute_module_plan(root, name, plan):
     """Revalidate the plan and delete only the three managed module files."""
     descriptor = _descriptor(name)
@@ -562,6 +593,8 @@ def execute_module_plan(root, name, plan):
                         _error("Associated skill changed immediately before removal.", "module_changed")
                     if list(manifest[1]) != plan["manifest_identity"]:
                         _error("Module manifest changed immediately before removal.", "module_changed")
+                    from cerebro.mutation import before_path_change
+                    before_path_change(module_fd)
                     try:
                         if code is not None:
                             os.unlink(descriptor["module_path"], dir_fd=module_fd)
@@ -748,6 +781,7 @@ def _require_current_storage(root, name, preflight_complete=True):
                 raise
 
 
+@protect
 def set_module_enabled(root, name, enabled):
     """Change availability only; retain every managed file and Graph identity."""
     descriptor = _descriptor(name)
@@ -762,6 +796,8 @@ def set_module_enabled(root, name, enabled):
             with _child(modules_fd, name) as module_fd:
                 _receipt(module_fd, descriptor, canonical, profile)
             if _marker(modules_fd, name, canonical, profile, suffix="inactive"):
+                from cerebro.mutation import before_path_change
+                before_path_change(modules_fd)
                 os.unlink(f"{name}.inactive", dir_fd=modules_fd)
                 os.fsync(modules_fd)
         else:

@@ -3,8 +3,11 @@
 from contextlib import contextmanager
 import os
 import sqlite3
+
+from cerebro.mutation_sqlite import connect as protected_connect
 from uuid import UUID, uuid4
 
+from cerebro.mutation import before_change
 from cerebro.core.modules import _child
 from cerebro.core.profiles import (
     _check_file, _database_present, _read_registration, _workspace_directory,
@@ -170,6 +173,7 @@ def database(root, write=False, install=False, *, graph_delivery=False):
                     # Publish only after SQLite commits and closes. A process
                     # interruption leaves the live database path untouched.
                     filename = f".initializing-{uuid4().hex}-{FILENAME}"
+                    before_change()
                     descriptor = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                          0o600, dir_fd=directory_fd)
                     os.close(descriptor)
@@ -189,7 +193,7 @@ def database(root, write=False, install=False, *, graph_delivery=False):
                     finally:
                         os.close(fd)
                     mode = "rw" if write else "ro"
-                    db = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+                    db = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
                     try:
                         db.row_factory = sqlite3.Row
                         db.execute("PRAGMA trusted_schema=OFF")

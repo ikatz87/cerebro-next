@@ -79,3 +79,9 @@ def model_system_ancestor_ownership(monkeypatch, mapped_system_ancestors):
         return info
 
     monkeypatch.setattr(Path, "lstat", modeled_lstat)
+
+
+@pytest.fixture(autouse=True)
+def isolated_recovery_state(tmp_path_factory, monkeypatch):
+    """Automatic recovery must never touch the developer's personal state."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("recovery-state")))

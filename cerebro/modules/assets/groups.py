@@ -3,6 +3,7 @@
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from . import storage
@@ -95,6 +96,7 @@ def touch(db, *identifiers):
             db.execute("UPDATE asset_groups SET updated_at=? WHERE id=?", (_later(current["updated_at"]), identifier))
 
 
+@protect
 def create_group(root, name, description=None):
     name = _name(name, "Group name", normalize=False)
     description = _description(description)
@@ -109,12 +111,14 @@ def create_group(root, name, description=None):
         return _group(db, identifier)
 
 
+@protect
 def get_group(root, reference):
     with storage.database(root) as db:
         db.execute("BEGIN")
         return _group(db, resolve(db, reference)["id"])
 
 
+@protect
 def get_group_by_id(root, group_id):
     """Read a canonical Graph reference without resolving names."""
     with storage.database(root) as db:
@@ -124,6 +128,7 @@ def get_group_by_id(root, group_id):
         return group
 
 
+@protect
 def list_groups(root, *, query=None, trash=False, limit=None, offset=None, last=None, view="short"):
     limit, offset = checked_page(limit, offset, last, view)
     conditions = ["g.deleted_at IS NOT NULL" if trash else "g.deleted_at IS NULL"]
@@ -146,6 +151,7 @@ def list_groups(root, *, query=None, trash=False, limit=None, offset=None, last=
     return page_result([dict(row) for row in rows], total, limit, offset, filters)
 
 
+@protect
 def update_group(root, reference, *, name=None, description=None):
     if name is None and description is None:
         raise ModuleError("Provide a group name or description to update.", "invalid_arguments")
@@ -161,6 +167,7 @@ def update_group(root, reference, *, name=None, description=None):
         return _group(db, row["id"])
 
 
+@protect
 def deletion_preview(root, reference):
     with storage.database(root) as db:
         db.execute("BEGIN")
@@ -179,6 +186,7 @@ def _deletable(db, identifier):
     return group
 
 
+@protect
 def delete_group(root, reference, *, expected_updated_at=None):
     with write_entity(root, lambda: row["id"], group=True) as db:
         row = resolve(db, reference, exact=True, include_deleted=True)
@@ -192,6 +200,7 @@ def delete_group(root, reference, *, expected_updated_at=None):
         return group
 
 
+@protect
 def restore_group(root, reference):
     with write_entity(root, lambda: row["id"], group=True) as db:
         row = resolve(db, reference, exact=True, include_deleted=True)
@@ -202,6 +211,7 @@ def restore_group(root, reference):
         return _group(db, row["id"])
 
 
+@protect
 def statistics(root, *, group=None, limit=None, offset=None):
     limit, offset = checked_page(limit, offset, None)
     with storage.database(root) as db:

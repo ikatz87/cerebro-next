@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from . import EVENT_TYPES, MAX_DESCRIPTION, MAX_LOCATION, MAX_TITLE, temporal
@@ -154,6 +155,7 @@ def _write_event(root, identifier):
                 ) from exc
 
 
+@protect
 def create_event(root, *, title, event_type="event", description=None, location=None, all_day=False,
                  start_at=None, end_at=None, start_date=None, end_date=None, timezone=None):
     identifier = str(uuid4())
@@ -174,6 +176,7 @@ def create_event(root, *, title, event_type="event", description=None, location=
     return result
 
 
+@protect
 def get_event(root, event_id, *, include_deleted=False, view="full"):
     identifier = _id(event_id)
     _check_view(view)
@@ -197,6 +200,7 @@ def _save(db, result, current, changes, reason="no_change"):
     result.update(_record({**current, **effective}), changed=True)
 
 
+@protect
 def update_event(root, event_id, **changes):
     if not changes or not changes.keys() <= set(_EVENT_FIELDS) - {"id"}:
         raise ModuleError("Provide one or more supported Calendar event fields to update.", "invalid_arguments")
@@ -207,6 +211,7 @@ def update_event(root, event_id, **changes):
     return result
 
 
+@protect
 def delete_event(root, event_id, *, expected_updated_at=None):
     identifier = _id(event_id)
     with _write_event(root, identifier) as (db, result):
@@ -221,6 +226,7 @@ def delete_event(root, event_id, *, expected_updated_at=None):
     return result
 
 
+@protect
 def restore_event(root, event_id):
     identifier = _id(event_id)
     with _write_event(root, identifier) as (db, result):
@@ -292,6 +298,7 @@ def _select_events(db, clauses, parameters, period, *, all_day, zone, kind, limi
     return count, [_view(_record(row), view) for row in rows]
 
 
+@protect
 def list_events(root, *, kind="list", query=None, event_type=None, all_day=None, from_date=None, to_date=None,
                 timezone=None, days=None, limit=DEFAULT_LIMIT, offset=0, view=None):
     relative = kind in temporal.RELATIVE_QUERIES

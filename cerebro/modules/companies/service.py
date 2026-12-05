@@ -7,6 +7,7 @@ import re
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
 from ..web_url import validate_web_url
@@ -141,6 +142,7 @@ def _write(root, identifier):
                 ) from exc
 
 
+@protect
 def create_company(root, *, name, **fields):
     data = _normalize({field: fields.get(field) for field in (*_OPTIONAL_TEXT, *_COLLECTIONS)} | fields | {"name": name})
     identifier = str(uuid4())
@@ -157,11 +159,13 @@ def create_company(root, *, name, **fields):
         return _get(db, identifier)
 
 
+@protect
 def get_company(root, identifier, *, include_deleted=False):
     with transaction(root) as db:
         return _get(db, _identifier(identifier), include_deleted=include_deleted)
 
 
+@protect
 def list_companies(root, *, status="active", name=None, organization_type=None, roles=None,
                    phone=None, email=None, website=None, address=None, limit=-1):
     conditions = []
@@ -198,6 +202,7 @@ def list_companies(root, *, status="active", name=None, organization_type=None, 
         return [_record(row) for row in db.execute(query + " ORDER BY c.created_at DESC, c.id LIMIT ?", (*parameters, limit))]
 
 
+@protect
 def update_company(root, identifier, **changes):
     identifier = _identifier(identifier)
     changes = _normalize(changes)
@@ -217,10 +222,12 @@ def update_company(root, identifier, **changes):
         return _get(db, identifier)
 
 
+@protect
 def delete_company(root, identifier, *, expected_updated_at=None):
     return _set_deleted(root, identifier, deleted=True, expected_updated_at=expected_updated_at)
 
 
+@protect
 def restore_company(root, identifier):
     return _set_deleted(root, identifier, deleted=False)
 

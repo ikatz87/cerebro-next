@@ -4,6 +4,7 @@ from datetime import datetime
 import re
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .service import _fold, _format_timestamp, _get as _get_link, _text, _timestamp, _uuid
@@ -53,6 +54,7 @@ def _get(db, observation_id, *, include_deleted=False):
     return record
 
 
+@protect
 def create_observation(root, *, link_id, content, observed_at=None):
     content = _content(content)
     observed_at = _observed_at(observed_at) if observed_at is not None else None
@@ -68,11 +70,13 @@ def create_observation(root, *, link_id, content, observed_at=None):
         return _get(db, observation_id)
 
 
+@protect
 def get_observation(root, observation_id, *, include_deleted=False):
     with transaction(root) as db:
         return _get(db, observation_id, include_deleted=include_deleted)
 
 
+@protect
 def list_observations(root, *, link_id=None, text=None):
     query = _SELECT + " WHERE o.deleted_at IS NULL AND l.deleted_at IS NULL"
     parameters = []
@@ -89,6 +93,7 @@ def list_observations(root, *, link_id=None, text=None):
         return [dict(row) for row in db.execute(query, parameters)]
 
 
+@protect
 def update_observation(root, observation_id, *, content=None, observed_at=None):
     content = _content(content) if content is not None else None
     observed_at = _observed_at(observed_at) if observed_at is not None else None
@@ -120,9 +125,11 @@ def _set_deleted(root, observation_id, *, deleted, expected_updated_at=None):
         return _get(db, current["id"], include_deleted=True)
 
 
+@protect
 def delete_observation(root, observation_id, *, expected_updated_at=None):
     return _set_deleted(root, observation_id, deleted=True, expected_updated_at=expected_updated_at)
 
 
+@protect
 def restore_observation(root, observation_id):
     return _set_deleted(root, observation_id, deleted=False)

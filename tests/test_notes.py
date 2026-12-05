@@ -17,6 +17,18 @@ from cerebro.modules.notes import service, storage, validation
 from cerebro.modules.notes.graph_adapter import NotesSession
 
 
+def _assert_error_code(payload, expected):
+    diagnostic = payload["error"] if isinstance(payload.get("error"), dict) else payload
+    expected_codes = {expected} if isinstance(expected, str) else expected
+    if diagnostic["code"] == "mutation_partial_commit":
+        assert diagnostic["original_code"] in expected_codes, payload
+        assert diagnostic["domain_changes_may_be_committed"] is True, payload
+        assert diagnostic["recovery_published"] is True, payload
+        assert diagnostic["generation_id"], payload
+    else:
+        assert diagnostic["code"] in expected_codes, payload
+
+
 def invoke(root, *args, input=None):
     return CliRunner().invoke(app, ["-d", str(root), *args], input=input)
 
@@ -31,7 +43,7 @@ def error(root, code, *args, input=None):
     result = invoke(root, *args, input=input)
     assert result.exit_code == 1, result.output
     payload = json.loads(result.stderr.splitlines()[-1])
-    assert payload["code"] == code
+    _assert_error_code(payload, code)
     return payload
 
 
@@ -204,20 +216,34 @@ def test_append_limit_and_rolled_back_write_leave_content_unchanged(workspace, m
 
 
 def test_concurrent_append_preserves_every_fragment(workspace):
+    from cerebro.core.profiles import require_registration
+    from cerebro.recovery_storage import RecoveryStorage
+    from cerebro.recovery_snapshots import generations
+
     note = create(workspace, "Concurrent", "base")
+    identity = require_registration(workspace)["profile_id"]
+    storage = RecoveryStorage()
+    before = len(generations(identity, storage=storage)["valid"])
     barrier = Barrier(8)
 
     def append(index):
         barrier.wait(timeout=10)
-        return service.append_note(workspace, note["id"], content=f"line-{index}")
+        try:
+            return index, service.append_note(workspace, note["id"], content=f"line-{index}")
+        except ModuleError as failure:
+            assert failure.code == "recovery_busy"
+            return index, None
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        results = list(executor.map(append, range(8)))
+        outcomes = list(executor.map(append, range(8)))
+    acknowledged = [(index, result) for index, result in outcomes if result is not None]
+    assert acknowledged
     final = notes(workspace, "get", note["id"])
-    assert all(result["changed"] and result["created_at"] == note["created_at"] for result in results)
-    assert len({result["updated_at"] for result in results}) == 8
+    assert all(result["changed"] and result["created_at"] == note["created_at"] for _, result in acknowledged)
+    assert len({result["updated_at"] for _, result in acknowledged}) == len(acknowledged)
     assert final["content"].split("\n\n")[0] == "base"
-    assert sorted(final["content"].split("\n\n")[1:]) == [f"line-{index}" for index in range(8)]
+    assert sorted(final["content"].split("\n\n")[1:]) == sorted(f"line-{index}" for index, _ in acknowledged)
+    assert len(generations(identity, storage=storage)["valid"]) == before + len(acknowledged)
     assert Graph(workspace).sync("notes")["acknowledged"] == 0
 
 

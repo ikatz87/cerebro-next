@@ -1,3 +1,11 @@
+# REC-3 — automatic mutation protection
+
+Read [docs/RECOVERY_MUTATIONS_REC3.md](docs/RECOVERY_MUTATIONS_REC3.md) for scope, recovery errors and reprotection.
+Use disposable workspaces and isolated XDG state. Verify initial generation,
+single generation for a bulk write, no generation for a pure read, and inspect
+pending state after a simulated post-commit failure. Preserve selectors.
+Independent acceptance remains pending.
+
 # REC-2 — consistent full recovery generations, no promotion
 
 Read docs/RECOVERY_SNAPSHOTS_REC2.md for the explicit snapshot/list commands,

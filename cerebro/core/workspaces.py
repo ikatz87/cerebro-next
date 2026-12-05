@@ -64,7 +64,7 @@ def _mkdir(path, *, registry=False):
 
 
 @contextmanager
-def _registry(*, write=False):
+def _registry(*, write=False, persist_on_error=False):
     from .modules import _publish_file, _read_file
 
     path = registry_path()
@@ -85,7 +85,7 @@ def _registry(*, write=False):
     try:
         _check_directory(os.fstat(fd), private=True, path=path.parent, context="Workspace registry directory",
                          recovery="Inspect this path; request an owner-authorized targeted correction or choose a safe XDG_STATE_HOME.")
-        with _workspace_lock(fd):
+        with _workspace_lock(fd, domain=False):
             try:
                 record = _read_file(fd, path.name, missing=True)
             except OSError as exc:
@@ -95,10 +95,18 @@ def _registry(*, write=False):
                 _validate_state(state)
             except (ValueError, TypeError, KeyError, UnicodeError, AttributeError, RecursionError) as exc:
                 raise ProfileError("Workspace registry is invalid; no repair was attempted.", "invalid_workspace_registry") from exc
-            yield state
+            operation_error = None
+            try:
+                yield state
+            except BaseException as error:
+                if not persist_on_error:
+                    raise
+                operation_error = error
             if write:
                 content = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode()
                 if record and record[0] == content:
+                    if operation_error is not None:
+                        raise operation_error
                     return
                 try:
                     _publish_file(fd, path.name, content, replace=True)
@@ -117,6 +125,8 @@ def _registry(*, write=False):
                         raise ProfileError("Registry publication and rollback failed; inspect workspace list before retrying. Workspace data was preserved.",
                                            "workspace_registry_recovery_required") from recovery
                     raise
+            if operation_error is not None:
+                raise operation_error
     finally:
         os.close(fd)
 
@@ -168,13 +178,13 @@ def _lookup(state, selector):
     return matches[0]
 
 
-def register(name, directory, *, create=False):
+def register(name, directory, *, create=False, initialize=False):
     """Consent is required by the CLI before entering this write operation."""
     validate_name(name)
     target = Path(directory).absolute()
     # Registry lock always precedes workspace locks. Retry can index a profile
     # published before interruption without regenerating its identity.
-    with _registry(write=True) as state:
+    with _registry(write=True, persist_on_error=True) as state:
         matches = [entry for entry in state["workspaces"] if entry["name"].casefold() == name.casefold()]
         if matches and matches[0]["root"] != str(target):
             raise ProfileError("Workspace name is already registered.", "workspace_name_conflict")
@@ -183,7 +193,11 @@ def register(name, directory, *, create=False):
             _validated(by_root)
             if by_root["name"].casefold() != name.casefold():
                 raise ProfileError("Workspace directory is already registered under another name.", "workspace_identity_conflict")
-            return dict(by_root)
+            result = dict(by_root)
+            if initialize:
+                from .initialization import initialize_workspace
+                result["initialization"] = initialize_workspace(target)
+            return result
         if create:
             # Never adopt a populated directory as a newly created workspace.
             if target.exists():
@@ -206,10 +220,16 @@ def register(name, directory, *, create=False):
         else:
             if any(UUID(entry["profile_id"]) == UUID(profile["profile_id"]) for entry in state["workspaces"]):
                 raise ProfileError("Workspace UUID is already registered at another root.", "workspace_identity_conflict")
-        profile = register_profile(root)
-        entry = {"name": name, "root": str(root), "profile_id": profile["profile_id"], "uid": profile["uid"]}
-        state["workspaces"].append(entry)
-        return dict(entry)
+        from .profiles import registration_scope
+        with registration_scope(root):
+            profile = register_profile(root)
+            entry = {"name": name, "root": str(root), "profile_id": profile["profile_id"], "uid": profile["uid"]}
+            result = dict(entry)
+            state["workspaces"].append(entry)
+            if initialize:
+                from .initialization import initialize_workspace
+                result["initialization"] = initialize_workspace(root)
+            return result
 
 
 def list_workspaces():

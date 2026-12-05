@@ -4,6 +4,7 @@ import json
 import sqlite3
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.core.profiles import ProfileError
 from cerebro.modules import contacts as c
 
@@ -15,6 +16,7 @@ def _group(connection, name):
     return dict(row)
 
 
+@protect
 def list_groups(root):
     with c._database(root) as connection, connection:
         connection.execute("BEGIN")
@@ -27,6 +29,7 @@ def list_groups(root):
         return [{"name": row["name"], "members_count": row["members_count"]} for row in rows]
 
 
+@protect
 def create_group(root, name):
     name = c.group_name(name)
     with c._database(root) as connection, connection:
@@ -39,6 +42,7 @@ def create_group(root, name):
         return {"name": name, "members_count": 0}
 
 
+@protect
 def change_membership(root, name, contact_id, *, remove=False):
     name = c.group_name(name)
     c._identifier(contact_id)
@@ -60,6 +64,7 @@ def change_membership(root, name, contact_id, *, remove=False):
                 "removed" if remove else "added": changed}
 
 
+@protect
 def group_members(root, name):
     name = c.group_name(name)
     with c._database(root) as connection, connection:
@@ -84,6 +89,7 @@ def _deletion_snapshot(connection, name):
     return {"group": group, "contacts": rows, "affected_contacts": len(rows)}
 
 
+@protect
 def group_deletion_preview(root, name):
     name = c.group_name(name)
     with c._database(root) as connection, connection:
@@ -91,6 +97,7 @@ def group_deletion_preview(root, name):
         return _deletion_snapshot(connection, name)
 
 
+@protect
 def delete_group(root, name, *, expected):
     name = c.group_name(name)
     with c._database(root) as connection, connection:

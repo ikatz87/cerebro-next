@@ -6,6 +6,7 @@ import os
 import sqlite3
 from uuid import uuid4
 
+from cerebro.mutation import before_change, protect
 from cerebro.core.graph.protocol import Entity, ResolvedEntity
 from cerebro.core.graph.registry import synchronize
 from cerebro.core.graph.storage import mark_unavailable, read_status, upgrade_graph
@@ -32,6 +33,7 @@ class ContactsSession:
     def backup(self, directory_fd):
         """Snapshot the authoritative database before acknowledging durable events."""
         filename = f"contacts-before-repair-{uuid4()}.sqlite3"
+        before_change()
         fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
                      0o600, dir_fd=directory_fd)
         try:
@@ -104,17 +106,20 @@ class ContactsAdapter:
         return self._resolve(root, entity_type, "entity_uid=?", entity_uid)
 
 
+@protect
 def available_modules(root):
     """Fail closed for disabled/incomplete receipts, including interrupted lifecycle operations."""
     return available_module_keys(root)
 
 
+@protect
 def sync_contacts(root):
     from cerebro.core.modules import ensure_module_enabled
     ensure_module_enabled(root, "contacts")
     return synchronize(root, ContactsAdapter())
 
 
+@protect
 def sync_workspace(root):
     from cerebro.core.modules import module_is_disabled
     with _workspace_directory(root) as (canonical, _):

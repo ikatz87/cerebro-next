@@ -2,6 +2,7 @@
 
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .migrations import utc_now
@@ -132,6 +133,7 @@ def _save(connection, current, **changes):
     return updated
 
 
+@protect
 def create_area(root, name, *, parent_id=None, description=""):
     name, key = normalize_name(name, entity="area")
     description = validate_text(description, "description", 4000, entity="area", multiline=True)
@@ -148,6 +150,7 @@ def create_area(root, name, *, parent_id=None, description=""):
         return read_area_record(connection, area_id)
 
 
+@protect
 def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=0):
     validate_page(limit, offset)
     if include_deleted:
@@ -172,6 +175,7 @@ def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=
     return page([dict(row) for row in rows], limit, offset)
 
 
+@protect
 def show_area(root, area_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         area = read_area_record(connection, area_id)
@@ -181,6 +185,7 @@ def show_area(root, area_id):
         return area
 
 
+@protect
 def update_area(root, area_id, *, name=None, description=None):
     replacement = normalize_name(name, entity="area") if name is not None else None
     if description is not None:
@@ -198,6 +203,7 @@ def update_area(root, area_id, *, name=None, description=None):
                      description=current["description"] if description is None else description)
 
 
+@protect
 def move_area(root, area_id, *, parent_id):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         current = read_area_record(connection, area_id)
@@ -211,6 +217,7 @@ def move_area(root, area_id, *, parent_id):
         return _save(connection, current, parent_id=parent_id)
 
 
+@protect
 def delete_area(root, area_id, *, expected_version):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         current = read_area_record(connection, area_id)
@@ -232,6 +239,7 @@ def delete_area(root, area_id, *, expected_version):
         return _save(connection, current, deleted_at=utc_now())
 
 
+@protect
 def restore_area(root, area_id, *, parent_id=KEEP_PARENT, name=None):
     replacement = normalize_name(name, entity="area") if name is not None else None
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):

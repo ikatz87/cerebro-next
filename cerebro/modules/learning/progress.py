@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .concepts import read_concept_record
@@ -26,6 +27,7 @@ def _current(connection, concept_id):
     return {"concept_id": concept_id, **dict(projection)}, latest["sequence"]
 
 
+@protect
 def show_progress(root, concept_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         read_concept_record(connection, concept_id)
@@ -33,6 +35,7 @@ def show_progress(root, concept_id):
         return current
 
 
+@protect
 def set_progress(root, concept_id, status, *, actor_kind=None, actor_ref=None, reason=None):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         concept = read_concept_record(connection, concept_id)
@@ -67,6 +70,7 @@ def set_progress(root, concept_id, status, *, actor_kind=None, actor_ref=None, r
                 "changed": True, "previous_status": previous}
 
 
+@protect
 def progress_history(root, concept_id, *, limit=50, before_sequence=None):
     validate_page(limit, 0)
     if before_sequence is not None and (type(before_sequence) is not int

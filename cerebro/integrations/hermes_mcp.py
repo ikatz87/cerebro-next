@@ -97,7 +97,7 @@ def profile_directory(options):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         _check_directory(os.fstat(fd), private=False, path=path, context="Hermes profile directory")
-        with _workspace_lock(fd):
+        with _workspace_lock(fd, domain=False):
             # Require a configuration file: an arbitrary directory is not a profile.
             read_config(fd)
             for alternative in ("config.yml", "config.json", "mcp.json"):

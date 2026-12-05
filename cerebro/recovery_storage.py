@@ -22,8 +22,11 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _ACTIVE = ContextVar("recovery_locks", default=())
 
 
-class RecoveryStorageError(ValueError):
+class RecoveryStorageError(profiles.ProfileError, ValueError):
     """Unsafe storage, incompatible metadata or invalid lock ordering."""
+
+    def __init__(self, message, code="recovery_initialization_failed"):
+        super().__init__(message, code, details={"domain_changes_may_be_committed": False})
 
 
 def _uuid(value):
@@ -139,7 +142,7 @@ def _lock(fd, identity):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as exc:
-        raise RecoveryStorageError("Recovery storage is busy; retry after the active operation.") from exc
+        raise RecoveryStorageError("Recovery storage is busy; retry after the active operation.", "recovery_busy") from exc
     token = _ACTIVE.set((*active, identity))
     try:
         yield
@@ -229,12 +232,16 @@ class RecoveryStorage:
             raise RecoveryStorageError("Register recovery before acquiring workspace locks.")
         self._check_physical_layout(workspace)
         # Read identity without holding a workspace lock across central lock acquisition.
-        identity = profiles.require_registration(workspace)["profile_id"]
+        from cerebro.mutation import recovery_internal
+        with recovery_internal():
+            identity = profiles.require_registration(workspace)["profile_id"]
         _uuid(identity)
         with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
             with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
                 # Revalidate under ordered locks before publishing the path binding.
-                if profiles.require_registration(workspace)["profile_id"] != identity:
+                with recovery_internal():
+                    current_identity = profiles.require_registration(workspace)["profile_id"]
+                if current_identity != identity:
                     raise RecoveryStorageError("Workspace identity changed during registration.")
                 expected = {"format_version": FORMAT_VERSION, "workspace_id": identity,
                             "workspace_path": str(workspace), "uid": os.getuid()}
@@ -244,7 +251,27 @@ class RecoveryStorage:
                 else:
                     self._validate_entry(existing, identity)
                     if existing != expected:
-                        raise RecoveryStorageError("Recovery UUID already belongs to another workspace binding.")
+                        raise RecoveryStorageError("Recovery UUID already belongs to another workspace binding.", "profile_mismatch")
+                os.fsync(fd)
+        return identity
+
+    def register_new(self, workspace, identity):
+        """Reserve a bootstrap UUID before creating workspace registration."""
+        workspace = _path(workspace)
+        identity = _uuid(identity)
+        _separate(workspace, self.root)
+        self._check_physical_layout(workspace)
+        with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
+            with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
+                if os.path.lexists(workspace / ".cerebro/profile.json"):
+                    raise RecoveryStorageError("Workspace is already registered.")
+                expected = {"format_version": FORMAT_VERSION, "workspace_id": identity,
+                            "workspace_path": str(workspace), "uid": os.getuid()}
+                existing = _read(fd, "catalog.json")
+                if existing is None:
+                    _publish_file(fd, "catalog.json", _json(expected))
+                elif existing != expected:
+                    raise RecoveryStorageError("Bootstrap recovery UUID already exists.")
                 os.fsync(fd)
         return identity
 
@@ -274,7 +301,15 @@ class WorkspaceRecovery:
         if self._fd is None:
             raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
         record = _read(self._fd, "pending.json")
+        completed = _read(self._fd, "completion.json")
+        if completed is not None:
+            try:
+                resolved = PendingOperation(**completed)
+            except (TypeError, ValueError) as exc:
+                raise RecoveryStorageError("Invalid recovery completion metadata.") from exc
         if record is None:
+            if completed is not None:
+                raise RecoveryStorageError("Recovery completion has no corresponding intent.")
             return None
         try:
             pending = PendingOperation(**record)
@@ -282,6 +317,12 @@ class WorkspaceRecovery:
             raise RecoveryStorageError("Invalid pending operation.") from exc
         if pending.workspace_id != self.entry["workspace_id"]:
             raise RecoveryStorageError("Pending operation belongs to another workspace.")
+        if completed is not None:
+            if resolved == pending:
+                # A previous completion rename may have returned an fsync error.
+                # Never accept its visible state without establishing durability.
+                os.fsync(self._fd)
+                return None
         return pending
 
     def begin(self, pending):
@@ -291,4 +332,4 @@ class WorkspaceRecovery:
             raise RecoveryStorageError("Pending operation belongs to another workspace.")
         if self.pending() is not None:
             raise RecoveryStorageError("A pending operation already exists; preserve it for reconciliation.")
-        _publish_file(self._fd, "pending.json", _json(asdict(pending)))
+        _publish_file(self._fd, "pending.json", _json(asdict(pending)), replace=True)

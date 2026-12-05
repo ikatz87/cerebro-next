@@ -1,5 +1,6 @@
 """Store direct concept classifications in Learning without Graph delivery."""
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .areas import read_area_record
@@ -15,6 +16,7 @@ def _require_active(record, entity):
         raise ModuleError(f"The {entity} is in Trash.", f"{entity}_deleted")
 
 
+@protect
 def add_area(root, concept_id, area_id):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         _require_active(read_concept_record(connection, concept_id), "concept")
@@ -28,6 +30,7 @@ def add_area(root, concept_id, area_id):
         return _membership_result(connection, concept_id, area_id, changed=bool(changed))
 
 
+@protect
 def remove_area(root, concept_id, area_id):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         # Retained endpoints can be explicitly unlinked before they are restored.
@@ -49,6 +52,7 @@ def _membership_result(connection, concept_id, area_id, *, changed):
     return {"concept_id": concept_id, "area_id": area_id, "changed": changed, **timestamps}
 
 
+@protect
 def list_concept_areas(root, concept_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -62,6 +66,7 @@ def list_concept_areas(root, concept_id, *, limit=50, offset=0):
     return page([dict(row) for row in rows], limit, offset)
 
 
+@protect
 def list_area_concepts(root, area_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):

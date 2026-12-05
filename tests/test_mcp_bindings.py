@@ -270,22 +270,52 @@ def test_serialized_authorization_blocks_revocation_until_operation_completes(en
 
 
 def test_concurrent_cli_service_and_mcp_preserve_all_writes(environment):
+    from cerebro.recovery_snapshots import generations
+    from cerebro.recovery_storage import RecoveryStorage, RecoveryStorageError
+
     env = environment
     binding = grant(env, allow_write=True)
     instance = server(env, binding, allow_write=True)
+    identity = profiles.require_registration(env.first)["profile_id"]
+    before = len(generations(identity)["valid"])
 
     def cli_writes():
+        acknowledged = []
         for index in range(8):
-            service.create_note(env.first, title=f"CLI {index}", content="synthetic")
+            try:
+                acknowledged.append(service.create_note(env.first, title=f"CLI {index}", content="synthetic"))
+            except RecoveryStorageError as error:
+                # REC-1 UUID locks are deliberately fail-fast. A rejected
+                # contender has not changed domain data and must not be retried.
+                assert error.code == "recovery_busy"
+                assert error.details["domain_changes_may_be_committed"] is False
+        return acknowledged
 
     async def check():
+        acknowledged = []
         with ThreadPoolExecutor(1) as pool:
             pending = pool.submit(cli_writes)
             for index in range(8):
-                assert (await call(instance, "cerebro_notes_create", title=f"MCP {index}", content="synthetic"))["status"] == "ok"
-            pending.result(timeout=10)
-    asyncio.run(check())
-    assert queries.list_notes(env.first)["matching_count"] == 16
+                result = await call(instance, "cerebro_notes_create", title=f"MCP {index}", content="synthetic")
+                if result["status"] == "ok":
+                    acknowledged.append(result["data"])
+                else:
+                    assert result["status"] == "rejected", result
+                    assert result["error"]["code"] == "recovery_busy", result
+                    assert result["error"]["domain_changes_may_be_committed"] is False
+            return acknowledged + pending.result(timeout=10)
+
+    acknowledged = asyncio.run(check())
+    assert acknowledged
+    records = queries.list_notes(env.first, limit=100)
+    assert records["matching_count"] == len(acknowledged)
+    assert {(item["id"], item["title"]) for item in records["items"]} == {
+        (item["id"], item["title"]) for item in acknowledged}
+    report = generations(identity)
+    assert not report["invalid"]
+    assert len(report["valid"]) == before + len(acknowledged)
+    with RecoveryStorage().workspace(identity) as recovery:
+        assert recovery.pending() is None
 
 
 def test_graph_wide_tools_do_not_expand_partial_module_grants(environment):
@@ -394,3 +424,42 @@ def test_unavailable_modules_cannot_receive_grants(environment):
         grant(env)
     with bindings.store() as state:
         assert state["bindings"] == []
+
+
+def test_bound_publication_failure_is_explicit_and_preserves_grant(environment, monkeypatch):
+    import errno
+    import sqlite3
+
+    from cerebro import recovery_snapshots
+
+    env = environment
+    binding = grant(env, allow_write=True)
+    instance = server(env, binding, allow_write=True)
+    identity = profiles.require_registration(env.first)["profile_id"]
+    previous = recovery_snapshots.generations(identity)
+
+    def full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "Synthetic publication disk full")
+
+    monkeypatch.setattr(recovery_snapshots, "_snapshot_locked", full)
+
+    async def check():
+        result = await call(instance, "cerebro_notes_create", title="Committed once", content="Preserve")
+        assert result["status"] == "error", result
+        assert result["error"]["code"] == "recovery_publication_failed", result
+        assert result["error"]["domain_changes_may_be_committed"] is True
+        assert result["error"]["retry_original_operation"] is False
+        with sqlite3.connect(env.first / ".cerebro/notes/notes.sqlite3") as db:
+            rows = db.execute("SELECT id, title FROM notes").fetchall()
+        assert len(rows) == 1 and rows[0][1] == "Committed once"
+        # A recovery failure does not revoke or invalidate the persistent grant.
+        inspected = await call(instance, "cerebro_notes_get", note_id=rows[0][0])
+        assert inspected["status"] == "ok", inspected
+        blocked = await call(instance, "cerebro_notes_create", title="Must not run", content="No replay")
+        assert blocked["error"]["code"] == "recovery_pending", blocked
+        assert blocked["error"]["retry_original_operation"] is False
+        with sqlite3.connect(env.first / ".cerebro/notes/notes.sqlite3") as db:
+            assert db.execute("SELECT count(*) FROM notes").fetchone()[0] == 1
+
+    asyncio.run(check())
+    assert recovery_snapshots.generations(identity) == previous

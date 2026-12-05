@@ -2,6 +2,7 @@
 
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .concepts import read_concept_record
@@ -72,6 +73,7 @@ def _require_active(record):
         raise ModuleError("The Learning evidence is in Trash.", "evidence_deleted")
 
 
+@protect
 def create_evidence(root, title, evidence_type, occurred_at, *, result=None, description=None,
                     artifact_ref=None, session_id=None, actor_kind=None, actor_ref=None):
     title, evidence_type, occurred_at = _title(title), _type(evidence_type), _occurred_at(occurred_at)
@@ -93,6 +95,7 @@ def create_evidence(root, title, evidence_type, occurred_at, *, result=None, des
         return _read(connection, evidence_id)
 
 
+@protect
 def update_evidence(root, evidence_id, *, title=None, evidence_type=None, occurred_at=None, result=None,
                     description=None, artifact_ref=None, session_id=None):
     changes = _optional_fields(result, description, artifact_ref)
@@ -119,6 +122,7 @@ def update_evidence(root, evidence_id, *, title=None, evidence_type=None, occurr
         return record
 
 
+@protect
 def set_deleted(root, evidence_id, *, deleted):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         record = _read(connection, evidence_id)
@@ -131,6 +135,7 @@ def set_deleted(root, evidence_id, *, deleted):
         return {**record, "changed": changed}
 
 
+@protect
 def list_evidence(root, *, concept_id=None, session_id=None, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -154,11 +159,13 @@ def list_evidence(root, *, concept_id=None, session_id=None, limit=50, offset=0)
         return page([dict(row) for row in rows], limit, offset)
 
 
+@protect
 def show_evidence(root, evidence_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         return _read(connection, evidence_id)
 
 
+@protect
 def list_concepts(root, evidence_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -172,6 +179,7 @@ def list_concepts(root, evidence_id, *, limit=50, offset=0):
         return page([dict(row) for row in rows], limit, offset)
 
 
+@protect
 def change_membership(root, evidence_id, concept_id, *, add):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         record = _read(connection, evidence_id)

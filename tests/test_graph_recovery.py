@@ -47,7 +47,9 @@ def interrupted_create(root, monkeypatch, *, after_commit=False):
             patch.setattr("cerebro.modules.graph_adapters.synchronize", fail)
         with pytest.raises(ProfileError) as error:
             contacts.create_contact(root, "Committed domain record")
-        assert error.value.code == "graph_sync_pending"
+        assert error.value.code == "mutation_partial_commit"
+        assert error.value.details["original_code"] == "graph_sync_pending"
+        assert error.value.details["recovery_published"] is True
 
 
 def test_dry_run_is_byte_read_only_and_reports_no_applied_changes(root, monkeypatch):

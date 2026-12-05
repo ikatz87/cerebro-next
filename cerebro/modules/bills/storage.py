@@ -5,8 +5,11 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import sqlite3
+
+from cerebro.mutation_sqlite import connect as protected_connect
 from uuid import uuid4
 
+from cerebro.mutation import before_change
 from cerebro.core.modules import _child, _package_file, _publish_file, _read_file
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
@@ -47,6 +50,7 @@ def _database_name(directory_fd, install):
         raise ModuleError("Run cerebro modules install bills to initialize the database.", "module_not_installed")
 
     staging = f".bills-init-{uuid4()}.sqlite3"
+    before_change()
     fd = os.open(staging, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     try:
         yield staging, True
@@ -74,7 +78,7 @@ def _connect(directory_fd, filename, mode):
         # Opening a WAL database for reading can create sidecars before PRAGMAs.
         if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
             raise ModuleError("Bills requires SQLite DELETE journal format.", "invalid_bills_schema")
-        connection = sqlite3.connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+        connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
         try:
             opened = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
             _check_file(opened)

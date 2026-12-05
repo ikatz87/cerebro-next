@@ -283,3 +283,11 @@ def test_register_rejects_boolean_catalog_version(storage, source):
     with pytest.raises(RecoveryStorageError, match="catalog"):
         storage.register(source)
     assert path.read_bytes() == before
+
+
+@pytest.fixture(autouse=True)
+def explicit_recovery_layer():
+    """Exercise explicit REC-1/2 contracts independently of automatic REC-3 hooks."""
+    from cerebro.mutation import recovery_internal
+    with recovery_internal():
+        yield

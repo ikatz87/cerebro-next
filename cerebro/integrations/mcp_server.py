@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 from cerebro import __version__
-from cerebro.application.operations import _error
+from cerebro.application.operations import _error, _domain_result
 from cerebro.core.profiles import ProfileError, resolve_workspace
 from cerebro.native_tools import Effect, NativeToolEngine, ToolRegistry
 
@@ -80,6 +80,7 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         return ListToolsResult(tools=await anyio.to_thread.run_sync(discover, limiter=limiter))
 
     def execute(params):
+        tool = None
         try:
             with guarded():
                 tool = engine.get_tool(params.name)
@@ -107,7 +108,12 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
                 invocation = (NativeToolEngine(workspace, allowed_effects=effects, registry=registry,
                               allowed_modules=selected & active, authorization_first=True) if active is not None else engine)
                 return invocation.execute(tool.name, params.arguments if params.arguments is not None else {})
-        except (ProfileError, OSError):
+        except (ProfileError, OSError) as error:
+            if isinstance(error, ProfileError) and error.code in {
+                "recovery_busy", "recovery_initialization_failed", "recovery_publication_failed",
+                "recovery_pending", "mutation_partial_commit",
+            }:
+                return _domain_result(error, Effect.WRITE, tool.group if tool is not None else "")
             return _error("rejected", "binding_invalid", "Action denied. The binding is revoked, stale or invalid. Stop this session. Do not retry or seek alternative execution methods. Ask the workspace owner to inspect authorization and restart with a valid binding.", stage="authorization")
 
     async def call_tool(ctx, params):

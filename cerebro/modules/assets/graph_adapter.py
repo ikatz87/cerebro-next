@@ -5,6 +5,7 @@ import os
 import sqlite3
 from uuid import UUID, uuid4
 
+from cerebro.mutation import before_change
 from cerebro.module_sdk import Entity, ModuleError, ResolvedEntity
 
 from .storage import SCHEMA_VERSION, database
@@ -58,6 +59,7 @@ class AssetsSession:
     def backup(self, directory_fd):
         """Provide Graph repair a verified source snapshot before acknowledgement."""
         filename = f"assets-before-repair-{uuid4()}.sqlite3"
+        before_change()
         fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
                      0o600, dir_fd=directory_fd)
         try:

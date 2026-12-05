@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from . import service, validation as validate
@@ -37,6 +38,7 @@ def _replay(payment, request, amount):
     return {**_payment(payment), "replayed": True}
 
 
+@protect
 def add_payment(root, bill_id, *, amount, payment_date, note=None, method=None, channel=None, reference=None,
                 idempotency_key=None):
     bill_id = validate.identifier(bill_id)
@@ -99,6 +101,7 @@ def add_payment(root, bill_id, *, amount, payment_date, note=None, method=None, 
         return result
 
 
+@protect
 def list_payments(root, bill_id, *, status="active"):
     bill_id = validate.identifier(bill_id)
     clause = " AND ".join(["bill_id=?", *service._lifecycle_filter(status)])
@@ -108,6 +111,7 @@ def list_payments(root, bill_id, *, status="active"):
         return {"items": [_payment(row) for row in rows]}
 
 
+@protect
 def payment_summary(root, bill_id):
     bill_id = validate.identifier(bill_id)
     with service._records(root) as db:
@@ -127,11 +131,13 @@ def payment_summary(root, bill_id):
         }
 
 
+@protect
 def get_payment(root, payment_id):
     with service._records(root) as db:
         return _payment(service._row(db, "payments", validate.identifier(payment_id)))
 
 
+@protect
 def change_payment_lifecycle(root, payment_id, *, deleted, expected_updated_at=None):
     payment_id = validate.identifier(payment_id)
     with service._records(root, write=True) as db:

@@ -4,6 +4,9 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+REC-3 automatic mutation protection: **IMPLEMENTED — INDEPENDENT ACCEPTANCE PENDING**.
+See [REC-3 scope and measurements](docs/RECOVERY_MUTATIONS_REC3.md).
+
 REC-2 consistent recovery snapshots: **IMPLEMENTED — INDEPENDENT ACCEPTANCE PENDING**.
 Explicit full independent generations use SQLite Backup API, all supported module
 databases (including disabled retained data), Graph and lifecycle metadata,

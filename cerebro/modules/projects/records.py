@@ -5,6 +5,7 @@ from enum import StrEnum
 import re
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .fields import normalize_record_type, record_text
@@ -93,6 +94,7 @@ def _normalize(field, value):
     return record_text(value, field)
 
 
+@protect
 def create_record(root, *, project_id, record_type, title, content, source=None, created_by=None, change_reason=None):
     project_id = _identifier(project_id)
     fields = dict(record_type=record_type, title=title, content=content, source=source, created_by=created_by)
@@ -112,6 +114,7 @@ def create_record(root, *, project_id, record_type, title, content, source=None,
         return _get_record(db, identifier)
 
 
+@protect
 def get_record(root, identifier, *, include_deleted=False, view=View.FULL):
     identifier = _identifier(identifier, "project record")
     with transaction(root) as db:
@@ -220,6 +223,7 @@ def _validate_page(limit, offset=0):
         raise ModuleError(f"Limit must be 1–{MAX_LIMIT} and offset must be 0–{MAX_OFFSET}.", "invalid_arguments")
 
 
+@protect
 def list_records(root, *, project_id, record_type=None, types=None, query=None, include_deleted=False,
                  trash=False, limit=DEFAULT_LIMIT, offset=0, from_date=None, to_date=None,
                  date_field=DateField.CREATED, sort=DateField.CREATED, view=View.FULL):
@@ -233,6 +237,7 @@ def list_records(root, *, project_id, record_type=None, types=None, query=None, 
         return list(_select_records(db, selection, limit=limit, offset=offset, sort=sort, view=view))
 
 
+@protect
 def search_records(root, query, *, limit):
     """Search structured memory across active projects in this workspace."""
     _validate_page(limit)
@@ -253,6 +258,7 @@ def _apply_content(db, current, changes, operation, **revision_metadata):
     return _get_record(db, identifier)
 
 
+@protect
 def update_record(root, identifier, *, expected_revision=None, changed_by=None, change_reason=None, **fields):
     identifier = _identifier(identifier, "project record")
     if not fields:
@@ -268,12 +274,14 @@ def update_record(root, identifier, *, expected_revision=None, changed_by=None, 
         return _apply_content(db, current, changes, "update", **metadata)
 
 
+@protect
 def delete_record(root, identifier, *, expected_updated_at=None, expected_revision=None,
                   changed_by=None, change_reason=None):
     return _set_deleted(root, identifier, deleted=True, expected_updated_at=expected_updated_at,
                         expected_revision=expected_revision, changed_by=changed_by, change_reason=change_reason)
 
 
+@protect
 def restore_record(root, identifier, *, expected_revision=None, changed_by=None, change_reason=None):
     return _set_deleted(root, identifier, deleted=False, expected_revision=expected_revision,
                         changed_by=changed_by, change_reason=change_reason)

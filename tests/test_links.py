@@ -22,6 +22,18 @@ DATABASE = Path(".cerebro/links/links.sqlite3")
 URL = "https://docs.espressif.com/?lang=en&target=esp32#start"
 
 
+def _assert_error_code(payload, expected):
+    diagnostic = payload["error"] if isinstance(payload.get("error"), dict) else payload
+    expected_codes = {expected} if isinstance(expected, str) else expected
+    if diagnostic["code"] == "mutation_partial_commit":
+        assert diagnostic["original_code"] in expected_codes, payload
+        assert diagnostic["domain_changes_may_be_committed"] is True, payload
+        assert diagnostic["recovery_published"] is True, payload
+        assert diagnostic["generation_id"], payload
+    else:
+        assert diagnostic["code"] in expected_codes, payload
+
+
 @pytest.fixture
 def cli(tmp_path):
     environment = {**os.environ, "PYTHONPATH": str(PROJECT), "NO_COLOR": "1"}
@@ -41,9 +53,11 @@ def cli(tmp_path):
             response = json.loads(result.stderr.splitlines()[-1])
             assert response["status"] == "error"
             if args[0] == "graph":
-                assert response["error"]["code"] == error and response["error"]["message"]
+                _assert_error_code(response, error)
+                assert response["error"]["message"]
             else:
-                assert response["code"] == error and response["error"] == response["message"]
+                _assert_error_code(response, error)
+                assert response["error"] == response["message"]
         else:
             response = json.loads(result.stdout)
             assert response["status"] == status
@@ -286,18 +300,26 @@ def test_private_database_and_unsupported_schema_fail_closed(links, tmp_path):
 
 
 def test_concurrent_create_returns_one_bookmark(links, tmp_path):
+    from cerebro.core.profiles import require_registration
+    from cerebro.recovery_snapshots import generations
+
+    identity = require_registration(tmp_path)["profile_id"]
+    before = len(generations(identity)["valid"])
+
     def attempt():
         try:
-            return service.create_link(tmp_path, url=URL, title="Concurrent")["id"], True
+            return "created", service.create_link(tmp_path, url=URL, title="Concurrent")["id"]
         except storage.ModuleError as error:
-            assert error.code == "duplicate_url"
-            return error.details["existing_link_id"], False
+            assert error.code in {"duplicate_url", "recovery_busy"}
+            return error.code, error.details["existing_link_id"] if error.code == "duplicate_url" else None
 
-    # Use independent SQLite connections and workspace locks in parallel.
     with ThreadPoolExecutor(max_workers=2) as workers:
-        first, second = workers.map(lambda _: attempt(), range(2))
-    assert first[0] == second[0]
-    assert first[1] != second[1]
+        outcomes = list(workers.map(lambda _: attempt(), range(2)))
+    created = [identifier for status, identifier in outcomes if status == "created"]
+    assert len(created) == 1
+    assert all(identifier == created[0] for status, identifier in outcomes if status != "recovery_busy")
+    assert [item["id"] for item in links("list")["data"]["items"]] == created
+    assert len(generations(identity)["valid"]) == before + 1
 
 
 @pytest.fixture(params=[1, 2], ids=["released-l1", "released-l2"])
@@ -645,7 +667,8 @@ def test_graph_commit_failure_reports_durable_link_and_public_sync_recovers(cli,
         result = CliRunner().invoke(app, command)
     assert result.exit_code == 1 and not result.stdout
     error = json.loads(result.stderr)
-    assert error["code"] == "graph_sync_pending" and error["committed"] is True
+    _assert_error_code(error, "graph_sync_pending")
+    assert error["committed"] is True
     assert "cerebro graph sync" in error["message"]
     identifier = error["id"]
     reference = f"links:link:{identifier}"
@@ -688,7 +711,7 @@ def test_graph_delete_pending_cannot_make_inactive_relationship_usable(cli, link
         retry = runner.invoke(app, delete)
     assert first_attempt.exit_code == retry.exit_code == 1
     assert json.loads(first_attempt.stderr) == json.loads(retry.stderr)
-    assert json.loads(retry.stderr)["code"] == "graph_sync_pending"
+    _assert_error_code(json.loads(retry.stderr), "graph_sync_pending")
     deleted = links("get", identifier, "--include-deleted")["data"]
     assert deleted["deleted_at"] and set(_pending(tmp_path)) == {identifier}
     cli(*resolver, error="graph_sync_required")

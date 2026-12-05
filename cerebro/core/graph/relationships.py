@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from cerebro.mutation import protect
 from cerebro.core.profiles import ProfileError
 from .migrations import utc_now
 from .relationship_queries import _SELECT, _connection, _node, _serialize, _type, _type_name
@@ -15,16 +16,19 @@ def _serialize_type(row):
     return result
 
 
+@protect
 def list_types(root):
     with _connection(root) as (db, _):
         return [_serialize_type(row) for row in db.execute("SELECT * FROM graph_relationship_types ORDER BY name")]
 
 
+@protect
 def get_type(root, name):
     with _connection(root) as (db, _):
         return _serialize_type(_type(db, name))
 
 
+@protect
 def create_type(root, name, *, symmetric=False, description=None):
     _type_name(name)
     if type(symmetric) is not bool:
@@ -60,6 +64,7 @@ def _get(db, relationship_uid, available, *, include_inactive=False, node_status
     return result
 
 
+@protect
 def create_relationship(root, source_node_uid, target_node_uid, relation_type, *, available_modules=None):
     """Create once; a retained soft-deleted logical relationship requires restore."""
     with _connection(root, write=True, available_modules=available_modules) as (db, available):
@@ -86,11 +91,13 @@ def create_relationship(root, source_node_uid, target_node_uid, relation_type, *
         return _get(db, uid, available)
 
 
+@protect
 def get_relationship(root, relationship_uid, *, include_inactive=False, available_modules=None, node_status=None):
     with _connection(root, available_modules=available_modules) as (db, available):
         return _get(db, relationship_uid, available, include_inactive=include_inactive, node_status=node_status)
 
 
+@protect
 def list_relationships(root, *, node_uid=None, relation_type=None, include_inactive=False,
                        limit=50, offset=0, available_modules=None, node_status=None):
     if (type(limit) is not int or not 1 <= limit <= 500
@@ -138,6 +145,7 @@ def list_relationships(root, *, node_uid=None, relation_type=None, include_inact
         return results
 
 
+@protect
 def delete_relationship(root, relationship_uid, *, expected=None, available_modules=None):
     """Soft delete regardless of endpoint availability; compare a supplied preview."""
     with _connection(root, write=True, available_modules=available_modules) as (db, available):
@@ -152,6 +160,7 @@ def delete_relationship(root, relationship_uid, *, expected=None, available_modu
         return _get(db, relationship_uid, available, include_inactive=True)
 
 
+@protect
 def restore_relationship(root, relationship_uid, *, available_modules=None):
     """Restore the original UID when both retained endpoints are active."""
     with _connection(root, write=True, available_modules=available_modules) as (db, available):

@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError
 
 from .migrations import utc_now
@@ -126,6 +127,7 @@ def _write(root, change):
         return concept
 
 
+@protect
 def create_concept(root, name, *, namespace=DEFAULT_NAMESPACE, description="", source_kind=None,
                    source_ref=None, request_id=None):
     name, key = normalize_name(name, entity="concept")
@@ -172,6 +174,7 @@ def create_concept(root, name, *, namespace=DEFAULT_NAMESPACE, description="", s
     return _write(root, insert)
 
 
+@protect
 def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offset=0):
     validate_page(limit, offset)
     filters, parameters = [], []
@@ -189,11 +192,13 @@ def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offs
     return page([dict(row) for row in rows], limit, offset)
 
 
+@protect
 def show_concept(root, concept_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         return _read(connection, concept_id)
 
 
+@protect
 def change_concept(root, concept_id, *, operation, name=None, namespace=None, description=None, expected_version=None,
                    source_kind=None, source_ref=None):
     replacement_name = normalize_name(name, entity="concept") if name is not None else None
@@ -248,6 +253,7 @@ def change_concept(root, concept_id, *, operation, name=None, namespace=None, de
     return _write(root, change)
 
 
+@protect
 def verify_concept(root, concept_id, *, expected_revision, verifier, note=None):
     if type(expected_revision) is not int or not 1 <= expected_revision <= SQLITE_MAX_INTEGER:
         raise ModuleError("Expected a positive SQLite integer content revision.", "invalid_content_revision")
@@ -268,6 +274,7 @@ def verify_concept(root, concept_id, *, expected_revision, verifier, note=None):
         return _read(connection, concept_id)
 
 
+@protect
 def verification_history(root, concept_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):

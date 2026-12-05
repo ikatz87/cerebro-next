@@ -2,6 +2,7 @@
 
 from uuid import UUID, uuid4
 
+from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
 from .concepts import read_concept_record
@@ -59,6 +60,7 @@ def require_active_session(session):
         raise ModuleError("The Learning session is in Trash.", "session_deleted")
 
 
+@protect
 def create_session(root, title, activity_at, *, duration_minutes=None, description=None, notes=None,
                    actor_kind=None, actor_ref=None):
     title, activity_at, duration_minutes = _title(title), _activity_at(activity_at), _duration(duration_minutes)
@@ -77,6 +79,7 @@ def create_session(root, title, activity_at, *, duration_minutes=None, descripti
         return read_session_record(connection, session_id)
 
 
+@protect
 def update_session(root, session_id, *, title=None, activity_at=None, duration_minutes=KEEP_DURATION,
                    description=None, notes=None):
     changes = {}
@@ -101,6 +104,7 @@ def update_session(root, session_id, *, title=None, activity_at=None, duration_m
         return session
 
 
+@protect
 def set_session_deleted(root, session_id, *, deleted):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         session = read_session_record(connection, session_id)
@@ -113,6 +117,7 @@ def set_session_deleted(root, session_id, *, deleted):
         return {**session, "changed": changed}
 
 
+@protect
 def list_sessions(root, *, concept_id=None, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -140,6 +145,7 @@ def _concept_rows(connection, session_id, fields, limit, offset):
     ).fetchall()
 
 
+@protect
 def show_session(root, session_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         session = read_session_record(connection, session_id)
@@ -147,6 +153,7 @@ def show_session(root, session_id):
         return {**session, "concept_ids": links["items"], "next_concept_offset": links["next_offset"]}
 
 
+@protect
 def list_session_concepts(root, session_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -155,6 +162,7 @@ def list_session_concepts(root, session_id, *, limit=50, offset=0):
         return page([dict(row) for row in rows], limit, offset)
 
 
+@protect
 def change_membership(root, session_id, concept_id, *, add):
     with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
         session = read_session_record(connection, session_id)

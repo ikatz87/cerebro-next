@@ -259,5 +259,5 @@ def test_concurrent_cycle_attempts_do_not_corrupt_hierarchy(root):
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda pair: move(*pair), [(a, b), (b, a)]))
     assert "ok" in outcomes
-    assert set(outcomes) <= {"ok", "timeline_cycle", "workspace_busy"}
+    assert set(outcomes) <= {"ok", "timeline_cycle", "recovery_busy"}
     assert outcomes != ["ok", "ok"]
