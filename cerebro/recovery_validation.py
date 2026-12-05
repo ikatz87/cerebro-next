@@ -29,6 +29,10 @@ _SESSIONS = {
 }
 
 
+class GraphIdentityConflict(RecoveryError):
+    """Graph and its authoritative database disagree on creation identity."""
+
+
 def require_module_support(name, registration):
     if name not in {"bills", *_SESSIONS} and not all(
             callable(getattr(registration.adapter, hook, None))
@@ -112,9 +116,9 @@ def _connect(path):
     return db
 
 
-def _validate_database(db, path, name, canonical, registration):
+def _validate_database(db, path, name, canonical, registration, *, deactivating_payment=None):
     if name in ("contacts", "learning", "bills", "graph"):
-        _check_database(path, name, canonical, registration)
+        _check_database(path, name, canonical, registration, deactivating_payment=deactivating_payment)
     elif name == "assets":
         db.row_factory = sqlite3.Row
         import_module("cerebro.modules.assets.storage")._validate(db, canonical, registration, allow_upgrade=True)
@@ -200,7 +204,7 @@ def _compare_graph(connections, databases, lifecycle, issue):
                 mismatch += 1
                 continue
             if node["created_at"] != entity.created_at:
-                raise RecoveryError(f"Graph and authoritative entity creation identities conflict: {name}")
+                raise GraphIdentityConflict(f"Graph and authoritative entity creation identities conflict: {name}")
             expected_status = "active" if entity.deleted_at is None else "soft_deleted"
             if disabled and node["status"] == "unavailable":
                 # mark_unavailable intentionally changes the Graph timestamp,
@@ -218,7 +222,7 @@ def _compare_graph(connections, databases, lifecycle, issue):
             issue("MISSING_AUTHORITATIVE_ENTITY", name, count=missing)
 
 
-def validate_snapshot(path: Path, canonical: Path) -> dict:
+def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None) -> dict:
     """Validate extracted copies without migrations, delivery or source access.
 
     Supported historical schemas are retained as incomplete/requiring explicit
@@ -250,7 +254,8 @@ def validate_snapshot(path: Path, canonical: Path) -> dict:
             db = stack.enter_context(closing(_connect(database)))
             connections[name] = db
             databases[name] = {"path": database.relative_to(path).as_posix(),
-                               **_validate_database(db, database, name, canonical, registration)}
+                               **_validate_database(db, database, name, canonical, registration,
+                                                    deactivating_payment=deactivating_payment)}
             if any(databases[name]["pending_outbox"].values()):
                 issue("PENDING_GRAPH_OUTBOX", name, count=sum(databases[name]["pending_outbox"].values()))
         _compare_graph(connections, databases, lifecycle, issue)

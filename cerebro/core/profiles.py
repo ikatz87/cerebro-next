@@ -33,6 +33,10 @@ class ProfileError(Exception):
         self.details = details
 
 
+class GraphPartialCommitError(ProfileError):
+    """Report pending Graph delivery through the partial mutation contract."""
+
+
 def _check_directory(info: os.stat_result, *, private: bool, path=None,
                      context="Workspace directory", recovery=None) -> None:
     forbidden = 0o077 if private else 0o022
@@ -207,7 +211,7 @@ def resolve_workspace(root: Path | None = None) -> Path:
 
 
 @contextmanager
-def registration_scope(root):
+def registration_scope(root, *, retained_database_code="profile_mismatch"):
     """Reserve or retain an identity for one complete bootstrap operation."""
     from cerebro.mutation import mutation_scope, recovery_internal, current_scope
     root = resolve_workspace(root)
@@ -222,7 +226,8 @@ def registration_scope(root):
             if error.code != "workspace_not_registered":
                 raise
             if (Path(root) / ".cerebro").exists() and any((Path(root) / ".cerebro").rglob("*.sqlite3")):
-                raise ProfileError("Retained databases require their original workspace identity; registration was not changed.", "profile_mismatch")
+                raise ProfileError("Retained databases require their original workspace identity; registration was not changed.",
+                                   retained_database_code)
             identity = str(uuid4())
         else:
             identity = None

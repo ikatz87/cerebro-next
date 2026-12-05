@@ -34,6 +34,7 @@ class Connection(sqlite3.Connection):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._preparation_error = None
+        self._readonly = False
         self.set_authorizer(self._authorize)
 
     def _authorize(self, action, first, second, database, trigger):
@@ -42,6 +43,9 @@ class Connection(sqlite3.Connection):
             or action == sqlite3.SQLITE_PRAGMA and second is not None
             and first.lower() in _PERSISTENT_PRAGMAS)
         if persistent:
+            if self._readonly:
+                self._preparation_error = sqlite3.OperationalError("attempt to write a readonly database")
+                return sqlite3.SQLITE_DENY
             try:
                 before_change()
             except BaseException as error:
@@ -82,4 +86,6 @@ def connect(database, *, sidecar_code="database_error", **kwargs):
     # Cached statements bypass authorizer preparation after their first use.
     kwargs["cached_statements"] = 0
     kwargs["factory"] = Connection
-    return sqlite3.connect(database, **kwargs)
+    connection = sqlite3.connect(database, **kwargs)
+    connection._readonly = kwargs.get("uri", False) and os.fspath(database).partition("?")[2] == "mode=ro"
+    return connection

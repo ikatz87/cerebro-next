@@ -13,7 +13,7 @@ def _valid_amount(value, currency, *, minimum=0):
             and value % 10**(4 - precision) == 0)
 
 
-def inspect_finances(db):
+def inspect_finances(db, *, deactivating_payment=None):
     issues = []
 
     def report(code, entity_id, message):
@@ -63,7 +63,7 @@ def inspect_finances(db):
         if payment["deleted_at"] is None and bill_id in bill_amounts:
             if currency != bill_amounts[bill_id][0]:
                 report("FIN-003", payment_id, "Active payment currency differs from its bill currency.")
-            elif valid:
+            elif valid and payment_id != deactivating_payment:
                 totals[bill_id] += amount
 
     for bill_id, total in totals.items():

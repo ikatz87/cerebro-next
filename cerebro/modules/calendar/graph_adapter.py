@@ -2,10 +2,11 @@
 
 from contextlib import contextmanager
 import os
+from pathlib import Path
 import sqlite3
 from uuid import UUID, uuid4
 
-from cerebro.mutation import before_change
+from cerebro.mutation import before_change, current_scope
 from cerebro.module_sdk import Entity, ModuleError, ResolvedEntity
 
 from .storage import SCHEMA_VERSION, database
@@ -45,7 +46,13 @@ class CalendarSession:
     def backup(self, directory_fd):
         """Provide a verified source snapshot before repair acknowledges revisions."""
         filename = f"calendar-before-repair-{uuid4()}.sqlite3"
-        before_change()
+        if current_scope() is not None:
+            before_change()
+        else:
+            root = self.db.execute("SELECT workspace_root FROM calendar_metadata").fetchone()[0]
+            destination = Path(os.readlink(f"/proc/self/fd/{directory_fd}"))
+            if destination.is_relative_to(root):
+                before_change()
         fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
                      0o600, dir_fd=directory_fd)
         try:

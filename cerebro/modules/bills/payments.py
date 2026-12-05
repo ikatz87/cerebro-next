@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from cerebro.mutation import protect
+from cerebro.mutation import before_change, protect
 from cerebro.module_sdk import ModuleError
 
 from . import service, validation as validate
@@ -149,4 +149,10 @@ def change_payment_lifecycle(root, payment_id, *, deleted, expected_updated_at=N
             if bill["amount_kind"] == "confirmed":
                 total = service._active_payment_total(db, bill["id"])
                 service._check_payment_capacity(bill, total + payment["amount"])
+        elif (bill["amount_kind"] == "confirmed"
+              and expected_updated_at in (None, payment["updated_at"])
+              and service._active_payment_total(db, bill["id"]) > bill["amount"]):
+            # Validate projected totals against live data. Baseline capture and
+            # publication still validate the actual database without exceptions.
+            before_change(deactivating_payment=payment_id)
         return _payment(service._set_lifecycle(db, "payments", payment_id, deleted, expected_updated_at))

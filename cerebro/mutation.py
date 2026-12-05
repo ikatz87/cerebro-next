@@ -119,7 +119,7 @@ class _Scope:
     generation: object = None
 
 
-def before_change():
+def before_change(*, deactivating_payment=None):
     """Durably prepare recovery before any possible persistent domain change.
 
     Database authorizers and shared filesystem writers invoke this hook. It is
@@ -146,13 +146,15 @@ def before_change():
             raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
                                "recovery_pending", details={"domain_changes_may_be_committed": True})
         if not scope.new:
-            from cerebro.recovery_validation import validate_snapshot
+            from cerebro.recovery_validation import GraphIdentityConflict, validate_snapshot
             try:
                 if not _has_baseline(scope):
                     _snapshot_locked(scope.root, storage=scope.storage, catalog=scope.catalog, include_pending=False)
                 else:
                     # A historical generation does not validate the live inputs.
-                    validate_snapshot(scope.root, scope.root)
+                    validate_snapshot(scope.root, scope.root, deactivating_payment=deactivating_payment)
+            except GraphIdentityConflict as exc:
+                raise ProfileError(str(exc), "graph_entity_identity_conflict") from exc
             except (OSError, RecoveryError, SQLiteError) as exc:
                 raise RecoveryStorageError(f"Workspace is incompatible with recovery: {exc}") from exc
         pending = PendingOperation(scope.identity, str(uuid4()), str(uuid4()), "mutation")
@@ -279,10 +281,11 @@ def mutation_scope(root, *, storage=None, new_identity=None):
                                     pass
                             raise _publication_error(exc) from exc
                     if (changed and domain_error is not None and scope.generation is not None
-                            and getattr(domain_error, "code", None) not in {
+                            and (isinstance(domain_error, profiles.GraphPartialCommitError)
+                                 or getattr(domain_error, "code", None) not in {
                                 "graph_sync_pending", "context_incomplete", "context_uncertain",
                                 "duplicate_contact", "module_uninstall_failed", "module_changed",
-                            }):
+                            })):
                         raise profiles.ProfileError(
                             "Operation failed after committed changes; current state is durably protected. "
                             "Do not repeat the original operation automatically. " + str(domain_error),

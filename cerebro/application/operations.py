@@ -397,7 +397,9 @@ def _domain_result(exc, effect, group):
             result["error"]["domain_changes_may_be_committed"] = True
             result["error"]["retry_original_operation"] = False
             return result
-        result = _error("error", exc.code, str(exc))
+        data = (_committed_entity(exc, group)
+                if exc.code == "mutation_partial_commit" and original_code == "graph_sync_pending" else None)
+        result = _error("error", exc.code, str(exc), data=data)
         result["error"]["domain_changes_may_be_committed"] = True
         result["error"]["retry_original_operation"] = False
         return result

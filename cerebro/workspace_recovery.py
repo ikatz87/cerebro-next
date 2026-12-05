@@ -287,7 +287,7 @@ def _check_contacts(db, canonical):
     contacts._validate_profile(db, canonical, schemas[version], version)
 
 
-def _check_database(path, name, canonical, registration):
+def _check_database(path, name, canonical, registration, *, deactivating_payment=None):
     with path.open("rb") as stream:
         profiles._check_file(os.fstat(stream.fileno()))
         header = stream.read(100)
@@ -302,7 +302,7 @@ def _check_database(path, name, canonical, registration):
             version = bills_migrations.validate_schema(db)
             bills._metadata(db, canonical, registration)
             if version == bills_migrations.SCHEMA_VERSION:
-                if issues := inspect_finances(db):
+                if issues := inspect_finances(db, deactivating_payment=deactivating_payment):
                     raise RecoveryError(f"Bills integrity check failed: {issues[0]['code']}")
             else:
                 bills_migrations.check_integrity(db, version)

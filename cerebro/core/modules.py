@@ -363,7 +363,7 @@ def install_new_workspace_module(root, name):
 def _install_with_recovery(root, name):
     from .profiles import registration_scope
 
-    with registration_scope(root):
+    with registration_scope(root, retained_database_code="database_error"):
         return _install_new_workspace_module(root, name)
 
 
