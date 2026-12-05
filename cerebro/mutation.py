@@ -280,23 +280,30 @@ def mutation_scope(root, *, storage=None, new_identity=None):
                                 except (OSError, ValueError, profiles.ProfileError):
                                     pass
                             raise _publication_error(exc) from exc
-                    if (changed and domain_error is not None and scope.generation is not None
-                            and (isinstance(domain_error, profiles.GraphPartialCommitError)
-                                 or getattr(domain_error, "code", None) not in {
-                                "graph_sync_pending", "context_incomplete", "context_uncertain",
-                                "duplicate_contact", "module_uninstall_failed", "module_changed",
-                            })):
-                        raise profiles.ProfileError(
-                            "Operation failed after committed changes; current state is durably protected. "
-                            "Do not repeat the original operation automatically. " + str(domain_error),
-                            "mutation_partial_commit", details={
+                    if changed and domain_error is not None and scope.generation is not None:
+                        code = getattr(domain_error, "code", None)
+                        if code == "graph_sync_pending" and not isinstance(domain_error, profiles.GraphPartialCommitError):
+                            domain_error.details = {
                                 **(getattr(domain_error, "details", None) or {}),
-                                "domain_changes_may_be_committed": True,
                                 "recovery_published": True,
                                 "generation_id": scope.generation["generation_id"],
-                                "original_error": str(domain_error),
-                                "original_code": getattr(domain_error, "code", None),
-                            }) from domain_error
+                                "original_code": code,
+                            }
+                        elif code not in {
+                            "context_incomplete", "context_uncertain", "duplicate_contact",
+                            "module_uninstall_failed", "module_changed",
+                        }:
+                            raise profiles.ProfileError(
+                                "Operation failed after committed changes; current state is durably protected. "
+                                "Do not repeat the original operation automatically. " + str(domain_error),
+                                "mutation_partial_commit", details={
+                                    **(getattr(domain_error, "details", None) or {}),
+                                    "domain_changes_may_be_committed": True,
+                                    "recovery_published": True,
+                                    "generation_id": scope.generation["generation_id"],
+                                    "original_error": str(domain_error),
+                                    "original_code": code,
+                                }) from domain_error
             finally:
                 _ACTIVE.reset(token)
         finally:

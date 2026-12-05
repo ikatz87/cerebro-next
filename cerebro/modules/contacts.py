@@ -631,9 +631,12 @@ def create_contact(root, name, surname=None, phone=None, *, request_id=None, req
                 return result
     except ProfileError as exc:
         if exc.code == "graph_sync_pending" and result is not None:
-            raise ProfileError(str(exc), exc.code, details={"id": result["id"], "committed": True,
-                                                         "entity_ref": f"contacts:contact:{result['id']}",
-                                                         "request_id": request_id}) from exc
+            raise ProfileError(str(exc), exc.code, details={
+                **(exc.details or {}),
+                "id": result["id"], "committed": True,
+                "entity_ref": f"contacts:contact:{result['id']}",
+                "request_id": request_id,
+            }) from exc
         raise
 
 
