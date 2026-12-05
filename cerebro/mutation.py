@@ -282,13 +282,16 @@ def mutation_scope(root, *, storage=None, new_identity=None):
                             raise _publication_error(exc) from exc
                     if changed and domain_error is not None and scope.generation is not None:
                         code = getattr(domain_error, "code", None)
-                        if code == "graph_sync_pending" and not isinstance(domain_error, profiles.GraphPartialCommitError):
-                            domain_error.details = {
-                                **(getattr(domain_error, "details", None) or {}),
-                                "recovery_published": True,
-                                "generation_id": scope.generation["generation_id"],
-                                "original_code": code,
-                            }
+                        if code == "graph_sync_pending":
+                            # A pending delivery can follow either a commit or an
+                            # idempotent retry. Keep the domain response stable.
+                            if isinstance(domain_error, profiles.RecoveryAnnotatedGraphError):
+                                domain_error.details = {
+                                    **(domain_error.details or {}),
+                                    "recovery_published": True,
+                                    "generation_id": scope.generation["generation_id"],
+                                    "original_code": code,
+                                }
                         elif code not in {
                             "context_incomplete", "context_uncertain", "duplicate_contact",
                             "module_uninstall_failed", "module_changed",

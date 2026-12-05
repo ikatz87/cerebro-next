@@ -877,7 +877,7 @@ def test_deleted_asset_is_not_a_usable_endpoint_while_graph_delivery_is_pending(
         retry = runner.invoke(app, command)
     assert first.exit_code == retry.exit_code == 1
     assert json.loads(first.stderr) == json.loads(retry.stderr)
-    _assert_error_code(json.loads(retry.stderr), "graph_sync_pending")
+    assert json.loads(retry.stderr)["code"] == "graph_sync_pending"
     deleted = assets("get", aid, "--include-deleted")
     assert deleted["deleted_at"] and set(_pending(tmp_path / DATABASE)) == {aid}
     assert cli("graph", "nodes", "get", node["node_uid"])["data"]["status"] == "active"

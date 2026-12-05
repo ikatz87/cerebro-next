@@ -183,10 +183,10 @@ def test_shopping_committed_pending_sync_retains_exact_identity_for_inspection(e
     result = api.execute("cerebro_shopping_create", {
         "kind": "item", "list_id": listing["id"], "name": "Committed item",
     })
-    assert result["status"] == "error", result
-    assert result["error"]["code"] == "mutation_partial_commit"
-    assert result["error"]["domain_changes_may_be_committed"] is True
-    assert result["error"]["retry_original_operation"] is False
+    assert result["status"] == "committed_pending_sync", result
+    assert result["error"]["code"] == "graph_sync_pending"
+    assert result["error"]["retryability"] == "inspect_state"
+    assert "Do not blindly repeat writes." in result["error"]["recovery"]
     rows = shopping.items(root, mode="find", status="all")["items"]
     assert len(rows) == 1
     assert result["data"] == {"id": rows[0]["id"], "entity_ref": f"shopping:item:{rows[0]['id']}"}

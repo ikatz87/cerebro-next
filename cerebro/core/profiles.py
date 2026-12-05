@@ -33,8 +33,8 @@ class ProfileError(Exception):
         self.details = details
 
 
-class GraphPartialCommitError(ProfileError):
-    """Report pending Graph delivery through the partial mutation contract."""
+class RecoveryAnnotatedGraphError(ProfileError):
+    """Pending Graph delivery whose response includes recovery generation details."""
 
 
 def _check_directory(info: os.stat_result, *, private: bool, path=None,

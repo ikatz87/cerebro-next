@@ -711,7 +711,7 @@ def test_graph_delete_pending_cannot_make_inactive_relationship_usable(cli, link
         retry = runner.invoke(app, delete)
     assert first_attempt.exit_code == retry.exit_code == 1
     assert json.loads(first_attempt.stderr) == json.loads(retry.stderr)
-    _assert_error_code(json.loads(retry.stderr), "graph_sync_pending")
+    assert json.loads(retry.stderr)["code"] == "graph_sync_pending"
     deleted = links("get", identifier, "--include-deleted")["data"]
     assert deleted["deleted_at"] and set(_pending(tmp_path)) == {identifier}
     cli(*resolver, error="graph_sync_required")

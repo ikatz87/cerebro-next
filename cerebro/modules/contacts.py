@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from cerebro.mutation import before_change, protect
 from cerebro.core import operation_requests as request_ledger
-from cerebro.core.profiles import ProfileError, contacts_database
+from cerebro.core.profiles import ProfileError, RecoveryAnnotatedGraphError, contacts_database
 
 
 SCHEMA_VERSION = 9
@@ -512,7 +512,7 @@ def _database(root, *, sync_graph=True):
             try:
                 sync_contacts(canonical)
             except (ProfileError, OSError) as exc:
-                raise ProfileError(
+                raise RecoveryAnnotatedGraphError(
                     "Contacts write committed; Graph synchronization is pending. Run cerebro graph sync. " + str(exc),
                     "graph_sync_pending",
                 ) from exc
@@ -631,7 +631,7 @@ def create_contact(root, name, surname=None, phone=None, *, request_id=None, req
                 return result
     except ProfileError as exc:
         if exc.code == "graph_sync_pending" and result is not None:
-            raise ProfileError(str(exc), exc.code, details={
+            raise RecoveryAnnotatedGraphError(str(exc), exc.code, details={
                 **(exc.details or {}),
                 "id": result["id"], "committed": True,
                 "entity_ref": f"contacts:contact:{result['id']}",

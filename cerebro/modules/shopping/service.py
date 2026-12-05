@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 from uuid import uuid4
 
-from cerebro.core.profiles import GraphPartialCommitError
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
@@ -39,7 +38,7 @@ def _write(root, kind):
                     raise ModuleError("Graph storage is absent.", "graph_not_initialized")
                 Graph(canonical).sync("shopping")
             except Exception as exc:
-                raise GraphPartialCommitError(
+                raise ModuleError(
                     "The Shopping change committed. Recover Graph storage if missing, then run cerebro graph sync. "
                     "Verify the record before retrying the write.",
                     "graph_sync_pending", details={"committed": True, kind: result, "id": result["id"]},
