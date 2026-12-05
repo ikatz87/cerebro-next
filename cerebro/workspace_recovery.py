@@ -15,6 +15,7 @@ import stat
 import sys
 import tarfile
 import tempfile
+from uuid import UUID
 
 from cerebro.core import modules, profiles
 from cerebro.core.graph import migrations as graph_migrations, storage as graph
@@ -441,7 +442,7 @@ def _restore(root, source, *, replace, generation=None):
 
                 registration = {"profile_id": validate_snapshot(staged_workspace, root)["workspace_id"]}
                 if (digest != generation["archive_sha256"]
-                        or registration["profile_id"] != generation["workspace_id"]):
+                        or str(UUID(registration["profile_id"])) != generation["workspace_id"]):
                     raise RecoveryError("Restored archive does not match the selected generation.")
             if existing and previous["profile_id"] != registration["profile_id"]:
                 raise RecoveryError("Backup and existing workspace have different profile identities.")

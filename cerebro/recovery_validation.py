@@ -29,6 +29,14 @@ _SESSIONS = {
 }
 
 
+def require_module_support(name, registration):
+    if name not in {"bills", *_SESSIONS} and not all(
+            callable(getattr(registration.adapter, hook, None))
+            for hook in ("recovery_session", "validate_recovery_database")):
+        raise profiles.ProfileError(f"Recovery does not support this module's database: {name}",
+                                    "recovery_initialization_failed")
+
+
 def database_paths(path: Path) -> dict[str, Path]:
     """Return supported database locations, including missing/inactive stores."""
     private = path / ".cerebro"
@@ -114,7 +122,9 @@ def _validate_database(db, path, name, canonical, registration):
         import_module(f"cerebro.modules.{name}.storage")._validate(
             db, (registration["profile_id"], str(canonical), os.getuid()))
     else:
-        raise RecoveryError(f"Recovery does not support this module's database: {name}")
+        module = modules._registration(name)
+        require_module_support(name, module)
+        module.adapter.validate_recovery_database(db, canonical, registration)
     if ([row[0] for row in db.execute("PRAGMA integrity_check")] != ["ok"]
             or db.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise RecoveryError(f"SQLite integrity check failed: {name}")
@@ -168,8 +178,11 @@ def _compare_graph(connections, databases, lifecycle, issue):
         elif (stored_registration["module_schema_version"] != actual_version
               or stored_registration["status"] not in (("installed", "unavailable") if disabled else ("installed",))):
             issue("GRAPH_MODULE_REGISTRATION_MISMATCH", name)
-        module, session_class = _SESSIONS[name]
-        session = getattr(import_module("cerebro.modules." + module), session_class)(connections[name])
+        if name in _SESSIONS:
+            module, session_class = _SESSIONS[name]
+            session = getattr(import_module("cerebro.modules." + module), session_class)(connections[name])
+        else:
+            session = adapter.recovery_session(connections[name])
         try:
             entities = {(entity.entity_type, entity.entity_uid): entity
                         for entity in validate_entities(adapter, session.entities())}

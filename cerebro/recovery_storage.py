@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import time
 from types import MappingProxyType
 from uuid import UUID
 
@@ -18,6 +19,8 @@ from cerebro.core.workspaces import _xdg
 
 
 FORMAT_VERSION = 1
+_LOCK_TIMEOUT = 5.0
+_LOCK_POLL_INTERVAL = 0.05
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _ACTIVE = ContextVar("recovery_locks", default=())
 
@@ -139,10 +142,17 @@ def _lock(fd, identity):
         raise RecoveryStorageError("Lock order: catalog, UUID, workspace; recovery locks are not reentrant.")
     if active and (identity == "catalog" or active != ("catalog",)):
         raise RecoveryStorageError("Acquire at most one UUID lock after the catalog lock.")
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as exc:
-        raise RecoveryStorageError("Recovery storage is busy; retry after the active operation.", "recovery_busy") from exc
+    deadline = time.monotonic() + _LOCK_TIMEOUT
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError as exc:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RecoveryStorageError("Recovery storage is busy; retry after the active operation.",
+                                           "recovery_busy") from exc
+            time.sleep(min(remaining, _LOCK_POLL_INTERVAL))
     token = _ACTIVE.set((*active, identity))
     try:
         yield
@@ -230,17 +240,17 @@ class RecoveryStorage:
         _separate(workspace, self.root)
         if profiles._ACTIVE_WORKSPACE_LOCKS.get() or _ACTIVE.get():
             raise RecoveryStorageError("Register recovery before acquiring workspace locks.")
-        self._check_physical_layout(workspace)
         # Read identity without holding a workspace lock across central lock acquisition.
         from cerebro.mutation import recovery_internal
         with recovery_internal():
-            identity = profiles.require_registration(workspace)["profile_id"]
+            identity = str(UUID(profiles.require_registration(workspace)["profile_id"]))
         _uuid(identity)
+        self._check_physical_layout(workspace)
         with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
             with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
                 # Revalidate under ordered locks before publishing the path binding.
                 with recovery_internal():
-                    current_identity = profiles.require_registration(workspace)["profile_id"]
+                    current_identity = str(UUID(profiles.require_registration(workspace)["profile_id"]))
                 if current_identity != identity:
                     raise RecoveryStorageError("Workspace identity changed during registration.")
                 expected = {"format_version": FORMAT_VERSION, "workspace_id": identity,
@@ -262,9 +272,9 @@ class RecoveryStorage:
         _separate(workspace, self.root)
         self._check_physical_layout(workspace)
         with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
+            if os.path.lexists(workspace / ".cerebro/profile.json"):
+                raise RecoveryStorageError("Workspace is already registered.", "registration_race")
             with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
-                if os.path.lexists(workspace / ".cerebro/profile.json"):
-                    raise RecoveryStorageError("Workspace is already registered.")
                 expected = {"format_version": FORMAT_VERSION, "workspace_id": identity,
                             "workspace_path": str(workspace), "uid": os.getuid()}
                 existing = _read(fd, "catalog.json")

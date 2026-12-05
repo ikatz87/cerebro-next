@@ -137,7 +137,7 @@ def _save(connection, current, **changes):
 def create_area(root, name, *, parent_id=None, description=""):
     name, key = normalize_name(name, entity="area")
     description = validate_text(description, "description", 4000, entity="area", multiline=True)
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         _new_depth(connection, parent_id)
         _check_name(connection, parent_id, key)
         now = utc_now()
@@ -150,7 +150,6 @@ def create_area(root, name, *, parent_id=None, description=""):
         return read_area_record(connection, area_id)
 
 
-@protect
 def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=0):
     validate_page(limit, offset)
     if include_deleted:
@@ -175,7 +174,6 @@ def list_areas(root, *, parent_id=None, include_deleted=False, limit=50, offset=
     return page([dict(row) for row in rows], limit, offset)
 
 
-@protect
 def show_area(root, area_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         area = read_area_record(connection, area_id)
@@ -192,7 +190,7 @@ def update_area(root, area_id, *, name=None, description=None):
         description = validate_text(description, "description", 4000, entity="area", multiline=True)
     if replacement is None and description is None:
         raise ModuleError("Provide a name or description to update.", "invalid_arguments")
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         current = read_area_record(connection, area_id)
         _depth(connection, area_id)
         if current["deleted_at"] is not None:
@@ -205,7 +203,7 @@ def update_area(root, area_id, *, name=None, description=None):
 
 @protect
 def move_area(root, area_id, *, parent_id):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         current = read_area_record(connection, area_id)
         old_depth = _depth(connection, area_id)
         if current["deleted_at"] is not None:
@@ -219,7 +217,7 @@ def move_area(root, area_id, *, parent_id):
 
 @protect
 def delete_area(root, area_id, *, expected_version):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         current = read_area_record(connection, area_id)
         _depth(connection, area_id)
         if current["record_version"] != expected_version:
@@ -242,7 +240,7 @@ def delete_area(root, area_id, *, expected_version):
 @protect
 def restore_area(root, area_id, *, parent_id=KEEP_PARENT, name=None):
     replacement = normalize_name(name, entity="area") if name is not None else None
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         current = read_area_record(connection, area_id)
         old_depth = _depth(connection, area_id)
         if current["deleted_at"] is None:

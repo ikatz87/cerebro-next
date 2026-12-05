@@ -201,7 +201,7 @@ def revoke(prefix, identity):
 
 
 @contextmanager
-def validated(prefix, identity, *, expected=None):
+def validated(prefix, identity, *, expected=None, hold_workspace=True):
     """Hold grants and workspace locks through execution; updates invalidate old processes."""
     with store() as state:
         binding = lookup(state, identity)
@@ -216,7 +216,10 @@ def validated(prefix, identity, *, expected=None):
             profile = require_registration(root)
             if profile["profile_id"] != binding["workspace_uuid"] or profile["uid"] != binding["owner_uid"]:
                 raise ProfileError("MCP workspace identity differs.", "binding_mismatch")
-            yield deepcopy(binding)
+            if hold_workspace:
+                yield deepcopy(binding)
+                return
+        yield deepcopy(binding)
 
 
 def configuration(prefix, identity):

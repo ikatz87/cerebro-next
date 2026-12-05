@@ -76,7 +76,6 @@ def create_template(root, name, *, frequency, start_date, **fields):
         return _get(db, template_id)
 
 
-@protect
 def get_template(root, template_id, *, include_deleted=False):
     with service._records(root) as db:
         row = _get(db, validate.identifier(template_id))
@@ -85,7 +84,6 @@ def get_template(root, template_id, *, include_deleted=False):
         return row
 
 
-@protect
 def list_templates(root, *, status="active", provider_id=None):
     filters = service._lifecycle_filter(status)
     with service._records(root) as db:
@@ -217,7 +215,6 @@ def _occurrence_result(db, due, template_id, template):
     return item
 
 
-@protect
 def schedule(root, *, through, from_date=None, template_id=None, generate=False):
     upper = date.fromisoformat(_required_date(through))
     lower = date.fromisoformat(_required_date(from_date)) if from_date is not None else (

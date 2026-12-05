@@ -159,13 +159,11 @@ def create_company(root, *, name, **fields):
         return _get(db, identifier)
 
 
-@protect
 def get_company(root, identifier, *, include_deleted=False):
     with transaction(root) as db:
         return _get(db, _identifier(identifier), include_deleted=include_deleted)
 
 
-@protect
 def list_companies(root, *, status="active", name=None, organization_type=None, roles=None,
                    phone=None, email=None, website=None, address=None, limit=-1):
     conditions = []

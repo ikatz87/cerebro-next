@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from cerebro.mutation import protect
 from cerebro.core.modules import ensure_module_enabled, list_modules
 from cerebro.core.profiles import ProfileError, require_registration, resolve_workspace
-from cerebro.module_sdk import workspace
+from cerebro.module_sdk.workspace import _inspect_workspace, workspace
 
 from .storage import install_storage, read_status
 
@@ -15,7 +15,6 @@ def install_learning(root):
     return install_storage(resolve_workspace(root))
 
 
-@protect
 def require_learning(root):
     root = resolve_workspace(root)
     require_registration(root)
@@ -28,12 +27,11 @@ def require_learning(root):
 
 
 @contextmanager
-def installed_workspace(root):
-    with workspace(root) as canonical:
+def installed_workspace(root, *, write=False):
+    with (workspace(root) if write else _inspect_workspace(root)) as canonical:
         require_learning(canonical)
         yield canonical
 
 
-@protect
 def learning_status(root):
     return read_status(require_learning(root))

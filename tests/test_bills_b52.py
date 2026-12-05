@@ -225,6 +225,10 @@ def test_retry_after_process_dies_around_commit(root, committed):
     bill_id = bill(root)
     lost = run_process(root, ("-c", INTERRUPT_PAYMENT), root, bill_id, "after" if committed else "before")
     assert lost.returncode == -signal.SIGKILL and not lost.stdout and not lost.stderr
+    if not committed:
+        from cerebro.core.profiles import require_registration
+        from recovery_support import restore_latest
+        restore_latest(require_registration(root)["profile_id"])
     rows = payments.list_payments(root, bill_id)["items"]
     assert len(rows) == int(committed)
     retried = payload(cli_payment(root, bill_id, "response-lost"))

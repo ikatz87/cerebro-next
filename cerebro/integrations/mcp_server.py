@@ -51,11 +51,11 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
     # Keep synchronous workspace operations off the protocol loop and serialized.
     limiter = anyio.CapacityLimiter(1)
 
-    def guarded():
+    def guarded(*, hold_workspace=True):
         if binding is None:
             return nullcontext()
         from .mcp_bindings import validated
-        return validated(install_prefix, binding["id"], expected=binding)
+        return validated(install_prefix, binding["id"], expected=binding, hold_workspace=hold_workspace)
 
     def available():
         if binding is None:
@@ -80,10 +80,9 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         return ListToolsResult(tools=await anyio.to_thread.run_sync(discover, limiter=limiter))
 
     def execute(params):
-        tool = None
+        tool = engine.get_tool(params.name)
         try:
-            with guarded():
-                tool = engine.get_tool(params.name)
+            with guarded(hold_workspace=tool is None or tool.effect is Effect.READ):
                 if tool is None:
                     return _error("rejected", "unknown_tool", "The tool is not registered.", stage="lookup")
                 active = available()
@@ -106,7 +105,8 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
                     }}
                 # Engine validation, effect authorization and domain contracts remain authoritative.
                 invocation = (NativeToolEngine(workspace, allowed_effects=effects, registry=registry,
-                              allowed_modules=selected & active, authorization_first=True) if active is not None else engine)
+                              allowed_modules=selected & active, authorization_first=True,
+                              expected_profile_id=binding["workspace_uuid"]) if active is not None else engine)
                 return invocation.execute(tool.name, params.arguments if params.arguments is not None else {})
         except (ProfileError, OSError) as error:
             if isinstance(error, ProfileError) and error.code in {

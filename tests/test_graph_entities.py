@@ -337,11 +337,12 @@ def test_pending_delete_and_restore_reconcile_authoritative_state(root, monkeypa
     assert list_entities(root)[0]["deleted_at"] is None
 
 
-def test_invalid_source_lifecycle_reports_committed_pending(root):
+def test_invalid_source_lifecycle_blocks_write_before_commit(root):
     contacts.create_contact(root, "Existing")
     with local_db(root) as db:
         db.execute("UPDATE contacts SET updated_at='' WHERE id=1")
-    with pytest.raises(ProfileError, match="write committed") as error:
-        contacts.create_contact(root, "Committed")
-    assert error.value.code == "graph_sync_pending"
-    assert len(contacts.list_contacts(root)) == 2 and pending(root)
+    before = pending(root)
+    with pytest.raises(ProfileError, match="Invalid authoritative entity identity") as error:
+        contacts.create_contact(root, "Rejected")
+    assert error.value.code == "recovery_initialization_failed"
+    assert len(contacts.list_contacts(root)) == 1 and pending(root) == before

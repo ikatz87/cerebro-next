@@ -118,7 +118,10 @@ def _connect(directory_fd, filename, *, write, created):
             raise ModuleError("Timeline requires a valid SQLite database in rollback journal format.",
                               "invalid_timeline_schema")
         mode = "rw" if write else "ro"
-        db = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+        db = protected_connect(
+            f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}",
+            uri=True, timeout=5, sidecar_code="timeline_database_error",
+        )
         try:
             opened = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
             _check_file(opened)
@@ -139,7 +142,7 @@ def _connect(directory_fd, filename, *, write, created):
 def database(root, write=False, install=False, *, preflight=False, graph_delivery=False):
     """Hold the workspace lock and provide one validated source transaction."""
     try:
-        with _workspace_directory(root) as (canonical, workspace_fd):
+        with _workspace_directory(root, write=write or install) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
             # Installation synchronizes the committed snapshot before activation.
             if not (install or preflight or graph_delivery):
@@ -194,7 +197,7 @@ def graph_available(root):
 
 def seed_skill(root, _legacy_skills):
     catalog = Path(__file__).resolve().parents[1] / "catalog/timeline/SKILL.md"
-    with _workspace_directory(root) as (_, workspace_fd):
+    with _workspace_directory(root, write=True) as (_, workspace_fd):
         with _child(workspace_fd, "timeline") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
             if _read_file(skill_fd, "skill.md", missing=True) is None:
                 _publish_file(skill_fd, "skill.md", _package_file(catalog))

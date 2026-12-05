@@ -199,9 +199,8 @@ def test_partial_graph_commit_is_preserved_and_reported(workspace, monkeypatch, 
     before = len(reports(workspace))
     with pytest.raises(profiles.ProfileError) as caught:
         notes.create_note(workspace, title="Partial", content="Retain pending outbox")
-    assert caught.value.code == "mutation_partial_commit"
-    assert caught.value.details["original_code"] == "graph_sync_pending"
-    assert caught.value.details["recovery_published"] is True
+    assert caught.value.code == "graph_sync_pending"
+    assert caught.value.details["committed"] is True
     after = reports(workspace)
     assert len(after) == before + 1
     pending = [record for record in after if record["state"]["state"] == "recoverable_pending"]
@@ -213,6 +212,20 @@ def test_partial_graph_commit_is_preserved_and_reported(workspace, monkeypatch, 
     with sqlite3.connect(copied / ".cerebro/notes/notes.sqlite3") as db:
         assert db.execute("SELECT title FROM notes").fetchone()[0] == "Partial"
         assert db.execute("SELECT count(*) FROM graph_outbox").fetchone()[0] == 1
+
+
+def test_passive_inspection_does_not_open_recovery_workspace(workspace, tmp_path, monkeypatch):
+    from cerebro.core.graph.storage import read_status
+    from cerebro.modules.contacts import list_contacts
+    from cerebro.modules.notes import queries
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "unused-state"))
+    assert any(item["name"] == "notes" and item["status"] == "installed"
+               for item in modules.list_modules(workspace))
+    assert read_status(workspace)["integrity"] == "ok"
+    assert queries.list_notes(workspace)["items"] == []
+    assert list_contacts(workspace) == []
+    assert not (tmp_path / "unused-state").exists()
 
 
 def test_read_operation_with_internal_persistent_sync_is_protected(workspace):

@@ -16,13 +16,11 @@ def _serialize_type(row):
     return result
 
 
-@protect
 def list_types(root):
     with _connection(root) as (db, _):
         return [_serialize_type(row) for row in db.execute("SELECT * FROM graph_relationship_types ORDER BY name")]
 
 
-@protect
 def get_type(root, name):
     with _connection(root) as (db, _):
         return _serialize_type(_type(db, name))
@@ -91,13 +89,11 @@ def create_relationship(root, source_node_uid, target_node_uid, relation_type, *
         return _get(db, uid, available)
 
 
-@protect
 def get_relationship(root, relationship_uid, *, include_inactive=False, available_modules=None, node_status=None):
     with _connection(root, available_modules=available_modules) as (db, available):
         return _get(db, relationship_uid, available, include_inactive=include_inactive, node_status=node_status)
 
 
-@protect
 def list_relationships(root, *, node_uid=None, relation_type=None, include_inactive=False,
                        limit=50, offset=0, available_modules=None, node_status=None):
     if (type(limit) is not int or not 1 <= limit <= 500

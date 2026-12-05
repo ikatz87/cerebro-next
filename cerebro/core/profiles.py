@@ -99,23 +99,14 @@ def _workspace_lock(descriptor, *, domain=True):
 
 
 @contextmanager
-def _workspace_directory(root: Path, *, register: bool = False) -> Iterator[tuple[Path, int]]:
+def _workspace_directory(root: Path, *, register: bool = False, write: bool = False) -> Iterator[tuple[Path, int]]:
     """Pin this workspace's private storage; only registration may create it."""
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         raise ProfileError("Profile and module commands require an ordinary user without sudo.", "unsupported_identity")
     from cerebro.mutation import is_internal, mutation_scope
-    if not is_internal():
-        with mutation_scope(root):
-            from cerebro.mutation import recovery_internal
-            # Only opening is internal; callers must keep write interception active.
-            with recovery_internal():
-                opened = _workspace_directory(root, register=register)
-                value = opened.__enter__()
-            try:
-                yield value
-            finally:
-                with recovery_internal():
-                    opened.__exit__(None, None, None)
+    if write and not is_internal():
+        with mutation_scope(root), _workspace_directory(root, register=register) as opened:
+            yield opened
         return
     descriptors: list[int] = []
     locks = ExitStack()
@@ -219,6 +210,7 @@ def resolve_workspace(root: Path | None = None) -> Path:
 def registration_scope(root):
     """Reserve or retain an identity for one complete bootstrap operation."""
     from cerebro.mutation import mutation_scope, recovery_internal, current_scope
+    root = resolve_workspace(root)
     if current_scope() is not None:
         with mutation_scope(root) as scope:
             yield scope
@@ -239,9 +231,25 @@ def registration_scope(root):
 
 
 def register_profile(root: Path) -> dict:
-    from cerebro.mutation import is_internal, before_change
+    try:
+        return _register_with_recovery(root)
+    except ProfileError as exc:
+        if exc.code != "registration_race":
+            raise
+    return _register_with_recovery(root)
+
+
+def _register_with_recovery(root):
+    from cerebro.mutation import is_internal, before_change, current_scope
     if is_internal():
         return _register_profile(root)
+    root = resolve_workspace(root)
+    if current_scope() is None:
+        try:
+            return {"status": "already_registered", **require_registration(root)}
+        except ProfileError as exc:
+            if exc.code != "workspace_not_registered":
+                raise
     with registration_scope(root) as scope:
         if scope.new:
             before_change()
@@ -300,7 +308,7 @@ def contacts_database(root: Path, *, install: bool = False, readonly: bool = Fal
     if install and readonly:
         raise ProfileError("Read-only database access cannot install storage.", "invalid_database_mode")
     try:
-        with _workspace_directory(root) as (canonical, directory_fd):
+        with _workspace_directory(root, write=not readonly) as (canonical, directory_fd):
             _read_registration(directory_fd, canonical)
             from .modules import _child
 

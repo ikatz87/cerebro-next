@@ -71,7 +71,7 @@ def parameters(managed, *args, fixture=True, cwd=None):
     launcher, _ = managed
     return StdioServerParameters(command=str(launcher), args=[
         "mcp", "serve", *args, *(["--fixture-registry"] if fixture else []),
-    ], cwd=cwd, env={"PYTHONDONTWRITEBYTECODE": "1"})
+    ], cwd=cwd, env={"PYTHONDONTWRITEBYTECODE": "1", "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"]})
 
 
 @asynccontextmanager
@@ -274,7 +274,8 @@ def test_clean_protocol_stdout_diagnostics_and_eof(managed):
     # Complete initialization before calling tools, and close stdin only after
     # the response: EOF disconnects the client and may cancel pending requests.
     with subprocess.Popen([params.command, *params.args], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          env={**os.environ, **params.env}) as process:
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ)
@@ -396,7 +397,8 @@ def test_offline_installed_launcher_stdio(offline_runtime):
     launcher, workspace, _ = offline_runtime
     async def check():
         async with asyncio.timeout(15):
-            async with Client(StdioServerParameters(command=str(launcher), args=["mcp", "serve"])) as client:
+            async with Client(StdioServerParameters(command=str(launcher), args=["mcp", "serve"],
+                                                    env={"XDG_STATE_HOME": os.environ["XDG_STATE_HOME"]})) as client:
                 tools = (await client.list_tools()).tools
                 expected = [t for t in NativeToolEngine(workspace, registry=production_registry()).list_tools() if t.effect is Effect.READ]
                 assert {t.name for t in tools} == {t.name for t in expected}

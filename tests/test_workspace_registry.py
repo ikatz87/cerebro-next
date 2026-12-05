@@ -223,6 +223,7 @@ def test_failed_atomic_publish_preserves_active_and_registration_retry(isolated,
     workspaces.activate("First")
     before = workspaces.registry_path().read_bytes()
     original = modules.os.replace
+    existing = set(workspaces.registry_path().parent.iterdir())
 
     def failed(source, destination, *args, **kwargs):
         if destination == "workspaces.json":
@@ -239,7 +240,7 @@ def test_failed_atomic_publish_preserves_active_and_registration_retry(isolated,
         workspaces.register("Third", third)
     identity = profiles.require_registration(third)["profile_id"]
     assert workspaces.registry_path().read_bytes() == before
-    assert list(workspaces.registry_path().parent.iterdir()) == [workspaces.registry_path()]
+    assert set(workspaces.registry_path().parent.iterdir()) == existing
     monkeypatch.setattr(modules.os, "replace", original)
     assert workspaces.register("Third", third)["profile_id"] == identity
     assert workspaces.select() == Path(first["root"])

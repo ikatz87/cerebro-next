@@ -5,7 +5,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.module_sdk import workspace
+from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.modules.registration import get_module_registrations
 
 from .cli_common import JsonCommand, module_result
@@ -37,7 +37,7 @@ def search_entities(root, query, *, modules=(), entity_types=(), limit=10):
 
     pages = []
     outcomes = []
-    with workspace(root) as canonical:
+    with _inspect_workspace(root) as canonical:
         inventory = {entry["name"]: entry for entry in list_modules(canonical)}
         for name, registration in sorted(registrations.items()):
             if not module_allowed(name):

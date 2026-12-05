@@ -31,7 +31,6 @@ def _serialize(row, available_modules):
     return result
 
 
-@protect
 def list_entities(root: Path, *, module_key=None, entity_type=None, status="active", available_modules=None):
     if status not in (None, "active", "soft_deleted", "unavailable"):
         raise ProfileError("Unknown Graph node status.", "invalid_graph_status")
@@ -61,13 +60,11 @@ def _find_node(root, where, parameters, available_modules):
         return None if row is None else _serialize(row, available_modules)
 
 
-@protect
 def resolve_entity(root: Path, module_key: str, entity_type: str, entity_uid: str, *, available_modules=None):
     return _find_node(root, "owner_module=? AND entity_type=? AND entity_uid=?",
                       (module_key, entity_type, entity_uid), available_modules)
 
 
-@protect
 def get_node(root: Path, node_uid: str, *, available_modules=None):
     row = _find_node(root, "node_id=?", (node_uid,), available_modules)
     if row is None:

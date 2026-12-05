@@ -12,7 +12,7 @@ import sqlite3
 import tarfile
 import time
 import sys
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cerebro.core import modules, profiles
 from cerebro.recovery_storage import (
@@ -144,7 +144,7 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             # _workspace_directory yields the .cerebro fd; the root inode
             # is already locked until this context exits.
             registration = profiles._read_registration(private_fd, canonical)
-            if registration["profile_id"] != identity:
+            if str(UUID(registration["profile_id"])) != identity:
                 raise RecoveryStorageError("Workspace identity changed before snapshot capture.")
             with backup._open_dir(canonical, noatime=True) as source_fd:
                 info = os.fstat(source_fd)

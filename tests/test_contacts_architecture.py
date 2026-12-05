@@ -140,12 +140,14 @@ def test_unsafe_legacy_migration_preserves_source(workspace, tmp_path, kind):
     assert not current.exists() and legacy.read_bytes() == before
 
 
-def test_failed_first_install_never_deletes_migrated_user_database(workspace):
+def test_install_requires_original_registration_for_retained_user_database(workspace):
     from cerebro.core.modules import install_new_workspace_module
 
     contact = c.create_contact(workspace, "Valuable existing data")
     current, legacy = legacy_database(workspace)
-    (workspace / ".cerebro/profile.json").unlink()
+    profile = workspace / ".cerebro/profile.json"
+    original_profile = profile.read_bytes()
+    profile.unlink()
     # Model a pre-Graph, database-only workspace with lost registration.
     (workspace / ".cerebro/graph.sqlite3").rename(workspace.parent / "saved-graph.sqlite3")
     receipt = workspace / ".cerebro/modules/contacts/module.json"
@@ -158,13 +160,12 @@ def test_failed_first_install_never_deletes_migrated_user_database(workspace):
     old_skill.write_bytes(b"\xff")
     old_skill.chmod(0o600)
     before = legacy.read_bytes()
-    with pytest.raises(ProfileError, match="not UTF-8"):
+    with pytest.raises(ProfileError, match="original workspace identity"):
         install_new_workspace_module(workspace, "contacts")
-    assert current.exists() or legacy.exists()
-    surviving = current if current.exists() else legacy
-    assert surviving.read_bytes() == before
+    assert not current.exists() and legacy.read_bytes() == before
     assert old_skill.read_bytes() == b"\xff"
-    register_profile(workspace)
+    profile.write_bytes(original_profile)
+    profile.chmod(0o600)
     old_skill.write_text("Recovered legacy instructions")
     install_module(workspace, "contacts")
     assert c.get_contact(workspace, contact["id"])["name"] == contact["name"]

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -69,6 +70,8 @@ def integration(tmp_path, monkeypatch):
     source = str(PLUGIN.parents[2])
     installer = (
         f"import sys; sys.path.insert(0, {source!r}); sys.path.extend({site.getsitepackages()!r})\n"
+        "import os\n"
+        f"os.environ['XDG_STATE_HOME'] = {os.environ['XDG_STATE_HOME']!r}\n"
         "from pathlib import Path\n"
         "from importlib import metadata\n"
         "from scripts import next_install\n"

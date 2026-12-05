@@ -114,7 +114,6 @@ def create_record(root, *, project_id, record_type, title, content, source=None,
         return _get_record(db, identifier)
 
 
-@protect
 def get_record(root, identifier, *, include_deleted=False, view=View.FULL):
     identifier = _identifier(identifier, "project record")
     with transaction(root) as db:
@@ -223,7 +222,6 @@ def _validate_page(limit, offset=0):
         raise ModuleError(f"Limit must be 1–{MAX_LIMIT} and offset must be 0–{MAX_OFFSET}.", "invalid_arguments")
 
 
-@protect
 def list_records(root, *, project_id, record_type=None, types=None, query=None, include_deleted=False,
                  trash=False, limit=DEFAULT_LIMIT, offset=0, from_date=None, to_date=None,
                  date_field=DateField.CREATED, sort=DateField.CREATED, view=View.FULL):
@@ -237,7 +235,6 @@ def list_records(root, *, project_id, record_type=None, types=None, query=None, 
         return list(_select_records(db, selection, limit=limit, offset=offset, sort=sort, view=view))
 
 
-@protect
 def search_records(root, query, *, limit):
     """Search structured memory across active projects in this workspace."""
     _validate_page(limit)

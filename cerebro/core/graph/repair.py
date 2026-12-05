@@ -3,7 +3,8 @@
 from pathlib import Path
 import sqlite3
 
-from cerebro.mutation import protect
+from cerebro.mutation import mutation_scope
+from contextlib import nullcontext
 from cerebro.core.modules import available_module_keys
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .integrity import Issues, bound_details, inspect_structure, json_safe
@@ -59,7 +60,6 @@ def _write_registration(db, module, version):
                (module, version, utc_now(), utc_now()))
 
 
-@protect
 def repair(root: Path, *, apply=False, adapters=None, available_modules=None, limit=100):
     """Apply only supported non-destructive actions; every retry is idempotent.
 
@@ -67,7 +67,7 @@ def repair(root: Path, *, apply=False, adapters=None, available_modules=None, li
     Each database commits independently. A failed acknowledgement leaves the
     durable revision pending after an already committed, retry-safe Graph update.
     """
-    with _workspace_directory(root) as (canonical, _):
+    with (mutation_scope(root) if apply else nullcontext()), _workspace_directory(root) as (canonical, _):
         available = available_module_keys(canonical) if available_modules is None else set(available_modules)
         issues = Issues(limit)
         context = inspect_structure(canonical, issues)

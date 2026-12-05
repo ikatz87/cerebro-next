@@ -208,7 +208,7 @@ def _child(parent_fd, name, *, create=False, missing=False):
 @contextmanager
 def _storage(root, *, create=False, missing=False):
     """Lock installations only within the registered workspace."""
-    with _workspace_directory(Path(root)) as (canonical, workspace_fd):
+    with _workspace_directory(Path(root), write=create) as (canonical, workspace_fd):
         profile = _read_registration(workspace_fd, canonical)
         with _child(workspace_fd, "modules", create=create, missing=missing) as modules_fd, ExitStack() as locks:
             if modules_fd is not None:
@@ -347,17 +347,23 @@ def _installation_skills_dir(root, name):
 
 
 def install_new_workspace_module(root, name):
-    from cerebro.mutation import mutation_scope, recovery_internal
-    with recovery_internal():
-        try:
-            require_registration(root)
-        except ProfileError as error:
-            if error.code != "workspace_not_registered":
-                raise
-            identity = str(uuid4())
-        else:
-            identity = None
-    with mutation_scope(root, new_identity=identity):
+    _descriptor(name)
+    from cerebro.recovery_validation import require_module_support
+    require_module_support(name, _registration(name))
+    root = resolve_workspace(root)
+    _installation_skills_dir(root, name)
+    try:
+        return _install_with_recovery(root, name)
+    except ProfileError as exc:
+        if exc.code != "registration_race":
+            raise
+    return _install_with_recovery(root, name)
+
+
+def _install_with_recovery(root, name):
+    from .profiles import registration_scope
+
+    with registration_scope(root):
         return _install_new_workspace_module(root, name)
 
 
@@ -451,11 +457,17 @@ def _install_new_workspace_module(root, name):
         os.close(root_fd)
 
 
-@protect
 def install_module(root, name, *, allow_migrations=True):
     """Install code and database; preserve legacy Skills and discover instructions via CLI."""
     descriptor = _descriptor(name)
     registration = _registration(name)
+    from cerebro.recovery_validation import require_module_support
+    require_module_support(name, registration)
+    return _install_module(root, name, descriptor, registration, allow_migrations=allow_migrations)
+
+
+@protect
+def _install_module(root, name, descriptor, registration, *, allow_migrations):
     code = _package_file(registration.source)
     skill = _package_file(_catalog(name) / descriptor["associated_skill"])
     try:

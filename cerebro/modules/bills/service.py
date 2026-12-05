@@ -7,6 +7,7 @@ from uuid import uuid4
 from cerebro.mutation import protect
 from cerebro.core.modules import list_modules
 from cerebro.core.profiles import resolve_workspace
+from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.module_sdk import ModuleError, workspace
 
 from . import storage, validation as validate
@@ -23,8 +24,9 @@ _BILL_SELECT = (
 
 
 @contextmanager
-def _installed(root):
-    with workspace(resolve_workspace(root)) as canonical:
+def _installed(root, *, write=False):
+    root = resolve_workspace(root)
+    with (workspace(root) if write else _inspect_workspace(root)) as canonical:
         entry = next(item for item in list_modules(canonical) if item["name"] == "bills")
         if entry["status"] != "installed":
             raise ModuleError(entry.get("error", "Bills is unavailable; run cerebro modules install bills."),
@@ -34,11 +36,10 @@ def _installed(root):
 
 @contextmanager
 def _records(root, *, write=False):
-    with _installed(root) as canonical, storage.transaction(canonical, write=write) as (db, _, _, _):
+    with _installed(root, write=write) as canonical, storage.transaction(canonical, write=write) as (db, _, _, _):
         yield db
 
 
-@protect
 def status(root):
     try:
         with _installed(root) as canonical, storage.transaction(canonical, audit=True) as (db, metadata, version, _):
@@ -49,7 +50,6 @@ def status(root):
         raise
 
 
-@protect
 def skill(root):
     with _installed(root) as canonical:
         return storage.read_skill(canonical)
@@ -130,7 +130,6 @@ def create_bill(root, name, **fields):
         return _bill(_row(db, "bills", record_id))
 
 
-@protect
 def get_bill(root, record_id, *, include_deleted=False):
     with _records(root) as db:
         row = _row(db, "bills", validate.identifier(record_id))
@@ -192,7 +191,6 @@ def _fold(value):
     return unicodedata.normalize("NFC", value).casefold()
 
 
-@protect
 def list_bills(root, *, status="active", category_id=None, provider_id=None, due_date=None, due_from=None, due_to=None,
                amount_kind=None, name=None, limit=-1):
     filters = _lifecycle_filter(status)
@@ -225,7 +223,6 @@ def list_bills(root, *, status="active", category_id=None, provider_id=None, due
         return {"items": [_bill(dict(row)) for row in rows]}
 
 
-@protect
 def get_category(root, record_id):
     with _records(root) as db:
         return _row(db, "categories", validate.identifier(record_id))
@@ -260,7 +257,6 @@ def update_category(root, record_id, name):
         return _row(db, "categories", record_id)
 
 
-@protect
 def list_categories(root, *, status="active"):
     filters = _lifecycle_filter(status)
     where = " WHERE " + filters[0] if filters else ""

@@ -18,6 +18,19 @@ def _install_contacts(root):
     return install_contacts(root)
 
 
+def _preflight_contacts_install(root):
+    from cerebro.core.profiles import ProfileError, contacts_database
+    from cerebro.workspace_recovery import _check_contacts
+
+    try:
+        with contacts_database(root, readonly=True) as (db, canonical, _):
+            _check_contacts(db, canonical)
+    except ProfileError as exc:
+        if exc.code != "module_not_installed":
+            raise
+    return True
+
+
 def _contacts_skill(root, skills):
     from cerebro.modules.contacts_skill import seed_skill
     return seed_skill(root, skills)
@@ -155,7 +168,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 ModuleDeclaration("contacts", "1.0.0", GRAPH_PROTOCOL_VERSION,
                                   ("contact",), REQUIRED_CAPABILITIES),
                 package / "contacts.py", package / "catalog/contacts",
-                _install_contacts, _contacts_skill, ContactsAdapter(),
+                _install_contacts, _contacts_skill, ContactsAdapter(), preflight_install=_preflight_contacts_install,
                 readers={"contact": partial(get_contact, readonly=True)},
                 searchers={"contact": search_provider(find_contacts, title=("name", "surname"), preview=("company", "city"),
                                                      readonly=True)},

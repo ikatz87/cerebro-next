@@ -37,6 +37,7 @@ class WorkspaceContext:
     allowed_effects: frozenset[Effect] = frozenset()
     allowed_modules: frozenset[str] | None = None
     authorization_first: bool = False
+    expected_profile_id: str | None = None
 
     def __post_init__(self):
         if isinstance(self.root, str) and not self.root.strip():
@@ -390,10 +391,13 @@ def _domain_result(exc, effect, group):
         result["error"]["domain_changes_may_be_committed"] = False
         return result
     if exc.code in {"recovery_publication_failed", "recovery_pending", "mutation_partial_commit"}:
-        data = None
-        if exc.code == "mutation_partial_commit" and (exc.details or {}).get("original_code") == "graph_sync_pending":
-            data = _committed_entity(exc, group)
-        result = _error("error", exc.code, str(exc), data=data)
+        original_code = (exc.details or {}).get("original_code")
+        if exc.code == "mutation_partial_commit" and (original_code is None or original_code in _STORAGE_ERRORS):
+            result = _failure(effect, original_code) if original_code else _failure(effect)
+            result["error"]["domain_changes_may_be_committed"] = True
+            result["error"]["retry_original_operation"] = False
+            return result
+        result = _error("error", exc.code, str(exc))
         result["error"]["domain_changes_may_be_committed"] = True
         result["error"]["retry_original_operation"] = False
         return result
@@ -495,8 +499,14 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
         from cerebro.mutation import mutation_scope
         # Bootstrap services establish their own reserved identity scope. Pure
         # handlers that need no workspace storage retain their read-only contract.
-        scope = mutation_scope(root) if (root / ".cerebro/profile.json").exists() else nullcontext()
+        scope = (mutation_scope(root) if operation.effect is not Effect.READ
+                 and (root / ".cerebro/profile.json").exists() else nullcontext())
         with invocation_scope(context.allowed_modules, context.allowed_effects), scope:
+            if context.expected_profile_id is not None:
+                from cerebro.core.profiles import require_registration
+                if require_registration(root)["profile_id"] != context.expected_profile_id:
+                    return _error("rejected", "binding_invalid", "The bound workspace identity changed.",
+                                  stage="authorization")
             return {"status": "ok", "data": _json_data(operation.handler(root, **fields))}
     except ModuleError as exc:
         result = _domain_result(exc, operation.effect, operation.group)

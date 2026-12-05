@@ -134,13 +134,11 @@ def create_link(root, *, url, title, description=None, category=None, tags=None)
         return _get(db, link_id)
 
 
-@protect
 def get_link(root, link_id, *, include_deleted=False):
     with transaction(root) as db:
         return _get(db, link_id, include_deleted=include_deleted)
 
 
-@protect
 def list_links(root, *, url=None, title=None, description=None, category=None, tags=None, status="active", limit=-1):
     clauses = []
     parameters = []

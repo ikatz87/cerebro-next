@@ -43,7 +43,7 @@ def database(root: Path, *, install=False, create=True):
     """Pin and lock one registered workspace; status never creates missing data."""
     root = resolve_workspace(root)
     try:
-        with _workspace_directory(root) as (canonical, workspace_fd):
+        with _workspace_directory(root, write=install) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
             directory_fd = workspace_fd
             created = False
@@ -78,7 +78,10 @@ def database(root: Path, *, install=False, create=True):
             finally:
                 os.close(header_fd)
             mode = "rw" if install else "ro"
-            connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}", uri=True, timeout=5)
+            connection = protected_connect(
+                f"file:/proc/self/fd/{directory_fd}/{FILENAME}?mode={mode}",
+                uri=True, timeout=5, sidecar_code="graph_database_error",
+            )
             try:
                 connection.row_factory = sqlite3.Row
                 from cerebro.core.access import module_allowed
@@ -178,7 +181,6 @@ def ensure_graph(root: Path, module_name: str, module_schema_version: int):
                 "database": str(canonical / ".cerebro" / FILENAME)}
 
 
-@protect
 def read_status(root: Path) -> dict:
     with database(root) as (connection, canonical, registration, _, _):
         connection.execute("BEGIN")

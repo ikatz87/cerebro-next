@@ -83,7 +83,8 @@ def test_symlink_state_rejected(tmp_path, monkeypatch):
 def test_unsafe_existing_root_is_not_chmodded(storage, source):
     storage.root.parent.parent.mkdir(mode=0o700)
     storage.root.parent.mkdir(mode=0o700)
-    storage.root.mkdir(parents=True, mode=0o755)
+    storage.root.mkdir(parents=True, mode=0o700)
+    storage.root.chmod(0o755)
     with pytest.raises(profiles.ProfileError):
         storage.register(source)
     assert storage.root.stat().st_mode & 0o777 == 0o755

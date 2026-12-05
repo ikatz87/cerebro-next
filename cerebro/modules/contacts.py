@@ -279,10 +279,14 @@ def _profile(connection, root):
             connection.execute(SCHEMA["operation_requests"])
             connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
         profile = _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
-        if connection.execute("SELECT 1 FROM contacts WHERE entity_uid IS NULL OR length(entity_uid) != 32 "
-                              "OR entity_uid GLOB '*[^0-9a-f]*' LIMIT 1").fetchone():
-            raise ProfileError("Contacts entity identity is invalid.", "database_error")
+        _validate_entity_ids(connection)
         return profile
+
+
+def _validate_entity_ids(connection):
+    if connection.execute("SELECT 1 FROM contacts WHERE entity_uid IS NULL OR length(entity_uid) != 32 "
+                          "OR entity_uid GLOB '*[^0-9a-f]*' LIMIT 1").fetchone():
+        raise ProfileError("Contacts entity identity is invalid.", "database_error")
 
 
 def _migrate_relations(connection):
@@ -601,7 +605,6 @@ def _duplicate(connection, values, contact_id=None):
             raise ProfileError("This exact contact already exists.", "duplicate_contact")
 
 
-@protect
 def create_contact(root, name, surname=None, phone=None, *, request_id=None, request_scope=None, **fields):
     """Kreira kontakt sa opcionim podacima i referencama na kontakte istog profila."""
     if phone is not None:
@@ -665,16 +668,13 @@ def _insert_contact(connection, values):
     return _contact(_row(connection, cursor.lastrowid), connection)
 
 
-@protect
 def list_contacts(root):
     """Vraća kontakte i veze iz zasebne tabele u istom snimku baze."""
-    with _database(root) as connection, connection:
-        connection.execute("BEGIN")
+    with _read_database(root, migrate=True) as connection:
         return [_contact(row, connection) for row in connection.execute(
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
 
 
-@protect
 def page_contacts(root, *, limit=50, offset=0):
     """Read a bounded active-contact page in stable local-ID order."""
     _limit(limit)
@@ -691,25 +691,30 @@ def page_contacts(root, *, limit=50, offset=0):
 
 
 @contextmanager
-def _read_database(root):
+def _read_database(root, *, migrate=False):
     from cerebro.core.modules import ensure_module_enabled
 
     ensure_module_enabled(root, "contacts")
     with contacts_database(root, readonly=True) as (connection, canonical, _):
         with connection:
             connection.execute("BEGIN")
-            _validate_profile(connection, canonical, SCHEMA, SCHEMA_VERSION)
-            yield connection
+            version = connection.execute("SELECT schema_version FROM profile").fetchone()
+            if not migrate or version is None or version[0] not in range(1, SCHEMA_VERSION):
+                _validate_profile(connection, canonical, SCHEMA, SCHEMA_VERSION)
+                _validate_entity_ids(connection)
+                yield connection
+                return
+
+    # Release the passive workspace lock before taking catalog and UUID locks.
+    with _database(root) as connection, connection:
+        connection.execute("BEGIN")
+        yield connection
 
 
-@protect
 def get_contact(root, contact_id, *, include_deleted=False, readonly=False):
     """Razrešava relacije prema tekućim imenima kontakata bez čuvanja dupliranih imena."""
     _identifier(contact_id)
-    access = _read_database if readonly else _database
-    with access(root) as connection, connection:
-        if not readonly:
-            connection.execute("BEGIN")
+    with _read_database(root, migrate=not readonly) as connection:
         contact = _contact(_row(connection, contact_id, include_deleted=include_deleted), connection)
         resolved = []
         for relation in contact["relations"]:
@@ -763,7 +768,6 @@ def _search_score(query, texts):
     return similarity if similarity >= 0.7 else 0.0
 
 
-@protect
 def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                   first_name=None, surname=None, email=None, phone=None, company=None,
                   group=None, country=None, category=None, favorite=None,
@@ -802,10 +806,7 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                                "invalid_contact")
         phone = re.sub(r"[^0-9]", "", phone)
     _limit(limit)
-    access = _read_database if readonly else _database
-    with access(root) as connection, connection:
-        if not readonly:
-            connection.execute("BEGIN")
+    with _read_database(root, migrate=not readonly) as connection:
         related_names = {row["id"]: " ".join(part for part in (row["name"], row["surname"]) if part).casefold()
                          for row in connection.execute(
                              "SELECT id, name, surname FROM contacts WHERE deleted_at IS NULL")}
@@ -852,10 +853,9 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
         return [item[2] for item in matches[:limit]]
 
 
-@protect
 def contacts_stats(root):
     """Broji kontakte i članstva u kolekcijama uz deterministički redosled učestalosti."""
-    with _database(root) as connection:
+    with _read_database(root, migrate=True) as connection:
         groups, tags = Counter(), Counter()
         total, last_updated = 0, None
         for row in connection.execute('SELECT "groups", tags, updated_at FROM contacts WHERE deleted_at IS NULL'):
@@ -869,11 +869,10 @@ def contacts_stats(root):
         return {"total_contacts": total, "groups": counts(groups), "tags": counts(tags), "last_updated": last_updated}
 
 
-@protect
 def recent_contacts(root, limit=10):
     """Vraća nedavno izmenjene kontakte, a jednaka vremena razrešava opadajućim ID-jem."""
     _limit(limit)
-    with _database(root) as connection:
+    with _read_database(root, migrate=True) as connection:
         return [_contact(row, connection) for row in connection.execute(
             "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?", (limit,),
         )]
@@ -904,28 +903,25 @@ def change_trash_state(root, contact_id, *, delete=False, expected=None):
         return _contact(_row(connection, contact_id, include_deleted=True), connection)
 
 
-@protect
 def deletion_preview(root, contact_id):
     """Vraća tačan sirovi zapis za potvrdu i kasniju proveru promene."""
     _identifier(contact_id)
-    with _database(root) as connection:
+    with _read_database(root, migrate=True) as connection:
         row = _row(connection, contact_id, include_deleted=True)
         if row["deleted_at"] is not None:
             raise ProfileError("Contact is already in Trash.", "already_deleted")
         return dict(row)
 
 
-@protect
 def trash_contacts(root):
     """Vraća samo minimalne podatke obrisanih kontakata bez isteka roka."""
-    with _database(root) as connection:
+    with _read_database(root, migrate=True) as connection:
         return [dict(row) for row in connection.execute(
             "SELECT id, name, surname, deleted_at FROM contacts WHERE deleted_at IS NOT NULL ORDER BY id")]
 
 
-@protect
 def contacts_audit(root):
     """Čita istoriju bez menjanja ili otkrivanja nepotrebnih ličnih polja."""
-    with _database(root) as connection:
+    with _read_database(root, migrate=True) as connection:
         return [{**dict(row), "record_snapshot": json.loads(row["record_snapshot"])}
                 for row in connection.execute("SELECT * FROM audit_log ORDER BY id")]

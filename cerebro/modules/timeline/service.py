@@ -4,7 +4,8 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 from cerebro.mutation import protect
-from cerebro.module_sdk import Graph, ModuleError, workspace
+from cerebro.module_sdk.workspace import _inspect_workspace
+from cerebro.module_sdk import Graph, ModuleError
 
 from . import validation as v
 from .storage import database, graph_available
@@ -31,7 +32,6 @@ def current(db, entity_id, kind=None, *, include_deleted=False):
     return dict(row)
 
 
-@protect
 def get_entity(root, entity_id, *, include_deleted=False, kind=None):
     v.boolean(include_deleted)
     with database(root) as db:
@@ -40,7 +40,7 @@ def get_entity(root, entity_id, *, include_deleted=False, kind=None):
 
 @contextmanager
 def write(root, identifier):
-    with workspace(root) as canonical:
+    with _inspect_workspace(root) as canonical:
         result = {}
         with database(canonical, write=True) as db:
             yield db, result

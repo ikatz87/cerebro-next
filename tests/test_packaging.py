@@ -117,8 +117,11 @@ def test_hash_checked_wheel_search_and_retrieval_outside_checkout(bundle, tmp_pa
         cwd=tmp_path, env=environment, check=True, capture_output=True, timeout=45,
     )
 
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+
     def invoke(*args):
-        return subprocess.run([str(runtime), "-I", "-m", "cerebro", *args], cwd=tmp_path,
+        return subprocess.run([str(runtime), "-I", "-m", "cerebro", *args], cwd=workspace, env=environment,
                               check=True, capture_output=True, text=True, timeout=15).stdout
 
     assert invoke("--version").strip() == f"Cerebro {__version__}"

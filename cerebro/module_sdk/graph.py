@@ -6,7 +6,7 @@ from pathlib import Path
 from cerebro.core.graph.protocol import ModuleAdapter
 
 from cerebro.core.profiles import ProfileError as ModuleError
-from .workspace import workspace
+from .workspace import _inspect_workspace, workspace
 
 
 def synchronize(root: Path, adapter: ModuleAdapter) -> dict:
@@ -35,7 +35,7 @@ class Graph:
     def resolve(self, reference: str) -> dict:
         from cerebro.core.graph.resolver import resolve_reference
         from cerebro.modules.graph_adapters import entity_resolvers, available_modules
-        with workspace(self.root) as root:
+        with _inspect_workspace(self.root) as root:
             return resolve_reference(root, reference, adapters=entity_resolvers(),
                                      available_modules=available_modules(root))
 
@@ -56,7 +56,7 @@ class Graph:
         from cerebro.core.graph.relationships import list_relationships
         from cerebro.core.graph.resolver import source_lifecycle
         from cerebro.modules.graph_adapters import entity_resolvers, available_modules
-        with workspace(self.root) as root:
+        with _inspect_workspace(self.root) as root:
             available, adapters = available_modules(root), entity_resolvers()
             uid = (self.resolve(node)["node_uid"] if ":" in node else
                    get_node(root, node, available_modules=available)["node_uid"]) if node is not None else None
@@ -72,7 +72,7 @@ class Graph:
         from cerebro.core.graph.resolver import source_lifecycle
         from cerebro.core.graph.traversal import traverse
         from cerebro.modules.graph_adapters import entity_resolvers, available_modules
-        with workspace(self.root) as root:
+        with _inspect_workspace(self.root) as root:
             available, adapters = available_modules(root), entity_resolvers()
             uid = self.resolve(node)["node_uid"] if ":" in node else node
             return traverse(root, uid, depth=depth, direction=direction, relation_type=relation_type,
@@ -89,11 +89,11 @@ class Graph:
     def reconcile(self) -> dict:
         from cerebro.core.graph.reconcile import reconcile
         from cerebro.modules.graph_adapters import module_adapters, available_modules
-        with workspace(self.root) as root:
+        with _inspect_workspace(self.root) as root:
             return reconcile(root, adapters=module_adapters(), available_modules=available_modules(root))
 
     def repair(self, *, apply: bool = False) -> dict:
         from cerebro.core.graph.repair import repair
         from cerebro.modules.graph_adapters import module_adapters, available_modules
-        with workspace(self.root) as root:
+        with (workspace(self.root) if apply else _inspect_workspace(self.root)) as root:
             return repair(root, apply=apply, adapters=module_adapters(), available_modules=available_modules(root))

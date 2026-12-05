@@ -67,9 +67,11 @@ def validate_database(db, canonical, profile):
 @contextmanager
 def _database(root: Path, *, create=False, readonly=False):
     """Pin the registered workspace and module directory; reject unsafe files."""
-    with _workspace_directory(root) as (canonical, workspace_fd):
+    with _workspace_directory(root, write=not readonly) as (canonical, workspace_fd):
         profile = _read_registration(workspace_fd, canonical)
         if create:
+            from cerebro.mutation import before_change
+            before_change()
             try:
                 os.mkdir(KEY, 0o700, dir_fd=workspace_fd)
             except FileExistsError:
@@ -100,7 +102,8 @@ def _database(root: Path, *, create=False, readonly=False):
                 header = os.read(fd, 100)
                 if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
                     raise ProfileError("Example module requires DELETE journal format", "invalid_example_schema")
-                connection = sqlite3.connect(
+                from cerebro.mutation_sqlite import connect
+                connection = connect(
                     f"file:/proc/self/fd/{directory_fd}/{filename}?mode={'ro' if readonly else 'rw'}", uri=True)
                 try:
                     connection.row_factory = sqlite3.Row
@@ -203,6 +206,9 @@ class Session:
 
 
 class Adapter:
+    validate_recovery_database = staticmethod(validate_database)
+    recovery_session = staticmethod(Session)
+
     module_key = KEY
     schema_version = 1
     entity_types = ("item",)

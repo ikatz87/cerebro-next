@@ -176,7 +176,6 @@ def create_event(root, *, title, event_type="event", description=None, location=
     return result
 
 
-@protect
 def get_event(root, event_id, *, include_deleted=False, view="full"):
     identifier = _id(event_id)
     _check_view(view)
@@ -298,7 +297,6 @@ def _select_events(db, clauses, parameters, period, *, all_day, zone, kind, limi
     return count, [_view(_record(row), view) for row in rows]
 
 
-@protect
 def list_events(root, *, kind="list", query=None, event_type=None, all_day=None, from_date=None, to_date=None,
                 timezone=None, days=None, limit=DEFAULT_LIMIT, offset=0, view=None):
     relative = kind in temporal.RELATIVE_QUERIES

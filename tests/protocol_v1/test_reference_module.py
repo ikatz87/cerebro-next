@@ -152,8 +152,10 @@ def test_interrupted_synchronization_retry_and_identity(root, monkeypatch, after
             raise RuntimeError("Injected interruption after Graph commit")
         with monkeypatch.context() as patch:
             patch.setattr(example.Session, "acknowledge", interrupt)
-            with pytest.raises(RuntimeError, match="Injected"):
+            with pytest.raises(ProfileError, match="Injected") as failure:
                 synchronize(root, example.ADAPTER)
+            assert failure.value.code == "mutation_partial_commit"
+            assert failure.value.details["recovery_published"] is True
     assert example.pending(root)
     before = invoke(root, "nodes", "list")
     assert len(before) == int(after_graph_commit)
@@ -301,8 +303,10 @@ def test_failed_install_sync_is_incomplete_and_retry_preserves_node(root, monkey
         raise RuntimeError("Injected install synchronization failure")
     with monkeypatch.context() as patch:
         patch.setattr(example.Session, "acknowledge", interrupt)
-        with pytest.raises(RuntimeError, match="Injected"):
+        with pytest.raises(ProfileError, match="Injected") as failure:
             install_module(root, example.KEY)
+        assert failure.value.code == "mutation_partial_commit"
+        assert failure.value.details["recovery_published"] is True
     from cerebro.core.modules import available_module_keys, list_modules
     assert example.KEY not in available_module_keys(root)
     assert next(entry for entry in list_modules(root) if entry["name"] == example.KEY)["status"] == "incomplete"

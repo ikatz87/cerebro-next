@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 import typer
 
-from cerebro.module_sdk import workspace
+from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.modules.registration import get_module_registrations
 
 from .cli_common import JsonCommand, JsonGroup, module_result
@@ -38,7 +38,7 @@ def get_entity(root, reference, *, include_deleted=False):
             raise ProfileError("Expected a positive SQLite integer for the local ID.", "invalid_entity_reference")
         local_id = int(local_id)
 
-    with workspace(root) as canonical:
+    with _inspect_workspace(root) as canonical:
         entry = next(entry for entry in list_modules(canonical) if entry["name"] == module)
         if entry["status"] == "invalid":
             raise ProfileError("Module installation cannot be safely inspected.", entry["code"])

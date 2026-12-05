@@ -1,6 +1,6 @@
 """Named workspace registry and CLI selection; integrations use profiles directly."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -95,6 +95,7 @@ def _registry(*, write=False, persist_on_error=False):
                 _validate_state(state)
             except (ValueError, TypeError, KeyError, UnicodeError, AttributeError, RecursionError) as exc:
                 raise ProfileError("Workspace registry is invalid; no repair was attempted.", "invalid_workspace_registry") from exc
+            initial = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
             operation_error = None
             try:
                 yield state
@@ -104,9 +105,9 @@ def _registry(*, write=False, persist_on_error=False):
                 operation_error = error
             if write:
                 content = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode()
+                if operation_error is not None and content == initial.encode():
+                    raise operation_error
                 if record and record[0] == content:
-                    if operation_error is not None:
-                        raise operation_error
                     return
                 try:
                     _publish_file(fd, path.name, content, replace=True)
@@ -212,6 +213,7 @@ def register(name, directory, *, create=False, initialize=False):
         except ProfileError as exc:
             if exc.code != "workspace_not_registered":
                 raise
+            profile = None
             if os.path.lexists(root / ".cerebro"):
                 with _workspace_directory(root) as (_, fd):
                     if os.listdir(fd):
@@ -221,8 +223,9 @@ def register(name, directory, *, create=False, initialize=False):
             if any(UUID(entry["profile_id"]) == UUID(profile["profile_id"]) for entry in state["workspaces"]):
                 raise ProfileError("Workspace UUID is already registered at another root.", "workspace_identity_conflict")
         from .profiles import registration_scope
-        with registration_scope(root):
-            profile = register_profile(root)
+        with (registration_scope(root) if profile is None or initialize else nullcontext()):
+            if profile is None:
+                profile = register_profile(root)
             entry = {"name": name, "root": str(root), "profile_id": profile["profile_id"], "uid": profile["uid"]}
             result = dict(entry)
             state["workspaces"].append(entry)

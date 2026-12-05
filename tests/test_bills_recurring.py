@@ -290,6 +290,8 @@ def test_v1_upgrade_rolls_back_and_can_retry(root, retained_v1, monkeypatch, fai
             assert error.value.code == "bills_database_error"
         assert database.read_bytes() == before
     else:
+        from cerebro.recovery_snapshots import snapshot
+        snapshot(root)
         program = """
 import os
 from pathlib import Path
@@ -308,5 +310,8 @@ install_module(Path(sys.argv[1]), "bills")
 """
         result = subprocess.run([sys.executable, "-c", program, str(root)], timeout=30)
         assert result.returncode == -signal.SIGKILL
+        from cerebro.core.profiles import require_registration
+        from recovery_support import restore_latest
+        restore_latest(require_registration(root)["profile_id"])
     assert install_module(root, "bills")["schema_upgrade"] == {"from": 1, "to": 5, "applied": True}
     assert service.get_bill(root, bill["id"], include_deleted=True) == bill

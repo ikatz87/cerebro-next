@@ -157,7 +157,7 @@ def database(root, write=False, install=False, *, graph_delivery=False):
     # Graph delivery can run under the disabled marker during installation.
     # It opens only existing, current-schema storage and never initializes it.
     try:
-        with _workspace_directory(root) as (canonical, workspace_fd):
+        with _workspace_directory(root, write=write or install) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
             if not (install or graph_delivery):
                 from cerebro.core.modules import ensure_module_enabled
@@ -193,7 +193,10 @@ def database(root, write=False, install=False, *, graph_delivery=False):
                     finally:
                         os.close(fd)
                     mode = "rw" if write else "ro"
-                    db = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+                    db = protected_connect(
+                        f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}",
+                        uri=True, timeout=5, sidecar_code="assets_database_error",
+                    )
                     try:
                         db.row_factory = sqlite3.Row
                         db.execute("PRAGMA trusted_schema=OFF")
@@ -253,7 +256,7 @@ def seed_skill(root, _legacy_skills):
 
     catalog = Path(__file__).resolve().parents[1] / "catalog/assets/SKILL.md"
     content = catalog.read_bytes()
-    with _workspace_directory(root) as (canonical, workspace_fd):
+    with _workspace_directory(root, write=True) as (canonical, workspace_fd):
         with _child(workspace_fd, "assets") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
             prior = _read_file(skill_fd, "skill.md", missing=True)
             if prior is None or sha256(prior[0]).hexdigest() in _RELEASED_SKILL_HASHES:

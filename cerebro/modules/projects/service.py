@@ -69,7 +69,6 @@ def create_project(root, *, name, status=ProjectStatus.PLANNED, **fields):
         return _get(db, identifier)
 
 
-@protect
 def get_project(root, identifier, *, include_deleted=False):
     identifier = _identifier(identifier)
     with transaction(root) as db:
@@ -80,7 +79,6 @@ def _fold(value):
     return unicodedata.normalize("NFC", value.casefold())
 
 
-@protect
 def list_projects(root, *, name=None, trash=False, limit=-1):
     condition = "deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"
     parameters = ()

@@ -744,6 +744,9 @@ main()
     assert set(_pending(tmp_path)) == {link["id"]}
     resolve = ("graph", "nodes", "resolve", f"links:link:{link['id']}")
     node = cli(*resolve)["data"]
+    cli("graph", "sync", error="recovery_pending")
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(tmp_path)
     cli("graph", "sync")
     assert _pending(tmp_path) == {}
     assert cli(*resolve)["data"] == node

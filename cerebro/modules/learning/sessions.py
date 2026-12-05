@@ -69,7 +69,7 @@ def create_session(root, title, activity_at, *, duration_minutes=None, descripti
         raise ModuleError("Expected actor kind user, ai or imported.", "invalid_actor_kind")
     if actor_ref is not None:
         actor_ref = validate_text(actor_ref, "actor reference", 1024, entity="actor_ref") or None
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         session_id, now = str(uuid4()), utc_now()
         connection.execute(
             "INSERT INTO learning_sessions (id, title, activity_at, duration_minutes, description, notes, "
@@ -93,7 +93,7 @@ def update_session(root, session_id, *, title=None, activity_at=None, duration_m
         changes["description"] = _optional_text(description, "description")
     if notes is not None:
         changes["notes"] = _optional_text(notes, "notes")
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         session = read_session_record(connection, session_id)
         require_active_session(session)
         if any(session[field] != value for field, value in changes.items()):
@@ -106,7 +106,7 @@ def update_session(root, session_id, *, title=None, activity_at=None, duration_m
 
 @protect
 def set_session_deleted(root, session_id, *, deleted):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         session = read_session_record(connection, session_id)
         changed = deleted != (session["deleted_at"] is not None)
         if changed:
@@ -117,7 +117,6 @@ def set_session_deleted(root, session_id, *, deleted):
         return {**session, "changed": changed}
 
 
-@protect
 def list_sessions(root, *, concept_id=None, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -145,7 +144,6 @@ def _concept_rows(connection, session_id, fields, limit, offset):
     ).fetchall()
 
 
-@protect
 def show_session(root, session_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         session = read_session_record(connection, session_id)
@@ -153,7 +151,6 @@ def show_session(root, session_id):
         return {**session, "concept_ids": links["items"], "next_concept_offset": links["next_offset"]}
 
 
-@protect
 def list_session_concepts(root, session_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -164,7 +161,7 @@ def list_session_concepts(root, session_id, *, limit=50, offset=0):
 
 @protect
 def change_membership(root, session_id, concept_id, *, add):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         session = read_session_record(connection, session_id)
         if add:
             require_active_session(session)

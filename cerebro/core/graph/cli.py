@@ -33,9 +33,9 @@ def options(directory: Annotated[Path | None, typer.Option("--directory", "-d")]
     """Select the exact workspace; diagnostics never initialize storage."""
 
 
-def _report(operation=None):
+def _report(operation=None, *, write=False):
     try:
-        with _workspace_directory(resolve_workspace()) as (root, _):
+        with _workspace_directory(resolve_workspace(), write=write) as (root, _):
             data = read_status(root) if operation is None else operation(root)
     except (ProfileError, OSError, ValueError) as exc:
         code = getattr(exc, "code", "graph_error")
@@ -92,7 +92,7 @@ def repair(
             raise ProfileError("Choose --dry-run or --apply, not both.", "invalid_arguments")
         return repair_graph(root, apply=apply, adapters=module_adapters(),
                             available_modules=available_modules(root))
-    _report(operation)
+    _report(operation, write=apply and not dry_run)
 
 
 nodes_app = typer.Typer(cls=JsonGroup, help="Inspect registered module entities.")
@@ -133,7 +133,7 @@ def nodes_get(node_uid: str):
 @graph_app.command("sync", cls=JsonCommand)
 def sync():
     """Reconcile installed modules and recover durable pending deliveries."""
-    _report(sync_workspace)
+    _report(sync_workspace, write=True)
 
 
 @nodes_app.command("resolve", cls=JsonCommand)
@@ -172,7 +172,7 @@ def types_create(
     description: Annotated[str | None, typer.Option("--description", help="Describe what the relationship means.")] = None,
 ):
     """Register an immutable type matching [A-Z][A-Z0-9_]{0,63}. Directed by default."""
-    _report(lambda root: create_type(root, name, symmetric=symmetric, description=description))
+    _report(lambda root: create_type(root, name, symmetric=symmetric, description=description), write=True)
 
 
 @relate_app.command("create", cls=JsonCommand)
@@ -188,7 +188,7 @@ def relate_create(
         right = resolve_endpoint(root, target, adapters=adapters, available_modules=available)
         return create_relationship(root, left["node_uid"], right["node_uid"], relation_type,
                                    available_modules=available)
-    _report(operation)
+    _report(operation, write=True)
 
 
 @relations_app.command("list", cls=JsonCommand)
@@ -245,7 +245,7 @@ def relations_delete(relationship_uid: str):
                                  relationship=preview):
             return _CANCELLED
         return delete_relationship(root, relationship_uid, expected=preview, available_modules=available)
-    _report(operation)
+    _report(operation, write=True)
 
 
 @relations_app.command("restore", cls=JsonCommand)
@@ -257,7 +257,7 @@ def relations_restore(relationship_uid: str):
         for field in ("source_node_uid", "target_node_uid"):
             resolve_endpoint(root, relationship[field], adapters=adapters, available_modules=available)
         return restore_relationship(root, relationship_uid, available_modules=available)
-    _report(operation)
+    _report(operation, write=True)
 
 
 register_context(graph_app, _report)

@@ -18,7 +18,7 @@ def _require_active(record, entity):
 
 @protect
 def add_area(root, concept_id, area_id):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         _require_active(read_concept_record(connection, concept_id), "concept")
         _require_active(read_area_record(connection, area_id), "area")
         changed = connection.execute(
@@ -32,7 +32,7 @@ def add_area(root, concept_id, area_id):
 
 @protect
 def remove_area(root, concept_id, area_id):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         # Retained endpoints can be explicitly unlinked before they are restored.
         read_concept_record(connection, concept_id)
         read_area_record(connection, area_id)
@@ -52,7 +52,6 @@ def _membership_result(connection, concept_id, area_id, *, changed):
     return {"concept_id": concept_id, "area_id": area_id, "changed": changed, **timestamps}
 
 
-@protect
 def list_concept_areas(root, concept_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -66,7 +65,6 @@ def list_concept_areas(root, concept_id, *, limit=50, offset=0):
     return page([dict(row) for row in rows], limit, offset)
 
 
-@protect
 def list_area_concepts(root, area_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):

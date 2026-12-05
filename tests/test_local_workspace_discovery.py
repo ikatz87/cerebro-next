@@ -13,6 +13,7 @@ from test_next_cli import invoke
 
 @pytest.fixture
 def environment(tmp_path, monkeypatch):
+    (tmp_path / "state").mkdir(mode=0o700)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
@@ -21,7 +22,8 @@ def environment(tmp_path, monkeypatch):
     for name, relative in (("Global", "global"), ("AgentA", "agent-a/workspace"),
                            ("AgentB", "agent-b/workspace")):
         root = tmp_path / relative
-        root.mkdir(parents=True, mode=0o700)
+        root.parent.mkdir(mode=0o700, exist_ok=True)
+        root.mkdir(mode=0o700)
         workspaces.register(name, root)
         modules.install_new_workspace_module(root, "contacts")
         roots[name] = root

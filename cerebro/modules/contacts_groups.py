@@ -16,10 +16,8 @@ def _group(connection, name):
     return dict(row)
 
 
-@protect
 def list_groups(root):
-    with c._database(root) as connection, connection:
-        connection.execute("BEGIN")
+    with c._read_database(root, migrate=True) as connection:
         rows = connection.execute(
             'SELECT g.name, g.key, COUNT(m.contact_id) AS members_count FROM contact_groups AS g '
             'LEFT JOIN (SELECT c.id AS contact_id, j.value AS name FROM contacts AS c, '
@@ -64,11 +62,9 @@ def change_membership(root, name, contact_id, *, remove=False):
                 "removed" if remove else "added": changed}
 
 
-@protect
 def group_members(root, name):
     name = c.group_name(name)
-    with c._database(root) as connection, connection:
-        connection.execute("BEGIN")
+    with c._read_database(root, migrate=True) as connection:
         group = _group(connection, name)
         members = [dict(row) for row in connection.execute(
             'SELECT id, name, surname FROM contacts WHERE deleted_at IS NULL '
@@ -89,11 +85,9 @@ def _deletion_snapshot(connection, name):
     return {"group": group, "contacts": rows, "affected_contacts": len(rows)}
 
 
-@protect
 def group_deletion_preview(root, name):
     name = c.group_name(name)
-    with c._database(root) as connection, connection:
-        connection.execute("BEGIN")
+    with c._read_database(root, migrate=True) as connection:
         return _deletion_snapshot(connection, name)
 
 

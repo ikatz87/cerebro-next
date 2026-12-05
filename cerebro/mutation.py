@@ -13,7 +13,7 @@ import inspect
 import os
 from pathlib import Path
 import stat
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
 _ACTIVE = ContextVar("cerebro_mutation_scope", default=None)
@@ -112,8 +112,9 @@ class _Scope:
     storage: object
     catalog: object
     identity: str
-    initial: str
+    initial: str | None
     new: bool = False
+    inspection_error: Exception | None = None
     pending: object = None
     generation: object = None
 
@@ -134,14 +135,26 @@ def before_change():
         return
     from cerebro.core.profiles import ProfileError
     from cerebro.recovery_snapshots import _snapshot_locked
-    from cerebro.recovery_storage import PendingOperation
+    from cerebro.recovery_storage import PendingOperation, RecoveryStorageError
+    from cerebro.workspace_recovery import RecoveryError
+    from sqlite3 import Error as SQLiteError
 
     with recovery_internal():
+        if scope.inspection_error is not None:
+            raise RecoveryStorageError("Workspace cannot be safely captured.") from scope.inspection_error
         if scope.catalog.pending() is not None:
             raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
                                "recovery_pending", details={"domain_changes_may_be_committed": True})
-        if not scope.new and not _has_baseline(scope):
-            _snapshot_locked(scope.root, storage=scope.storage, catalog=scope.catalog, include_pending=False)
+        if not scope.new:
+            from cerebro.recovery_validation import validate_snapshot
+            try:
+                if not _has_baseline(scope):
+                    _snapshot_locked(scope.root, storage=scope.storage, catalog=scope.catalog, include_pending=False)
+                else:
+                    # A historical generation does not validate the live inputs.
+                    validate_snapshot(scope.root, scope.root)
+            except (OSError, RecoveryError, SQLiteError) as exc:
+                raise RecoveryStorageError(f"Workspace is incompatible with recovery: {exc}") from exc
         pending = PendingOperation(scope.identity, str(uuid4()), str(uuid4()), "mutation")
         scope.catalog.begin(pending)
         scope.pending = pending
@@ -167,7 +180,7 @@ def _new_workspace_directory(root):
     with backup._open_dir(canonical) as fd, profiles._workspace_lock(fd):
         profiles._check_directory(os.fstat(fd), private=False)
         if os.path.lexists(canonical / ".cerebro/profile.json"):
-            raise profiles.ProfileError("Workspace registration appeared during initialization.", "profile_mismatch")
+            raise profiles.ProfileError("Workspace registration appeared during initialization.", "registration_race")
         yield canonical, None
 
 
@@ -182,8 +195,9 @@ def mutation_scope(root, *, storage=None, new_identity=None):
         yield None
         return
     from cerebro.core import profiles
-    from cerebro.recovery_storage import RecoveryStorage
+    from cerebro.recovery_storage import RecoveryStorage, RecoveryStorageError
     from cerebro.recovery_snapshots import _snapshot_locked
+    from cerebro.workspace_recovery import RecoveryError
 
     root = Path(root).absolute()
     active = _ACTIVE.get()
@@ -192,6 +206,15 @@ def mutation_scope(root, *, storage=None, new_identity=None):
             raise profiles.ProfileError("Nested mutation scopes must use the same workspace.", "mutation_workspace_conflict")
         yield active
         return
+    root = profiles.resolve_workspace(root)
+    if new_identity is None:
+        profiles.require_registration(root)
+    else:
+        with _new_workspace_directory(root):
+            try:
+                _fingerprint(root)
+            except (OSError, RecoveryError) as exc:
+                raise RecoveryStorageError("Workspace cannot be safely captured.") from exc
     storage = RecoveryStorage() if storage is None else storage
     with recovery_internal():
         identity = storage.register(root) if new_identity is None else storage.register_new(root, new_identity)
@@ -203,10 +226,16 @@ def mutation_scope(root, *, storage=None, new_identity=None):
         try:
             if new_identity is None:
                 registration = profiles._read_registration(private_fd, canonical)
-                if registration["profile_id"] != identity:
+                if str(UUID(registration["profile_id"])) != identity:
                     raise profiles.ProfileError("Workspace identity changed before mutation.", "profile_mismatch")
-            initial = _fingerprint(canonical)
-            scope = _Scope(canonical, storage, catalog, identity, initial, new_identity is not None)
+            try:
+                initial = _fingerprint(canonical)
+            except (OSError, RecoveryError) as exc:
+                # Let the domain validate its own paths before refusing writes.
+                scope = _Scope(canonical, storage, catalog, identity, None, new_identity is not None,
+                               inspection_error=exc)
+            else:
+                scope = _Scope(canonical, storage, catalog, identity, initial, new_identity is not None)
             token = _ACTIVE.set(scope)
             domain_error = None
             changed = False
@@ -219,7 +248,7 @@ def mutation_scope(root, *, storage=None, new_identity=None):
                 finally:
                     with recovery_internal():
                         try:
-                            changed = _fingerprint(canonical) != initial
+                            changed = scope.initial is not None and _fingerprint(canonical) != scope.initial
                             if changed and scope.pending is None:
                                 # An unsupported writer bypassed the preparation gate.
                                 # Freeze the workspace rather than acknowledge success.
@@ -249,7 +278,11 @@ def mutation_scope(root, *, storage=None, new_identity=None):
                                 except (OSError, ValueError, profiles.ProfileError):
                                     pass
                             raise _publication_error(exc) from exc
-                    if changed and domain_error is not None and scope.generation is not None:
+                    if (changed and domain_error is not None and scope.generation is not None
+                            and getattr(domain_error, "code", None) not in {
+                                "graph_sync_pending", "context_incomplete", "context_uncertain",
+                                "duplicate_contact", "module_uninstall_failed", "module_changed",
+                            }):
                         raise profiles.ProfileError(
                             "Operation failed after committed changes; current state is durably protected. "
                             "Do not repeat the original operation automatically. " + str(domain_error),

@@ -45,7 +45,6 @@ def create_provider(root, name, *, description=None, notes=None):
         return _provider(service._row(db, "providers", provider_id))
 
 
-@protect
 def get_provider(root, provider_id):
     with service._records(root) as db:
         return _provider(service._row(db, "providers", validate.identifier(provider_id)))
@@ -64,7 +63,6 @@ def resolve_provider_id(db, reference):
     return service._row(db, "providers", provider_id)["id"]
 
 
-@protect
 def list_providers(root, *, status="active"):
     filters = service._lifecycle_filter(status)
     where = " WHERE " + filters[0] if filters else ""

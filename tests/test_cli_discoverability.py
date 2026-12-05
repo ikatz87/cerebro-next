@@ -186,8 +186,12 @@ def test_argument_and_initialization_recovery(cli, tmp_path, monkeypatch):
         error = cli("modules", "install", "assets", "--yes", error="invalid_skills_path")
         assert "HERMES_SKILLS_DIR" in error["recovery"]["hint"]
         assert not (tmp_path / ".cerebro").exists()
-    cli("modules", "install", "assets", "--yes")
+    cli("modules", "install", "assets", "--yes", error="recovery_initialization_failed")
     assert legacy.is_symlink() and not list(child.iterdir())
+    assert not (tmp_path / ".cerebro").exists()
+    # The capture boundary also rejects unselected symlinks in the workspace.
+    legacy.unlink()
+    cli("modules", "install", "assets", "--yes")
     error = cli("assets", "create", "--name", "Toy", "--type", "Missing", error="asset_type_not_found")
     assert error["recovery"]["command"] == ["assets", "types", "list"]
     error = CliRunner().invoke(app, ["--bogus"])

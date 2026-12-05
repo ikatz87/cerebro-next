@@ -49,11 +49,16 @@ def install(root):
     return json.loads(result.stdout)
 
 
-def error(result, code):
+def error(result, code, *, partial=False):
     assert result.exit_code == 1, result.output
     assert result.stdout == ""
     data = json.loads(result.stderr)
-    assert data["status"] == "error" and data["code"] == code
+    assert data["status"] == "error"
+    if partial:
+        assert data["code"] == "mutation_partial_commit" and data["original_code"] == code
+        assert data["domain_changes_may_be_committed"] and data["recovery_published"] and data["generation_id"]
+    else:
+        assert data["code"] == code
     assert data["message"] == data["error"]
     return data
 
@@ -292,7 +297,7 @@ def test_failed_install_in_existing_profile_preserves_contacts(root, monkeypatch
     create_contact(root, "Synthetic")
     before = (root / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     monkeypatch.setattr(skill, "seed_skill", lambda *args: (_ for _ in ()).throw(ProfileError("Failure")))
-    error(invoke("modules", "install", "learning"), "profile_error")
+    error(invoke("modules", "install", "learning"), "profile_error", partial=True)
     assert (root / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert [entry for entry in list_modules(root) if entry["name"] == "learning"][0]["status"] == "incomplete"
 
@@ -305,7 +310,7 @@ def test_failed_fresh_migration_in_registered_workspace_can_be_retried(root, mon
 
     with monkeypatch.context() as patched:
         patched.setattr(storage, "migrate", fail)
-        error(invoke("modules", "install", "learning"), "learning_migration_failed")
+        error(invoke("modules", "install", "learning"), "learning_migration_failed", partial=True)
     error(invoke("learning", "status", "--json"), "module_not_installed")
     assert list(db_path(root).parent.iterdir()) == []
     assert install(root)["schema_upgrade"] == {"from": 0, "to": 8, "applied": True}
@@ -334,6 +339,8 @@ app(["modules", "install", "learning", "-d", sys.argv[1]])
     assert result.returncode == 73, result.stdout + result.stderr
     assert not db_path(root).exists()
     error(invoke("learning", "status", "--json"), "module_not_installed")
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(root)
     assert install(root)["schema_upgrade"] == {"from": 0, "to": 8, "applied": True}
     assert learning_status(root)["integrity"] == "ok"
 
@@ -443,7 +450,7 @@ def test_learning_upgrade_result_and_recovery(root, learning_v2, monkeypatch, in
 
         with monkeypatch.context() as patched:
             patched.setattr(registry, "synchronize", fail)
-            error(invoke("modules", "install", "learning"), "graph_upgrade_required")
+            error(invoke("modules", "install", "learning"), "graph_upgrade_required", partial=True)
         assert next(entry for entry in list_modules(root) if entry["name"] == "learning")["status"] == "incomplete"
         assert storage.read_status(root)["schema_version"] == 8
     result = invoke("modules", "install", "learning")
@@ -483,7 +490,7 @@ def test_unsupported_schema_leaves_installation_state_and_graph_unchanged(root, 
 
 
 @pytest.mark.parametrize(("future", "disabled"), [(False, False), (True, False), (True, True)])
-def test_explicit_install_recovers_hot_journal_before_activation(root, future, disabled):
+def test_hot_journal_requires_explicit_recovery_before_activation(root, future, disabled):
     from cerebro.modules.learning.migrations import utc_now
 
     install(root)
@@ -502,7 +509,6 @@ def test_explicit_install_recovers_hot_journal_before_activation(root, future, d
     if future:
         with sqlite3.connect(file) as db:
             db.execute("PRAGMA user_version=99")
-    before = snapshot(root)
     paths = set(root.rglob("*"))
     inventory = list_modules(root)
     child = """
@@ -524,12 +530,15 @@ os._exit(0)
             db.execute("PRAGMA user_version").fetchone()
     assert exc.value.sqlite_errorcode == sqlite3.SQLITE_READONLY_ROLLBACK
 
-    if future:
-        data = error(invoke("modules", "install", "learning"), "unsupported_learning_schema")
-        assert (data["schema_version"], data["supported_schema_version"]) == (99, 8)
-        assert snapshot(root) == before and set(root.rglob("*")) == paths
-    else:
-        assert install(root)["schema_upgrade"] == {"from": 8, "to": 8, "applied": False}
+    dirty = snapshot(root)
+    error(invoke("modules", "install", "learning"), "learning_database_error")
+    assert snapshot(root) == dirty and set(root.rglob("*")) == paths | {journal}
+
+    from cerebro.core.profiles import require_registration
+    from recovery_support import restore_latest
+    recovered = restore_latest(require_registration(root)["profile_id"])
+    assert (Path(recovered["original"]) / journal.relative_to(root)).is_file()
+    if not disabled:
         assert graph.reconcile()["integrity"] == "ok"
     assert not journal.exists()
     assert list_modules(root) == inventory

@@ -27,7 +27,6 @@ def _current(connection, concept_id):
     return {"concept_id": concept_id, **dict(projection)}, latest["sequence"]
 
 
-@protect
 def show_progress(root, concept_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         read_concept_record(connection, concept_id)
@@ -37,7 +36,7 @@ def show_progress(root, concept_id):
 
 @protect
 def set_progress(root, concept_id, status, *, actor_kind=None, actor_ref=None, reason=None):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         concept = read_concept_record(connection, concept_id)
         if concept["deleted_at"] is not None:
             raise ModuleError("Restore this concept before changing its progress.", "concept_deleted")
@@ -70,7 +69,6 @@ def set_progress(root, concept_id, status, *, actor_kind=None, actor_ref=None, r
                 "changed": True, "previous_status": previous}
 
 
-@protect
 def progress_history(root, concept_id, *, limit=50, before_sequence=None):
     validate_page(limit, 0)
     if before_sequence is not None and (type(before_sequence) is not int

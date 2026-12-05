@@ -60,7 +60,9 @@ def verify(launcher):
 
         def config(binding):
             data = cli("mcp", "config", "--binding", binding["id"])["data"]
-            return next(iter(data["mcpServers"].values()))
+            entry = next(iter(data["mcpServers"].values()))
+            entry["env"] = {**entry["env"], "XDG_STATE_HOME": env["XDG_STATE_HOME"]}
+            return entry
 
         configurations = [config(binding) for binding in (a, b, reader)]
         cli("workspace", "activate", "Second", "--json")

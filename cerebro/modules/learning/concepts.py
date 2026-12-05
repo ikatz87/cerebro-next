@@ -115,7 +115,7 @@ def _check_name(connection, namespace, key, concept_id):
 
 
 def _write(root, change):
-    with installed_workspace(root) as canonical:
+    with installed_workspace(root, write=True) as canonical:
         with transaction(canonical, write=True) as (connection, _):
             concept, deliver = change(connection)
         if deliver:
@@ -174,7 +174,6 @@ def create_concept(root, name, *, namespace=DEFAULT_NAMESPACE, description="", s
     return _write(root, insert)
 
 
-@protect
 def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offset=0):
     validate_page(limit, offset)
     filters, parameters = [], []
@@ -192,7 +191,6 @@ def list_concepts(root, *, namespace=None, include_deleted=False, limit=50, offs
     return page([dict(row) for row in rows], limit, offset)
 
 
-@protect
 def show_concept(root, concept_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         return _read(connection, concept_id)
@@ -261,7 +259,7 @@ def verify_concept(root, concept_id, *, expected_revision, verifier, note=None):
     if not verifier:
         raise ModuleError("A declared verifier is required.", "invalid_verifier")
     note = (validate_text(note, "verification note", 4000, entity="concept", multiline=True) or None) if note is not None else None
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         current = _read(connection, concept_id)
         if current["deleted_at"] is not None:
             raise ModuleError("Restore this concept before verifying it.", "concept_deleted")
@@ -274,7 +272,6 @@ def verify_concept(root, concept_id, *, expected_revision, verifier, note=None):
         return _read(connection, concept_id)
 
 
-@protect
 def verification_history(root, concept_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):

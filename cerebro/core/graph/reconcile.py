@@ -3,14 +3,12 @@
 from pathlib import Path
 import sqlite3
 
-from cerebro.mutation import protect
 from cerebro.core.modules import available_module_keys
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .integrity import Issues, inspect_structure
 from .protocol import entity_delivery_keys, validate_entities
 
 
-@protect
 def inspect_modules(root, context, issues, *, adapters=None, available_modules=None):
     """Return validated repair inputs; diagnostics never acknowledge an outbox."""
     issues.groups["module_consistency"] = "ok"
@@ -98,7 +96,6 @@ def inspect_modules(root, context, issues, *, adapters=None, available_modules=N
     return snapshots
 
 
-@protect
 def reconcile(root: Path, *, adapters=None, available_modules=None, limit=100):
     """Identify differences only; a complete report never implies applied changes."""
     with _workspace_directory(root) as (canonical, _):

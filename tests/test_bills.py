@@ -266,6 +266,8 @@ install_new_workspace_module(Path(sys.argv[1]), "bills")
     assert not (root / ".cerebro/bills/bills.sqlite3").exists()
     before = next(item for item in list_modules(root) if item["name"] == "bills")
     assert before["status"] == "incomplete" and before["disabled"]
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(root)
     install_module(root, "bills")
     assert service.status(root)["integrity"] == "ok"
     assert service.list_bills(root) == {"items": []}
@@ -324,6 +326,8 @@ install_new_workspace_module(Path(sys.argv[1]), "bills")
     parent = {"bills.disabled": "modules", "module.json": "modules/bills",
               "module.py": "modules/bills", "skill.md": "bills/skills"}[target]
     assert not (profile / parent / target).exists()
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(tmp_path)
     install_module(tmp_path, "bills")
     assert service.status(tmp_path)["integrity"] == "ok"
     assert service.skill(tmp_path).startswith("---\nname: cerebro-bills")
@@ -355,6 +359,8 @@ with transaction(Path(sys.argv[1]), write=True) as (db, *_):
     with pytest.raises(ModuleError) as error:
         service.status(installed)
     assert error.value.code == "bills_database_error"
+    from recovery_support import restore_latest
+    restore_latest(status["profile_id"])
     assert install_module(installed, "bills")["database_id"] == status["database_id"]
     assert service.list_bills(installed) == {"items": [bill]}
     assert service.status(installed) == status

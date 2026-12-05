@@ -2,7 +2,8 @@
 
 import json
 
-from cerebro.module_sdk import Graph, ModuleError, workspace
+from cerebro.module_sdk import Graph, ModuleError
+from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.modules.graph_adapters import entity_resolvers
 
 from . import validation as v
@@ -204,7 +205,7 @@ def context(root, entity_id, *, descendants=False, limit=50, offset=0, output_bu
     """
     v.page(limit, offset)
     budget(output_budget)
-    with workspace(root) as canonical:
+    with _inspect_workspace(root) as canonical:
         with database(canonical) as db:
             entity, timeline_id, identifiers = selected(db, entity_id, descendants)
             if descendants and entity["kind"] != "event":
@@ -274,7 +275,7 @@ def context(root, entity_id, *, descendants=False, limit=50, offset=0, output_bu
 def overview(root, entity_id, *, descendants=True, output_budget=16384):
     """Assemble structure, historical counts and connected summaries in one call."""
     budget(output_budget)
-    with workspace(root) as canonical:
+    with _inspect_workspace(root) as canonical:
         with database(canonical) as db:
             entity, timeline_id, identifiers = selected(db, entity_id, descendants)
             owner = current(db, timeline_id, "timeline")

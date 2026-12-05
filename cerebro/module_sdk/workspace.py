@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from cerebro.core.profiles import _read_registration, _workspace_directory
-from cerebro.mutation import mutation_scope
 
 
 @contextmanager
@@ -15,6 +14,14 @@ def workspace(root: Path) -> Iterator[Path]:
     Modules must additionally validate and pin their own files/directories without
     following links. This boundary does not grant access outside the workspace.
     """
-    with mutation_scope(root), _workspace_directory(root) as (canonical, directory_fd):
+    with _workspace_directory(root, write=True) as (canonical, directory_fd):
+        _read_registration(directory_fd, canonical)
+        yield canonical
+
+
+@contextmanager
+def _inspect_workspace(root: Path) -> Iterator[Path]:
+    """Hold a coherent workspace read without opening the recovery catalog."""
+    with _workspace_directory(root) as (canonical, directory_fd):
         _read_registration(directory_fd, canonical)
         yield canonical

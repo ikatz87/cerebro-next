@@ -78,7 +78,10 @@ def _connect(directory_fd, filename, mode):
         # Opening a WAL database for reading can create sidecars before PRAGMAs.
         if header.startswith(b"SQLite format 3\x00") and header[18:20] != b"\x01\x01":
             raise ModuleError("Bills requires SQLite DELETE journal format.", "invalid_bills_schema")
-        connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+        connection = protected_connect(
+            f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}",
+            uri=True, timeout=5, sidecar_code="bills_database_error",
+        )
         try:
             opened = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
             _check_file(opened)
@@ -110,7 +113,7 @@ def _metadata(connection, canonical, registration):
 def transaction(root, *, write=False, install=False, allow_older=False, audit=False, preflight=False):
     """Use an explicit transaction under the same lock as the module installer."""
     try:
-        with _workspace_directory(root) as (canonical, workspace_fd):
+        with _workspace_directory(root, write=write or install) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
             if not (install or preflight):
                 from cerebro.core.modules import ensure_module_active
@@ -193,7 +196,7 @@ def _audit_invalid_schema(db, canonical, registration, error):
 
 
 def seed_skill(root, _legacy_skills):
-    with _workspace_directory(root) as (canonical, workspace_fd):
+    with _workspace_directory(root, write=True) as (canonical, workspace_fd):
         _read_registration(workspace_fd, canonical)
         with _child(workspace_fd, "bills") as module_fd, _child(module_fd, "skills", create=True) as skill_fd:
             record = _read_file(skill_fd, "skill.md", missing=True)

@@ -141,20 +141,16 @@ def test_audit_failure_rolls_back_mutation(workspace, monkeypatch, restoring):
         delete(workspace, 1)
     path = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = path.read_bytes()
-    import cerebro.core.profiles as profiles
-    original = profiles.sqlite3.connect
+    from cerebro import mutation_sqlite
 
-    class FailingConnection(sqlite3.Connection):
+    class FailingConnection(mutation_sqlite.Connection):
         def execute(self, statement, *args, **kwargs):
             if statement.startswith("INSERT INTO audit_log"):
                 raise sqlite3.OperationalError("Simulated audit failure")
             return super().execute(statement, *args, **kwargs)
 
-    def connect(*args, **kwargs):
-        return original(*args, **kwargs, factory=FailingConnection)
-
     with monkeypatch.context() as patch:
-        patch.setattr(profiles.sqlite3, "connect", connect)
+        patch.setattr(mutation_sqlite, "Connection", FailingConnection)
         with pytest.raises(ProfileError):
             c.change_trash_state(workspace, 1) if restoring else delete(workspace, 1)
     assert path.read_bytes() == before

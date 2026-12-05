@@ -70,13 +70,11 @@ def create_observation(root, *, link_id, content, observed_at=None):
         return _get(db, observation_id)
 
 
-@protect
 def get_observation(root, observation_id, *, include_deleted=False):
     with transaction(root) as db:
         return _get(db, observation_id, include_deleted=include_deleted)
 
 
-@protect
 def list_observations(root, *, link_id=None, text=None):
     query = _SELECT + " WHERE o.deleted_at IS NULL AND l.deleted_at IS NULL"
     parameters = []

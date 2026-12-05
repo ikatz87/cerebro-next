@@ -106,7 +106,6 @@ class ContactsAdapter:
         return self._resolve(root, entity_type, "entity_uid=?", entity_uid)
 
 
-@protect
 def available_modules(root):
     """Fail closed for disabled/incomplete receipts, including interrupted lifecycle operations."""
     return available_module_keys(root)

@@ -185,7 +185,6 @@ def create_task(root, *, title, description=None, priority="normal", activity_ke
     return result
 
 
-@protect
 def get_task(root, task_id, *, include_deleted=False, view="full"):
     identifier = _uuid(task_id)
     _validate_view(view)
@@ -198,7 +197,6 @@ def _fold(value):
     return unicodedata.normalize("NFC", value.casefold()) if value is not None else None
 
 
-@protect
 def list_tasks(root, *, status="active", priority=None, activity_key=None, query=None, due_before=None,
                due_after=None, deleted=False, limit=DEFAULT_LIMIT, offset=0, view="standard"):
     if status not in (*_ACTIVE_FINISHED, "all"):

@@ -111,14 +111,12 @@ def create_group(root, name, description=None):
         return _group(db, identifier)
 
 
-@protect
 def get_group(root, reference):
     with storage.database(root) as db:
         db.execute("BEGIN")
         return _group(db, resolve(db, reference)["id"])
 
 
-@protect
 def get_group_by_id(root, group_id):
     """Read a canonical Graph reference without resolving names."""
     with storage.database(root) as db:
@@ -128,7 +126,6 @@ def get_group_by_id(root, group_id):
         return group
 
 
-@protect
 def list_groups(root, *, query=None, trash=False, limit=None, offset=None, last=None, view="short"):
     limit, offset = checked_page(limit, offset, last, view)
     conditions = ["g.deleted_at IS NOT NULL" if trash else "g.deleted_at IS NULL"]
@@ -167,7 +164,6 @@ def update_group(root, reference, *, name=None, description=None):
         return _group(db, row["id"])
 
 
-@protect
 def deletion_preview(root, reference):
     with storage.database(root) as db:
         db.execute("BEGIN")
@@ -211,7 +207,6 @@ def restore_group(root, reference):
         return _group(db, row["id"])
 
 
-@protect
 def statistics(root, *, group=None, limit=None, offset=None):
     limit, offset = checked_page(limit, offset, None)
     with storage.database(root) as db:

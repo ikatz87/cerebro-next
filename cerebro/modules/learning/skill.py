@@ -5,7 +5,7 @@ from cerebro.core.profiles import ProfileError, _read_registration, _workspace_d
 
 
 def seed_skill(root, legacy_skills):
-    with _workspace_directory(root) as (canonical, workspace_fd):
+    with _workspace_directory(root, write=True) as (canonical, workspace_fd):
         _read_registration(workspace_fd, canonical)
         with _child(workspace_fd, "learning") as module_fd:
             with _child(module_fd, "skills", create=True) as skills_fd:

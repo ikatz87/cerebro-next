@@ -82,7 +82,7 @@ def create_evidence(root, title, evidence_type, occurred_at, *, result=None, des
         raise ModuleError("Expected actor kind user, ai or imported.", "invalid_actor_kind")
     if actor_ref is not None:
         actor_ref = validate_text(actor_ref, "actor reference", 1024, entity="actor_ref") or None
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         if session_id is not None:
             require_active_session(read_session_record(connection, session_id))
         evidence_id, now = str(uuid4()), utc_now()
@@ -107,7 +107,7 @@ def update_evidence(root, evidence_id, *, title=None, evidence_type=None, occurr
         changes["occurred_at"] = _occurred_at(occurred_at)
     if session_id is not None:
         changes["session_id"] = None if session_id == "" else session_id
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         record = _read(connection, evidence_id)
         _require_active(record)
         if session_id not in (None, "", record["session_id"]):
@@ -124,7 +124,7 @@ def update_evidence(root, evidence_id, *, title=None, evidence_type=None, occurr
 
 @protect
 def set_deleted(root, evidence_id, *, deleted):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         record = _read(connection, evidence_id)
         changed = deleted != (record["deleted_at"] is not None)
         if changed:
@@ -135,7 +135,6 @@ def set_deleted(root, evidence_id, *, deleted):
         return {**record, "changed": changed}
 
 
-@protect
 def list_evidence(root, *, concept_id=None, session_id=None, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -159,13 +158,11 @@ def list_evidence(root, *, concept_id=None, session_id=None, limit=50, offset=0)
         return page([dict(row) for row in rows], limit, offset)
 
 
-@protect
 def show_evidence(root, evidence_id):
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
         return _read(connection, evidence_id)
 
 
-@protect
 def list_concepts(root, evidence_id, *, limit=50, offset=0):
     validate_page(limit, offset)
     with installed_workspace(root) as canonical, transaction(canonical) as (connection, _):
@@ -181,7 +178,7 @@ def list_concepts(root, evidence_id, *, limit=50, offset=0):
 
 @protect
 def change_membership(root, evidence_id, concept_id, *, add):
-    with installed_workspace(root) as canonical, transaction(canonical, write=True) as (connection, _):
+    with installed_workspace(root, write=True) as canonical, transaction(canonical, write=True) as (connection, _):
         record = _read(connection, evidence_id)
         if add:
             _require_active(record)

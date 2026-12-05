@@ -144,20 +144,24 @@ def test_concurrent_first_install_preserves_a_single_database(cli, tmp_path):
 
 
 def test_install_retries_after_process_stops_during_schema_creation(cli, tmp_path):
+    from cerebro.core.profiles import register_profile
+    from recovery_support import restore_latest
+
+    profile = register_profile(tmp_path)
     script = """
 import os
 import sqlite3
 
-connect = sqlite3.connect
+from cerebro import mutation_sqlite
 
-class InterruptAssetsInitialization(sqlite3.Connection):
+class InterruptAssetsInitialization(mutation_sqlite.Connection):
     def execute(self, sql, *args):
         result = super().execute(sql, *args)
         if sql.startswith('CREATE TABLE assets_metadata'):
             os._exit(42)
         return result
 
-sqlite3.connect = lambda *args, **kwargs: connect(*args, factory=InterruptAssetsInitialization, **kwargs)
+mutation_sqlite.Connection = InterruptAssetsInitialization
 from cerebro.core.main_router import main
 
 main()
@@ -167,6 +171,7 @@ main()
         cwd=tmp_path, env=source_environment(), text=True, capture_output=True, timeout=30,
     )
     assert stopped.returncode == 42, stopped.stdout + stopped.stderr
+    restore_latest(profile["profile_id"])
     cli("modules", "install", "assets", "--yes")
     assert cli("assets", "list")["data"]["items"] == []
     assert cli("assets", "types", "list")["data"] == {"items": []}
@@ -199,7 +204,11 @@ os._exit(42)
     assets("types", "list", error={"assets_database_error", "assets_recovery_required"})
     assert path.read_bytes() == interrupted
     assert journal.read_bytes() == journal_before
-    cli("modules", "install", "assets")
+    from recovery_support import restore_latest
+    from cerebro.core.profiles import require_registration
+
+    cli("modules", "install", "assets", error="assets_database_error")
+    restore_latest(require_registration(tmp_path)["profile_id"])
     assert not journal.exists()
     assert assets("types", "get", kind["id"]) == kind
 
@@ -835,6 +844,9 @@ main()
     assert set(_pending(path)) == {aid}
     ref = f"assets:asset:{aid}"
     node = cli("graph", "nodes", "resolve", ref)["data"]
+    cli("graph", "sync", error="recovery_pending")
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(tmp_path)
     cli("graph", "sync")
     assert not _pending(path)
     assert cli("graph", "nodes", "resolve", ref)["data"] == node
@@ -933,6 +945,8 @@ main()
     assert stopped.returncode == 42, stopped.stdout + stopped.stderr
     assert not (tmp_path / DATABASE).exists()
     cli("assets", "list", error="module_not_installed")
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(tmp_path)
     cli("modules", "install", "assets", "--yes")
     assert cli("assets", "list")["data"]["items"] == []
 
@@ -975,6 +989,8 @@ main()
     with closing(sqlite3.connect(path)) as db:
         identity = db.execute("SELECT database_id,profile_id FROM assets_metadata").fetchone()
     cli("assets", "list", error="module_not_installed")
+    from cerebro.mutation import reestablish_protection
+    reestablish_protection(tmp_path)
     result = cli("modules", "install", "assets", "--yes")
     assert (result["database_id"], result["profile_id"]) == identity
     assert path.read_bytes() == original

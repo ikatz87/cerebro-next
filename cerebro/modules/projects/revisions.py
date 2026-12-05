@@ -36,7 +36,6 @@ def _project_revision(row, parent, current, view):
     return result
 
 
-@protect
 def history(root, identifier, *, include_deleted=False, view=View.STANDARD, limit=HISTORY_LIMIT, offset=0):
     identifier = _identifier(identifier, "project record")
     records._validate_page(limit, offset)
@@ -68,7 +67,6 @@ def _find_revision(db, identifier, projection):
     return row
 
 
-@protect
 def get_revision(root, identifier, *, include_deleted=False, view=View.FULL):
     identifier = _identifier(identifier, "project record revision")
     with transaction(root) as db:
@@ -103,7 +101,6 @@ def _preview_value(value):
     return value[:PREVIEW_LENGTH], len(value) > PREVIEW_LENGTH
 
 
-@protect
 def preview_rollback(root, identifier, *, to_revision, expected_revision=None, changed_by=None, change_reason=None):
     identifier = _identifier(identifier, "project record")
     target_id = _identifier(to_revision, "project record revision")

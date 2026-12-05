@@ -567,7 +567,8 @@ def test_json_recursion_error_returns_profile_error_without_writes(workspace, mo
         raise RecursionError("Simulated JSON decoder recursion limit")
 
     with monkeypatch.context() as patch:
-        patch.setattr(contacts.json, "loads", recursive_json)
+        from types import SimpleNamespace
+        patch.setattr(contacts, "json", SimpleNamespace(loads=recursive_json, dumps=contacts.json.dumps))
         with pytest.raises(ProfileError) as error:
             create_contact(workspace, "Ana", "Jović", "123", social_profiles="[]")
         assert error.value.code == "invalid_contact"

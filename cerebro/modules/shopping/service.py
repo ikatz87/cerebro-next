@@ -183,7 +183,6 @@ def buy_item(root, selector, item_id, *, price=None, currency=None, purchased_at
     return result
 
 
-@protect
 def trash_preview(root, record_id, *, kind, include_deleted):
     with database(root) as db:
         current = by_id(db, kind, valid.identifier(record_id), include_deleted=include_deleted)

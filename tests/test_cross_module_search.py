@@ -113,11 +113,16 @@ def test_isolation_coverage_truncation_and_visibility(cli, tmp_path):
     assert outcomes["bills"] == {"module": "bills", "status": "skipped", "reason": "module_not_installed"}
 
     receipt.write_bytes(receipt_content)
-    (tmp_path / ".cerebro/tasks/tasks.sqlite3").write_bytes(b"corrupt")
+    task_db = tmp_path / ".cerebro/tasks/tasks.sqlite3"
+    original_db = task_db.read_bytes()
+    task_db.write_bytes(b"corrupt")
     failed = next(item for item in search()["modules"] if item["module"] == "tasks")
     assert failed["status"] == "failed"
     assert failed["code"] != "invalid_module"
     assert search()["items"] == data["items"]
+    cli("notes", "delete", note["id"], "-y", error="recovery_initialization_failed")
+    assert task_db.read_bytes() == b"corrupt"
+    task_db.write_bytes(original_db)
 
     cli("notes", "delete", note["id"], "-y")
     assert cli("search", "--query", "router")["data"]["items"] == []

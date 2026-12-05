@@ -72,14 +72,13 @@ class Connection(sqlite3.Connection):
         return super().cursor(factory)
 
 
-def connect(database, **kwargs):
+def connect(database, *, sidecar_code="database_error", **kwargs):
     # Opening a hot journal can change the database before SQL authorization.
     if os.fspath(database).startswith("file:/proc/self/fd/"):
-        from cerebro.core.profiles import ProfileError
         path = os.fspath(database).removeprefix("file:").split("?", 1)[0]
         if any(os.path.lexists(path + suffix) for suffix in ("-journal", "-wal", "-shm")):
-            raise ProfileError("SQLite sidecar requires investigation before opening workspace storage.",
-                               "database_error")
+            from cerebro.core.profiles import ProfileError
+            raise ProfileError("SQLite sidecar requires investigation before opening workspace storage.", sidecar_code)
     # Cached statements bypass authorizer preparation after their first use.
     kwargs["cached_statements"] = 0
     kwargs["factory"] = Connection

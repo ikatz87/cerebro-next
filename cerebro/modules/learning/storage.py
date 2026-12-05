@@ -84,7 +84,7 @@ def database(root: Path, *, install=False, write=False):
     """Pin and lock one registered workspace; status never creates missing data."""
     root = resolve_workspace(root)
     try:
-        with _workspace_directory(root) as (canonical, workspace_fd):
+        with _workspace_directory(root, write=write or install) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
             with _child(workspace_fd, "learning", create=install, missing=not install) as directory_fd:
                 if directory_fd is None:
@@ -117,7 +117,10 @@ def _connect(directory_fd, filename, mode):
                                "invalid_learning_schema")
     finally:
         os.close(header_fd)
-    connection = protected_connect(f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}", uri=True, timeout=5)
+    connection = protected_connect(
+        f"file:/proc/self/fd/{directory_fd}/{filename}?mode={mode}",
+        uri=True, timeout=5, sidecar_code="learning_database_error",
+    )
     try:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA trusted_schema=OFF")
