@@ -89,13 +89,17 @@ def _check_locked_path(path, fd):
 
 def _rename_new(source, destination):
     # Linux RENAME_NOREPLACE rejects even a competing empty directory.
+    _rename(source, destination, 1)
+
+
+def _rename(source, destination, flags):
     try:
         rename = ctypes.CDLL(None, use_errno=True).renameat2
     except AttributeError as exc:
         raise RecoveryError("This system does not support safe, non-overwriting directory renames.") from exc
     rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
     rename.restype = ctypes.c_int
-    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1):
+    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), flags):
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), str(destination))
 
@@ -409,6 +413,10 @@ def restore(workspace, backup_dir, *, offline=False, replace=False):
     source = _absolute(backup_dir)
     if source.is_relative_to(root):
         raise RecoveryError("Keep the backup outside the workspace being restored.")
+    return _restore(root, source, replace=replace)
+
+
+def _restore(root, source, *, replace, generation=None):
     with ExitStack() as locks:
         parent, parent_fd = locks.enter_context(_destination_parent(root.parent))
         target = parent / root.name
@@ -426,26 +434,42 @@ def restore(workspace, backup_dir, *, offline=False, replace=False):
         recovery_path = root.parent / stage.name / original.name
         try:
             staged_workspace, digest = _stage_backup(source, stage)
-            registration = _validate_workspace(staged_workspace, root)
+            if generation is None:
+                registration = _validate_workspace(staged_workspace, root)
+            else:
+                from cerebro.recovery_validation import validate_snapshot
+
+                registration = {"profile_id": validate_snapshot(staged_workspace, root)["workspace_id"]}
+                if (digest != generation["archive_sha256"]
+                        or registration["profile_id"] != generation["workspace_id"]):
+                    raise RecoveryError("Restored archive does not match the selected generation.")
             if existing and previous["profile_id"] != registration["profile_id"]:
                 raise RecoveryError("Backup and existing workspace have different profile identities.")
             staged_fd = locks.enter_context(_lock_workspace(staged_workspace))
+            if existing and generation is not None:
+                _rename_new(staged_workspace, original)
             _sync_dir(stage)
             os.fsync(parent_fd)
             _check_locked_path(root.parent, parent_fd)
             if existing:
                 _check_locked_path(root, original_fd)
-                _rename_new(target, original)
-                _sync_dir(stage)
-                os.fsync(parent_fd)
-            _rename_new(staged_workspace, target)
-            _check_locked_path(root, staged_fd)
+                if generation is not None:
+                    # RENAME_EXCHANGE leaves both trees named even if killed
+                    # immediately after the syscall.
+                    _rename(original, target, 2)
+                else:
+                    _rename_new(target, original)
+                    _sync_dir(stage)
+                    os.fsync(parent_fd)
+            if not existing or generation is None:
+                _rename_new(staged_workspace, target)
             os.fsync(parent_fd)
             _sync_dir(stage)
-            _validate_workspace(target, root)
+            if generation is None:
+                _validate_workspace(target, root)
             _check_locked_path(root, staged_fd)
         except BaseException:
-            if original.exists():
+            if original.exists() and (generation is None or os.path.samestat(original.stat(), os.fstat(original_fd))):
                 print(f"Preserved original workspace: {original.resolve()}", file=sys.stderr)
             raise
         finally:

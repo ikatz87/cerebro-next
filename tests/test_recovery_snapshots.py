@@ -25,6 +25,7 @@ from cerebro.modules.notes import service as notes
 def workspace(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     root = tmp_path / "workspace"
     root.mkdir(mode=0o700)
     profiles.register_profile(root)
@@ -133,6 +134,126 @@ def test_discovery_without_source_or_latest_and_never_overwrite(workspace):
     workspace.rename(workspace.with_name("preserved-source"))
     report = recovery.generations(first["workspace_id"])
     assert len(report["valid"]) == 2 and not report["invalid"]
+
+
+def test_restore_latest_valid_then_explicit_generation_preserves_identity(workspace):
+    note = notes.create_note(workspace, title="Saved", content="Original")
+    older = recovery.snapshot(workspace)
+    (workspace / "latest.txt").write_text("Saved later")
+    latest = recovery.snapshot(workspace)
+    corrupt = recovery.snapshot(workspace)
+    (Path(corrupt["path"]) / backup.ARCHIVE).write_bytes(b"damaged")
+    with sqlite3.connect(workspace / ".cerebro/graph.sqlite3") as db:
+        graph = db.execute("SELECT node_id, entity_uid FROM graph_nodes").fetchall()
+    workspace.rename(workspace.with_name("lost-source"))
+    identity = latest["workspace_id"]
+    assert recovery.generations(identity)["invalid"][0]["generation_id"] == corrupt["generation_id"]
+    with pytest.raises(RecoveryStorageError, match="--yes"):
+        recovery.restore(identity, offline=True)
+    with pytest.raises(backup.RecoveryError, match="--offline"):
+        recovery.restore(identity, yes=True)
+    with pytest.raises(RecoveryStorageError, match="checksum"):
+        recovery.restore(identity, generation_id=corrupt["generation_id"], yes=True, offline=True)
+    assert not workspace.exists()
+    current = recovery.restore(identity, yes=True, offline=True)
+    assert current["generation_id"] == latest["generation_id"]
+    assert profiles.require_registration(workspace)["profile_id"] == identity
+    with sqlite3.connect(workspace / ".cerebro/notes/notes.sqlite3") as db:
+        assert db.execute("SELECT id FROM notes").fetchone() == (note["id"],)
+    with sqlite3.connect(workspace / ".cerebro/graph.sqlite3") as db:
+        assert db.execute("SELECT node_id, entity_uid FROM graph_nodes").fetchall() == graph
+    assert graph and (workspace / "latest.txt").read_text() == "Saved later"
+    (workspace / "newer.txt").write_text("Preserve this edit too")
+    expected = source_bytes(workspace)
+    with pytest.raises(backup.RecoveryError, match="--replace"):
+        recovery.restore(identity, generation_id=older["generation_id"], yes=True, offline=True)
+    restored = recovery.restore(identity, generation_id=older["generation_id"],
+                                yes=True, offline=True, replace=True)
+    assert not (workspace / "latest.txt").exists()
+    with sqlite3.connect(workspace / ".cerebro/graph.sqlite3") as db:
+        assert db.execute("SELECT node_id, entity_uid FROM graph_nodes").fetchall() == graph
+    assert source_bytes(Path(restored["original"])) == expected
+
+
+@pytest.mark.parametrize("after_exchange", [False, True])
+def test_replacement_survives_process_exit(workspace, after_exchange):
+    (workspace / "version").write_text("saved")
+    saved = recovery.snapshot(workspace)
+    identity = saved["workspace_id"]
+    (workspace / "version").write_text("current")
+    interruption = """
+import os
+import sys
+from cerebro import recovery_snapshots as recovery
+from cerebro import workspace_recovery as backup
+
+rename = backup._rename
+
+def interrupt(source, destination, flags):
+    if flags != 2:
+        return rename(source, destination, flags)
+    if sys.argv[2] == 'True':
+        rename(source, destination, flags)
+    os._exit(73)
+
+backup._rename = interrupt
+recovery.restore(sys.argv[1], generation_id=sys.argv[3], offline=True, replace=True, yes=True)
+"""
+    result = subprocess.run([sys.executable, "-c", interruption, identity, str(after_exchange),
+                             saved["generation_id"]], timeout=20)
+    assert result.returncode == 73
+    stage, = workspace.parent.glob(".cerebro-restore-*")
+    assert (workspace / "version").read_text() == ("saved" if after_exchange else "current")
+    assert (stage / "original/version").read_text() == ("current" if after_exchange else "saved")
+    recovery.restore(identity, generation_id=saved["generation_id"], offline=True, replace=True, yes=True)
+    assert (workspace / "version").read_text() == "saved"
+
+
+def test_revoked_mcp_binding_survives_restore(workspace, tmp_path, monkeypatch):
+    from cerebro.integrations import mcp_bindings as bindings
+
+    prefix = tmp_path / "installation"
+    prefix.mkdir(mode=0o700)
+    receipt = prefix / "next-installation.json"
+    receipt.write_text(json.dumps({"prefix": str(prefix)}))
+    receipt.chmod(0o600)
+    binding = bindings.authorize(prefix, workspace, "test-client", ["notes"])
+    enabled = recovery.snapshot(workspace)
+    bindings.revoke(prefix, binding["id"])
+    current = bindings.config_path().read_bytes()
+    recovery.restore(enabled["workspace_id"], generation_id=enabled["generation_id"],
+                     offline=True, replace=True, yes=True)
+    assert bindings.config_path().read_bytes() == current
+    with pytest.raises(profiles.ProfileError) as rejected, bindings.validated(prefix, binding["id"]):
+        pytest.fail("Revoked binding was accepted")
+    assert rejected.value.code == "binding_revoked"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(workspace / "config"))
+    with pytest.raises(RecoveryStorageError, match="MCP authorization"):
+        recovery.restore(enabled["workspace_id"], offline=True, replace=True, yes=True)
+
+
+def test_history_deletion_requires_owner_and_respects_pending(workspace):
+    saved = recovery.snapshot(workspace)
+    identity = saved["workspace_id"]
+    storage = RecoveryStorage()
+    pending = PendingOperation(identity, str(uuid4()), saved["generation_id"], "mutation")
+    with storage.workspace(identity) as catalog:
+        catalog.begin(pending)
+    with pytest.raises(RecoveryStorageError, match="pending"):
+        recovery.delete_history(identity, yes=True)
+    workspace.rename(workspace.with_name("preserved-source"))
+    recovery.restore(identity, generation_id=saved["generation_id"], offline=True, yes=True)
+    with storage.workspace(identity) as catalog:
+        assert catalog.pending() is None
+    workspace.rename(workspace.with_name("preserved-restore"))
+    with pytest.raises(RecoveryStorageError, match="--yes"):
+        recovery.delete_history(identity)
+    assert Path(saved["path"]).is_dir()
+    recovery.delete_history(identity, yes=True)
+    recovery.delete_history(identity, yes=True)
+    assert not Path(saved["path"]).exists()
+    assert recovery.generations(identity) == {"valid": [], "invalid": []}
+    assert (workspace.with_name("preserved-restore") / ".cerebro/profile.json").exists()
 
 
 @pytest.mark.parametrize("failure", ["corrupt_db", "future_schema", "disk_full", "rename", "sync_after_rename"])

@@ -1,4 +1,4 @@
-"""Explicit, consistent full recovery generations; no automatic mutation hooks."""
+"""Capture, inspect, restore or explicitly delete workspace recovery generations."""
 
 from contextlib import closing, contextmanager
 import argparse
@@ -259,7 +259,34 @@ def _verify_generation(fd, identity, generation):
     if (not isinstance(state, dict) or state.get("workspace_id") != identity
             or state.get("state") not in ("synchronized", "recoverable_pending", "recoverable_incomplete")):
         raise RecoveryStorageError("Invalid generation state metadata.")
+    if datetime.fromisoformat(state.get("created_at", "")).utcoffset() is None:
+        raise RecoveryStorageError("Generation creation time must include a timezone.")
     return {"manifest": asdict(manifest), "state": state}
+
+
+def _bound_generation(parent_fd, catalog, name):
+    _uuid(name)
+    with modules._child(parent_fd, name) as fd:
+        record = _verify_generation(fd, catalog.entry["workspace_id"], name)
+    if record["manifest"]["workspace_path"] != catalog.entry["workspace_path"]:
+        raise RecoveryStorageError("Generation workspace binding mismatch.")
+    return record
+
+
+def _generation_order(record):
+    return datetime.fromisoformat(record["state"]["created_at"]), record["manifest"]["generation_id"]
+
+
+def _generations(parent_fd, catalog):
+    result = {"valid": [], "invalid": []}
+    if parent_fd is not None:
+        for name in sorted(os.listdir(parent_fd)):
+            try:
+                result["valid"].append(_bound_generation(parent_fd, catalog, name))
+            except (ValueError, TypeError, OSError, profiles.ProfileError) as exc:
+                result["invalid"].append({"generation_id": name, "error": str(exc)})
+    result["valid"].sort(key=_generation_order, reverse=True)
+    return result
 
 
 def generations(workspace_id, *, storage=None):
@@ -269,22 +296,71 @@ def generations(workspace_id, *, storage=None):
     preceding valid generation. Staging trees are never returned as generations.
     """
     storage = RecoveryStorage() if storage is None else storage
-    result = {"valid": [], "invalid": []}
     with storage.workspace(workspace_id) as catalog:
         with modules._child(catalog._fd, "generations", missing=True) as parent_fd:
+            return _generations(parent_fd, catalog)
+
+
+def restore(workspace_id, *, generation_id=None, offline=False, replace=False, yes=False, storage=None):
+    """Restore a validated generation at its saved path under the UUID lock."""
+    from cerebro.integrations.mcp_bindings import config_path
+    from cerebro.mutation import recovery_internal
+
+    if yes is not True:
+        raise RecoveryStorageError("Restore requires explicit --yes authorization.")
+    backup._require_offline(offline)
+    storage = RecoveryStorage() if storage is None else storage
+    with recovery_internal(), storage.workspace(workspace_id) as catalog:
+        root = backup._absolute(Path(catalog.entry["workspace_path"]), missing=True)
+        bindings = config_path()
+        if bindings.is_relative_to(root) or bindings.resolve().is_relative_to(root):
+            raise RecoveryStorageError("Keep current MCP authorization storage outside the workspace.")
+        if root.exists():
+            storage._check_physical_layout(root)
+        pending = catalog.pending()
+        with modules._child(catalog._fd, "generations", missing=True) as parent_fd:
             if parent_fd is None:
-                return result
-            for name in sorted(os.listdir(parent_fd)):
-                try:
-                    _uuid(name)
-                    with modules._child(parent_fd, name) as fd:
-                        record = _verify_generation(fd, workspace_id, name)
-                    if record["manifest"]["workspace_path"] != catalog.entry["workspace_path"]:
-                        raise RecoveryStorageError("Generation workspace binding mismatch.")
-                    result["valid"].append(record)
-                except (ValueError, TypeError, OSError, profiles.ProfileError) as exc:
-                    result["invalid"].append({"generation_id": name, "error": str(exc)})
-    return result
+                raise RecoveryStorageError("No published recovery generation is available.")
+            if generation_id is None:
+                valid = _generations(parent_fd, catalog)["valid"]
+                if not valid:
+                    raise RecoveryStorageError("No valid recovery generation is available.")
+                record = valid[0]
+            else:
+                record = _bound_generation(parent_fd, catalog, generation_id)
+            manifest = record["manifest"]
+            generation_id = manifest["generation_id"]
+            source = Path(f"/proc/self/fd/{parent_fd}") / generation_id
+            result = backup._restore(root, source, replace=replace, generation=manifest)
+        if pending is not None:
+            catalog.complete(pending)
+        return {**result, "workspace_id": workspace_id, "generation_id": generation_id,
+                "state": record["state"]["state"]}
+
+
+def delete_history(workspace_id, *, yes=False, storage=None):
+    """Delete this UUID's generations and capture staging under its persistent lock."""
+    if yes is not True:
+        raise RecoveryStorageError("Deleting recovery history requires explicit --yes authorization.")
+    storage = RecoveryStorage() if storage is None else storage
+    with storage.workspace(workspace_id) as catalog:
+        if catalog.pending() is not None:
+            raise RecoveryStorageError("Resolve pending recovery before deleting history.")
+        mount_id = backup._mount_id(catalog._fd)
+        names = []
+        for name in ("generations", "staging"):
+            with modules._child(catalog._fd, name, missing=True) as fd:
+                if fd is not None:
+                    backup._check_external_destination(fd, os.fstat(catalog._fd), mount_id)
+                    names.append(name)
+        for name in names:
+            shutil.rmtree(name, dir_fd=catalog._fd)
+        try:
+            os.unlink("latest.json", dir_fd=catalog._fd)
+        except FileNotFoundError:
+            pass
+        os.fsync(catalog._fd)
+    return {"status": "success", "workspace_id": workspace_id}
 
 
 def main():
@@ -294,6 +370,15 @@ def main():
     create.add_argument("--workspace", type=Path, required=True)
     discover = actions.add_parser("list", help="Verify/discover generations without the source workspace.")
     discover.add_argument("--workspace-id", required=True)
+    recover = actions.add_parser("restore", help="Restore a generation to its original workspace path.")
+    recover.add_argument("--workspace-id", required=True)
+    recover.add_argument("--generation-id")
+    recover.add_argument("--offline", action="store_true", help="Confirm all workspace processes are stopped.")
+    recover.add_argument("--replace", action="store_true", help="Authorize replacement and preserve the existing workspace.")
+    recover.add_argument("--yes", action="store_true", help="Authorize restoration as the workspace owner.")
+    purge = actions.add_parser("delete-history", help="Delete the recovery history for a workspace UUID.")
+    purge.add_argument("--workspace-id", required=True)
+    purge.add_argument("--yes", action="store_true", help="Authorize permanent recovery history deletion.")
     repair = actions.add_parser("reprotect", help="Protect current committed state without replaying the original operation.")
     repair.add_argument("--workspace", type=Path, required=True)
     args = parser.parse_args()
@@ -303,9 +388,15 @@ def main():
         elif args.action == "reprotect":
             from cerebro.mutation import reestablish_protection
             result = reestablish_protection(args.workspace)
+        elif args.action == "restore":
+            result = restore(args.workspace_id, generation_id=args.generation_id,
+                             offline=args.offline, replace=args.replace, yes=args.yes)
+        elif args.action == "delete-history":
+            result = delete_history(args.workspace_id, yes=args.yes)
         else:
             result = generations(args.workspace_id)
-    except (OSError, ValueError, sqlite3.Error, profiles.ProfileError,
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError, tarfile.TarError,
+            sqlite3.Error, profiles.ProfileError,
             backup.RecoveryError, backup.ModuleError) as exc:
         print(_json({"status": "error", "message": str(exc)}).decode(), end="", file=sys.stderr)
         return 1

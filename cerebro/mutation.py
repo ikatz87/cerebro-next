@@ -83,14 +83,7 @@ def _pending_update(scope, phase):
 
 
 def _clear_pending(scope):
-    # Retain the intent: failed cleanup must never erase the only blocking record.
-    from dataclasses import asdict
-    from cerebro.core import modules
-    from cerebro.recovery_storage import _json
-
-    if scope.catalog.pending() != scope.pending:
-        raise ValueError("Recovery pending intent changed during mutation.")
-    modules._publish_file(scope.catalog._fd, "completion.json", _json(asdict(scope.pending)), replace=True)
+    scope.catalog.complete(scope.pending)
 
 
 def _has_baseline(scope):

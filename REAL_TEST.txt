@@ -1,3 +1,36 @@
+# REC-4 — restore from central recovery
+
+Use disposable workspaces with isolated XDG state and configuration. Run
+`python -m cerebro.recovery_snapshots list --workspace-id UUID` without the
+source directory. Restore to the original path with
+`python -m cerebro.recovery_snapshots restore --workspace-id UUID --offline --yes`.
+Add `--generation-id UUID` to select a specific valid generation. Latest
+selection uses the verified creation time and skips invalid generations.
+The original parent directory must exist and allow staging a sibling directory.
+
+Stop all workspace processes. Add `--replace` to authorize replacement of an
+existing workspace with the same UUID. The command preserves the previous
+directory at the reported `original` path. On Linux, replacement requires
+atomic directory exchange on the destination filesystem. If interrupted,
+inspect the original workspace location and the private sibling
+`.cerebro-restore-*` staging directories before authorizing a new attempt.
+The `original` entry in an interrupted stage can hold the staged generation
+before the exchange or the prior workspace after it.
+
+Verify that workspace, entities and Graph references retain their IDs and that
+a revoked MCP binding remains revoked. The MCP binding store must be outside
+the workspace. Restored incomplete generations or Graph outboxes may require
+explicit maintenance. The command preserves their recorded data.
+
+Source loss leaves recovery history available. An owner can explicitly delete
+published generations and capture staging with
+`python -m cerebro.recovery_snapshots delete-history --workspace-id UUID --yes`.
+Deletion requires resolved pending recovery and leaves the UUID catalog and any
+preserved workspace directories in place.
+
+Keep this task-branch candidate unselected. Independent and VM acceptance are
+pending.
+
 # REC-3 — automatic mutation protection
 
 Read [docs/RECOVERY_MUTATIONS_REC3.md](docs/RECOVERY_MUTATIONS_REC3.md) for scope, recovery errors and reprotection.

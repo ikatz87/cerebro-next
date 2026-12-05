@@ -12,7 +12,7 @@ import stat
 from types import MappingProxyType
 from uuid import UUID
 
-from cerebro.core import profiles
+from cerebro.core import modules, profiles
 from cerebro.core.modules import _publish_file, _read_file
 from cerebro.core.workspaces import _xdg
 
@@ -333,3 +333,9 @@ class WorkspaceRecovery:
         if self.pending() is not None:
             raise RecoveryStorageError("A pending operation already exists; preserve it for reconciliation.")
         _publish_file(self._fd, "pending.json", _json(asdict(pending)), replace=True)
+
+    def complete(self, pending):
+        # Keep the intent durable until its matching completion is published.
+        if pending is None or self.pending() != pending:
+            raise RecoveryStorageError("Recovery pending intent changed before completion.")
+        modules._publish_file(self._fd, "completion.json", _json(asdict(pending)), replace=True)
