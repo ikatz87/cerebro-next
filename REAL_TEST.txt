@@ -1,3 +1,43 @@
+# REC-6 — owner-confirmed candidate acceptance
+
+Candidate: ng-8a903adf0e3bedcb9acc1d9e287405f888023c75
+Source commit: 8a903adf0e3bedcb9acc1d9e287405f888023c75
+Stabilization branch: fix/rec6-recovery-stabilization
+
+Manual VM acceptance passed:
+
+- Clean installation and workspace identity preservation.
+- LOCAL, GLOBAL and EXPLICIT workspace resolution.
+- Automatic initial and post-mutation snapshots.
+- Complete workspace deletion and restoration, including historical restoration.
+- Graph identity and relationship preservation.
+- Continued operation after restoration.
+
+Independent Hermes MCP acceptance passed:
+
+- Initialization took 980 ms and exposed 21 authorized Contacts and Notes tools.
+- Create, read, update, search, soft delete and restore succeeded.
+- Unauthorized module access was rejected.
+- Graph integrity reported zero issues.
+- Eight successful MCP mutations generated exactly eight recovery generations.
+- All 13 recovery archives passed SHA-256 verification.
+- All generations reported synchronized state.
+
+Known limitations:
+
+- Stale MCP bindings cannot be administered after a clean reinstallation.
+- Recovery history has unbounded storage growth.
+- Recovery commands require an internal Python entry point.
+- The existing damaged-runtime repair experience needs improvement.
+
+Pending for final release verification:
+
+- Run the full regression suite on source commit 8a903ad.
+- Independently verify that MCP revocation survives restore on this VM candidate.
+
+The owner-confirmed passes cover the scope above. Final release verification
+remains pending.
+
 # REC-4 — restore from central recovery
 
 Use disposable workspaces with isolated XDG state and configuration. Run
@@ -29,7 +69,7 @@ Deletion requires resolved pending recovery and leaves the UUID catalog and any
 preserved workspace directories in place.
 
 Keep this task-branch candidate unselected. Independent and VM acceptance are
-pending.
+pending for the REC-4 candidate.
 
 # REC-3 — automatic mutation protection
 

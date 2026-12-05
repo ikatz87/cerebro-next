@@ -4,6 +4,15 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+REC-6 recovery stabilization: **VM AND INDEPENDENT HERMES MCP ACCEPTANCE PASSED
+WITHIN THE REPORTED SCOPE — FINAL RELEASE VERIFICATION PENDING**.
+The owner confirmed acceptance for candidate
+`ng-8a903adf0e3bedcb9acc1d9e287405f888023c75` on
+`fix/rec6-recovery-stabilization`. The full regression on `8a903ad` and
+independent VM verification of MCP revocation preservation after restore remain
+pending. See [acceptance evidence and limitations](REAL_TEST.txt).
+The next development phase is Cerebro rebranding.
+
 REC-3 automatic mutation protection: **IMPLEMENTED — INDEPENDENT ACCEPTANCE PENDING**.
 See [REC-3 scope and measurements](docs/RECOVERY_MUTATIONS_REC3.md).
 
