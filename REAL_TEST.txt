@@ -373,7 +373,7 @@ Contract: docs/HERMES_MCP_A4.md. Evidence: docs/testing/A4_IMPLEMENTATION_REPORT
 
 Use disposable existing Hermes profiles and registered Cerebro workspaces only.
 1. Run cerebro-next mcp install --profile personal --workspace personal
-   --allow-write --yes. Check the displayed workspace UUID/path/modules/effects.
+   --module all --allow-write --yes. Check the displayed workspace UUID/path/modules/effects.
    Omit --yes first: no binding/config writes. Omit --allow-write for read-only.
 2. Check config.yaml -> mcp_servers -> cerebro-next: absolute managed launcher,
    binding UUID and explicit binding-store env. Start the actual selected Hermes
@@ -1229,3 +1229,16 @@ No local archive or remote SHA-256 publication was verified. To run the
 backup outside this sandbox, use
 
     /home/ilija/codex/projects/codex-cli/scripts/cerebro-backup
+
+RELEASE-2 — STALE MCP BINDING ADMINISTRATION
+================================================================================
+
+Use a disposable installation and workspace. Follow docs/MCP_INTEGRATION.md
+to create a manual Notes binding and verify that the client discovers its tools.
+Keep HOME/XDG data and the workspace across a clean installation identity change.
+Confirm the old connection is rejected and binding show reports status stale.
+Preview the exact stale revoke command, confirm a mismatched installation ID
+is rejected, then revoke with the recorded installation ID and --yes.
+Confirm status revoked, unchanged revision on retry and rejection of binding update.
+Authorize a new read-only Notes binding and use its new export to reconnect.
+Confirm an unrelated current binding and unrelated client configuration are preserved.

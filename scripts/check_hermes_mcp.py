@@ -49,6 +49,8 @@ def verify(launcher):
             return json.loads(result.stdout)
 
         def action(command, profile, *extra, success=True):
+            if command == "install" and "--module" not in extra:
+                extra = (*extra, "--module", "all")
             return cli("mcp", command, "--profile", profile, *extra, success=success)
 
         def config(profile):

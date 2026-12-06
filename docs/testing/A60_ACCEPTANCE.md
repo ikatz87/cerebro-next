@@ -82,7 +82,7 @@ Use existing disposable Hermes profiles and the real installed Hermes client.
 Stop Hermes while editing configuration; preserve config and Native Tools hashes.
 
 ```sh
-"$cli" mcp install --profile personal --workspace Personal --allow-write --yes
+"$cli" mcp install --profile personal --workspace Personal --module all --allow-write --yes
 "$cli" mcp status --profile personal
 "$cli" mcp install --profile business --workspace Office --module notes --yes
 "$cli" mcp status --profile business

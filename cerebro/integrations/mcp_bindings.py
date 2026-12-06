@@ -115,6 +115,8 @@ def store(*, write=False):
             if write:
                 _validate(state)
                 content = (json.dumps(state, indent=2) + "\n").encode()
+                if record and record[0] == content:
+                    return
                 try:
                     _publish_file(fd, path.name, content, replace=True)
                 except OSError:
@@ -166,6 +168,8 @@ def authorize(prefix, root, client_profile, modules, *, allow_write=False, share
                 raise ProfileError("Workspace identity changed since the configuration plan.", "binding_mismatch")
             grants = _grants(root, modules)
             previous = lookup(state, identity) if identity else None
+            if previous and previous["state"] == "revoked":
+                raise ProfileError("MCP binding is permanently revoked; create a new binding.", "binding_revoked")
             if previous and (previous["installation"] != installation
                              or previous["workspace_uuid"] != profile["profile_id"]
                              or previous["workspace_path"] != str(root)
@@ -191,12 +195,38 @@ def authorize(prefix, root, client_profile, modules, *, allow_write=False, share
             return deepcopy(binding)
 
 
-def revoke(prefix, identity):
+def inspect(prefix, identity=None):
+    with store() as state:
+        installation = installation_identity(prefix)
+        records = [lookup(state, identity)] if identity is not None else state["bindings"]
+        results = []
+        for record in records:
+            binding = deepcopy(record)
+            if binding["state"] == "revoked":
+                binding["status"] = "revoked"
+            elif binding["installation"] == installation:
+                binding["status"] = "active"
+            else:
+                binding["status"] = "stale"
+            results.append(binding)
+        return results[0] if identity is not None else results
+
+
+def revoke(prefix, identity, *, expected_installation_id=None):
     with store(write=True) as state:
         binding = lookup(state, identity)
-        if binding["installation"] != installation_identity(prefix):
-            raise ProfileError("Binding belongs to another installation.", "binding_mismatch")
-        binding.update(state="revoked", revision=binding["revision"] + 1)
+        installation = installation_identity(prefix)
+        current = binding["installation"] == installation
+        if expected_installation_id is None:
+            if not current:
+                raise ProfileError("Binding belongs to another installation; inspect its installation ID before stale revocation.",
+                                   "binding_mismatch")
+        elif current or binding["installation"]["id"] != expected_installation_id:
+            raise ProfileError("Expected another installation matching the binding's recorded installation ID.",
+                               "binding_mismatch")
+        # The locked store validates file ownership and each record's owner UID.
+        if binding["state"] != "revoked":
+            binding.update(state="revoked", revision=binding["revision"] + 1)
         return deepcopy(binding)
 
 

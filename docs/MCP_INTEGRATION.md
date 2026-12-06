@@ -179,10 +179,7 @@ originally created with `--module all`. Verify the module is available first.
 For managed Hermes entries, use `mcp update` with the complete intended grant.
 
 To retire a manual entry, revoke its binding and remove only that entry from
-the client configuration. Keep the revoked UUID retired and create a fresh
-binding for any later connection. The current implementation permits an explicit
-same-identity update to re-enable a revoked record. Terminal revocation is part
-of the [proposed correction](#proposed-owner-workflow-for-stale-bindings).
+the client configuration. Revocation is permanent. Create a fresh binding for any later connection.
 
 ## Application lifecycle
 
@@ -202,9 +199,8 @@ Reinstalling into an existing prefix can retain the receipt and identity.
 A clean reinstallation that changes the validated receipt identity requires fresh
 bindings, even at the same prefix. Inspect old records and grant each required
 module and effect explicitly to new UUIDs. Re-export and replace the confirmed
-obsolete client entry. A surviving old record may still count when the new
-binding uses a different profile label. Use `--share` only when the owner
-intends to authorize the sharing; it leaves the old record enabled.
+obsolete client entry. Use the [stale binding procedure](#revoke-a-stale-binding) to retire obsolete
+authorizations before creating replacement bindings.
 
 ## Troubleshooting
 
@@ -216,7 +212,8 @@ intends to authorize the sharing; it leaves the old record enabled.
 | Missing tools | Check installed and enabled modules, the saved grant, and whether the operation requires writes at both binding and transport. Some Graph tools also require all available modules to be granted. |
 | `confirmation_required` or `sharing_authorization_required` | Review the complete grant and authorize it with `--yes`. For intentional cross-profile sharing, also use `--share`. |
 | Discovery or calls fail after an update | Re-export, update the client entry and restart the client. A revoked binding needs a fresh UUID. |
-| Managed setup rejects the entry or profile | Check the [managed configuration contract](HERMES_MCP_A4.md#supported-configuration-contract). A previous installation's profile registration can also block setup. |
+| Managed setup rejects the entry or profile | Check the [managed configuration contract](HERMES_MCP_A4.md#supported-configuration-contract) and [retire the stale binding](#revoke-a-stale-binding) if applicable. |
+| Stale revocation returns `binding_mismatch` | Inspect the exact binding UUID again. Copy its recorded `installation.id`, not the workspace UUID or current installation ID. For a binding owned by the current installation, use ordinary revoke. |
 
 Local verification used a disposable managed-launcher fixture and the MCP SDK
 to initialize stdio, list tools and call Notes with both the generic export
@@ -226,31 +223,35 @@ the Hermes application or a VM installation.
 See [binding authorization and runtime checks](WORKSPACES_A3.md) and
 [stdio behavior](MCP_STDIO_NG911.md) for the underlying contracts.
 
-## Proposed owner workflow for stale bindings
+## Revoke a stale binding
 
-The current CLI can list and show records from a previous installation, but
-ordinary revoke rejects a different installation identity. Managed Hermes
-install also rejects a stale profile registration. Removing an old YAML entry
-alone does not clear that registration. For immediate manual use, authorize a
-fresh binding and replace the old client entry after inspecting it. Retiring
-the old authorization still requires its issuing installation to revoke it if
-that installation remains usable.
+`mcp binding list` and `mcp binding show` report `status` in addition to the saved
+`state`. `active` means enabled for the current installation, `revoked` means
+permanently retired, and `stale` means enabled for a different installation
+identity. Status describes the authorization record. A different installation
+might still be usable, and an active record still needs a valid workspace.
 
-The proposed correction requires separate owner approval:
+Use the exact obsolete binding UUID and the `installation.id` from its saved
+record. Confirm the installation prefix, workspace and client label before
+revoking. The first revoke command prints the plan and requires confirmation.
 
-1. Inspect the exact UUID with the existing `mcp binding show` command. Show the
-   recorded installation prefix and ID, workspace, client label, and state in
-   the confirmation plan.
-2. Add an explicit owner-only stale-revocation option to the existing revoke
-   command. Require the exact binding UUID, expected former installation ID and
-   `--yes`. Under the existing private registry lock and validation, verify
-   ownership and the expected identity, then allow only an enabled-to-revoked
-   transition with a revision bump. Repeating it against the same revoked
-   record should succeed without changing the record. Keep regular revocation
-   and serving checks scoped to the installation as today.
-3. Treat revoked records as terminal for generic updates and managed setup.
-   Managed setup should require a fresh binding UUID and explicit module/effect
-   authorization after revocation. The owner can back up the YAML and remove
-   only the confirmed stale server entry before running ordinary managed
-   install again. Preserve existing conflict checks for edited or ambiguous
-   entries. The revoke operation itself never edits YAML or transfers grants.
+```sh
+cerebro mcp binding show BINDING_UUID
+cerebro mcp binding revoke BINDING_UUID --expected-installation-id OLD_INSTALLATION_UUID
+cerebro mcp binding revoke BINDING_UUID --expected-installation-id OLD_INSTALLATION_UUID --yes
+```
+
+Cerebro validates the current installation and the same Unix owner's private
+registry. The supplied installation ID must match the obsolete record exactly.
+Repeating the confirmed command for that record retains the same revoked
+revision. The command changes only the selected authorization.
+
+Create a fresh binding with explicit modules and `--yes`. Read-only is the
+default. Add `--allow-write` only to authorize writes. Export and merge the new
+entry, then restart the client and verify discovery. For optional managed
+Hermes setup, back up its YAML and remove only the confirmed obsolete server
+entry before running `mcp install` with an explicit `--module` selection and
+`--yes`. The rest of the profile stays intact.
+
+A rollback to application code that predates permanent revocation also restores
+that code's earlier admin behavior. Continue to treat revoked UUIDs as retired.

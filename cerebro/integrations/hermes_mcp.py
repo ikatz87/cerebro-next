@@ -53,7 +53,7 @@ def configure_parser(commands):
         parser.add_argument("--hermes-root", help="Explicit Hermes root; defaults to ~/.hermes. HERMES_HOME is not used.")
         if name in {"install", "update"}:
             parser.add_argument("--workspace", required=True)
-            parser.add_argument("--module", action="append", help="Concrete module grant; default: snapshot of available modules.")
+            parser.add_argument("--module", action="append", help="Explicit module grant; repeat or use all. Required for a new binding.")
             parser.add_argument("--allow-write", action="store_true")
             parser.add_argument("--share", action="store_true")
         if name != "status":
@@ -290,10 +290,17 @@ def execute(prefix, options):
                 bindings.revoke(prefix, previous["id"])
             backup = publish(fd, original, output) if output is not None else None
             return {"state": "uninstalled", "backup": backup}
+        if previous and previous["state"] == "revoked":
+            reject("Managed binding is permanently revoked; use mcp uninstall to remove its entry, then install a fresh grant.")
         # Validate the complete intended YAML edit before persisting any authorization.
         render(original, current or {"command": "pending", "args": []}, server=server)
         root = select(options.workspace, None)
         profile = require_registration(root)
+        if options.command == "update" and not previous:
+            reject("No managed installation to update; use mcp install.")
+        if previous is None and not options.module:
+            raise ProfileError("Specify --module for a new binding; use --module all to authorize the available set.",
+                               "invalid_binding_grants")
         modules = bindings._grants(root, options.module or ["all"])
         effects = ["read", "write"] if options.allow_write else ["read"]
         if previous and (previous["workspace_uuid"] != profile["profile_id"] or previous["workspace_path"] != str(root)):
@@ -303,8 +310,6 @@ def execute(prefix, options):
         print(json.dumps({"plan": plan}), file=sys.stderr)
         if not options.yes:
             raise ProfileError("Specify --yes to authorize the displayed complete grant and configuration plan.", "confirmation_required")
-        if options.command == "update" and not previous:
-            reject("No managed installation to update; use mcp install.")
         same = (previous and previous["state"] == "enabled" and previous["modules"] == modules
                 and previous["effects"] == effects and previous["sharing_authorized"] == options.share)
         if same:

@@ -30,7 +30,7 @@ def setup(environment):
 
 def options(env, command="install", **kwargs):
     return SimpleNamespace(command=command, profile="personal", hermes_root=str(env.hermes_root),
-                           workspace=kwargs.pop("workspace", "First"), module=kwargs.pop("module", None),
+                           workspace=kwargs.pop("workspace", "First"), module=kwargs.pop("module", ["all"]),
                            allow_write=kwargs.pop("allow_write", False), share=kwargs.pop("share", False),
                            yes=kwargs.pop("yes", True), **kwargs)
 
@@ -410,3 +410,45 @@ def test_legacy_managed_entry_preserves_grants_and_revocation(setup):
     assert run(setup, "uninstall")["state"] == "uninstalled"
     with bindings.store() as state:
         assert bindings.lookup(state, binding["id"])["state"] == "revoked"
+
+
+def test_stale_profile_requires_explicit_fresh_grant(setup):
+    env = setup
+    original = config(env).read_bytes()
+    before = run(env, module=["notes"], allow_write=True)["binding"]
+    stale_config = config(env).read_bytes()
+
+    receipt = env.prefix / "next-installation.json"
+    replacement = receipt.with_suffix(".replacement")
+    replacement.write_bytes(receipt.read_bytes())
+    replacement.chmod(0o600)
+    replacement.replace(receipt)
+
+    with pytest.raises(profiles.ProfileError):
+        run(env)
+    assert config(env).read_bytes() == stale_config
+    config(env).write_bytes(original)
+    with pytest.raises(profiles.ProfileError, match="another installation"):
+        run(env)
+    bindings.revoke(env.prefix, before["id"], expected_installation_id=before["installation"]["id"])
+    with pytest.raises(profiles.ProfileError, match="Specify --module"):
+        run(env, module=None)
+    assert config(env).read_bytes() == original
+    fresh = run(env, module=["notes"])["binding"]
+    assert fresh["id"] != before["id"] and fresh["effects"] == ["read"]
+    assert yaml.safe_load(config(env).read_text())["mcp_servers"]["other"] == {"command": "/unrelated"}
+
+
+def test_managed_update_cannot_reactivate_revoked_binding(setup):
+    before = run(setup, allow_write=True)["binding"]
+    bindings.revoke(setup.prefix, before["id"])
+    assert run(setup, "status")["state"] == "revoked"
+    with pytest.raises(profiles.ProfileError, match="permanently revoked"):
+        run(setup, "update")
+    with pytest.raises(profiles.ProfileError, match="permanently revoked"):
+        run(setup)
+    run(setup, "uninstall")
+    fresh = run(setup)["binding"]
+    assert fresh["id"] != before["id"] and fresh["effects"] == ["read"]
+    with bindings.store() as state:
+        assert bindings.lookup(state, before["id"])["state"] == "revoked"

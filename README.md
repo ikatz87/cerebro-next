@@ -209,6 +209,8 @@ Creating a binding authorizes access without editing or starting the client.
 
 The [MCP integration guide](docs/MCP_INTEGRATION.md) covers generic JSON, manual
 Hermes YAML, optional managed Hermes setup, testing and binding administration.
+After a clean reinstall, use the [stale binding procedure](docs/MCP_INTEGRATION.md#revoke-a-stale-binding)
+to permanently revoke obsolete grants before creating replacements.
 See also the separate [Native Tools integration](docs/NATIVE_TOOLS_NG62.md).
 
 ## Backup and Recovery

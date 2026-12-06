@@ -129,7 +129,7 @@ def test_effects_modules_transport_and_no_implicit_new_grants(environment):
     assert asyncio.run(call(narrowed, "cerebro_notes_create", title="Denied", content="Read transport"))["error"]["code"] == "not_authorized"
 
 
-def test_revisions_revocation_and_explicit_reauthorization(environment):
+def test_revisions_and_permanent_revocation(environment):
     env = environment
     initial = grant(env, allow_write=True)
     old = server(env, initial, allow_write=True)
@@ -145,8 +145,11 @@ def test_revisions_revocation_and_explicit_reauthorization(environment):
     assert asyncio.run(call(current, "cerebro_notes_search", query="x"))["error"]["code"] == "binding_invalid"
     with pytest.raises(profiles.ProfileError, match="revoked"):
         bindings.configuration(env.prefix, initial["id"])
-    restored = grant(env, identity=initial["id"])
-    assert restored["revision"] == 4
+    with pytest.raises(profiles.ProfileError, match="permanently revoked"):
+        grant(env, identity=initial["id"])
+    assert bindings.revoke(env.prefix, initial["id"]) == revoked
+    restored = grant(env)
+    assert restored["id"] != initial["id"] and restored["revision"] == 1
     assert asyncio.run(call(current, "cerebro_notes_search", query="x"))["error"]["code"] == "binding_invalid"
     assert asyncio.run(call(server(env, restored), "cerebro_notes_search", query="x"))["status"] == "ok"
 
@@ -463,3 +466,94 @@ def test_bound_publication_failure_is_explicit_and_preserves_grant(environment, 
 
     asyncio.run(check())
     assert recovery_snapshots.generations(identity) == previous
+
+
+def test_stale_binding_owner_revocation_and_manual_reconnection(environment, managed):
+    import subprocess
+
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+
+    launcher, _ = managed
+    prefix = launcher.parent.parent
+
+    def cli(*args, code=None):
+        result = subprocess.run([launcher, "mcp", *args], capture_output=True, text=True, timeout=20)
+        payload = json.loads(result.stdout)
+        assert result.returncode == (1 if code else 0), (payload, result.stderr)
+        if code:
+            assert payload["code"] == code
+            return result
+        return payload["data"]
+
+    def create(profile, *options):
+        return cli("binding", "create", "--workspace", "First", "--client-profile",
+                   profile, "--module", "notes", "--yes", *options)
+
+    original = create("before", "--allow-write")
+    identity = original["id"]
+    previous_installation = original["installation"]["id"]
+    assert cli("binding", "show", identity)["status"] == "active"
+    previous_entry = cli("config", "--binding", identity)["mcpServers"]["cerebro"]
+
+    # Model a clean reinstall at the same prefix with a newly created receipt.
+    receipt = prefix / "next-installation.json"
+    replacement = receipt.with_suffix(".replacement")
+    replacement.write_bytes(receipt.read_bytes())
+    replacement.chmod(0o600)
+    replacement.replace(receipt)
+
+    assert cli("binding", "list")[0]["status"] == "stale"
+    cli("config", "--binding", identity, code="binding_mismatch")
+    stale_server = subprocess.run([previous_entry["command"], *previous_entry["args"]],
+                                  capture_output=True, text=True, timeout=10)
+    assert stale_server.returncode != 0 and not stale_server.stdout
+    assert "installation identity differs" in stale_server.stderr
+    cli("binding", "revoke", identity, "--yes", code="binding_mismatch")
+    stale_revoke = ("binding", "revoke", identity, "--expected-installation-id", previous_installation)
+    preview = cli(*stale_revoke, code="confirmation_required")
+    assert json.loads(preview.stderr)["plan"]["binding"]["status"] == "stale"
+    unrelated = cli("binding", "create", "--workspace", "Second", "--client-profile",
+                    "unrelated", "--module", "notes", "--yes")
+    cli("binding", "create", "--workspace", "First", "--client-profile", "after",
+        "--module", "notes", "--yes", code="sharing_authorization_required")
+    current_installation = unrelated["installation"]["id"]
+    cli("binding", "revoke", identity, "--expected-installation-id", current_installation,
+        "--yes", code="binding_mismatch")
+    cli("binding", "revoke", unrelated["id"], "--expected-installation-id", current_installation,
+        "--yes", code="binding_mismatch")
+    assert cli("binding", "show", identity)["revision"] == original["revision"]
+
+    path = bindings.config_path()
+    foreign = json.loads(path.read_text())
+    foreign["bindings"][0]["owner_uid"] += 1
+    saved = path.read_bytes()
+    path.write_text(json.dumps(foreign))
+    cli(*stale_revoke, "--yes", code="invalid_binding")
+    assert json.loads(path.read_text()) == foreign
+    path.write_bytes(saved)
+
+    revoked = cli(*stale_revoke, "--yes")
+    assert revoked["revision"] == original["revision"] + 1
+    assert cli(*stale_revoke, "--yes") == revoked
+    assert cli("binding", "show", identity)["status"] == "revoked"
+    cli("config", "--binding", identity, code="binding_revoked")
+    cli("binding", "update", identity, "--workspace", "First", "--client-profile", "before",
+        "--module", "notes", "--yes", code="binding_revoked")
+    assert cli("binding", "show", unrelated["id"]) == {**unrelated, "status": "active"}
+
+    fresh = create("after")
+    assert fresh["id"] != identity and fresh["revision"] == 1
+    assert fresh["installation"]["id"] == current_installation
+    assert fresh["modules"] == ["notes"] and fresh["effects"] == ["read"]
+    entry = cli("config", "--binding", fresh["id"])["mcpServers"]["cerebro"]
+    entry["env"]["XDG_STATE_HOME"] = str(environment.first.parent / "xdg_state_home")
+
+    async def check():
+        async with Client(StdioServerParameters(**entry), read_timeout_seconds=5) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "cerebro_notes_search" in names and "cerebro_notes_create" not in names
+            result = await client.call_tool("cerebro_notes_search", {"query": "synthetic"})
+            assert result.structured_content["status"] == "ok"
+
+    asyncio.run(check())

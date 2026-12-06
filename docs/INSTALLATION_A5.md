@@ -56,7 +56,7 @@ Use explicit separate operations when desired:
 cerebro workspace create personal --yes
 cerebro workspace activate personal
 # Optional AI integration, independent of installation:
-cerebro mcp install --profile personal --workspace personal --allow-write --yes
+cerebro mcp install --profile personal --workspace personal --module all --allow-write --yes
 ```
 
 One installation/private runtime supports multiple registered independent

@@ -1,7 +1,7 @@
 """Trusted administration of persistent MCP bindings and generic client JSON."""
 
-from copy import deepcopy
 import json
+import sys
 
 from cerebro.core.profiles import ProfileError
 from cerebro.core.workspaces import select
@@ -27,10 +27,15 @@ def configure_parser(commands):
         action.add_argument("--yes", "-y", action="store_true", help="Authorize this complete binding grant.")
     for name in ("show", "revoke"):
         action = actions.add_parser(name, allow_abbrev=False)
-        action.add_argument("identity")
+        action.add_argument("identity", metavar="BINDING_UUID")
         if name == "revoke":
-            action.add_argument("--yes", "-y", action="store_true")
-    actions.add_parser("list", allow_abbrev=False)
+            action.description = "Permanently revoke an owner-authorized MCP binding."
+            action.add_argument("--expected-installation-id", metavar="INSTALLATION_UUID",
+                                help="Require this exact recorded installation ID when revoking a stale binding.")
+            action.add_argument("--yes", "-y", action="store_true", help="Confirm permanent revocation.")
+        else:
+            action.description = "Inspect a binding's recorded installation and active, revoked or stale status."
+    actions.add_parser("list", description="List active, revoked and stale bindings.", allow_abbrev=False)
     config = commands.add_parser("config", help="Print generic MCP client JSON without editing client files.", allow_abbrev=False)
     config.add_argument("--binding", required=True)
 
@@ -45,6 +50,10 @@ def execute(prefix, options):
         return bindings.configuration(prefix, options.binding)
     action = options.action
     if action in {"create", "update", "revoke"} and not options.yes:
+        if action == "revoke" and options.expected_installation_id is not None:
+            plan = bindings.inspect(prefix, options.identity)
+            print(json.dumps({"plan": {"action": "revoke", "binding": plan,
+                                       "expected_installation_id": options.expected_installation_id}}), file=sys.stderr)
         raise ProfileError("Specify --yes to authorize binding changes.", "confirmation_required")
     if action in {"create", "update"}:
         root = select(options.workspace, options.directory)
@@ -52,11 +61,8 @@ def execute(prefix, options):
                                   allow_write=options.allow_write, share=options.share,
                                   identity=getattr(options, "identity", None))
     if action == "revoke":
-        return bindings.revoke(prefix, options.identity)
-    with bindings.store() as state:
-        if action == "show":
-            return deepcopy(bindings.lookup(state, options.identity))
-        return deepcopy(state["bindings"])
+        return bindings.revoke(prefix, options.identity, expected_installation_id=options.expected_installation_id)
+    return bindings.inspect(prefix, getattr(options, "identity", None))
 
 
 def emit(prefix, options):

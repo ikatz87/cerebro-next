@@ -14,7 +14,7 @@ Use one installed managed launcher, an existing Hermes profile, and an explicitl
 registered/initialized Cerebro workspace. The two names are independent:
 
 ```sh
-cerebro mcp install --profile personal --workspace personal --allow-write --yes
+cerebro mcp install --profile personal --workspace personal --module all --allow-write --yes
 cerebro mcp install --profile business --workspace Office --module notes --yes
 cerebro mcp status --profile personal
 cerebro mcp update --profile personal --workspace personal --module notes --yes
@@ -25,8 +25,9 @@ Install/update print the complete plan to stderr, including canonical workspace
 path/UUID, concrete modules and effects. Without `--yes` they fail with
 `confirmation_required` without binding/configuration writes. Read-only is the
 default; `--allow-write --yes` explicitly authorizes writes. Repeat `--module` for
-explicit grants; absent modules snapshot the currently available set, never a
-persistent wildcard. `--module all` alone explicitly requests the same snapshot.
+explicit grants. New bindings require an explicit selection. Use `--module all`
+alone to snapshot the currently available set. For existing enabled bindings,
+omitting modules keeps the managed command’s default of snapshotting that set.
 Update is a complete grant replacement, so omitting `--allow-write` removes writes.
 Adding modules or write permission requires the displayed grant and `--yes`.
 Cross-profile workspace access additionally requires `--share`. Existing bindings
@@ -137,7 +138,10 @@ When the managed entry was the last server, an empty `mcp_servers: {}` remains.
 For configuration recovery, stop Hermes, retain the current config, inspect the
 reported backup and restore its bytes manually. Restoring a config is not binding
 reauthorization: inspect `mcp status`/`mcp binding show` and explicitly authorize
-install/update again. Invalid workspace identity, edited managed entries or multiple
+a fresh grant with install if the saved binding has been revoked. Remove the
+revoked entry first with managed uninstall for the current installation. For a previous
+installation, follow the [stale binding procedure](MCP_INTEGRATION.md#revoke-a-stale-binding).
+Invalid workspace identity, edited managed entries or multiple
 bindings fail closed without fallback/repair. Filesystem errors may leave a backup
 or a completed replacement; inspect status and backup before retrying. No automatic
 workspace or configuration deletion is used to repair conflicts.

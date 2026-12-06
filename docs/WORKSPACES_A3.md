@@ -45,7 +45,9 @@ cerebro mcp binding revoke BINDING_UUID --yes
 
 Update retains binding UUID, installation, workspace and client identity and
 increments revision. Identity reassignment requires a new binding. Revocation
-retains a tombstone and increments revision; update can explicitly reauthorize it.
+retains a permanent tombstone and increments revision once. See the
+[stale binding procedure](MCP_INTEGRATION.md#revoke-a-stale-binding) for grants
+issued by a different installation.
 There is no automatic deletion, migration or grant inheritance.
 
 If another enabled binding uses the same workspace UUID with a different client
