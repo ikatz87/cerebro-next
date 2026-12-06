@@ -1,4 +1,31 @@
-# RELEASE-1 — workspace recovery storage management
+# RELEASE-1 — owner-confirmed VM acceptance
+
+Candidate: ng-2f903810d431ebade5860875a8ccebefc88ffa9f
+Evidence: owner-confirmed successful VM acceptance on 2026-12-06.
+
+Verified on the VM:
+
+- Cross-version upgrade.
+- Uninstall and offline reinstallation.
+- Preservation of workspace data, Graph integrity, and recovery history.
+- Enabling and disabling automatic backup, taking manual snapshots, and
+  creating a baseline when automatic backup was re-enabled.
+- Retention preview without deletion, owner-authorized cleanup, and
+  preservation of protected generations.
+- Automatic retention policy execution when enabled and rejection when
+  disabled.
+- Removal of protection from generations.
+- Final Graph integrity check reported zero issues.
+
+Open follow-ups:
+
+- Uninstall preserved the public launchers and recovery manager. Verify and
+  document the intended behavior.
+- Human-mode installation output is excessively verbose.
+- The cause of the original `runtime_corrupt` error remains unverified.
+- Final full regression remains pending.
+
+## RELEASE-1 — workspace recovery storage acceptance procedure
 
 Use a disposable workspace and isolated XDG state and configuration. Follow
 [workspace backup and retention](docs/RECOVERY_RETENTION.md). Confirm the
@@ -10,8 +37,7 @@ aside and use the installed recovery CLI to list and restore by UUID.
 Preview cleanup with small limits, protect a candidate, and confirm the stale
 plan is rejected. Re-preview, authorize only that plan, and verify invalid
 generations, staging and protected history remain available. Exercise the
-separate policy command with cleanup disabled and enabled. Independent VM
-acceptance is pending.
+separate policy command with cleanup disabled and enabled.
 
 # REBRAND-1 — owner-confirmed manual VM acceptance
 
@@ -32,7 +58,8 @@ Manual VM acceptance passed within the reported scope:
 - No runtime corruption reproduced in the new installation.
 
 The original installation still reports `runtime_corrupt`. Its exact cause
-remains unverified. Cross-version upgrade acceptance remains open.
+remains unverified. Cross-version upgrade was later verified on the RELEASE-1
+candidate recorded above.
 
 # REC-6 — owner-confirmed candidate acceptance
 

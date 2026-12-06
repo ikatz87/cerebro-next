@@ -4,15 +4,31 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+RELEASE-1 workspace recovery storage management: **OWNER VM ACCEPTANCE PASSED
+WITHIN THE REPORTED SCOPE — FINAL FULL REGRESSION PENDING**.
+The owner confirmed acceptance for candidate
+`ng-2f903810d431ebade5860875a8ccebefc88ffa9f`, covering cross-version upgrade,
+uninstall and offline reinstallation, preservation of workspace data and
+recovery history, automatic backup and baseline creation, manual snapshots,
+retention preview and authorized cleanup, automatic retention policy behavior,
+and generation protection. The final Graph integrity check reported zero
+issues.
+
+Uninstall preserved public launchers and the recovery manager. The intended
+behavior still needs verification and documentation. Human-mode installation
+output is excessively verbose, and the cause of the original `runtime_corrupt`
+error remains unverified. See [the owner VM acceptance record](REAL_TEST.txt).
+
 REBRAND-1 Cerebro rebranding: **MANUAL VM ACCEPTANCE PASSED WITHIN THE REPORTED
-SCOPE — CROSS-VERSION UPGRADE ACCEPTANCE OPEN**.
+SCOPE**.
 The owner confirmed acceptance for candidate
 `ng-649a29560983e7a55c5949246cbe7b9cee56bab0`, covering clean installation in
 a new private prefix, launcher migration protection, both CLI generations,
 workspace and Graph identity preservation, repeated installation with stable
 installation identity and data availability, and automatic recovery snapshots.
 The original installation still reports `runtime_corrupt`, with the exact cause
-unverified. The new installation did not reproduce the error. See
+unverified. The new installation did not reproduce the error. Cross-version
+upgrade was later verified on the RELEASE-1 candidate. See
 [the manual VM acceptance record](REAL_TEST.txt).
 
 REC-6 recovery stabilization: **VM AND INDEPENDENT HERMES MCP ACCEPTANCE PASSED
