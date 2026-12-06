@@ -11,7 +11,7 @@ Use the approved endpoint and a published tag:
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --version v0.4.28-alpha.1
+curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --version v1.0.0-alpha.1
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --prefix /absolute/path --verbose
 ```
 
@@ -65,7 +65,7 @@ for the signing key's passphrase. Omit `--prerelease` for a stable release.
 python3 -I scripts/release_assets.py prepare \
   --release-directory .artifacts/dist1/candidates/ng-SOURCE_COMMIT \
   --output /private/staging/NEW-ASSET-DIRECTORY \
-  --tag v0.4.28-alpha.1 --prerelease \
+  --tag v1.0.0-alpha.1 --prerelease \
   --signing-key /secure/offline/cerebro-release-private.pem
 
 python3 -I scripts/release_assets.py verify-public \

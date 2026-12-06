@@ -113,7 +113,7 @@ upgrade. After the official endpoint is published, use its base URL in
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --version v0.4.28-alpha.1
+curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --version v1.0.0-alpha.1
 ```
 
 The second command shows how to select an exact published tag, including an
