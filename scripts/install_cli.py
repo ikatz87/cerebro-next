@@ -67,11 +67,13 @@ def create_private_directory(path: Path) -> None:
         _validate_directory(candidate, candidate.lstat())
 
 
-def _version(value: str) -> tuple[int, int, int]:
-    """Support the project's plain major.minor.patch releases, fail closed otherwise."""
-    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
-        raise ValueError(f"Unsupported release version (expected major.minor.patch): {value}")
-    return tuple(int(part) for part in value.split("."))
+def _version(value: str) -> tuple[int, int, int, bool, int]:
+    """Order Alpha builds before the corresponding stable release."""
+    match = re.fullmatch(layout.ENGINE_VERSION, value)
+    if match is None:
+        raise ValueError(f"Unsupported release version (expected major.minor.patch or major.minor.patchaN): {value}")
+    major, minor, patch, alpha = match.groups()
+    return int(major), int(minor), int(patch), alpha is None, int(alpha or "0")
 
 
 def _artifact_digest(path: Path) -> str:

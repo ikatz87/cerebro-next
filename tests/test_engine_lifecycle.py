@@ -32,6 +32,15 @@ PROJECT = Path(__file__).resolve().parents[1]
 HISTORICAL_COMMIT = "c09bee581fe9d775c4c4d52e7a06f98e77dcc721"
 
 
+def test_engine_alpha_versions_sort_before_the_corresponding_stable_release():
+    versions = ("0.4.28", "1.0.0a0", "1.0.0a1", "1.0.0a10", "1.0.0", "1.0.1a1")
+    assert tuple(sorted(reversed(versions), key=install_cli._version)) == versions
+    for version in versions:
+        assert install_cli.layout.RELEASE_ID.fullmatch(f"{version}-{'a' * 64}")
+    with pytest.raises(ValueError, match="Unsupported release version"):
+        install_cli._version("1.0.0-alpha.1")
+
+
 def _release_version(bundle):
     wheel, = (bundle / "wheels").glob("cerebro_engine-*.whl")
     return wheel.name.split("-")[1]

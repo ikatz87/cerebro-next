@@ -11,7 +11,9 @@ import tempfile
 
 MANAGEMENT = ".cerebro-engine"
 RECEIPT = "cerebro-install.json"
-RELEASE_ID = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{64}(?:-[a-f0-9]{32})?")
+VERSION_COMPONENT = r"(0|[1-9][0-9]*)"
+ENGINE_VERSION = rf"{VERSION_COMPONENT}\.{VERSION_COMPONENT}\.{VERSION_COMPONENT}(?:a{VERSION_COMPONENT})?"
+RELEASE_ID = re.compile(rf"{ENGINE_VERSION}-[a-f0-9]{{64}}(?:-[a-f0-9]{{32}})?")
 
 
 def launcher_content(prefix: Path, command: str) -> str:
