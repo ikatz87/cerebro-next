@@ -31,7 +31,7 @@ def tools_command(workspace, install_prefix, mode):
             if integration != "hermes":
                 raise manager.IntegrationError("Only the hermes integration is supported.", "unknown_integration")
             if install_prefix is None:
-                raise manager.IntegrationError("Run tools through the managed cerebro-next launcher.", "installation_required")
+                raise manager.IntegrationError("Run tools through the managed cerebro launcher.", "installation_required")
             prefix = Path(install_prefix)
             if action == "install" and interactive() and directory is None and profile is None:
                 choice = choose("Select destination type", [

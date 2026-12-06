@@ -236,8 +236,8 @@ def test_generic_configuration_and_consent(environment, capsys):
     created = json.loads(capsys.readouterr().out)["data"]
     mcp_server.serve(env.second, ["config", "--binding", created["id"]], install_prefix=env.prefix)
     configuration = json.loads(capsys.readouterr().out)["data"]
-    entry = next(iter(configuration["mcpServers"].values()))
-    assert entry["command"] == str(env.prefix / "bin/cerebro-next")
+    entry = configuration["mcpServers"]["cerebro"]
+    assert entry["command"] == str(env.prefix / "bin/cerebro")
     assert entry["args"] == ["mcp", "serve", "--binding", created["id"]]
     assert entry["env"]["XDG_CONFIG_HOME"] == str(bindings.config_path().parents[2])
     assert bindings.authorize(env.prefix, env.first, "generic:work", ["all"])["modules"] == ["notes"]

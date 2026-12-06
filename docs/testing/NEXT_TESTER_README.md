@@ -1,3 +1,13 @@
+# REBRAND-1 — Cerebro public commands
+
+For a rebranded DIST-1 bundle, run `./cerebro-install` with the trusted bundle
+digest. Use `cerebro --version`, `cerebro mcp --help`, and
+`cerebro-manage status`. Upgrade a disposable existing DIST-1 installation
+using the same prefix and confirm both generations of launchers work through
+rollback. Existing managed Hermes entries keep their binding and server key.
+New MCP entries use `cerebro`. The historical checks below use the launcher
+names shipped by their recorded candidates.
+
 # REC-4 — restore from central recovery
 
 Use disposable workspaces with isolated XDG state and configuration. Run

@@ -9,7 +9,7 @@ Accepted PORT-4/PORT-5 bundles and the accepted Next selector are unchanged.
 A5 extends this implementation with the [public installation workflow](../INSTALLATION_A5.md),
 explicit public-link migration and authenticated digest-pinned Release retrieval.
 The low-level examples below retain JSON/no-public-link compatibility. A5's
-`cerebro-next-install` delegates here with public command/PATH publication enabled.
+`cerebro-install` delegates here with public command/PATH publication enabled.
 Legacy releases without A5 removal inventories are retained on uninstall; new
 inventoried releases reject unknown/changed content. Initial format-1 controller
 scripts remain immutable; A5 retains additional versioned controller snapshots
@@ -64,9 +64,9 @@ private prefix, separate from accepted installations and all source bundles:
 ```sh
 python3 -I -B "$DIST1_BUNDLE/dist_install.py" install \
   --bundle "$DIST1_BUNDLE" --sha256 "$DIST1_SHA" --prefix "$DIST1_PREFIX"
-"$DIST1_PREFIX/bin/cerebro-next" --version
-"$DIST1_PREFIX/bin/cerebro-next-manage" status
-"$DIST1_PREFIX/bin/cerebro-next-manage" verify-runtimes
+"$DIST1_PREFIX/bin/cerebro" --version
+"$DIST1_PREFIX/bin/cerebro-manage" status
+"$DIST1_PREFIX/bin/cerebro-manage" verify-runtimes
 ```
 
 The default prefix is `~/.local/share/cerebro-next-private`. Explicit command
@@ -96,10 +96,10 @@ scripts belong to installation format 1 and are not overwritten in place.
 ## Upgrade, rollback and cleanup
 
 ```sh
-"$DIST1_PREFIX/bin/cerebro-next-manage" install \
+"$DIST1_PREFIX/bin/cerebro-manage" install \
   --bundle "$DIST1_UPGRADE_BUNDLE" --sha256 "$DIST1_UPGRADE_SHA"
-"$DIST1_PREFIX/bin/cerebro-next-manage" rollback --candidate ng-FULL_PREVIOUS_COMMIT
-"$DIST1_PREFIX/bin/cerebro-next-manage" gc
+"$DIST1_PREFIX/bin/cerebro-manage" rollback --candidate ng-FULL_PREVIOUS_COMMIT
+"$DIST1_PREFIX/bin/cerebro-manage" gc
 ```
 
 Every retained complete release is a rollback release, not just the immediate
@@ -108,8 +108,8 @@ selected controller protect their runtimes. Cleanup defaults to a preview.
 To release storage deliberately:
 
 ```sh
-"$DIST1_PREFIX/bin/cerebro-next-manage" remove-release --candidate ng-INACTIVE_COMMIT
-"$DIST1_PREFIX/bin/cerebro-next-manage" gc --apply
+"$DIST1_PREFIX/bin/cerebro-manage" remove-release --candidate ng-INACTIVE_COMMIT
+"$DIST1_PREFIX/bin/cerebro-manage" gc --apply
 ```
 
 Active releases cannot be removed. Running application commands hold shared
@@ -120,7 +120,7 @@ managed resources before recursive cleanup. Unknown ownership, metadata or paths
 fail closed. No cleanup follows a symlink into user data or a source bundle.
 
 ```sh
-"$DIST1_PREFIX/bin/cerebro-next-manage" uninstall
+"$DIST1_PREFIX/bin/cerebro-manage" uninstall
 ```
 
 Uninstall removes application releases, deactivates the app and collects unused
@@ -144,9 +144,9 @@ For interrupted extraction, offline snapshots, release preparation, controller
 link creation or deletion:
 
 ```sh
-"$DIST1_PREFIX/bin/cerebro-next-manage" status
-"$DIST1_PREFIX/bin/cerebro-next-manage" recover
-"$DIST1_PREFIX/bin/cerebro-next-manage" gc --apply
+"$DIST1_PREFIX/bin/cerebro-manage" status
+"$DIST1_PREFIX/bin/cerebro-manage" recover
+"$DIST1_PREFIX/bin/cerebro-manage" gc --apply
 # Retry the original install with the same trusted bundle digest.
 ```
 

@@ -3,9 +3,10 @@
 
 Current shared Linux installation: [A5 installation and distribution](docs/INSTALLATION_A5.md).
 From an owner-verified offline bundle, run
-`./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human`.
-Use `cerebro-next-manage status`, `upgrade`, `rollback`, `recover`, `uninstall`
+`./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human`.
+Use `cerebro-manage status`, `upgrade`, `rollback`, `recover`, `uninstall`
 and `install` for application lifecycle. Workspace creation and AI setup are separate.
+The legacy bundle installer and managed launchers remain available.
 Linux x86_64 and aarch64 use the existing DIST-1 private runtime.
 
 TL-1 introduces a partial [Timeline and contextual linking implementation](docs/TIMELINE_TL1.md)
@@ -103,7 +104,7 @@ grants, binding administration and generic client configuration. A3 remains on a
 task branch with local verification; independent acceptance is deferred.
 
 NG9.1.1 adds a local MCP stdio entry point through the managed Next launcher:
-`cerebro-next mcp serve`. It defaults to read access; module selection and explicit
+`cerebro mcp serve`. It defaults to read access; module selection and explicit
 write grants are described in [the MCP guide](docs/MCP_STDIO_NG911.md).
 NG9.2 is **ACCEPTED / VERIFIED** following independent VM and Hermes functional
 acceptance with `gemma4:26b` on candidate
@@ -1296,20 +1297,21 @@ reported by `--print` (the expected digest of `SHA256SUMS`):
 
 ```bash
 (cd /home/ilija/profiles/ilija/cerebro_next/bundle_for_testing &&
-  ./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human)
+  ./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human)
 ```
 
-Run `cerebro-next --version` from any directory. The installer publishes the
-command in `~/.local/bin` and reports when you need to open a new shell for its
-PATH setup to take effect.
+Bundles produced before the rebrand use `./cerebro-next-install` and
+`cerebro-next`. For newly built DIST-1 bundles, run `cerebro --version` from
+any directory. The installer publishes the command in `~/.local/bin` and reports
+when you need to open a new shell for its PATH setup to take effect.
 
-Use `cerebro-next modules list` for the full workspace module catalog,
-`cerebro-next MODULE --help` for module commands, and
-`cerebro-next capabilities --json` for machine-readable discovery. Graph, global
+Use `cerebro modules list` for the full workspace module catalog,
+`cerebro MODULE --help` for module commands, and
+`cerebro capabilities --json` for machine-readable discovery. Graph, global
 search and canonical entity retrieval use the same managed workspace as the
-Hermes tool groups. See the [Next CLI output convention](docs/CLI_OUTPUT.md)
-for human-readable and JSON output. Run `cerebro-next workspace` to see that path or
-`cerebro-next workspace --help` for offline backup and restore.
+Hermes tool groups. See the [CLI output convention](docs/CLI_OUTPUT.md)
+for human-readable and JSON output. Run `cerebro workspace` to see that path or
+`cerebro workspace --help` for offline backup and restore.
 
 See the [Next delivery guide](docs/testing/NEXT_DELIVERY.md) for candidate
 preparation, isolated paths, acceptance and rollback. Run legacy release
@@ -1361,14 +1363,18 @@ security remain unverified; none is required by the user Engine installation.
 
 ### NG5.1 tool integration manager
 
-Use `cerebro-next tools` for the terminal menu or `cerebro-next tools list --json`
-for integrations and active registry counts. Install with `cerebro-next tools
+Use `cerebro tools` for the terminal menu or `cerebro tools list --json`
+for integrations and active registry counts. Install with `cerebro tools
 install hermes --directory PATH` or `--profile PROFILE`. Read access is the
 default; `--allow-write` explicitly grants writes and `--yes` authorizes missing
 module initialization. Existing groups and grants survive updates. See
 [NG5.1 installation, trust and lifecycle](docs/TOOL_MANAGER_NG51.md) and the
 [VM checklist](docs/testing/NG51_REAL_TEST.txt).
 
-Managed Hermes MCP setup: `cerebro-next mcp install --profile personal --workspace personal --allow-write --yes`.
+Run `cerebro mcp --help` for binding administration and client configuration.
+New MCP configurations use the server name `cerebro`. Existing managed Hermes
+entries keep their server key and grants.
+
+Managed Hermes MCP setup: `cerebro mcp install --profile personal --workspace personal --allow-write --yes`.
 Read-only is the default; profile and workspace names are independent. See
 [A4 setup, supported formats and recovery](docs/HERMES_MCP_A4.md).

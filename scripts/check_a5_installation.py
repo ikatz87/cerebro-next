@@ -153,7 +153,8 @@ def verify(bundle, digest, previous, previous_digest):
 from pathlib import Path
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
-entry = yaml.safe_load(Path(sys.argv[1]).read_text())["mcp_servers"]["cerebro-next"]
+servers = yaml.safe_load(Path(sys.argv[1]).read_text())["mcp_servers"]
+entry = servers["cerebro" if "cerebro" in servers else "cerebro-next"]
 async def exercise():
     async with asyncio.timeout(30):
         async with Client(StdioServerParameters(**entry), read_timeout_seconds=10) as client:

@@ -94,7 +94,7 @@ def _invalid_constant(value):
 
 def serve(workspace: Path, arguments, *, registry: ToolRegistry | None = None):
     """Serve one request. The launcher supplies the workspace and the host supplies grants."""
-    parser = argparse.ArgumentParser(prog="cerebro-next native-tools", allow_abbrev=False)
+    parser = argparse.ArgumentParser(prog="cerebro native-tools", allow_abbrev=False)
     parser.add_argument("--group", action="append", default=[])
     parser.add_argument("--allow-effect", action="append", choices=list(Effect), default=[])
     options = parser.parse_args(arguments)

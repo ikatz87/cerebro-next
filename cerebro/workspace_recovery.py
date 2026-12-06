@@ -481,7 +481,7 @@ def _restore(root, source, *, replace, generation=None):
 
 
 def main(arguments=None, *, managed_workspace=None):
-    prog = "cerebro-next workspace" if managed_workspace is not None else None
+    prog = "cerebro workspace" if managed_workspace is not None else None
     parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     for operation in ("backup", "restore"):

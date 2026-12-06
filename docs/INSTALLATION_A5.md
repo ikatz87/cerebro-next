@@ -23,7 +23,7 @@ executing its installer (replace the placeholders with owner-provided values):
 cd /path/to/verified-bundle
 printf '%s  SHA256SUMS\n' 'TRUSTED_BUNDLE_SHA256' | sha256sum --check --strict
 sha256sum --check --strict SHA256SUMS
-./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
 ```
 
 This entry point delegates to DIST-1 with public launcher publication. It retains
@@ -32,17 +32,19 @@ Default installation: `~/.local/share/cerebro-next-private`. Use `--prefix /ABS/
 for an explicit private destination. Prefixes, bundles and public command storage
 must be separate; unsafe or unknown destinations are rejected, never adopted.
 
-The installer publishes `~/.local/bin/cerebro-next` and
-`~/.local/bin/cerebro-next-manage`. Safe bash/zsh/sh startup files get the existing
+The bundle also includes the legacy `cerebro-next-install` entry point.
+The installer publishes `~/.local/bin/cerebro` and
+`~/.local/bin/cerebro-manage`. Safe bash/zsh/sh startup files get the existing
 idempotent user-bin PATH block if needed. Open a new shell after the PATH notice;
 to use commands immediately in the current shell:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
-cerebro-next --version
-cerebro-next-manage status --human
+cerebro --version
+cerebro-manage status --human
 ```
 
+The legacy `cerebro-next` and `cerebro-next-manage` launchers remain available.
 Commands work from arbitrary directories. Existing unrelated commands are not
 overwritten. Unsupported shells require adding `~/.local/bin` to PATH manually.
 Installing application resources does not register/initialize a workspace, activate
@@ -51,10 +53,10 @@ directory remains for legacy launcher behavior; it contains no initialized data.
 Use explicit separate operations when desired:
 
 ```sh
-cerebro-next workspace create personal --yes
-cerebro-next workspace activate personal
+cerebro workspace create personal --yes
+cerebro workspace activate personal
 # Optional AI integration, independent of installation:
-cerebro-next mcp install --profile personal --workspace personal --allow-write --yes
+cerebro mcp install --profile personal --workspace personal --allow-write --yes
 ```
 
 One installation/private runtime supports multiple registered independent
@@ -67,13 +69,13 @@ command in that bundle. Existing supported DIST-1 prefixes reuse their identity,
 workspaces and launcher destinations. Alternatively, once A5 management is present:
 
 ```sh
-cerebro-next-manage upgrade --bundle /path/to/verified-bundle --sha256 TRUSTED_BUNDLE_SHA256 --human
-cerebro-next-manage rollback --human
-cerebro-next-manage status --human
-cerebro-next-manage recover --human
-cerebro-next-manage uninstall --human
+cerebro-manage upgrade --bundle /path/to/verified-bundle --sha256 TRUSTED_BUNDLE_SHA256 --human
+cerebro-manage rollback --human
+cerebro-manage status --human
+cerebro-manage recover --human
+cerebro-manage uninstall --human
 # Retained private controller supports reinstall without system Python:
-cerebro-next-manage install --bundle /path/to/verified-bundle --sha256 TRUSTED_BUNDLE_SHA256 --human
+cerebro-manage install --bundle /path/to/verified-bundle --sha256 TRUSTED_BUNDLE_SHA256 --human
 ```
 
 Rollback selects the previous retained application recorded in activation history;
@@ -84,13 +86,13 @@ Legacy Next lifecycle mutation commands reject a DIST-1 prefix and direct users
 to its private manager; they cannot bypass runtime leases/ownership verification.
 Existing non-DIST-1 command contracts remain available.
 Old pre-A5 management does not know the new options: perform its first upgrade
-using the **new verified bundle's** `cerebro-next-install` entry point.
+using the **new verified bundle's** `cerebro-install` entry point.
 
 If an initial interruption leaves no runnable manager, use the same trusted bundle:
 
 ```sh
-./cerebro-next-install recover --sha256 TRUSTED_BUNDLE_SHA256 --human
-./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+./cerebro-install recover --sha256 TRUSTED_BUNDLE_SHA256 --human
+./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
 ```
 
 Pass the same `--prefix` to both commands if installation uses a custom destination.
@@ -129,17 +131,25 @@ the application reports not installed until explicitly reinstalled.
 ## Non-destructive migration boundaries
 
 A valid previous DIST-1 installation upgrades **in place**, retaining prefix,
-workspace paths/UUIDs and receipt identity. A legacy Next/system-Python installation
-is **not** silently converted in place. Install DIST-1 into a separate new private
+workspace paths/UUIDs and receipt identity. Use the new bundle installer for the
+first branding upgrade to publish the new launchers:
+
+```sh
+./cerebro-install upgrade --prefix /EXISTING/PREFIX --sha256 TRUSTED_BUNDLE_SHA256
+```
+
+A legacy Next/system-Python installation is **not** silently converted in place. Install DIST-1 into a separate new private
 prefix, retaining the old installation, data and absolute integration destinations.
 Existing known managed public symlinks can be explicitly switched with:
 
 ```sh
-./cerebro-next-install --sha256 TRUSTED_BUNDLE_SHA256 \
+./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 \
   --replace-public-launcher --yes --human
 ```
 
-Only exact owned symlinks targeting validated managed launchers are eligible.
+Only the legacy public links can be switched by that option, and only if they
+are owned symlinks targeting validated managed launchers. A conflicting
+`cerebro` or `cerebro-manage` path is preserved.
 Original public-link targets are recorded in a unique private
 `public-links-before-UUID.json`. The old launchers/installations stay usable at
 their original absolute paths. Public-link migration is not MCP reauthorization:
@@ -151,7 +161,7 @@ or consolidated. Application, workspace and integration resources stay separate.
 
 ## Private GitHub Release distribution and trust
 
-The private repository is fixed to `ikatz87/cerebro-next`. Release publication and
+The private repository is fixed to `ikatz87/cerebro`. Release publication and
 repository visibility changes require separate owner authorization; A5 does neither.
 Prepare artifacts locally from a clean committed task branch with the existing
 reviewed offline wheelhouse and runtime archives:
@@ -167,8 +177,8 @@ python3 -I scripts/release_assets.py prepare \
 The builder verifies develop ancestry and clean source, builds one application
 wheel shared by both architectures, and never overwrites candidates or changes
 Next selection. `prepare` verifies each sealed DIST-1 bundle and produces stable
-sorted gzip/tar assets (fixed metadata/timestamps), `release-assets.json`, archive
-checksums and standalone `cerebro-next-download.py` with its digest. Repeating
+sorted `cerebro-<commit>-linux-<architecture>.tar.gz` assets (fixed metadata/timestamps), `release-assets.json`, archive
+checksums and standalone `cerebro-download.py` with its digest. Repeating
 preparation into another new destination produces byte-identical archives. The
 source commit, per-platform runtime/dependency locks, archive digests and **bundle**
 digests are distinct and recorded. No credentials enter artifacts or logs.
@@ -185,7 +195,7 @@ with read access to the private repository, and obtain/verify the owner-provided
 standalone download helper. Then:
 
 ```sh
-python3 -I cerebro-next-download.py fetch --tag OWNER_APPROVED_TAG \
+python3 -I cerebro-download.py fetch --tag OWNER_APPROVED_TAG \
   --commit FULL_SOURCE_COMMIT --architecture x86_64 \
   --sha256 TRUSTED_ARCHIVE_SHA256 --output /NEW/PRIVATE/download
 ```

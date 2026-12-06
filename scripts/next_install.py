@@ -292,6 +292,16 @@ exec "$release/venv/bin/python" -I -B "$release/next_install.py" _launch "$prefi
 """
 
 
+def _publish_alias(directory, name, legacy):
+    path = directory / name
+    try:
+        path.symlink_to(legacy)
+    except FileExistsError:
+        if not _managed_link(path, legacy):
+            raise ValueError(f"Refusing to replace an unrelated launcher: {path}") from None
+    _sync_directory(directory)
+
+
 def _validate_prefix(prefix, *, allow_missing_workspace=False, check_workspace=True):
     _owned_directory(prefix)
     record = _read_record(prefix / INSTALLATION)
@@ -360,6 +370,7 @@ def _init(prefix, workspace, *, isolation_root=None):
         (prefix / component).mkdir(mode=0o700)
     workspace.mkdir(mode=0o700, exist_ok=True)
     _write(prefix / "bin/cerebro-next", _launcher(prefix), 0o700)
+    _publish_alias(prefix / "bin", "cerebro", "cerebro-next")
     _write(prefix / WORKSPACE_INITIALIZATION, json.dumps({"root": str(workspace), "state": "pending"}) + "\n")
     _write(prefix / INSTALLATION, json.dumps(record) + "\n")
 
@@ -482,7 +493,7 @@ def _bin_on_path(directory):
                for entry in os.environ.get("PATH", "").split(os.pathsep))
 
 
-def _configure_public_path(directory):
+def _configure_public_path(directory, *, command="cerebro-next"):
     if _bin_on_path(directory):
         return
     home = directory.parent.parent
@@ -514,7 +525,7 @@ def _configure_public_path(directory):
                     stream.write(block)
         except (OSError, ValueError) as error:
             print(f"Warning: Cannot configure PATH in {path}: {error}", file=sys.stderr)
-    print(f"Warning: {directory} is missing from the current PATH. Open a new shell and verify cerebro-next --version.",
+    print(f"Warning: {directory} is missing from the current PATH. Open a new shell and verify {command} --version.",
           file=sys.stderr)
 
 
@@ -593,7 +604,7 @@ def _prepare_release(bundle, expected, data, release, *, interpreter=None):
 
 def _reject_private_management(prefix):
     if os.path.lexists(prefix / ".dist-installation.json"):
-        raise ValueError("Use dist_install.py or cerebro-next-manage for private-runtime lifecycle operations.")
+        raise ValueError("Use dist_install.py or cerebro-manage for private-runtime lifecycle operations.")
 
 
 def install(bundle, expected, prefix, *, testing=False):
@@ -622,6 +633,7 @@ def install(bundle, expected, prefix, *, testing=False):
     candidate = data["candidate"]
     with _locked(prefix):
         _active(prefix)
+        _publish_alias(prefix / "bin", "cerebro", "cerebro-next")
         release = prefix / "releases" / candidate
         if os.path.lexists(release) and not os.path.lexists(release / "installed.json"):
             _owned_directory(release)
@@ -749,7 +761,7 @@ def _launch(prefix, arguments):
     if arguments[:1] == ["hermes-notes"]:
         from cerebro.integrations.hermes_notes import serve
 
-        parser = argparse.ArgumentParser(prog="cerebro-next hermes-notes",
+        parser = argparse.ArgumentParser(prog="cerebro hermes-notes",
                                          description="Serve one JSON request from the Hermes Notes plugin.")
         parser.parse_args(arguments[1:])
         serve(workspace)

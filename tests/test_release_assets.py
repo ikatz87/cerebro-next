@@ -19,7 +19,7 @@ def source(tmp_path):
     (bundle / 'candidate.json').write_text(json.dumps({'format': 4, 'source_commit': 'a' * 40}))
     (bundle / 'target.json').write_text(json.dumps({'architecture': 'x86_64'}))
     (bundle / 'SHA256SUMS').write_text('manifest bytes fixture')
-    launcher = bundle / 'cerebro-next-install'
+    launcher = bundle / 'cerebro-install'
     launcher.write_text('#!/bin/sh\nexit 0\n')
     launcher.chmod(0o700)
     return bundle
@@ -28,16 +28,16 @@ def source(tmp_path):
 def test_archives_reproduce_bytes_despite_mtime_changes(tmp_path, source):
     import os
     first, second = tmp_path / 'one.tar.gz', tmp_path / 'two.tar.gz'
-    assets.archive_bundle(source, first, top='cerebro-next-linux-x86_64')
+    assets.archive_bundle(source, first, top='cerebro-linux-x86_64')
     os.utime(source / 'candidate.json', (1234567890, 1234567890))
-    assets.archive_bundle(source, second, top='cerebro-next-linux-x86_64')
+    assets.archive_bundle(source, second, top='cerebro-linux-x86_64')
     assert first.read_bytes() == second.read_bytes()
 
 
 @pytest.fixture
 def download(tmp_path, source, monkeypatch):
     archive = tmp_path / 'asset.tar.gz'
-    assets.archive_bundle(source, archive, top='cerebro-next-linux-x86_64')
+    assets.archive_bundle(source, archive, top='cerebro-linux-x86_64')
     monkeypatch.setattr(assets.shutil, 'which', lambda name: '/mock/gh')
     calls = []
     def invoke(argv, **kwargs):
@@ -60,6 +60,7 @@ def test_private_authenticated_download_verifies_before_extract(tmp_path, downlo
     assert result['sha256'] == assets.sha(output / 'SHA256SUMS')
     assert calls[0][0][1:3] == ['auth', 'status']
     assert 'ikatz87/cerebro-next' in calls[1][0]
+    assert f"cerebro-{'a' * 40}-linux-x86_64.tar.gz" in calls[1][0]
     assert not any('fixture-token' in str(argv) for argv, _ in calls)
     assert all(kwargs['stdout'] == assets.subprocess.DEVNULL and kwargs['stderr'] == assets.subprocess.DEVNULL for _, kwargs in calls)
 
@@ -81,9 +82,9 @@ def test_existing_destination_and_untrusted_inputs_rejected(tmp_path, download):
     assert calls == []
 
 
-@pytest.mark.parametrize('name,kind', [('../escape', 'file'), ('cerebro-next-linux-x86_64/link', 'symlink'),
-    ('cerebro-next-linux-x86_64/hard', 'hardlink'), ('/absolute', 'file'),
-    ('cerebro-next-linux-x86_64/../../escape', 'file')])
+@pytest.mark.parametrize('name,kind', [('../escape', 'file'), ('cerebro-linux-x86_64/link', 'symlink'),
+    ('cerebro-linux-x86_64/hard', 'hardlink'), ('/absolute', 'file'),
+    ('cerebro-linux-x86_64/../../escape', 'file')])
 def test_malicious_archive_members_rejected(tmp_path, name, kind):
     path = tmp_path / 'unsafe.tar.gz'
     with tarfile.open(path, 'w:gz') as stream:
@@ -111,7 +112,7 @@ def test_duplicate_archive_file_rejected(tmp_path):
     path = tmp_path / 'duplicate.tar.gz'
     with tarfile.open(path, 'w:gz') as stream:
         for _ in range(2):
-            member = tarfile.TarInfo('cerebro-next-linux-x86_64/file')
+            member = tarfile.TarInfo('cerebro-linux-x86_64/file')
             member.size = 1
             stream.addfile(member, io.BytesIO(b'x'))
     output = tmp_path / 'stage'

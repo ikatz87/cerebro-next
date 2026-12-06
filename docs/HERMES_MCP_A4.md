@@ -12,11 +12,11 @@ Use one installed managed launcher, an existing Hermes profile, and an explicitl
 registered/initialized Cerebro workspace. The two names are independent:
 
 ```sh
-cerebro-next mcp install --profile personal --workspace personal --allow-write --yes
-cerebro-next mcp install --profile business --workspace Office --module notes --yes
-cerebro-next mcp status --profile personal
-cerebro-next mcp update --profile personal --workspace personal --module notes --yes
-cerebro-next mcp uninstall --profile personal --yes
+cerebro mcp install --profile personal --workspace personal --allow-write --yes
+cerebro mcp install --profile business --workspace Office --module notes --yes
+cerebro mcp status --profile personal
+cerebro mcp update --profile personal --workspace personal --module notes --yes
+cerebro mcp uninstall --profile personal --yes
 ```
 
 Install/update print the complete plan to stderr, including canonical workspace
@@ -48,9 +48,13 @@ skills, persona, Native Tools files or Graph Protocol 1.0.0.
 Supported: local Linux file-backed UTF-8 `config.yaml` with one YAML mapping and
 an unmanaged file backend and a block-style `mcp_servers` mapping containing server mappings. Empty files,
 empty root `{}` and empty `mcp_servers: {}` are supported. Generated stdio entries
-use `command`, `args`, `env`, with the absolute managed `bin/cerebro-next` launcher,
+use `command`, `args`, `env`, with the absolute managed `bin/cerebro` launcher,
 a persistent binding UUID and explicit XDG binding-store location. The managed
-server name is `cerebro-next`; another entry under that name is a conflict.
+server name for new entries is `cerebro`. Existing managed `cerebro-next` entries
+keep their key, launcher and binding. If both keys are present, setup reports
+a conflict and preserves the configuration. After rollback to a pre-rebrand
+release, a new entry can still serve MCP through its launcher. Manage that
+entry from a rebranded release.
 Setup also rejects recognizable unmanaged Cerebro commands, module invocations,
 or wrapper arguments under any other server key before changing bindings or
 configuration (`legacy_mcp_conflict`). Opaque wrappers without recognizable

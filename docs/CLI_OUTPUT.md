@@ -1,6 +1,6 @@
-# Cerebro Next CLI output
+# Cerebro CLI output
 
-`cerebro-next` presents human-readable output by default, including when
+`cerebro` presents human-readable output by default, including when
 redirected. Lists, inventories, and search results use tables. Detail, summaries,
 and Graph diagnostics use labeled fields and sections. Empty collections and
 available pagination information are shown explicitly. IDs are included for
@@ -9,10 +9,10 @@ follow-up commands.
 Use `--json` for machine consumption.
 
 ```sh
-cerebro-next modules list
-cerebro-next modules list --json
-cerebro-next notes search --query "review" --json
-cerebro-next graph check --json
+cerebro modules list
+cerebro modules list --json
+cerebro notes search --query "review" --json
+cerebro graph check --json
 ```
 
 Structured commands retain their existing JSON keys, values, error codes,
@@ -32,6 +32,6 @@ The default applies to Contacts, Companies, Bills, Calendar, Tasks, Shopping,
 Assets, Projects, Learning, Notes, Links, Graph, global search, entity
 retrieval, module management, and workspace management. The Next launcher
 owns the presentation. The legacy `cerebro` entry point, offline candidate installer and
-transfer helper follow their existing contracts. `cerebro-next native-tools`
+transfer helper follow their existing contracts. `cerebro native-tools`
 and the older JSON Notes transport remain structured and separate from the
 interactive CLI.

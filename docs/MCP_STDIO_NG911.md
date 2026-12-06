@@ -48,12 +48,12 @@ claimed from tool counts or schema bytes.
 Use an already installed managed launcher with its configured workspace:
 
 ```sh
-cerebro-next mcp serve
-cerebro-next mcp serve --module all
-cerebro-next mcp serve --module notes
-cerebro-next mcp serve --module notes --module tasks
-cerebro-next mcp serve --allow-write
-cerebro-next mcp serve --module notes --allow-write
+cerebro mcp serve
+cerebro mcp serve --module all
+cerebro mcp serve --module notes
+cerebro mcp serve --module notes --module tasks
+cerebro mcp serve --allow-write
+cerebro mcp serve --module notes --allow-write
 ```
 
 Omitting `--module` or selecting `all` includes all Registry modules dynamically.
@@ -85,7 +85,7 @@ your actual launcher; do not point at the source checkout or a release's Python.
 {
   "mcpServers": {
     "cerebro": {
-      "command": "/absolute/path/to/managed/bin/cerebro-next",
+      "command": "/absolute/path/to/managed/bin/cerebro",
       "args": ["mcp", "serve", "--module", "notes"]
     }
   }

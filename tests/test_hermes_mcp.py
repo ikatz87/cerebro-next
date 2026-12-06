@@ -385,3 +385,28 @@ def test_legacy_conflict_preserves_existing_binding_and_configuration(setup, com
     assert caught.value.code == "legacy_mcp_conflict"
     assert config(setup).read_bytes() == before_config
     assert bindings.config_path().read_bytes() == before_bindings
+
+
+def test_legacy_managed_entry_preserves_grants_and_revocation(setup):
+    binding = run(setup)["binding"]
+    original = config(setup).read_bytes()
+    legacy = hermes.render(original, None)
+    legacy = hermes.render(legacy, hermes.entry_for(setup.prefix, binding, server=hermes.LEGACY_SERVER),
+                           server=hermes.LEGACY_SERVER)
+    config(setup).write_bytes(legacy)
+    assert run(setup, "status")["state"] == "configured"
+    assert run(setup)["binding"] == binding
+    assert config(setup).read_bytes() == legacy
+
+    both = hermes.render(legacy, hermes.entry_for(setup.prefix, binding))
+    config(setup).write_bytes(both)
+    with pytest.raises(profiles.ProfileError, match="Both cerebro"):
+        run(setup, "uninstall")
+    assert config(setup).read_bytes() == both
+
+    config(setup).write_bytes(legacy)
+    bindings.revoke(setup.prefix, binding["id"])
+    assert run(setup, "status")["state"] == "revoked"
+    assert run(setup, "uninstall")["state"] == "uninstalled"
+    with bindings.store() as state:
+        assert bindings.lookup(state, binding["id"])["state"] == "revoked"

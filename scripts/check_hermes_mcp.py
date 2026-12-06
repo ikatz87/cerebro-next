@@ -86,7 +86,8 @@ def verify(launcher):
                 async with AsyncExitStack() as stack:
                     clients = []
                     for profile in ("personal", "business"):
-                        entry = yaml.safe_load(config(profile).read_text())["mcp_servers"]["cerebro-next"]
+                        servers = yaml.safe_load(config(profile).read_text())["mcp_servers"]
+                        entry = servers["cerebro" if "cerebro" in servers else "cerebro-next"]
                         assert Path(entry["command"]).is_absolute()
                         # Pass the fixture's configuration unchanged into the real MCP SDK.
                         entry["env"] = {**entry["env"], "HOME": env["HOME"],

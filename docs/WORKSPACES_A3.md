@@ -8,19 +8,23 @@ consolidated pre-Alpha acceptance. [ARCH-1](ARCH1_BASELINE.md) remains frozen.
 
 ## Trusted administration
 
-Use the shared installed `cerebro-next` launcher. No agent tool can administer
+Use the shared installed `cerebro` launcher. No agent tool can administer
 bindings or select a workspace. Names are administrative lookup aliases only.
 Creation and update require an explicit registered directory or workspace name/UUID,
 a client profile label, a module selection and `--yes` (`-y`). No prompt, directory
 selection, CLI activation or discovery authorizes a grant.
 
 ```sh
-cerebro-next mcp binding create --workspace Personal --client-profile generic:personal --module notes --yes
-cerebro-next mcp binding list
-cerebro-next mcp binding show BINDING_UUID
-cerebro-next mcp config --binding BINDING_UUID
-cerebro-next mcp serve --binding BINDING_UUID
+cerebro mcp binding create --workspace Personal --client-profile generic:personal --module notes --yes
+cerebro mcp binding list
+cerebro mcp binding show BINDING_UUID
+cerebro mcp config --binding BINDING_UUID
+cerebro mcp serve --binding BINDING_UUID
 ```
+
+New client exports use the server key `cerebro`. Existing client configs keep
+working through the legacy launcher. Use distinct keys in the client config when
+adding multiple bindings to one client.
 
 Use `--directory /canonical/workspace` instead of `--workspace` for an explicit
 registered directory. `--module NAME` is repeatable. `--module all` alone snapshots
@@ -33,8 +37,8 @@ The default grant permits reads. Add `--allow-write` when creating/updating a
 binding to authorize writes. To change grants, supply the complete new policy:
 
 ```sh
-cerebro-next mcp binding update BINDING_UUID --workspace Personal --client-profile generic:personal --module notes --module tasks --allow-write --yes
-cerebro-next mcp binding revoke BINDING_UUID --yes
+cerebro mcp binding update BINDING_UUID --workspace Personal --client-profile generic:personal --module notes --module tasks --allow-write --yes
+cerebro mcp binding revoke BINDING_UUID --yes
 ```
 
 Update retains binding UUID, installation, workspace and client identity and

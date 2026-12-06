@@ -199,7 +199,7 @@ def removable(release):
 def public_plan(prefix, *, replace=False, yes=False):
     """Only explicit migration may replace a known managed public symlink."""
     result = {}
-    for name in ("cerebro-next", "cerebro-next-manage"):
+    for name in ("cerebro-next", "cerebro-next-manage", "cerebro", "cerebro-manage"):
         path = Path.home() / ".local/bin" / name
         base._canonical(path.parent)
         base._validate_ancestors(path)
@@ -215,6 +215,8 @@ def public_plan(prefix, *, replace=False, yes=False):
                 runtimes.fail("public_launcher_conflict", "An unrelated public command is preserved: " + str(path))
             previous = os.readlink(path)
             if previous != str(target):
+                if name in {"cerebro", "cerebro-manage"}:
+                    runtimes.fail("public_launcher_conflict", "An unrelated public command is preserved: " + str(path))
                 if not replace or not yes:
                     runtimes.fail("migration_authorization_required", "Existing launcher destination is preserved.",
                                   "Use --replace-public-launcher --yes to migrate only known managed public links.")
@@ -243,6 +245,10 @@ def publish_public(prefix, plan):
         if (os.path.lexists(path) and (not path.is_symlink() or os.readlink(path) != previous)
                 or (not os.path.lexists(path) and previous is not None)):
             runtimes.fail("public_launcher_conflict", "Public launcher changed concurrently; inspect and retry.")
+        if previous is None:
+            # Creation must never replace a path that appeared after preflight.
+            base._publish_alias(directory, path.name, prefix / "bin" / path.name)
+            continue
         temporary = directory / (".cerebro-link-" + uuid4().hex)
         try:
             temporary.symlink_to(prefix / "bin" / path.name)
@@ -250,7 +256,7 @@ def publish_public(prefix, plan):
             base._sync_directory(directory)
         finally:
             temporary.unlink(missing_ok=True)
-    base._configure_public_path(directory)
+    base._configure_public_path(directory, command="cerebro")
 
 
 def reference(prefix, release):
@@ -365,6 +371,8 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
     with base._locked(prefix):
         validate(prefix)
         base._active(prefix)
+        base._publish_alias(prefix / "bin", "cerebro", "cerebro-next")
+        base._publish_alias(prefix / "bin", "cerebro-manage", "cerebro-next-manage")
         with tempfile.TemporaryDirectory(prefix=".dist-bundle-", dir=prefix) as temporary:
             write(Path(temporary) / ".dist-stage.json", {"format": 1, "prefix": str(prefix), "kind": "bundle"})
             snapshot = Path(temporary) / "bundle"
@@ -639,7 +647,7 @@ class LifecycleParser(argparse.ArgumentParser):
 
 def main():
     os.umask(0o077)
-    parser = LifecycleParser(description=__doc__)
+    parser = LifecycleParser(prog="cerebro-manage", description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("install", "upgrade", "status", "rollback", "remove-release", "gc", "recover", "uninstall", "verify-runtimes"):
         command = actions.add_parser(action)
@@ -690,7 +698,7 @@ def main():
                 if result.get("legacy_releases_retained"):
                     print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
-                print("Use cerebro-next --version. Workspace creation and AI setup are separate commands.")
+                print("Use cerebro --version. Workspace creation and AI setup are separate commands.")
             elif args.action == "status":
                 print("Previous application available for rollback." if result.get("previous") else "No automatic rollback target recorded.")
         else:

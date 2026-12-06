@@ -21,7 +21,7 @@ def _version_callback(mode):
             if mode.json:
                 click.echo(json.dumps({"status": "success", "version": installed}))
             else:
-                click.echo(f"Cerebro Next {installed}")
+                click.echo(f"Cerebro {installed}")
             ctx.exit()
         return value
 
@@ -128,7 +128,7 @@ def _command_name():
     context = click.get_current_context(silent=True)
     if not context or not context.parent:
         return ""
-    command = context.command_path.removeprefix("cerebro-next ")
+    command = context.command_path.partition(" ")[2]
     if command == "workspace" and context.args and context.args[0] in {"backup", "restore"}:
         return f"{command} {context.args[0]}"
     return command
@@ -141,12 +141,22 @@ def main(workspace, arguments, *, install_prefix=None):
         del root.commands[name]
     root.add_command(_workspace_command(root.commands["workspace"], mode, workspace))
     root.add_command(_setup_notes_command())
+
+    @click.command("mcp", help="Serve tools or manage bindings, client config, and Hermes setup.",
+                   add_help_option=False,
+                   context_settings={"ignore_unknown_options": True, "allow_extra_args": True})
+    @click.pass_context
+    def mcp(ctx):
+        from cerebro.integrations.mcp_server import serve
+
+        serve(workspace, ctx.args, install_prefix=install_prefix)
+
+    root.add_command(mcp)
     from cerebro.tool_manager_cli import tools_command
 
     root.add_command(tools_command(workspace, install_prefix, mode))
     options = {param.name: param for param in root.params}
     options["version"].callback = _version_callback(mode)
-    root.help = root.help.replace("cerebro ", "cerebro-next ")
     _configure_output(root, mode)
     mode.json = _json_requested(root, arguments)
 
@@ -155,7 +165,7 @@ def main(workspace, arguments, *, install_prefix=None):
     stderr = OutputStream(sys.stderr, mode, _command_name, stderr=True)
     try:
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            root.main(args=arguments, prog_name="cerebro-next")
+            root.main(args=arguments, prog_name="cerebro")
     finally:
         try:
             stdout.finish()

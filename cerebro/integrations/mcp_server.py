@@ -125,7 +125,7 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
             is_error=result["status"] != "ok",
         )
 
-    return Server("Cerebro", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool,
+    return Server("cerebro", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool,
                   instructions=(f"Effective access: {'read/write' if allow_write else 'read-only'}. "
                                 "Call cerebro_capabilities for current module grants and binding scope. "
                                 "Use only authorized tools and endpoints. Permanent authorization denial: stop and inform the user; owner authorization is required. "
@@ -137,7 +137,7 @@ def serve(workspace: Path, arguments, *, registry: ToolRegistry | None = None, i
     """Run without prompts, setup, or application CLI presentation wrappers."""
     # Even help and argument errors use stderr; stdout belongs to MCP exclusively.
     with redirect_stdout(sys.stderr):
-        parser = argparse.ArgumentParser(prog="cerebro-next mcp", allow_abbrev=False)
+        parser = argparse.ArgumentParser(prog="cerebro mcp", allow_abbrev=False)
         commands = parser.add_subparsers(dest="command", required=True)
         command = commands.add_parser("serve", help="Serve native tools over MCP stdio.", allow_abbrev=False)
         command.add_argument("--binding", help="Persistent authorized binding UUID; independent of CLI activation.")

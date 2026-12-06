@@ -20,7 +20,8 @@ from cerebro.core.profiles import ProfileError, _check_directory, _workspace_loc
 from cerebro.core.workspaces import select
 from . import mcp_bindings as bindings
 
-SERVER = "cerebro-next"
+SERVER = "cerebro"
+LEGACY_SERVER = "cerebro-next"
 
 
 def reject(message):
@@ -145,22 +146,22 @@ def parse(content):
         raise ProfileError("Unsupported or malformed Hermes YAML.", "invalid_hermes_configuration") from exc
 
 
-def render(content, entry):
+def render(content, entry, *, server=SERVER):
     text, data, section = parse(content)
     expected = deepcopy(data)
     servers = expected.setdefault("mcp_servers", {})
     if entry is None:
-        servers.pop(SERVER, None)
+        servers.pop(server, None)
     else:
-        servers[SERVER] = entry
+        servers[server] = entry
     replacement = yaml.safe_dump({"mcp_servers": servers}, sort_keys=False, allow_unicode=True)
     if section and section[1].value:
         mapping = section[1]
         pairs = mapping.value
-        index = next((i for i, (key, _) in enumerate(pairs) if key.value == SERVER), None)
+        index = next((i for i, (key, _) in enumerate(pairs) if key.value == server), None)
         def line_start(mark):
             return mark.index if mark.index == len(text) else mark.index - mark.column
-        addition = indent(yaml.safe_dump({SERVER: entry}, sort_keys=False, allow_unicode=True), "  ") if entry else ""
+        addition = indent(yaml.safe_dump({server: entry}, sort_keys=False, allow_unicode=True), "  ") if entry else ""
         if index is not None:
             start = line_start(pairs[index][0].start_mark)
             end = line_start(pairs[index + 1][0].start_mark if index + 1 < len(pairs) else mapping.end_mark)
@@ -188,11 +189,11 @@ def render(content, entry):
     return output
 
 
-def entry_for(prefix, binding):
+def entry_for(prefix, binding, *, server=SERVER):
     args = ["mcp", "serve", "--binding", binding["id"]]
     if "write" in binding["effects"]:
         args.append("--allow-write")
-    return {"command": str(Path(prefix) / "bin/cerebro-next"), "args": args,
+    return {"command": str(Path(prefix) / "bin" / server), "args": args,
             "env": {"XDG_CONFIG_HOME": str(bindings.config_path().parents[2])}}
 
 
@@ -201,7 +202,7 @@ def legacy_conflicts(data):
     conflicts = []
     signature = re.compile(r"(?i)(?:^|[^a-z0-9])cerebro(?:[-_.][a-z0-9]+)*(?:$|[^a-z0-9])")
     for name, entry in data.get("mcp_servers", {}).items():
-        if name == SERVER:
+        if name in {SERVER, LEGACY_SERVER}:
             continue  # The exact managed key has stricter receipt/binding checks.
         command, args = entry.get("command"), entry.get("args", [])
         values = ([command] if isinstance(command, str) else [])
@@ -252,14 +253,19 @@ def execute(prefix, options):
         active = [b for b in matches if b["state"] == "enabled"]
         if len(active) > 1:
             reject("Multiple active bindings for this Hermes profile; use binding administration.")
-        current = data.get("mcp_servers", {}).get(SERVER)
+        servers = data.get("mcp_servers", {})
+        if SERVER in servers and LEGACY_SERVER in servers:
+            reject("Both cerebro and cerebro-next entries exist; resolve the configuration conflict.")
+        # Retain the key and launcher of existing managed profiles across upgrades.
+        server = LEGACY_SERVER if LEGACY_SERVER in servers else SERVER
+        current = servers.get(server)
         previous = active[0] if active else None
         if current is not None:
-            owned = [b for b in matches if any(entry_for(prefix, {**b, "effects": effects}) == current
+            owned = [b for b in matches if any(entry_for(prefix, {**b, "effects": effects}, server=server) == current
                                                for effects in (["read"], ["read", "write"]))
                      and b["installation"] == bindings.installation_identity(prefix)]
             if len(owned) != 1 or (previous and previous["id"] != owned[0]["id"]):
-                reject("Conflicting or edited cerebro-next server; no configuration was changed.")
+                reject(f"Conflicting or edited {server} server; no configuration was changed.")
             previous = owned[0]
         if previous and previous["installation"] != bindings.installation_identity(prefix):
             reject("Profile binding belongs to another installation.")
@@ -270,7 +276,7 @@ def execute(prefix, options):
                 if previous["state"] == "enabled":
                     with bindings.validated(prefix, previous["id"]):
                         pass
-                    if current == entry_for(prefix, previous):
+                    if current == entry_for(prefix, previous, server=server):
                         health = "configured"
             return {"profile_path": str(path), "state": health, "binding": previous}
         if options.command == "uninstall":
@@ -278,14 +284,14 @@ def execute(prefix, options):
             print(json.dumps({"plan": plan}), file=sys.stderr)
             if not options.yes:
                 raise ProfileError("Specify --yes to remove managed configuration and revoke its binding.", "confirmation_required")
-            output = render(original, None) if current is not None else None
+            output = render(original, None, server=server) if current is not None else None
             # Revoke first: interrupted removal leaves a fail-closed, retryable entry.
             if previous and previous["state"] == "enabled":
                 bindings.revoke(prefix, previous["id"])
             backup = publish(fd, original, output) if output is not None else None
             return {"state": "uninstalled", "backup": backup}
         # Validate the complete intended YAML edit before persisting any authorization.
-        render(original, current or {"command": "pending", "args": []})
+        render(original, current or {"command": "pending", "args": []}, server=server)
         root = select(options.workspace, None)
         profile = require_registration(root)
         modules = bindings._grants(root, options.module or ["all"])
@@ -308,8 +314,8 @@ def execute(prefix, options):
             binding = bindings.authorize(prefix, root, client, modules, allow_write=options.allow_write,
                                          share=options.share, identity=previous["id"] if previous else None,
                                          expected_workspace_uuid=profile["profile_id"])
-        entry = entry_for(prefix, binding)
+        entry = entry_for(prefix, binding, server=server)
         backup = None
         if current != entry:
-            backup = publish(fd, original, render(original, entry))
+            backup = publish(fd, original, render(original, entry, server=server))
         return {"state": "configured", "plan": plan, "binding": binding, "backup": backup}

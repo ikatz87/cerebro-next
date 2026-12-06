@@ -46,7 +46,7 @@ def canonical_new(path):
 def asset_name(commit, architecture):
     if not re.fullmatch(r"[a-f0-9]{40}", commit) or architecture not in ARCHITECTURES:
         raise ValueError("Use an exact source commit and supported architecture.")
-    return f"cerebro-next-{commit}-linux-{architecture}.tar.gz"
+    return f"cerebro-{commit}-linux-{architecture}.tar.gz"
 
 
 def archive_bundle(bundle, archive, *, top):
@@ -91,23 +91,23 @@ def prepare(release, output):
             if verified["format"] != 4 or verified["source_commit"] != record["source_commit"]:
                 raise ValueError("Release provenance differs from the verified bundle.")
             filename = asset_name(verified["source_commit"], arch)
-            archive_bundle(bundle, stage / filename, top=f"cerebro-next-linux-{arch}")
+            archive_bundle(bundle, stage / filename, top=f"cerebro-linux-{arch}")
             # Recheck after archiving to detect a source modified during packaging.
             builder.verify(bundle, record["sha256"])
             assets.append({"filename": filename, "sha256": sha(stage / filename),
                            "bundle_sha256": record["sha256"], "source_commit": record["source_commit"], "architecture": arch})
         if len({a["source_commit"] for a in assets}) != 1:
             raise ValueError("Architecture assets must have the same source commit.")
-        shutil.copyfile(Path(__file__), stage / "cerebro-next-download.py")
-        helper_sha = sha(stage / "cerebro-next-download.py")
+        shutil.copyfile(Path(__file__), stage / "cerebro-download.py")
+        helper_sha = sha(stage / "cerebro-download.py")
         (stage / "release-assets.json").write_text(json.dumps({"repository": REPOSITORY, "assets": assets, "download_helper_sha256": helper_sha}, indent=2) + "\n")
-        (stage / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['filename']}\n" for a in assets) + f"{helper_sha}  cerebro-next-download.py\n")
+        (stage / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['filename']}\n" for a in assets) + f"{helper_sha}  cerebro-download.py\n")
         stage.rename(output)
     return {"output": str(output), "assets": assets, "published": False}
 
 
 def extract(archive, destination, architecture):
-    top = f"cerebro-next-linux-{architecture}"
+    top = f"cerebro-linux-{architecture}"
     seen = set()
     total = 0
     with tarfile.open(archive, "r:gz") as stream:

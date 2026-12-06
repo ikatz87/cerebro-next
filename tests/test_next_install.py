@@ -266,6 +266,8 @@ def test_separate_installation_activation_rollback_and_failed_upgrade(
     public = user_bin / "cerebro-next"
     assert record["launcher_on_path"] and record["public_launcher"] == str(public)
     assert public.readlink() == Path(record["launcher"])
+    assert subprocess.check_output([prefix / "bin/cerebro", "--version"], cwd=legacy, text=True).strip() == (
+        f"Next candidate {first_manifest['candidate']}")
     link_identity = public.lstat().st_ino
     assert subprocess.check_output(["cerebro-next", "--version"], cwd=legacy, text=True).strip() == (
         f"Next candidate {first_manifest['candidate']}")

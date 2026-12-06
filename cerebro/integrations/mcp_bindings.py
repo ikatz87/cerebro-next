@@ -227,7 +227,7 @@ def configuration(prefix, identity):
         args = ["mcp", "serve", "--binding", binding["id"]]
         if "write" in binding["effects"]:
             args.append("--allow-write")
-        return {"mcpServers": {f"cerebro-{identity}": {
-            "command": str(Path(prefix) / "bin/cerebro-next"), "args": args,
+        return {"mcpServers": {"cerebro": {
+            "command": str(Path(prefix) / "bin/cerebro"), "args": args,
             "env": {"XDG_CONFIG_HOME": str(config_path().parents[2])},
         }}}

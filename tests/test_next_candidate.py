@@ -187,3 +187,34 @@ def test_explicit_task_branch_candidate_without_develop_integration(tmp_path, mo
         next_candidate._source_commit(project, "feature/a1")
     with pytest.raises(ValueError, match="development candidates"):
         next_candidate._source_commit(project, "main")
+
+
+def test_package_seals_both_installer_names(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    project = next_candidate.PROJECT
+    source, output = tmp_path / "source", tmp_path / "bundle"
+    for name in ("cerebro", "docs/testing", "integrations/hermes", "scripts"):
+        (source / name).mkdir(parents=True)
+    output.mkdir()
+    for name in ("pyproject.toml", "scripts/next_install.py", "scripts/cerebro-install"):
+        shutil.copyfile(project / name, source / name)
+    for name in ("README.md", "PRODUCT.md", "ROADMAP.md", "WORKFLOW.md", "REAL_TEST.txt",
+                 "docs/testing/NEXT_TESTER_README.md", "scripts/requirements-runtime.txt"):
+        (source / name).write_text("")
+    wheel = tmp_path / "cerebro_next-0.4.28-py3-none-any.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("cerebro_next-0.4.28.dist-info/METADATA", "Name: cerebro-next\n")
+    monkeypatch.setattr(next_candidate.subprocess, "run", lambda *args, **kwargs: None)
+
+    manifest, digest = next_candidate._package(source, output, tmp_path, "a" * 40,
+                                               application_wheel=wheel)
+    public = output / "cerebro-install"
+    legacy = output / "cerebro-next-install"
+    inventory = output / "SHA256SUMS"
+    assert manifest["distribution"] == "cerebro-next" and manifest["format"] == 2
+    assert public.read_bytes() == legacy.read_bytes()
+    for launcher in (public, legacy):
+        assert launcher.stat().st_mode & 0o111
+        assert f"{sha(launcher.read_bytes())}  {launcher.name}" in inventory.read_text().splitlines()
+    assert digest == sha(inventory.read_bytes())

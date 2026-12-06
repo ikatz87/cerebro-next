@@ -287,7 +287,7 @@ def test_clean_protocol_stdout_diagnostics_and_eof(managed):
                 process.stdin.write(json.dumps(requests[0]) + "\n")
                 process.stdin.flush()
                 initialized = receive()
-                assert initialized["id"] == 1 and "result" in initialized
+                assert initialized["id"] == 1 and initialized["result"]["serverInfo"]["name"] == "cerebro"
                 process.stdin.write("".join(json.dumps(r) + "\n" for r in requests[1:]))
                 process.stdin.flush()
                 reply = receive()

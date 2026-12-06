@@ -53,6 +53,13 @@ def success(workspace, *arguments, stdin=""):
     return stdout
 
 
+def test_public_mcp_help_lists_administration(workspace):
+    code, stdout, stderr = invoke(workspace, "mcp", "--help")
+    assert code == 0 and stdout == ""
+    assert "usage: cerebro mcp" in stderr
+    assert all(command in stderr for command in ("binding", "config", "install", "update", "status", "uninstall"))
+
+
 def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
     baseline = get_command(app)
     assert MODULES <= baseline.commands.keys()
@@ -65,12 +72,12 @@ def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
 
     captured = []
     monkeypatch.setattr(next_cli, "get_command", capture)
-    success(workspace, "--help")
+    assert "manage bindings" in success(workspace, "--help")
     assert captured[0].commands.keys() == (
-        baseline.commands.keys() - {"service", "ps", "uninstall"} | {"workspace", "setup-notes", "tools"}
+        baseline.commands.keys() - {"service", "ps", "uninstall"} | {"workspace", "setup-notes", "tools", "mcp"}
     )
     for name in MODULES | {"graph", "modules", "entity", "search"}:
-        assert "Usage: cerebro-next " + name in success(workspace, name, "--help")
+        assert "Usage: cerebro " + name in success(workspace, name, "--help")
 
     unregistered = json.loads(success(workspace, "modules", "list", "--json"))
     assert {entry["name"] for entry in unregistered["modules"]} == MODULES
@@ -359,7 +366,7 @@ def test_interactive_confirmation_keeps_json_stdout_clean(workspace):
 
 def test_version_is_human_or_json_independent_of_flag_order(workspace, monkeypatch):
     monkeypatch.setattr(next_cli, "version", lambda _: "0.4.28")
-    assert success(workspace, "--version").strip() == "Cerebro Next 0.4.28"
+    assert success(workspace, "--version").strip() == "Cerebro 0.4.28"
     for arguments in (("--json", "--version"), ("--version", "--json")):
         payload = json.loads(success(workspace, *arguments))
         assert payload == {"status": "success", "version": "0.4.28"}

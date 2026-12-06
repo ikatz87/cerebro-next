@@ -361,3 +361,38 @@ def test_bundle_prefix_conflict_reports_both_paths(tmp_path, monkeypatch):
     assert str(prefix) in str(caught.value) and str(bundle) in str(caught.value)
     assert "sealed bundle" in caught.value.recovery
     assert not prefix.exists() and (bundle / "SHA256SUMS").is_file()
+
+
+def test_rebrand_upgrade_preserves_receipt_and_legacy_launchers(tmp_path, model, monkeypatch):
+    from cerebro.integrations.mcp_bindings import installation_identity
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path / ".local/bin"))
+    _, previous, _ = install_fixture(tmp_path, model)
+    identity = installation_identity(model)
+    for name in ("cerebro", "cerebro-manage"):
+        (model / "bin" / name).unlink()
+    note = model / "workspace/note"
+    note.write_text("preserve")
+    bundle, digest, _, _ = make_bundle(tmp_path, "b")
+
+    public = tmp_path / ".local/bin"
+    public.parent.mkdir(mode=0o700)
+    public.mkdir(mode=0o700)
+    conflict = public / "cerebro"
+    conflict.write_text("#!/bin/sh\nexit 0\n")
+    conflict.chmod(0o700)
+    with pytest.raises(rt.LifecycleError, match="unrelated public command"):
+        dist.install(bundle, digest, model, public=True, replace_public=True, yes=True)
+    assert conflict.read_text() == "#!/bin/sh\nexit 0\n"
+    assert dist.status(model)["active"] == previous["candidate"]
+    conflict.unlink()
+
+    dist.install(bundle, digest, model, public=True)
+    for name, legacy in (("cerebro", "cerebro-next"), ("cerebro-manage", "cerebro-next-manage")):
+        assert (public / name).resolve(strict=True) == (model / "bin" / legacy)
+        assert (public / legacy).resolve(strict=True) == (model / "bin" / legacy)
+    assert installation_identity(model) == identity
+    assert dist.rollback(model)["active"] == previous["candidate"]
+    assert dist.uninstall(model)["active"] is None
+    assert note.read_text() == "preserve" and installation_identity(model) == identity
