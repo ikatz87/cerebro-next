@@ -1,3 +1,13 @@
+# RELEASE-2B — owner-confirmed independent Hermes VM acceptance
+
+Candidate: ng-75dd8e8976bf581954f8dcee6b4dd27dea3851fc
+Evidence: owner-provided summary of RELEASE_2B_ACCEPTANCE.md.
+
+All reported MCP integration and authorization checks passed on the VM.
+Successful revocation of a stale MCP binding remains independently unverified
+because the tester could not provision a disposable stale binding. The prior
+local verification of successful stale-binding revocation passed.
+
 # RELEASE-1 — owner-confirmed VM acceptance
 
 Candidate: ng-2f903810d431ebade5860875a8ccebefc88ffa9f

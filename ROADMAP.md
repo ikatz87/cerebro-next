@@ -4,6 +4,14 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+RELEASE-2B stale MCP binding revocation: **INDEPENDENT HERMES VM ACCEPTANCE PASSED
+WITHIN THE REPORTED SCOPE**.
+All reported MCP integration and authorization checks passed on candidate
+`ng-75dd8e8976bf581954f8dcee6b4dd27dea3851fc`. Successful stale-binding
+revocation passed locally and remains independently unverified because the
+tester could not provision a disposable stale binding. See
+[the independent Hermes VM acceptance record](REAL_TEST.txt).
+
 RELEASE-1 workspace recovery storage management: **OWNER VM ACCEPTANCE PASSED
 WITHIN THE REPORTED SCOPE — FINAL FULL REGRESSION PENDING**.
 The owner confirmed acceptance for candidate
