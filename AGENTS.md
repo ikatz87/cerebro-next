@@ -71,12 +71,32 @@
   token estimates are not conversation usage. Do not invent usage percentages,
   add counter tools, create handoff files, or change models without approval.
 
+## Mandatory Module Definition of Done
+
+- Before adding a production module, read
+  [Graph Protocol v1](docs/graph/PROTOCOL_V1.md),
+  [Module Authoring and acceptance](docs/modules/MODULE_AUTHORING.md),
+  [Native Tool Standards](docs/NATIVE_TOOL_STANDARDS.md), and
+  [protected mutations](docs/RECOVERY_MUTATIONS_REC3.md).
+- Compose every applicable surface explicitly: `modules/registration.py`
+  and lifecycle, independent SQLite and migrations, CLI/help and capabilities,
+  typed application operations, Native Tools, MCP, global search and entity
+  retrieval, and Graph adapters. Ship automatic backup and recovery, the
+  Application Skill and module instructions, README catalog, and packaged
+  resources. Keep the test-only Inventory out of production composition.
+- Preserve stable IDs, soft deletion, transactional outbox delivery, managed
+  storage and mutation scopes, and explicit install authorization. Use the public
+  `cerebro.module_sdk` contract and keep domain code outside Graph Core. Existing MCP
+  bindings, including earlier `all` grants, keep their permissions. Require an
+  explicit owner grant for new module access, then verify discovery and use by a
+  standard MCP client without changes to its model or framework.
+- Run `.venv/bin/python -m pytest -q tests/protocol_v1/`, the new module's
+  focused acceptance tests, and applicable lint and offline installed-package
+  checks in the guide. Cover prior schemas, CLI/MCP authorization, search,
+  Graph, lifecycle and historical recovery in isolated workspaces. A missing
+  applicable integration, documentation item or verification blocks completion.
+
 ## Focused navigation
-- New module work: read this file, `docs/graph/PROTOCOL_V1.md` (authoritative
-  public contract), then `docs/modules/MODULE_AUTHORING.md`. Use public
-  `cerebro.module_sdk` imports and explicit trusted `modules/registration.py`
-  composition; do not modify Graph Core for individual modules. Preserve v1
-  identities, soft deletion, required methods and documented CLI/JSON meanings.
 - Protocol compatibility: `.venv/bin/python -m pytest -q tests/protocol_v1/`.
   The reference inventory module is test-only and must stay out of normal discovery.
 - Start with [docs/README.md](docs/README.md) for subsystem entry points. For

@@ -1,23 +1,31 @@
 """Explicitly enabled example module; never part of production discovery.
 
-The module owns SQLite storage and delivery revisions. It imports only the public
-SDK and the shared workspace filesystem boundary, never Graph storage internals.
+The module owns SQLite storage and delivery revisions. It uses the public Graph
+SDK and the shared workspace, lifecycle and mutation boundaries.
 """
 
 from contextlib import contextmanager
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
+from urllib.parse import quote
 import sqlite3
 from uuid import uuid4
 
 from cerebro.module_sdk import Entity, ModuleDeclaration, ModuleRegistration, ResolvedEntity, synchronize
+from cerebro.core.modules import ensure_module_enabled
 from cerebro.core.profiles import (
     ProfileError, _check_directory, _check_file, _read_registration, _workspace_directory,
 )
 
 
+from cerebro.mutation import before_path_change, protect
+
+
 KEY = "example_inventory"
+SCHEMA_VERSION = 2
+MIGRATE_V1 = "ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity >= 0)"
 
 
 SCHEMA_SQL = """
@@ -45,15 +53,24 @@ CREATE TABLE module_metadata(
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), workspace_root TEXT NOT NULL,
     profile_id TEXT NOT NULL, owner_uid INTEGER NOT NULL);
 """
+
+
+def schema_objects(db):
+    return dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"))
+
+
 with sqlite3.connect(":memory:") as schema_database:
     schema_database.executescript(SCHEMA_SQL)
-    EXPECTED_SCHEMA = dict(schema_database.execute(
-        "SELECT name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"))
+    EXPECTED_V1 = schema_objects(schema_database)
+    schema_database.execute(MIGRATE_V1)
+    EXPECTED_V2 = schema_objects(schema_database)
 
 
-def validate_database(db, canonical, profile):
-    actual = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"))
-    if (actual != EXPECTED_SCHEMA or db.execute("PRAGMA user_version").fetchone()[0] != 1
+def validate_database(db, canonical, profile, *, allow_previous=False):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    supported = version == SCHEMA_VERSION or (allow_previous and version == 1)
+    expected = {1: EXPECTED_V1, 2: EXPECTED_V2}
+    if (not supported or schema_objects(db) != expected.get(version)
             or db.execute("PRAGMA journal_mode").fetchone()[0] != "delete"):
         raise ProfileError("Example module schema is invalid", "invalid_example_schema")
     if (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
@@ -65,18 +82,20 @@ def validate_database(db, canonical, profile):
 
 
 @contextmanager
-def _database(root: Path, *, create=False, readonly=False):
+def _database(root: Path, *, create=False, readonly=False, allow_previous=False):
     """Pin the registered workspace and module directory; reject unsafe files."""
     with _workspace_directory(root, write=not readonly) as (canonical, workspace_fd):
         profile = _read_registration(workspace_fd, canonical)
         if create:
-            from cerebro.mutation import before_change
-            before_change()
+            before_path_change(workspace_fd)
             try:
                 os.mkdir(KEY, 0o700, dir_fd=workspace_fd)
             except FileExistsError:
                 pass
-        directory_fd = os.open(KEY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=workspace_fd)
+        try:
+            directory_fd = os.open(KEY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=workspace_fd)
+        except FileNotFoundError as exc:
+            raise ProfileError("Example storage is missing", "module_not_installed") from exc
         try:
             _check_directory(os.fstat(directory_fd), private=True)
             filename = f"{KEY}.sqlite3"
@@ -91,7 +110,10 @@ def _database(root: Path, *, create=False, readonly=False):
                 else:
                     os.close(initial_fd)
                     created = True
-            fd = os.open(filename, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory_fd)
+            try:
+                fd = os.open(filename, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+            except FileNotFoundError as exc:
+                raise ProfileError("Example storage is missing", "module_not_installed") from exc
             try:
                 _check_file(os.fstat(fd))
                 for suffix in ("-journal", "-wal", "-shm"):
@@ -114,11 +136,20 @@ def _database(root: Path, *, create=False, readonly=False):
                         raise ProfileError("Example database changed while opening", "unsafe_database")
                     if created:
                         with connection:
-                            connection.executescript(SCHEMA_SQL)
+                            connection.executescript("BEGIN IMMEDIATE;\n" + SCHEMA_SQL)
+                            if SCHEMA_VERSION >= 2:
+                                connection.execute(MIGRATE_V1)
                             connection.execute("INSERT INTO module_metadata VALUES (1, ?, ?, ?)",
                                                (str(canonical), profile["profile_id"], os.getuid()))
-                            connection.execute("PRAGMA user_version=1")
-                    validate_database(connection, canonical, profile)
+                            connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                    elif create and SCHEMA_VERSION == 2 and connection.execute("PRAGMA user_version").fetchone()[0] == 1:
+                        validate_database(connection, canonical, profile, allow_previous=True)
+                        with connection:
+                            connection.execute("BEGIN IMMEDIATE")
+                            connection.execute(MIGRATE_V1)
+                            connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                            validate_database(connection, canonical, profile)
+                    validate_database(connection, canonical, profile, allow_previous=allow_previous)
                     if readonly:
                         connection.execute("PRAGMA query_only=ON")
                     yield connection
@@ -131,13 +162,25 @@ def _database(root: Path, *, create=False, readonly=False):
 
 
 @contextmanager
-def database(root: Path, *, create=False, readonly=False):
+def database(root: Path, *, create=False, readonly=False, allow_previous=False, require_active=False):
     """Translate module storage failures into the public machine-readable error."""
     try:
-        with _database(root, create=create, readonly=readonly) as db:
+        with _database(root, create=create, readonly=readonly, allow_previous=allow_previous) as db:
+            if require_active:
+                ensure_module_enabled(root, KEY, require_receipt=True)
             yield db
     except sqlite3.Error as exc:
         raise ProfileError("Example database is unavailable or invalid", "database_error") from exc
+
+
+def preflight_install(root):
+    try:
+        with database(root, readonly=True, allow_previous=True) as db:
+            return db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    except ProfileError as exc:
+        if exc.code != "module_not_installed":
+            raise
+        return True
 
 
 def install(root):
@@ -152,11 +195,13 @@ def seed_skill(root, skills_dir):
         directory_fd = os.open(KEY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=workspace_fd)
         try:
             try:
+                before_path_change(directory_fd)
                 os.mkdir("skills", 0o700, dir_fd=directory_fd)
             except FileExistsError:
                 pass
             skills_fd = os.open("skills", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
             try:
+                before_path_change(skills_fd)
                 fd = os.open("skill.md", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
                              dir_fd=skills_fd)
             except FileExistsError:
@@ -188,6 +233,7 @@ class Session:
         self.db.executemany("DELETE FROM graph_outbox WHERE entity_uid=? AND revision=?", revisions.items())
 
     def backup(self, directory_fd):
+        before_path_change(directory_fd)
         filename = f"example-inventory-before-repair-{uuid4()}.sqlite3"
         fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
         try:
@@ -206,11 +252,14 @@ class Session:
 
 
 class Adapter:
-    validate_recovery_database = staticmethod(validate_database)
+    @staticmethod
+    def validate_recovery_database(db, canonical, profile):
+        validate_database(db, canonical, profile, allow_previous=True)
+
     recovery_session = staticmethod(Session)
 
     module_key = KEY
-    schema_version = 1
+    schema_version = SCHEMA_VERSION
     entity_types = ("item",)
 
     @contextmanager
@@ -247,28 +296,57 @@ def registration(catalog):
     catalog.mkdir(mode=0o700)
     (catalog / "module.json").write_text(json.dumps({
         "module_path": "module.py", "associated_skill": "SKILL.md",
-        "description": "Example Inventory fixture", "details": "Test-only Graph Protocol v1 integration."}))
+        "description": "Example Inventory fixture", "details": "Test-only Graph Protocol v1 integration.",
+        "cli": {"retrieval": {"item": {"command": "get", "argument": "local_id",
+                                       "type": "text", "deleted_flag": "--include-deleted"}}}}))
     (catalog / "SKILL.md").write_text("Example Inventory compatibility fixture.\n")
     return ModuleRegistration(
         ModuleDeclaration(KEY, "1.0.0", "1.0.0", ("item",),
                           ("entity_registration", "entity_resolution", "lifecycle_sync", "reconciliation")),
-        Path(__file__).resolve(), catalog, install, seed_skill, ADAPTER)
+        Path(__file__).resolve(), catalog, install, seed_skill, ADAPTER,
+        preflight_install=preflight_install, readers={"item": get}, searchers={"item": search})
 
 
+def entity_reference(local_id):
+    return f"{KEY}:item:{quote(local_id, safe='')}"
+
+
+def get(root, local_id, *, include_deleted=False):
+    with database(root, readonly=True, require_active=True) as db:
+        row = db.execute("SELECT * FROM items WHERE local_id=?", (local_id,)).fetchone()
+    if row is None or (row["deleted_at"] is not None and not include_deleted):
+        raise ProfileError("Example item is unavailable", "entity_not_found")
+    return {**dict(row), "id": row["local_id"], "entity_ref": entity_reference(local_id)}
+
+
+def search(root, query, limit):
+    with database(root, readonly=True, require_active=True) as db:
+        rows = db.execute(
+            "SELECT local_id, name FROM items WHERE deleted_at IS NULL "
+            "AND instr(lower(name), lower(?)) > 0 ORDER BY local_id LIMIT ?", (query, limit))
+        return [{"id": row["local_id"], "title": row["name"], "preview": ""} for row in rows]
+
+
+@protect
 def create(root, local_id, name="Example item", *, sync=True):
     uid = uuid4().hex
-    with database(root) as db, db:
-        db.execute("INSERT INTO items VALUES (?, ?, ?, ?, ?, NULL)",
-                   (local_id, uid, name, "2026-11-19T10:00:00Z", "2026-11-19T10:00:00Z"))
+    now = datetime.now(UTC).isoformat()
+    with database(root, require_active=True) as db, db:
+        db.execute("INSERT INTO items (local_id, entity_uid, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                   (local_id, uid, name, now, now))
     if sync:
         synchronize(root, ADAPTER)
     return uid
 
 
+@protect
 def update(root, local_id, *, name="Updated item", deleted=False):
-    with database(root) as db, db:
-        db.execute("UPDATE items SET name=?, updated_at=?, deleted_at=? WHERE local_id=?",
-                   (name, uuid4().hex, "2026-11-19T11:00:00Z" if deleted else None, local_id))
+    now = datetime.now(UTC).isoformat()
+    with database(root, require_active=True) as db, db:
+        result = db.execute("UPDATE items SET name=?, updated_at=?, deleted_at=? WHERE local_id=?",
+                            (name, now, now if deleted else None, local_id))
+        if not result.rowcount:
+            raise ProfileError("Example item is unavailable", "entity_not_found")
     synchronize(root, ADAPTER)
 
 
