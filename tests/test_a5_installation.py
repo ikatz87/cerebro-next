@@ -174,6 +174,7 @@ def test_bundle_entry_verifies_trusted_digest_before_dispatch(tmp_path, mode):
     from pathlib import Path
     wrapper = Path(__file__).resolve().parents[1] / 'scripts/cerebro-next-install'
     shutil.copyfile(wrapper, tmp_path / 'cerebro-next-install')
+    shutil.copy2(wrapper.with_name('cerebro-install'), tmp_path / 'cerebro-install')
     controller = tmp_path / 'dist_install.py'
     controller.write_text("from pathlib import Path\nPath('executed').write_text('yes')\n")
     (tmp_path / 'candidate.json').write_text('{"format":4}')
@@ -198,6 +199,7 @@ def test_offline_recovery_uses_same_verified_controller(tmp_path):
     from pathlib import Path
     wrapper = Path(__file__).resolve().parents[1] / 'scripts/cerebro-next-install'
     shutil.copyfile(wrapper, tmp_path / 'cerebro-next-install')
+    shutil.copy2(wrapper.with_name('cerebro-install'), tmp_path / 'cerebro-install')
     (tmp_path / 'dist_install.py').write_text("import json,sys\nprint(json.dumps(sys.argv[1:]))\n")
     (tmp_path / 'candidate.json').write_text('{"format":4}')
     manifest = ''.join(hashlib.sha256((tmp_path/name).read_bytes()).hexdigest() + '  ' + name + '\n'

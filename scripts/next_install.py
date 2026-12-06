@@ -567,7 +567,7 @@ if not initialize_workspace(root)['ready']:
     _write(path, json.dumps({"root": str(workspace), "state": "complete"}) + "\n")
 
 
-def _prepare_release(bundle, expected, data, release, *, interpreter=None):
+def _prepare_release(bundle, expected, data, release, *, interpreter=None, output=None):
     # Install from a private snapshot and revalidate it before running pip.
     with tempfile.TemporaryDirectory(prefix=".verified-", dir=release) as temporary:
         snapshot = Path(temporary) / "bundle"
@@ -575,24 +575,26 @@ def _prepare_release(bundle, expected, data, release, *, interpreter=None):
         if verify_bundle(snapshot, expected) != data:
             raise ValueError("Candidate changed before installation.")
         env = {**_environment(), "PIP_CONFIG_FILE": os.devnull}
+        output = sys.stderr if output is None else output
+        diagnostics = {"stdout": output, "stderr": output}
         if interpreter is None:
             subprocess.run([sys.executable, "-I", "-m", "venv", str(release / "venv")],
-                           check=True, env=env, stdout=sys.stderr)
+                           check=True, env=env, **diagnostics)
         else:
             env = {key: value for key, value in env.items() if not key.startswith("LD_")}
             env["PYTHONDONTWRITEBYTECODE"] = "1"
             subprocess.run([str(interpreter), "-I", "-B", "-m", "venv", "--without-pip", str(release / "venv")],
-                           check=True, env=env, stdout=sys.stderr)
+                           check=True, env=env, **diagnostics)
             bundled, = (Path(interpreter).parent.parent / "lib/python3.12/ensurepip/_bundled").glob("pip-*.whl")
             subprocess.run([str(interpreter), "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check",
                             "--python", str(release / "venv/bin/python"), "install", "--no-index", "--no-cache-dir",
-                            "--no-deps", str(bundled)], check=True, env=env, stdout=sys.stderr)
+                            "--no-deps", str(bundled)], check=True, env=env, **diagnostics)
         python = release / "venv/bin/python"
         pip = [str(python), "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check"]
         subprocess.run([*pip, "install", "--no-index", "--no-cache-dir", "--only-binary=:all:", "--require-hashes",
                         "--find-links", str(snapshot / "wheels"), "-r", str(snapshot / "requirements.txt")],
-                       check=True, env=env, stdout=sys.stderr)
-        subprocess.run([*pip, "check"], check=True, env=env, stdout=sys.stderr)
+                       check=True, env=env, **diagnostics)
+        subprocess.run([*pip, "check"], check=True, env=env, **diagnostics)
         _probe(python, data["version"])
         _write(release / "next_install.py", (snapshot / "next_install.py").read_text(encoding="utf-8"))
         if interpreter is not None:

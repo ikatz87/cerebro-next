@@ -1,3 +1,12 @@
+# RELEASE-3 — local candidate procedure
+
+Use the generated bootstrap and signed DIST-1 assets from the matching source
+commit. See [public distribution](docs/PUBLIC_DISTRIBUTION.md). In disposable
+state, test an explicit Alpha tag, repeat installation, upgrade with the same
+prefix, verify runtimes, roll back, uninstall and reinstall offline. Check
+installation identity, workspace data, recovery history and MCP bindings.
+The public URL and independent verification are pending owner approval.
+
 # RELEASE-2B — owner-confirmed independent Hermes VM acceptance
 
 Candidate: ng-75dd8e8976bf581954f8dcee6b4dd27dea3851fc

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare reproducible release archives or retrieve a digest-pinned private asset.
-
-Retrieval never installs or executes downloaded content. This helper uses only
-Python's standard library; gh owns authentication and credential storage.
-"""
+"""Prepare DIST-1 release assets and verify public or private distribution."""
 
 import argparse
 import gzip
@@ -11,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import stat
@@ -21,6 +18,10 @@ import tempfile
 
 REPOSITORY = "ikatz87/cerebro-next"
 ARCHITECTURES = ("x86_64", "aarch64")
+PUBLIC_MANIFEST = "cerebro-release.json"
+PUBLIC_SIGNATURE = PUBLIC_MANIFEST + ".sig"
+TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
 def sha(path):
@@ -69,11 +70,15 @@ def archive_bundle(bundle, archive, *, top):
                         stream.addfile(member, source)
 
 
-def prepare(release, output):
+def prepare(release, output, *, tag=None, signing_key=None, prerelease=False):
     # Build-side verification uses the established DIST-1 verifier, never downloaded code.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import multiarch_bundle as builder
     output = canonical_new(output)
+    if (tag is None) != (signing_key is None) or (prerelease and tag is None):
+        raise ValueError("Provide both --tag and --signing-key for public distribution.")
+    if tag is not None and (not TAG.fullmatch(tag) or tag == "latest"):
+        raise ValueError("Use an explicit release tag.")
     records = json.loads((release / "release.json").read_text())
     if (not isinstance(records, list) or len(records) != 2
             or {r["target"]["architecture"] for r in records} != set(ARCHITECTURES)):
@@ -88,7 +93,8 @@ def prepare(release, output):
                 raise ValueError("Invalid release bundle path.")
             bundle = release / record["path"]
             verified = builder.verify(bundle, record["sha256"])
-            if verified["format"] != 4 or verified["source_commit"] != record["source_commit"]:
+            if (verified["format"] != 4 or verified["source_commit"] != record["source_commit"]
+                    or verified["target"]["architecture"] != arch):
                 raise ValueError("Release provenance differs from the verified bundle.")
             filename = asset_name(verified["source_commit"], arch)
             archive_bundle(bundle, stage / filename, top=f"cerebro-linux-{arch}")
@@ -102,6 +108,8 @@ def prepare(release, output):
         helper_sha = sha(stage / "cerebro-download.py")
         (stage / "release-assets.json").write_text(json.dumps({"repository": REPOSITORY, "assets": assets, "download_helper_sha256": helper_sha}, indent=2) + "\n")
         (stage / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['filename']}\n" for a in assets) + f"{helper_sha}  cerebro-download.py\n")
+        if tag is not None:
+            prepare_public(stage, assets, tag, signing_key, prerelease)
         stage.rename(output)
     return {"output": str(output), "assets": assets, "published": False}
 
@@ -136,6 +144,178 @@ def extract(archive, destination, architecture):
     if target.get("architecture") != architecture:
         raise ValueError("Downloaded asset architecture differs from the requested target.")
     return bundle, sha(bundle / "SHA256SUMS"), manifest
+
+
+def prepare_public(stage, assets, tag, signing_key, prerelease):
+    manifest = stage / PUBLIC_MANIFEST
+    manifest.write_text(json.dumps({
+        "format": 1, "repository": REPOSITORY, "tag": tag,
+        "prerelease": prerelease, "assets": assets,
+    }, indent=2) + "\n", encoding="utf-8")
+    signature = stage / PUBLIC_SIGNATURE
+    public_key = subprocess.check_output(
+        ["openssl", "pkey", "-in", str(signing_key), "-pubout"], text=True,
+    )
+    subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(signing_key),
+                    "-out", str(signature), str(manifest)], check=True)
+    key_file = stage / "cerebro-release-public.pem"
+    key_file.write_text(public_key, encoding="ascii")
+    verify_public(manifest, signature, key_file)
+    # Embed the shared verifier/extractor and pin the public key in a POSIX entry point.
+    source = Path(__file__).read_text(encoding="utf-8")
+    bootstrap = stage / "install.sh"
+    bootstrap.write_text(
+        '#!/bin/sh\n'
+        'set -eu\n'
+        'if ! command -v python3 >/dev/null 2>&1; then\n'
+        '    printf "%s\\n" "Cerebro installation requires Python 3.11 or newer." >&2\n'
+        '    exit 1\n'
+        'fi\n'
+        'exec python3 -I -B - "$@" <<\'CEREBRO_BOOTSTRAP_PYTHON\'\n'
+        f'PUBLIC_KEY = {public_key!r}\n'
+        + source + '\nCEREBRO_BOOTSTRAP_PYTHON\n',
+        encoding="utf-8",
+    )
+    bootstrap.chmod(0o700)
+
+
+def verify_public(manifest, signature, public_key):
+    if manifest.stat().st_size > 16384 or signature.stat().st_size > 8192:
+        raise ValueError("Release manifest or signature exceeds its size limit.")
+    result = subprocess.run(
+        ["openssl", "dgst", "-sha256", "-verify", str(public_key),
+         "-signature", str(signature), str(manifest)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    if result.returncode:
+        raise ValueError("Release manifest signature verification failed.")
+    data = json.loads(manifest.read_bytes())
+    if (data["format"] != 1 or data["repository"] != REPOSITORY
+            or not TAG.fullmatch(data["tag"]) or data["tag"] == "latest"
+            or type(data["prerelease"]) is not bool or len(data["assets"]) != 2):
+        raise ValueError("Invalid signed release manifest.")
+    architectures = set()
+    commits = set()
+    for asset in data["assets"]:
+        architecture, commit = asset["architecture"], asset["source_commit"]
+        if (asset["filename"] != asset_name(commit, architecture)
+                or not DIGEST.fullmatch(asset["sha256"]) or not DIGEST.fullmatch(asset["bundle_sha256"])):
+            raise ValueError("Invalid signed asset metadata.")
+        architectures.add(architecture)
+        commits.add(commit)
+    if architectures != set(ARCHITECTURES) or len(commits) != 1:
+        raise ValueError("Signed release must contain both architectures from one commit.")
+    return data
+
+
+def public_install(public_key):
+    parser = argparse.ArgumentParser(prog="install.sh", description="Install or upgrade Cerebro.", allow_abbrev=False)
+    parser.add_argument("--version", help="Exact release tag, including pre-releases. Defaults to the latest stable release.")
+    parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private",
+                        help="Absolute path to a dedicated Cerebro installation.")
+    parser.add_argument("--verbose", action="store_true", help="Show detailed installation diagnostics.")
+    args = parser.parse_args()
+    if args.version is not None and (not TAG.fullmatch(args.version) or args.version == "latest"):
+        parser.error("--version requires an exact release tag.")
+    if not args.prefix.is_absolute():
+        parser.error("--prefix requires an absolute path.")
+    machine = platform.machine()
+    architecture = "aarch64" if machine == "arm64" else machine
+    libc, version = platform.libc_ver()
+    libc_version = re.match(r"^(\d+)\.(\d+)", version)
+    if (sys.platform != "linux" or sys.maxsize <= 2**32 or architecture not in ARCHITECTURES
+            or libc != "glibc" or not libc_version or tuple(map(int, libc_version.groups())) < (2, 34)):
+        parser.exit(1, "Cerebro requires 64-bit Linux x86_64 or ARM64 with glibc 2.34 or newer.\n")
+    missing = [tool for tool in ("curl", "openssl", "sha256sum") if not shutil.which(tool)]
+    if sys.version_info < (3, 11):
+        missing.append("Python 3.11 or newer")
+    if missing:
+        parser.exit(1, "Missing Cerebro installation prerequisites: " + ", ".join(missing) + "\n")
+
+    os.umask(0o077)
+    try:
+        fd, log_path = tempfile.mkstemp(prefix="cerebro-install-", suffix=".log")
+    except OSError as error:
+        parser.exit(1, f"Cannot create a private Cerebro installation log: {error}\n")
+    with os.fdopen(fd, "w+b", buffering=0) as log:
+        try:
+            with tempfile.TemporaryDirectory(prefix="cerebro-download-") as temporary:
+                install_public_release(Path(temporary), public_key, architecture, args, log)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, tarfile.TarError, KeyboardInterrupt,
+                subprocess.SubprocessError) as error:
+            message = "Installation interrupted." if isinstance(error, KeyboardInterrupt) else str(error)
+            log.write(f"{message}\n".encode(errors="replace"))
+            print(f"Cerebro installation failed: {message}\nDiagnostic log: {log_path}", file=sys.stderr)
+            if args.verbose:
+                log.seek(0)
+                shutil.copyfileobj(log, sys.stderr.buffer)
+            return 1
+        if args.verbose:
+            log.seek(0)
+            shutil.copyfileobj(log, sys.stderr.buffer)
+    Path(log_path).unlink()
+    return 0
+
+
+def install_public_release(stage, public_key, architecture, args, log):
+    releases = f"https://github.com/{REPOSITORY}/releases"
+    download_path = f"download/{args.version}" if args.version else "latest/download"
+
+    def download(relative, name, size_limit):
+        if args.verbose:
+            print(f"Downloading {name}", file=sys.stderr)
+        destination = stage / name
+        result = subprocess.run(
+            ["curl", "-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+             "--connect-timeout", "15", "--max-time", "600", "--max-filesize", str(size_limit),
+             "--output", str(destination), f"{releases}/{relative}/{name}"],
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+        )
+        if result.returncode:
+            raise ValueError(
+                f"Could not download {name} (curl exit {result.returncode}). "
+                "Check connectivity and release availability."
+            )
+        return destination
+
+    manifest = download(download_path, PUBLIC_MANIFEST, 16384)
+    signature = download(download_path, PUBLIC_SIGNATURE, 8192)
+    key_file = stage / "release-public.pem"
+    key_file.write_text(public_key, encoding="ascii")
+    release = verify_public(manifest, signature, key_file)
+    tag = release["tag"]
+    if (args.version and tag != args.version) or (not args.version and release["prerelease"]):
+        raise ValueError("Signed release does not match the requested version or stable channel.")
+    asset = next(item for item in release["assets"] if item["architecture"] == architecture)
+    print(f"Preparing Cerebro {tag} for Linux {architecture}.", flush=True)
+    archive = download(f"download/{tag}", asset["filename"], 8 * 1024**3)
+    if sha(archive) != asset["sha256"]:
+        raise ValueError("Release package SHA-256 verification failed.")
+    destination = stage / "extracted"
+    destination.mkdir()
+    bundle, digest, metadata = extract(archive, destination, architecture)
+    if digest != asset["bundle_sha256"] or metadata["source_commit"] != asset["source_commit"]:
+        raise ValueError("Verified archive does not match the signed bundle metadata.")
+
+    def dispatch(action, *flags):
+        result = subprocess.run(
+            [str(bundle / "cerebro-install"), action, "--sha256", digest, "--prefix", str(args.prefix), *flags],
+            cwd=bundle, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True,
+        )
+        if result.returncode:
+            log.write(result.stdout.encode())
+            raise ValueError(f"DIST-1 {action} failed (exit {result.returncode}).")
+        return result.stdout
+
+    action = "install"
+    if os.path.lexists(args.prefix):
+        state = json.loads(dispatch("status"))["result"]
+        if state["active"]:
+            installed_version = state.get("active_version", state["active"])
+            print(f"Installed release: {installed_version}.", flush=True)
+            action = "upgrade"
+    flags = ("--human", "--verbose") if args.verbose else ("--human",)
+    print(dispatch(action, *flags), end="")
 
 
 def fetch(tag, commit, architecture, expected, output):
@@ -181,6 +361,13 @@ def main():
     command = commands.add_parser("prepare", allow_abbrev=False)
     command.add_argument("--release-directory", type=Path, required=True)
     command.add_argument("--output", type=Path, required=True)
+    command.add_argument("--tag", help="Exact GitHub release tag for a signed public distribution.")
+    command.add_argument("--signing-key", type=Path, help="Path to the publisher's private OpenSSL signing key.")
+    command.add_argument("--prerelease", action="store_true", help="Sign a release for explicit version selection only.")
+    command = commands.add_parser("verify-public", allow_abbrev=False)
+    command.add_argument("--manifest", type=Path, required=True)
+    command.add_argument("--signature", type=Path, required=True)
+    command.add_argument("--public-key", type=Path, required=True)
     command = commands.add_parser("fetch", allow_abbrev=False)
     command.add_argument("--tag", required=True)
     command.add_argument("--commit", required=True)
@@ -190,7 +377,10 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == "prepare":
-            result = prepare(args.release_directory.resolve(), args.output)
+            result = prepare(args.release_directory.resolve(), args.output, tag=args.tag,
+                             signing_key=args.signing_key, prerelease=args.prerelease)
+        elif args.action == "verify-public":
+            result = verify_public(args.manifest, args.signature, args.public_key)
         else:
             result = fetch(args.tag, args.commit, args.architecture, args.sha256, args.output)
         print(json.dumps(result, indent=2))
@@ -201,4 +391,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(public_install(globals()["PUBLIC_KEY"]) if "PUBLIC_KEY" in globals() else main())

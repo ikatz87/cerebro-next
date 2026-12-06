@@ -352,7 +352,7 @@ def discard(prefix, path):
     marker.unlink()
     base._sync_directory(marker.parent)
 
-def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=False):
+def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=False, output=None):
     bundle, prefix = base._canonical(bundle), base._canonical(prefix)
     try:
         data = base.verify_bundle(bundle, digest)
@@ -395,7 +395,7 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
                 write(release / REFERENCE, runtime)
                 write(release / TRANSACTION, {"format": 1, "candidate": release.name, "runtime": runtimes.identity(runtime)})
                 try:
-                    base._prepare_release(snapshot, digest, data, release, interpreter=python)
+                    base._prepare_release(snapshot, digest, data, release, interpreter=python, output=output)
                     runtimes.verify(root, runtime, base)
                     write(release / "application-inventory.json", application_inventory(release))
                 except BaseException:
@@ -468,6 +468,7 @@ def status(prefix):
         active = base._active(prefix)
         ready = sorted(path.name for path in (prefix / "releases").iterdir() if (path / "installed.json").is_file())
         return {"prefix": str(prefix), "workspace": str(workspace), "active": active,
+                "active_version": base._release(prefix, active)[1]["version"] if active else None,
                 "installed": ready, "rollback_candidates": [name for name in ready if name != active],
                 "runtime_references": sorted(refs), "launcher": str(prefix / "bin/cerebro-next"),
                 "manager": str(prefix / "bin/cerebro-next-manage"),
@@ -661,11 +662,15 @@ def main():
             command.add_argument("--public", action="store_true", help="Publish user commands and configure shell PATH.")
             command.add_argument("--replace-public-launcher", action="store_true")
             command.add_argument("--yes", "-y", action="store_true")
+            command.add_argument("--verbose", action="store_true", help="Show dependency installation diagnostics.")
         if action in {"rollback", "remove-release"}:
             command.add_argument("--candidate", required=action == "remove-release")
         if action == "gc":
             command.add_argument("--apply", action="store_true")
     stack = ExitStack()
+    diagnostic_path = None
+    diagnostic = None
+    args = None
     try:
         running_runtime = Path(sys.base_prefix).parent
         if running_runtime.parent.name == "runtimes":
@@ -677,8 +682,17 @@ def main():
         if args.action in {"install", "upgrade"}:
             if args.action == "upgrade" and not args.prefix.exists():
                 runtimes.fail("not_installed", "Use install for a fresh installation.")
+            if args.human:
+                descriptor, diagnostic_path = tempfile.mkstemp(prefix="cerebro-dependencies-", suffix=".log")
+                diagnostic = stack.enter_context(os.fdopen(descriptor, "w+b"))
             result = install(args.bundle, args.sha256, args.prefix, public=args.public,
-                             replace_public=args.replace_public_launcher, yes=args.yes)
+                             replace_public=args.replace_public_launcher, yes=args.yes, output=diagnostic)
+            if diagnostic:
+                if args.verbose:
+                    diagnostic.seek(0)
+                    shutil.copyfileobj(diagnostic, sys.stderr.buffer)
+                os.unlink(diagnostic_path)
+                diagnostic_path = None
         elif args.action == "rollback":
             result = rollback(args.prefix, args.candidate)
         elif args.action == "remove-release":
@@ -695,6 +709,7 @@ def main():
                 print("Application installed." if active else "Operation complete.")
             if args.action == "uninstall":
                 print("Workspace data, skills, integrations and the recovery manager were preserved.")
+                print("The public launchers remain available for status and offline reinstallation.")
                 if result.get("legacy_releases_retained"):
                     print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
@@ -705,8 +720,17 @@ def main():
             print(json.dumps({"ok": True, "result": result}, sort_keys=True))
         return 0
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, tarfile.TarError) as error:
-        print(json.dumps({"ok": False, "error": {"code": getattr(error, "code", "lifecycle_failed"),
-              "message": str(error), "recovery": getattr(error, "recovery", "Run status and recover from the verified offline bundle, then retry.")}}, sort_keys=True), file=sys.stderr)
+        details = {"code": getattr(error, "code", "lifecycle_failed"), "message": str(error),
+                   "recovery": getattr(error, "recovery", "Run status and recover from the verified offline bundle, then retry.")}
+        if args and args.human:
+            print(f"{details['message']} ({details['code']})\n{details['recovery']}", file=sys.stderr)
+            if diagnostic_path:
+                print(f"Dependency diagnostic log: {diagnostic_path}", file=sys.stderr)
+                if diagnostic and args.verbose:
+                    diagnostic.seek(0)
+                    shutil.copyfileobj(diagnostic, sys.stderr.buffer)
+        else:
+            print(json.dumps({"ok": False, "error": details}, sort_keys=True), file=sys.stderr)
         return 1
     finally:
         stack.close()

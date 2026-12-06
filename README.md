@@ -101,12 +101,28 @@ framework. [Architecture documentation](docs/AI_NATIVE_ARCHITECTURE.md)
 
 The managed distribution supports **64-bit Linux on x86_64 and aarch64
 (ARM64)** with glibc 2.34 or newer. Bootstrap verification requires system
-Python 3.11 or newer. The installed application uses a bundled private
+Python 3.11 or newer. Online installation also needs `curl`, `openssl` and
+`sha256sum`. The installed application uses a bundled private
 Python 3.12 runtime. Installation runs as an ordinary user and requires disk
 space for retained releases and workspace recovery generations. Windows and
 macOS are outside the supported installation scope.
 
-Obtain an approved offline bundle for your architecture and the expected SHA-256
+The online installer uses the same command for a clean install and for an
+upgrade. After the official endpoint is published, use its base URL in
+`CEREBRO_INSTALL_URL`:
+
+```sh
+curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
+curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --version v0.4.28-alpha.1
+```
+
+The second command shows how to select an exact published tag, including an
+Alpha tag. Add `--prefix /absolute/path` for an existing custom installation
+or `--verbose` for diagnostic output. Check the
+[public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
+status and offline options.
+
+For offline installation, obtain an approved bundle for your architecture and the expected SHA-256
 of its `SHA256SUMS` file through a trusted channel. Substitute that digest before
 running these commands from the extracted bundle directory.
 
@@ -131,21 +147,18 @@ cerebro --version
 | Upgrade from another verified bundle | `cerebro-manage upgrade --bundle /path/to/verified-bundle --sha256 TRUSTED_BUNDLE_SHA256 --human` |
 | Select the previous retained application release | `cerebro-manage rollback --human` |
 | Recover an interrupted application installation | `cerebro-manage recover --human` |
+| Verify installed runtimes | `cerebro-manage verify-runtimes --human` |
 | Uninstall the application | `cerebro-manage uninstall --human` |
 
 The digest for an upgrade must match the new bundle. Application rollback
 selects application code and leaves workspace data and schemas in place.
-Uninstall preserves workspaces. See the
+Uninstall preserves workspaces, public launchers and the recovery manager. See the
 [installation lifecycle guide](docs/INSTALLATION_A5.md#upgrade-rollback-recovery-and-uninstall)
 for retained launchers, recovery and custom prefixes.
 
 Source checkouts with a prepared offline wheelhouse can also use the legacy
 `bash install.sh` workflow, which requires system Python 3.12+ with
-`venv` and pip. The managed bundle is the documented user installation path.
-GitHub release asset preparation and verified retrieval tooling exist, with
-publication subject to owner approval. This README provides no public release
-download or package-index installation. [Legacy installation](docs/testing/INSTALLATION.md)
-and [release asset workflow](docs/INSTALLATION_A5.md#private-github-release-distribution-and-trust)
+`venv` and pip. See [legacy installation](docs/testing/INSTALLATION.md).
 
 ## Quick Start
 

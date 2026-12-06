@@ -27,7 +27,7 @@ def model(monkeypatch, tmp_path):
     monkeypatch.setattr(rt, "probe", lambda root, data: root / "python/bin/python3.12")
     monkeypatch.setattr(base, "_probe", lambda *args: None)
 
-    def prepare(bundle, digest, data, release, *, interpreter):
+    def prepare(bundle, digest, data, release, *, interpreter, output=None):
         python = release / "venv/bin/python"
         python.parent.mkdir(parents=True)
         python.symlink_to(interpreter)
@@ -408,3 +408,30 @@ def test_recovery_dispatch_without_managed_workspace(tmp_path, model, monkeypatc
     assert executed[0][-len(args):] == args
     with pytest.raises(FileNotFoundError):
         dist.launch(model, ["notes", "list"])
+
+
+@pytest.mark.parametrize("mode", ["quiet", "verbose", "failure"])
+def test_human_dependency_diagnostics(monkeypatch, tmp_path, capsys, mode):
+    def install(*args, output, **kwargs):
+        output.write(b"Fixture dependency diagnostic\n")
+        if mode == "failure":
+            raise ValueError("Fixture dependency failure")
+        return {"active": "ng-example"}
+
+    argv = ["cerebro-manage", "install", "--bundle", str(tmp_path), "--sha256", "0" * 64, "--human"]
+    if mode == "verbose":
+        argv.append("--verbose")
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(dist, "install", install)
+    monkeypatch.setattr(dist.tempfile, "tempdir", str(tmp_path))
+    assert dist.main() == (1 if mode == "failure" else 0)
+    captured = capsys.readouterr()
+    assert ("Fixture dependency diagnostic" in captured.err) == (mode == "verbose")
+    logs = list(tmp_path.glob("cerebro-dependencies-*.log"))
+    if mode == "failure":
+        log, = logs
+        assert str(log) in captured.err
+        assert log.stat().st_mode & 0o777 == 0o600
+        assert log.read_text() == "Fixture dependency diagnostic\n"
+    else:
+        assert logs == []

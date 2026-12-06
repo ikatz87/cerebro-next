@@ -7,6 +7,10 @@ consolidated pre-Alpha acceptance. A6 is not implemented.
 
 ## Ordinary Linux installation
 
+For signed online distribution and version selection, see the
+[public distribution guide](PUBLIC_DISTRIBUTION.md). The steps below cover
+offline installation.
+
 A5 extends the existing DIST-1 installer and private Python runtime; it does not
 add an independent installer. Supported hosts: Linux x86_64 or aarch64/ARM64,
 64-bit glibc >= 2.34. Initial verification/bootstrap needs Python 3.11+; installed
@@ -128,6 +132,16 @@ selection, bindings/grants, Hermes configuration and Native Tools are untouched.
 Uninstall leaves public commands and the private recovery controller available;
 the application reports not installed until explicitly reinstalled.
 
+Run `cerebro-manage verify-runtimes --human` to verify the installed runtime
+inventory and probe each retained interpreter. For interrupted installation,
+run `recover` and retry the same verified package. If the installed manager
+cannot run, invoke `recover` from a verified offline bundle. Rollback is useful
+when the target release references a healthy runtime. An inventory or receipt
+mismatch in a referenced runtime requires investigation. Preserve the prefix,
+the diagnostic log and the sealed package for comparison. `recover` does not
+replace a damaged referenced runtime. The original VM `runtime_corrupt` cause
+is still open in [the acceptance record](../REAL_TEST.txt).
+
 ## Non-destructive migration boundaries
 
 A valid previous DIST-1 installation upgrades **in place**, retaining prefix,
@@ -161,7 +175,7 @@ or consolidated. Application, workspace and integration resources stay separate.
 
 ## Private GitHub Release distribution and trust
 
-The private repository is fixed to `ikatz87/cerebro`. Release publication and
+The repository configured in the release tool is `ikatz87/cerebro-next`. Release publication and
 repository visibility changes require separate owner authorization; A5 does neither.
 Prepare artifacts locally from a clean committed task branch with the existing
 reviewed offline wheelhouse and runtime archives:
