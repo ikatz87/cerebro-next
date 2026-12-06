@@ -241,29 +241,30 @@ all writers before restoration and select a generation by ID to restore a
 historical state. Record the workspace UUID outside the workspace so you can
 locate its history after deletion.
 
-Use the active release's `releases/<active>/venv/bin/python` under the
-installation prefix. Run `cerebro-manage status` for the prefix and active
-release ID. Use the same recovery store environment as the original workspace.
-Substitute the workspace UUID and a generation ID from the list.
+Use the same Unix account and XDG state environment as the original workspace.
+Discover its UUID, inspect storage and effective settings, and select a
+generation from the verified history.
 
 ```sh
-/path/to/installed/python -m cerebro.recovery_snapshots list --workspace-id WORKSPACE_UUID
-/path/to/installed/python -m cerebro.recovery_snapshots restore \
-  --workspace-id WORKSPACE_UUID --generation-id GENERATION_UUID --offline --yes
+cerebro recovery catalog
+cerebro recovery status --workspace-id WORKSPACE_UUID
+cerebro recovery list --workspace-id WORKSPACE_UUID
+cerebro recovery snapshot --workspace /absolute/workspace
+cerebro recovery restore --workspace-id WORKSPACE_UUID \
+  --generation-id GENERATION_UUID --offline --yes
 ```
 
 If the original workspace still exists, `--replace` explicitly authorizes
 replacement and preserves the prior directory at the reported path. The original
-parent directory must exist. [Restoration procedure](docs/testing/NEXT_TESTER_README.md#rec-4--restore-from-central-recovery)
+parent directory must exist.
 
-If publication fails after a domain commit, inspect the committed state and
-reestablish protection before making further writes. Blind retries can duplicate
-a change. Recovery retains pending Graph work for later synchronization. Full
-generations consume disk space and have no automatic retention policy. Local
-history depends on the recovery store surviving. Keep an independent offline
-backup for disk loss and use the
-[offline backup and restore procedure](docs/testing/WORKSPACE_RECOVERY.md).
-[Automatic protection and reprotection](docs/RECOVERY_MUTATIONS_REC3.md)
+Automatic backup is enabled by default. The workspace owner can disable it,
+continue creating manual snapshots, and re-enable it with a fresh baseline.
+Retention cleanup is disabled by default. Use `cerebro recovery cleanup` to
+preview exact generation IDs and review the plan before authorizing deletion.
+See [workspace backup and retention](docs/RECOVERY_RETENTION.md) for settings,
+manual protection, reprotection and the dedicated policy command. Keep a separate
+[offline backup](docs/testing/WORKSPACE_RECOVERY.md) for disk loss.
 
 ## Security and Privacy
 

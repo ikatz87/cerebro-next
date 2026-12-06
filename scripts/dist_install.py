@@ -53,9 +53,9 @@ def host(target):
                       "Use the offline bundle matching this host architecture and libc.")
 
 
-def validate(prefix):
+def validate(prefix, *, check_workspace=True):
     base._validate_ancestors(prefix)
-    workspace = base._validate_prefix(prefix)
+    workspace = base._validate_prefix(prefix, check_workspace=check_workspace)
     marker = read(prefix / MARKER)
     if (marker.keys() != {"format", "prefix", "controller"} or marker["format"] != 1
             or marker["prefix"] != str(prefix) or marker["controller"].keys() != set(SCRIPTS)):
@@ -625,7 +625,7 @@ def uninstall(prefix):
 
 def launch(prefix, arguments):
     prefix = base._canonical(prefix)
-    validate(prefix)
+    validate(prefix, check_workspace=not base._is_recovery_command(arguments))
     with base._locked(prefix):
         candidate = base._active(prefix)
         if candidate is None:

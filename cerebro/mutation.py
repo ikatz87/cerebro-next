@@ -114,6 +114,7 @@ class _Scope:
     identity: str
     initial: str | None
     new: bool = False
+    automatic_backup: bool = True
     inspection_error: Exception | None = None
     pending: object = None
     generation: object = None
@@ -140,11 +141,13 @@ def before_change(*, deactivating_payment=None):
     from sqlite3 import Error as SQLiteError
 
     with recovery_internal():
-        if scope.inspection_error is not None:
-            raise RecoveryStorageError("Workspace cannot be safely captured.") from scope.inspection_error
         if scope.catalog.pending() is not None:
             raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
                                "recovery_pending", details={"domain_changes_may_be_committed": True})
+        if not scope.automatic_backup:
+            return
+        if scope.inspection_error is not None:
+            raise RecoveryStorageError("Workspace cannot be safely captured.") from scope.inspection_error
         if not scope.new:
             from cerebro.recovery_validation import GraphIdentityConflict, validate_snapshot
             try:
@@ -230,14 +233,16 @@ def mutation_scope(root, *, storage=None, new_identity=None):
                 registration = profiles._read_registration(private_fd, canonical)
                 if str(UUID(registration["profile_id"])) != identity:
                     raise profiles.ProfileError("Workspace identity changed before mutation.", "profile_mismatch")
+            automatic_backup = catalog.retention().automatic_backup
             try:
-                initial = _fingerprint(canonical)
+                initial = _fingerprint(canonical) if automatic_backup else None
             except (OSError, RecoveryError) as exc:
                 # Let the domain validate its own paths before refusing writes.
                 scope = _Scope(canonical, storage, catalog, identity, None, new_identity is not None,
                                inspection_error=exc)
             else:
-                scope = _Scope(canonical, storage, catalog, identity, initial, new_identity is not None)
+                scope = _Scope(canonical, storage, catalog, identity, initial, new_identity is not None,
+                               automatic_backup=automatic_backup)
             token = _ACTIVE.set(scope)
             domain_error = None
             changed = False

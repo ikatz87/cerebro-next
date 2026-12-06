@@ -26,8 +26,8 @@ A durable completion record resolves the matching intent without unlinking it.
 After inspecting the authoritative data and fixing the storage problem, run:
 
 ```sh
-python -m cerebro.recovery_snapshots reprotect --workspace /canonical/workspace
-python -m cerebro.recovery_snapshots list --workspace-id WORKSPACE_UUID
+cerebro recovery reprotect --workspace /canonical/workspace
+cerebro recovery list --workspace-id WORKSPACE_UUID
 ```
 
 Reprotection snapshots current state and resolves pending intent. It does not
@@ -43,8 +43,10 @@ remove journals merely to unblock a write.
 Direct SQL outside managed connections, external file writers, offline
 backup/restore, engine configuration, CLI selection and MCP grant configuration
 are outside workspace domain mutation protection. The workspace archive does
-not cover external export destinations. No background work or retention runs.
-Failed staging and full generations consume space until explicit operator action.
+not cover external export destinations. Failed staging and full generations
+consume space until explicit operator action. See [workspace backup and
+retention](RECOVERY_RETENTION.md) for configurable backup and owner-authorized
+cleanup.
 
 See [measurement samples](testing/REC3_MEASUREMENTS.json). In the synthetic
 100/10,000/100,000 Notes fixtures the median mutation took 1.72/1.82/5.08 s,

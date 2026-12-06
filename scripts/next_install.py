@@ -735,13 +735,18 @@ def uninstall(prefix):
     return status(prefix)
 
 
+def _is_recovery_command(arguments):
+    command = arguments[1:] if arguments[:1] == ["--json"] else arguments
+    return command[:1] == ["recovery"]
+
+
 def _launch(prefix, arguments):
     command = arguments[1:] if arguments[:1] == ["--json"] else arguments
     persistent_mcp = arguments[:1] == ["mcp"] and (
         arguments[1:2] != ["serve"] or "--binding" in arguments
         or any(arg.startswith("--binding=") for arg in arguments)
     )
-    if persistent_mcp:
+    if persistent_mcp or _is_recovery_command(arguments):
         workspace = _validate_prefix(prefix, check_workspace=False)
     elif command[:2] == ["workspace", "restore"] or command[:3] == ["workspace", "--json", "restore"]:
         workspace = _validate_prefix(prefix, allow_missing_workspace=True)

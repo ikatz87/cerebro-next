@@ -52,6 +52,32 @@ def _separate(workspace, storage):
 
 
 @dataclass(frozen=True)
+class RetentionSettings:
+    """Effective workspace policy, including defaults for older catalogs."""
+
+    automatic_backup: bool = True
+    automatic_cleanup: bool = False
+    keep_last: int = 20
+    daily_days: int = 7
+    weekly_weeks: int = 4
+    monthly_months: int = 12
+    protected_generation_ids: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if any(type(value) is not bool for value in (self.automatic_backup, self.automatic_cleanup)):
+            raise RecoveryStorageError("Automatic backup and cleanup settings must be boolean.")
+        for value in (self.keep_last, self.daily_days, self.weekly_weeks, self.monthly_months):
+            if type(value) is not int or value < 0:
+                raise RecoveryStorageError("Retention limits must be non-negative integers.")
+        if type(self.protected_generation_ids) is not tuple:
+            raise RecoveryStorageError("Invalid protected generation list.")
+        for identity in self.protected_generation_ids:
+            _uuid(identity)
+        if len(set(self.protected_generation_ids)) != len(self.protected_generation_ids):
+            raise RecoveryStorageError("Duplicate protected generation IDs.")
+
+
+@dataclass(frozen=True)
 class GenerationManifest:
     """Immutable v1 metadata for a future verified offline backup payload.
 
@@ -306,6 +332,31 @@ class WorkspaceRecovery:
     def __init__(self, fd, entry):
         self._fd = fd
         self.entry = MappingProxyType(entry)
+
+    def retention(self):
+        if self._fd is None:
+            raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
+        record = _read(self._fd, "retention.json")
+        if record is None:
+            return RetentionSettings()
+        if (type(record.get("format_version")) is not int or record["format_version"] != 1
+                or record.get("workspace_id") != self.entry["workspace_id"]
+                or set(record) != {"format_version", "workspace_id", *RetentionSettings.__dataclass_fields__}
+                or type(record["protected_generation_ids"]) is not list):
+            raise RecoveryStorageError("Invalid or unsupported workspace retention metadata.")
+        del record["format_version"], record["workspace_id"]
+        record["protected_generation_ids"] = tuple(record["protected_generation_ids"])
+        return RetentionSettings(**record)
+
+    def _save_retention(self, settings):
+        if self._fd is None:
+            raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
+        content = _json({
+            "format_version": 1, "workspace_id": self.entry["workspace_id"], **asdict(settings),
+        })
+        if len(content) > modules.MAX_FILE_SIZE:
+            raise RecoveryStorageError("Workspace retention metadata exceeds the supported size.")
+        _publish_file(self._fd, "retention.json", content, replace=True)
 
     def pending(self):
         if self._fd is None:

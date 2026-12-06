@@ -346,6 +346,8 @@ def delete_history(workspace_id, *, yes=False, storage=None):
     with storage.workspace(workspace_id) as catalog:
         if catalog.pending() is not None:
             raise RecoveryStorageError("Resolve pending recovery before deleting history.")
+        if catalog.retention().protected_generation_ids:
+            raise RecoveryStorageError("Unprotect all protected generations before deleting history.")
         mount_id = backup._mount_id(catalog._fd)
         names = []
         for name in ("generations", "staging"):

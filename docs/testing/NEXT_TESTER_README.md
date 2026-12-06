@@ -1,3 +1,18 @@
+# RELEASE-1 — workspace recovery storage management
+
+Use a disposable workspace and isolated XDG state and configuration. Follow
+the workspace backup and retention guide in the bundled docs. Confirm the
+default settings, disable automatic backup and make a write, then manually
+snapshot and restore that write. Re-enable automatic backup and verify a new
+baseline followed by a new protected mutation. Move the disposable source
+aside and use the installed recovery CLI to list and restore by UUID.
+
+Preview cleanup with small limits, protect a candidate, and confirm the stale
+plan is rejected. Re-preview, authorize only that plan, and verify invalid
+generations, staging and protected history remain available. Exercise the
+separate policy command with cleanup disabled and enabled. Independent VM
+acceptance is pending.
+
 # REBRAND-1 — Cerebro public commands
 
 For a rebranded DIST-1 bundle, run `./cerebro-install` with the trusted bundle

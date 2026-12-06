@@ -396,3 +396,15 @@ def test_rebrand_upgrade_preserves_receipt_and_legacy_launchers(tmp_path, model,
     assert dist.rollback(model)["active"] == previous["candidate"]
     assert dist.uninstall(model)["active"] is None
     assert note.read_text() == "preserve" and installation_identity(model) == identity
+
+
+def test_recovery_dispatch_without_managed_workspace(tmp_path, model, monkeypatch):
+    install_fixture(tmp_path, model)
+    (model / "workspace").rename(tmp_path / "workspace-away")
+    executed = []
+    monkeypatch.setattr(dist.os, "execve", lambda executable, argv, env: executed.append(argv))
+    args = ["--json", "recovery", "catalog"]
+    dist.launch(model, args)
+    assert executed[0][-len(args):] == args
+    with pytest.raises(FileNotFoundError):
+        dist.launch(model, ["notes", "list"])

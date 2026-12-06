@@ -903,6 +903,9 @@ if __package__:
     from .graph.cli import graph_app
     app.add_typer(graph_app, name="graph")
 
+    from cerebro.recovery_cli import app as recovery_app
+    app.add_typer(recovery_app, name="recovery")
+
     from .workspace_cli import app as workspace_app
     app.add_typer(workspace_app, name="workspace")
     from .discovery import register_discovery
