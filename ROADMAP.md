@@ -4,6 +4,17 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+REBRAND-1 Cerebro rebranding: **MANUAL VM ACCEPTANCE PASSED WITHIN THE REPORTED
+SCOPE — CROSS-VERSION UPGRADE ACCEPTANCE OPEN**.
+The owner confirmed acceptance for candidate
+`ng-649a29560983e7a55c5949246cbe7b9cee56bab0`, covering clean installation in
+a new private prefix, launcher migration protection, both CLI generations,
+workspace and Graph identity preservation, repeated installation with stable
+installation identity and data availability, and automatic recovery snapshots.
+The original installation still reports `runtime_corrupt`, with the exact cause
+unverified. The new installation did not reproduce the error. See
+[the manual VM acceptance record](REAL_TEST.txt).
+
 REC-6 recovery stabilization: **VM AND INDEPENDENT HERMES MCP ACCEPTANCE PASSED
 WITHIN THE REPORTED SCOPE — FINAL RELEASE VERIFICATION PENDING**.
 The owner confirmed acceptance for candidate
@@ -11,7 +22,6 @@ The owner confirmed acceptance for candidate
 `fix/rec6-recovery-stabilization`. The full regression on `8a903ad` and
 independent VM verification of MCP revocation preservation after restore remain
 pending. See [acceptance evidence and limitations](REAL_TEST.txt).
-The next development phase is Cerebro rebranding.
 
 REC-3 automatic mutation protection: **IMPLEMENTED — INDEPENDENT ACCEPTANCE PENDING**.
 See [REC-3 scope and measurements](docs/RECOVERY_MUTATIONS_REC3.md).

@@ -1,3 +1,24 @@
+# REBRAND-1 — owner-confirmed manual VM acceptance
+
+Candidate: ng-649a29560983e7a55c5949246cbe7b9cee56bab0
+DIST-1 Linux x86_64 SHA256SUMS digest:
+03f2b36e8b0aef81f025cb1d90774da494ac313029c6c21347bb6ccffabbe8dd
+
+Manual VM acceptance passed within the reported scope:
+
+- Clean installation in a new private prefix.
+- Public launcher migration protection.
+- Operation of both new and legacy CLI commands.
+- Preservation of existing workspace and Graph identities, with existing data
+  still available.
+- Repeated installation after read operations and after successful mutations.
+- Automatic recovery snapshot creation.
+- Stable installation identity across repeated installations.
+- No runtime corruption reproduced in the new installation.
+
+The original installation still reports `runtime_corrupt`. Its exact cause
+remains unverified. Cross-version upgrade acceptance remains open.
+
 # REC-6 — owner-confirmed candidate acceptance
 
 Candidate: ng-8a903adf0e3bedcb9acc1d9e287405f888023c75
