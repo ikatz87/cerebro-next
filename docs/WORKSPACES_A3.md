@@ -1,5 +1,7 @@
 # A3 persistent MCP workspace bindings
 
+For the primary manual setup workflow, see the [MCP integration guide](MCP_INTEGRATION.md).
+
 Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
 Original task branch: `feature/a3-persistent-mcp-bindings`. The owner authorized
 integration of `506f18b` into `develop` on 2026-12-01. Independent VM/model and

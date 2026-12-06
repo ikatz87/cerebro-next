@@ -192,39 +192,24 @@ operation results. See [workspace resolution](docs/WORKSPACES_A1.md) and
 
 ## AI Agent Integration
 
-Cerebro serves MCP tools over local stdio. A persistent binding identifies one
-workspace and a concrete set of modules and effects. Bindings are read-only by
-default. To grant writes, explicitly authorize `--allow-write` when creating or
-updating the binding. The transport must also request write access, which the
-exported configuration does for a writable binding.
-
-For an MCP client with local stdio support, create a read-only Notes binding and
-export its configuration. Substitute the returned binding UUID.
+Manual configuration is the primary way to connect an MCP client. After
+[installing Cerebro](#installation), create or select a workspace. For the Demo
+workspace from [Quick Start](#quick-start), authorize a read-only Notes binding.
 
 ```sh
-cerebro mcp binding create --workspace Demo --client-profile generic:demo --module notes --yes
-cerebro mcp config --binding BINDING_UUID --json
+cerebro mcp binding create --workspace Demo --client-profile manual:demo --module notes --yes
+cerebro mcp binding show BINDING_UUID
+cerebro mcp config --binding BINDING_UUID
 ```
 
-Copy the `data.mcpServers.cerebro` entry from the JSON response into the client's
-server configuration. The export provides the installed launcher path, binding
-arguments and environment. Restart the client after changing grants.
-[MCP binding administration](docs/WORKSPACES_A3.md)
+Replace `BINDING_UUID` with the creation response's `data.id`. Merge the
+exported launcher, arguments and environment into your client's configuration,
+then start the client and verify that it discovers `cerebro_notes_search`.
+Creating a binding authorizes access without editing or starting the client.
 
-For an existing Hermes profile with a supported local YAML configuration, the
-managed setup command writes the profile's MCP entry. Replace `PROFILE_NAME` with
-its exact profile name. If another enabled client profile already uses this
-workspace, sharing requires separate authorization through `--share`.
-
-```sh
-cerebro mcp install --profile PROFILE_NAME --workspace Demo --module notes --yes
-cerebro mcp status --profile PROFILE_NAME
-```
-
-Hermes can use MCP without installing the separate Native Tools integration.
-The setup guide documents supported configuration layouts and compatibility
-limits. [Hermes setup](docs/HERMES_MCP_A4.md) ·
-[Native Tools](docs/NATIVE_TOOLS_NG62.md)
+The [MCP integration guide](docs/MCP_INTEGRATION.md) covers generic JSON, manual
+Hermes YAML, optional managed Hermes setup, testing and binding administration.
+See also the separate [Native Tools integration](docs/NATIVE_TOOLS_NG62.md).
 
 ## Backup and Recovery
 
