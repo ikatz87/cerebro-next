@@ -24,7 +24,7 @@ def test_public_install_has_no_implicit_workspace_registration(tmp_path, model, 
     assert list((model / "workspace").iterdir()) == []
     for name in ("cerebro-next", "cerebro-next-manage"):
         assert (home / ".local/bin" / name).readlink() == model / "bin" / name
-    assert 'Cerebro Next user bin' in (home / '.bashrc').read_text()
+    assert not (home / ".bashrc").exists() and not (home / ".profile").exists()
     assert manifest["candidate"] in (model / "bin/cerebro-next-manage").read_text()
 
 

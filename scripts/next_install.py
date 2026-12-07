@@ -398,8 +398,10 @@ def _shadow_group_issue(group_name, owner, public_password):
         if public_password.startswith(("!", "*")):
             return None
         raise _UnverifiedGroup("no verifiable locked group credential") from None
-    except (OSError, UnicodeError):
-        raise _UnverifiedGroup("cannot verify group membership and credentials in gshadow")
+    except PermissionError as error:
+        raise _UnverifiedGroup(f"permission denied reading {_ACCOUNT_CONFIG / 'gshadow'}") from error
+    except (OSError, UnicodeError) as error:
+        raise _UnverifiedGroup(f"cannot read or interpret {_ACCOUNT_CONFIG / 'gshadow'}") from error
     records = [line.split(":") for line in lines if line.partition(":")[0] == group_name]
     if len(records) != 1 or len(records[0]) != 4:
         raise _UnverifiedGroup("cannot verify a unique shadow group record")
@@ -459,7 +461,7 @@ def _ancestor_acl_issue(ancestor):
     except OSError as error:
         if error.errno == errno.ENODATA:
             return None
-        raise _UnverifiedGroup("cannot verify the directory access ACL")
+        raise _UnverifiedGroup(f"cannot verify the directory access ACL ({error.strerror or error})") from error
     return "an extended access ACL prevents verifying exclusive group write access"
 
 

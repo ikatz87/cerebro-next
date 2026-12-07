@@ -1,25 +1,20 @@
 # Cerebro 1.0 Alpha — candidate procedure
 
-Use release tag `v1.0.0-alpha.2` and confirm that the installed version is
-`1.0.0a2`. Use the generated bootstrap and signed DIST-1 assets from the
+Use release tag `v1.0.0-alpha.3` and confirm that the installed version is
+`1.0.0a3`. Use the generated bootstrap and signed DIST-1 assets from the
 matching source commit. See [public distribution](docs/PUBLIC_DISTRIBUTION.md).
 In disposable state, test the explicit Alpha tag, repeat installation, upgrade with the same
 prefix, verify runtimes, roll back, uninstall and reinstall offline. Check
 installation identity, workspace data, recovery history and MCP bindings.
-HOTFIX-001 release gate: a clean Ubuntu VM with a user-private primary group,
-umask 0002, HOME mode 750 and existing mode 775 ~/.local, ~/.local/share and
-~/.local/bin may have unprivileged access to gshadow denied. A fresh default
-install must use ~/.cerebro-next-private with a private bin directory and
-leave all existing directory permissions unchanged. Run the displayed
-absolute launcher first and check PATH precedence in a new shell. Repeat the
-install and manage that same prefix. An explicit insecure prefix must fail
-before creating a prefix or public launchers.
-
-In fixtures with verifiable private-group credentials, confirm that 775
-ancestors remain unchanged and newly created managed directories are private.
-Confirm that shared groups, unverifiable groups and mode 777 ancestors are
-rejected without a prefix, public launcher or workspace registration. Use only
-the verified offline candidate for these checks.
+HOTFIX-002 release gate: on clean Ubuntu use umask 0002, HOME mode 750 and
+existing mode 775 ~/.local, ~/.local/share and ~/.local/bin. Preserve the
+existing directory modes and startup file contents. For a verifiable group,
+expect the standard prefix and bare `cerebro --version` and `cerebro --help`
+when ~/.local/bin is already on PATH. With an unverified group, check the
+precise reason, safe prefix and no launchers in the unverified directory.
+Run the printed activation command in the original shell and verify both
+bare CLI commands. Also test absent ~/.local/bin in PATH, an existing
+fallback prefix, launcher collisions, rollback and uninstall.
 
 # RELEASE-2B — owner-confirmed independent Hermes VM acceptance
 

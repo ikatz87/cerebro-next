@@ -271,7 +271,6 @@ def publish_public(prefix, plan):
                     replace_link(path, previous)
         base._sync_directory(directory)
         raise
-    base._configure_public_path(directory, command="cerebro")
 
 
 def replace_link(path, target):
@@ -692,27 +691,73 @@ def launch(prefix, arguments):
 
 
 
-def default_prefix(home, *, installing=False, public=False):
+def default_prefix(home, *, installing=False):
     standard = home / ".local/share/cerebro-next-private"
     private = home / ".cerebro-next-private"
     if os.path.lexists(private):
         if os.path.lexists(standard):
             runtimes.fail("prefix_conflict", "Both default Cerebro installation locations exist.",
                           "Use --prefix to select the intended installation explicitly.")
-        return private
+        return private, None
     if installing and not os.path.lexists(standard):
-        # Check both paths before considering the private location.
-        paths = [standard, home / ".local/bin/cerebro"] if public else [standard]
-        uncertain = False
-        for path in paths:
-            try:
-                base._canonical(path.parent)
-                base._validate_ancestors(path)
-            except base.UnverifiedGroupAncestor:
-                uncertain = True
-        if uncertain:
-            return private
-    return standard
+        base._canonical(standard.parent)
+        try:
+            base._validate_ancestors(standard)
+        except base.UnverifiedGroupAncestor as error:
+            return private, str(error)
+    return standard, None
+
+
+def public_directory_issue(home):
+    path = home / ".local/bin/cerebro"
+    base._canonical(path.parent)
+    try:
+        base._validate_ancestors(path)
+    except base.UnverifiedGroupAncestor as error:
+        return str(error)
+    return None
+
+
+def registration_issue(home, prefix, *, keep_private=False):
+    issue = public_directory_issue(home)
+    if issue is None and keep_private:
+        try:
+            public_plan(prefix)
+        except runtimes.LifecycleError as error:
+            if error.code not in {"public_launcher_conflict", "migration_authorization_required"}:
+                raise
+            return str(error)
+    return issue
+
+
+def cli_activation(private_bin, registered_bin):
+    # Relative entries are interpreted in the caller's directory, which the
+    # signed bootstrap does not share. Only report ready before such an entry.
+    absolute_entries = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not os.path.isabs(entry):
+            break
+        absolute_entries.append(entry)
+    search = os.pathsep.join(absolute_entries)
+    names = ("cerebro", "cerebro-manage")
+    if search and all(
+        (found := shutil.which(name, path=search)) and Path(found) in {private_bin / name, registered_bin / name}
+        for name in names
+    ):
+        return None
+
+    fish = Path(os.environ.get("SHELL", "")).name == "fish"
+    if os.pathsep in str(private_bin):
+        if fish:
+            return "; ".join(
+                "function " + name + "; '" + str(private_bin / name).replace("\\", "\\\\").replace("'", "\\'")
+                + "' $argv; end" for name in names
+            )
+        return "; ".join(f"alias {name}={shlex.quote(shlex.quote(str(private_bin / name)))}" for name in names)
+    if fish:
+        escaped = str(private_bin).replace("\\", "\\\\").replace("'", "\\'")
+        return f"set -gx PATH '{escaped}' $PATH"
+    return f"export PATH={shlex.quote(str(private_bin))}${{PATH:+:$PATH}}"
 
 
 class LifecycleParser(argparse.ArgumentParser):
@@ -732,7 +777,7 @@ def main():
         if action in {"install", "upgrade"}:
             command.add_argument("--bundle", type=Path, required=True)
             command.add_argument("--sha256", required=True)
-            command.add_argument("--public", action="store_true", help="Publish user commands and configure shell PATH.")
+            command.add_argument("--public", action="store_true", help="Publish user commands in a verified launcher directory.")
             command.add_argument("--replace-public-launcher", action="store_true")
             command.add_argument("--yes", "-y", action="store_true")
             command.add_argument("--verbose", action="store_true", help="Show dependency installation diagnostics.")
@@ -754,24 +799,32 @@ def main():
             return 0
         args = parser.parse_args()
         installing = args.action in {"install", "upgrade"}
+        fallback_reason = None
         if args.prefix is None:
-            args.prefix = default_prefix(Path.home(), installing=installing,
-                                         public=installing and args.public)
+            args.prefix, fallback_reason = default_prefix(Path.home(), installing=installing)
         if installing:
+            args.prefix = base._canonical(args.prefix)
             existing_installation = os.path.lexists(args.prefix / MARKER)
             if args.action == "upgrade" and not args.prefix.exists():
                 runtimes.fail("not_installed", "Use install for a fresh installation.")
             if args.human:
                 descriptor, diagnostic_path = tempfile.mkstemp(prefix="cerebro-dependencies-", suffix=".log")
                 diagnostic = stack.enter_context(os.fdopen(descriptor, "w+b"))
-            private_public = args.public and args.prefix == Path.home() / ".cerebro-next-private"
-            if private_public and args.replace_public_launcher:
-                runtimes.fail("prefix_conflict", "Public launcher migration requires the standard launcher directory.",
+            keep_private = (existing_installation and args.prefix == Path.home() / ".cerebro-next-private"
+                            and not args.replace_public_launcher)
+            launcher_issue = registration_issue(Path.home(), args.prefix, keep_private=keep_private) if args.public else None
+            register = args.public and launcher_issue is None
+            if launcher_issue and args.replace_public_launcher:
+                runtimes.fail("unsafe_installation_ancestor", launcher_issue,
                               "Use the private installation launcher without --replace-public-launcher.")
-            result = install(args.bundle, args.sha256, args.prefix, public=args.public and not private_public,
+            result = install(args.bundle, args.sha256, args.prefix, public=register,
                              replace_public=args.replace_public_launcher, yes=args.yes, output=diagnostic)
-            if private_public:
-                base._configure_public_path(args.prefix / "bin", command="cerebro", prepend=True)
+            private_bin = args.prefix / "bin"
+            registered_bin = Path.home() / ".local/bin" if register else private_bin
+            activation = cli_activation(private_bin, registered_bin)
+            if args.public and not args.human:
+                result.update(cli_directory=str(registered_bin), cli_activation=activation,
+                              fallback_reason=fallback_reason, registration_issue=launcher_issue)
             if diagnostic:
                 if args.verbose:
                     diagnostic.seek(0)
@@ -790,6 +843,8 @@ def main():
             active = result.get("active")
             if args.action == "status":
                 print("Application installed." if active else "Application is not installed.")
+            elif installing and activation:
+                print("Application installed. CLI activation is required in your current shell.")
             else:
                 print("Application installed." if active else "Operation complete.")
             if args.action == "uninstall":
@@ -798,12 +853,17 @@ def main():
                 if result.get("legacy_releases_retained"):
                     print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
-                if private_public:
-                    print(f"Installation directory: {args.prefix}")
-                    print(f"Verify with {shlex.quote(str(args.prefix / 'bin/cerebro'))} --version.")
-                    print("Workspace creation and AI setup are separate commands.")
+                print(f"Installation directory: {args.prefix}")
+                if fallback_reason:
+                    print(f"Private installation selected: {fallback_reason}")
+                if launcher_issue:
+                    print(f"Public launchers were not registered: {launcher_issue}")
+                if activation:
+                    print("Run this command in your current shell:")
+                    print(f"  {activation}")
+                    print(f"Or run {shlex.quote(str(private_bin / 'cerebro'))} --version directly.")
                 else:
-                    print("Use cerebro --version. Workspace creation and AI setup are separate commands.")
+                    print("Use cerebro --version or cerebro --help.")
             elif args.action == "status":
                 print("Previous application available for rollback." if result.get("previous") else "No automatic rollback target recorded.")
         else:

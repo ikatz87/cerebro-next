@@ -1,8 +1,8 @@
 # Cerebro 1.0 Alpha
 
 For the offline candidate, use the matching bundle and trusted SHA-256.
-Confirm that `cerebro --version` reports `1.0.0a2`. The public release tag is
-`v1.0.0-alpha.2`. Follow the lifecycle checks in `REAL_TEST.txt`.
+Confirm that `cerebro --version` reports `1.0.0a3`. The public release tag is
+`v1.0.0-alpha.3`. Follow the lifecycle checks in `REAL_TEST.txt`.
 
 # RELEASE-1 — workspace recovery storage management
 

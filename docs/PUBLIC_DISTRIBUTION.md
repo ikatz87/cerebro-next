@@ -10,12 +10,13 @@ Use the approved endpoint and a published tag:
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.2/install.sh | sh -s -- --version v1.0.0-alpha.2
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.3/install.sh | sh -s -- --version v1.0.0-alpha.3
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --prefix /absolute/path --verbose
 ```
 
 `CEREBRO_INSTALL_URL` is the official HTTPS base URL once published. The first
-command selects the latest stable release. The second selects Alpha 2 once published. Pass the original prefix for a custom installation. A supported active
+command selects the latest stable release. The second selects Alpha 3 once published. Pass the original prefix for a
+custom installation. A supported active
 DIST-1 installation is upgraded in place. The default prefix is
 `~/.local/share/cerebro-next-private`. Installation requires no sudo.
 
@@ -23,17 +24,29 @@ Existing user-owned directories such as `~/.local/share` and `~/.local/bin`
 may be mode 775 on systems with a local user-private group. The installer
 checks primary and supplementary membership, shadow group credentials and
 directory access ACLs. It leaves existing directory permissions unchanged.
-Shared groups, unsupported identity providers and ambiguous membership are
-rejected as installation ancestors. For a fresh installation using the
-defaults, unverifiable group membership selects the private location
-`~/.cerebro-next-private`. For example, Ubuntu normally restricts access to
-`/etc/gshadow`. The installer keeps launchers in the private prefix, configures
-its `bin` ahead of other PATH entries for supported shells, and prints the full
-launcher path. Explicit prefixes are validated as supplied and an existing
-installation is never moved. An alternate default installation is reused for
-upgrade and management. The account check assumes consistent local records
-and no active group credentials issued outside the account configuration or
-retained from earlier membership.
+Shared or otherwise unsafe ancestors are rejected. When the standard prefix
+cannot be verified on a fresh default install, for example because Ubuntu
+restricts access to `/etc/gshadow`, Cerebro reports the reason and uses
+`~/.cerebro-next-private`. The installer checks `~/.local/bin` independently
+and places managed launchers there only after verifying the directory. An
+existing installation is reused at its recorded prefix. The checks require
+no optional `getent` or `getfacl` utilities.
+
+With verified public launchers and `~/.local/bin` already on PATH, run
+`cerebro --version` and `cerebro --help` immediately. Otherwise, run the
+activation command printed by the installer in your current shell. A piped
+installer runs in a child process and cannot change the current shell's
+environment. Alpha 3 leaves shell startup files untouched. To use a private
+Alpha 2 installation in the current POSIX shell, run:
+
+```sh
+export PATH="$HOME/.cerebro-next-private/bin${PATH:+:$PATH}"
+cerebro --version
+```
+
+The account check assumes consistent local records and no active group
+credentials issued outside the account configuration or retained from
+earlier membership.
 
 The bootstrap requires 64-bit Linux on x86_64 or ARM64 with glibc 2.34+,
 Python 3.11+, curl, OpenSSL and sha256sum. It verifies the release manifest
@@ -68,7 +81,7 @@ for the signing key's passphrase. Omit `--prerelease` for a stable release.
 python3 -I scripts/release_assets.py prepare \
   --release-directory .artifacts/dist1/candidates/ng-SOURCE_COMMIT \
   --output /private/staging/NEW-ASSET-DIRECTORY \
-  --tag v1.0.0-alpha.2 --prerelease \
+  --tag v1.0.0-alpha.3 --prerelease \
   --signing-key /secure/offline/cerebro-release-private.pem
 
 python3 -I scripts/release_assets.py verify-public \

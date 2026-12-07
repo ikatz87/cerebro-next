@@ -113,14 +113,15 @@ upgrade. After the official endpoint is published, use its base URL in
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.2/install.sh | sh -s -- --version v1.0.0-alpha.2
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.3/install.sh | sh -s -- --version v1.0.0-alpha.3
 ```
 
 The second command shows how to select an exact published tag, including an
 Alpha tag. Add `--prefix /absolute/path` for an existing custom installation
 or `--verbose` for diagnostic output. A fresh default install can use
 `~/.cerebro-next-private` when membership on the standard path cannot be
-verified. The installer reports the selected private launcher path. Check the
+verified. If the installed CLI is not discoverable, run the exact PATH
+activation command the installer prints in your current shell. Check the
 [public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
 status and offline options.
 
@@ -134,10 +135,9 @@ printf '%s  SHA256SUMS\n' 'TRUSTED_BUNDLE_SHA256' | sha256sum --check --strict &
   ./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
 ```
 
-Continue only after both checksum checks report success. Open a new shell if
-the installer updated your PATH. If needed, add the user command directory
-`~/.local/bin` to PATH as described in the
-[installation guide](docs/INSTALLATION_A5.md).
+Continue only after both checksum checks report success. If the installer
+prints a CLI activation command, run it in your current shell before using
+the bare commands. See the [installation guide](docs/INSTALLATION_A5.md).
 
 ```sh
 cerebro-manage status --human

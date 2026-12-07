@@ -9,7 +9,7 @@ Accepted PORT-4/PORT-5 bundles and the accepted Next selector are unchanged.
 A5 extends this implementation with the [public installation workflow](../INSTALLATION_A5.md),
 explicit public-link migration and authenticated digest-pinned Release retrieval.
 The low-level examples below retain JSON/no-public-link compatibility. A5's
-`cerebro-install` delegates here with public command/PATH publication enabled.
+`cerebro-install` delegates here with public launcher registration enabled.
 Legacy releases without A5 removal inventories are retained on uninstall; new
 inventoried releases reject unknown/changed content. Initial format-1 controller
 scripts remain immutable; A5 retains additional versioned controller snapshots

@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tarfile
 from uuid import uuid4
@@ -239,7 +240,11 @@ def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, private
                "--prefix", standard)[0] == 1
     rc, output = run("install", "--bundle", first, "--sha256", first_digest, "--public", "--human")
     assert rc == 0 and f"Installation directory: {private}" in output.out
-    assert f"export PATH={private / 'bin'}${{PATH:+:$PATH}}" in (home / ".bashrc").read_text()
+    assert f"export PATH={private / 'bin'}${{PATH:+:$PATH}}" in output.out
+    assert "Private installation selected:" in output.out and "gshadow" in output.out
+    assert "Public launchers were not registered:" in output.out
+    assert not (home / ".bashrc").exists() and not (home / ".profile").exists()
+    assert not list((home / ".local/bin").iterdir())
     assert str(private / "bin/cerebro") in output.out
     assert stat.S_IMODE(private.stat().st_mode) == 0o700
     assert dist.status(private)["active"] == one["candidate"]
@@ -254,7 +259,8 @@ def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, private
     assert dist.status(private)["active"] == one["candidate"]
     assert run("uninstall")[0] == 0
     assert dist.status(private)["installed"] == []
-    assert not standard.exists() and not list((home / ".local/bin").iterdir())
+    assert not standard.exists()
+    assert (home / ".local/bin/cerebro").readlink() == private / "bin/cerebro"
     assert not (home / ".config").exists() and not (home / ".state").exists()
     assert all(stat.S_IMODE((home / part).stat().st_mode) == 0o775
                for part in (".local", ".local/bin", ".local/share"))
@@ -274,8 +280,82 @@ def test_default_fallback_does_not_hide_unsafe_paths(tmp_path, monkeypatch, priv
         (home / ".local/bin").symlink_to(tmp_path)
     message = {"shared": "supplementary member", "symlink": "symbolic links", "world-writable": unsafe}[unsafe]
     with pytest.raises(ValueError, match=message):
-        dist.default_prefix(home, installing=True, public=True)
+        if unsafe == "symlink":
+            dist.public_directory_issue(home)
+        else:
+            dist.default_prefix(home, installing=True)
     assert not (home / ".cerebro-next-private").exists()
+
+
+def test_existing_private_prefix_upgrade_can_keep_unrelated_public_command(tmp_path, model, monkeypatch, capsys):
+    home = public_home(tmp_path, monkeypatch, 0o750)
+    private = home / ".cerebro-next-private"
+    original, digest, _, _ = make_bundle(tmp_path)
+    dist.install(original, digest, private)
+    command = home / ".local/bin/cerebro"
+    command.write_text("unrelated command")
+    updated, new_digest, release, _ = make_bundle(tmp_path, "b", 17)
+    monkeypatch.setattr(dist.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["cerebro-manage", "upgrade", "--bundle", str(updated), "--sha256",
+                                    new_digest, "--public", "--human"])
+    mask = os.umask(0o002)
+    try:
+        assert dist.main() == 0
+    finally:
+        os.umask(mask)
+    output = capsys.readouterr().out
+    assert "Public launchers were not registered:" in output and "unrelated public command" in output
+    assert command.read_text() == "unrelated command"
+    assert dist.status(private)["active"] == release["candidate"]
+
+
+def test_verified_standard_prefix_is_independent_of_public_bin(tmp_path, monkeypatch, private_group):
+    home = public_home(tmp_path, monkeypatch, 0o750)
+    (home / ".local/bin").chmod(0o775)
+    (private_group / "gshadow").unlink()
+    monkeypatch.setattr(Path, "read_text", _deny_shadow_read(Path.read_text, private_group))
+    prefix, reason = dist.default_prefix(home, installing=True)
+    assert prefix == home / ".local/share/cerebro-next-private" and reason is None
+    assert f"permission denied reading {private_group / 'gshadow'}" in dist.public_directory_issue(home)
+
+
+def _deny_shadow_read(read_text, account_config):
+    def read(path, *args, **kwargs):
+        if path == account_config / "gshadow":
+            raise PermissionError(errno.EACCES, "fixture")
+        return read_text(path, *args, **kwargs)
+    return read
+
+
+def test_activation_uses_private_bin_when_public_command_is_shadowed(tmp_path, monkeypatch):
+    private = tmp_path / "prefix/bin"
+    registered = tmp_path / "public/bin"
+    for directory in (private, registered):
+        directory.mkdir(parents=True)
+        for name in ("cerebro", "cerebro-manage"):
+            launcher = directory / name
+            launcher.write_text("#!/bin/sh\n")
+            launcher.chmod(0o700)
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("PATH", str(registered))
+    assert dist.cli_activation(private, registered) is None
+    monkeypatch.setenv("PATH", f".:{registered}")
+    assert dist.cli_activation(private, registered) == f"export PATH={private}${{PATH:+:$PATH}}"
+
+
+def test_posix_activation_for_directory_with_path_separator(tmp_path, monkeypatch):
+    directory = tmp_path / "private:a b"
+    directory.mkdir()
+    for name in ("cerebro", "cerebro-manage"):
+        launcher = directory / name
+        launcher.write_text(f"#!/bin/sh\nprintf '%s\\n' '{name}'\n")
+        launcher.chmod(0o700)
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    activation = dist.cli_activation(directory, directory)
+    result = subprocess.run(["/bin/sh", "-c", f"{activation}\ncerebro && cerebro-manage"],
+                            capture_output=True, text=True, check=True)
+    assert result.stdout.splitlines() == ["cerebro", "cerebro-manage"]
 
 
 @pytest.mark.parametrize("path", [".local/bin", ".local/share"])

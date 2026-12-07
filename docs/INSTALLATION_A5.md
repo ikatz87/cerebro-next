@@ -37,20 +37,20 @@ for an explicit private destination. Prefixes, bundles and public command storag
 must be separate; unsafe or unknown destinations are rejected, never adopted.
 
 The bundle also includes the legacy `cerebro-next-install` entry point.
-The installer publishes `~/.local/bin/cerebro` and
-`~/.local/bin/cerebro-manage`. Safe bash/zsh/sh startup files get the existing
-idempotent user-bin PATH block if needed. Open a new shell after the PATH notice;
-to use commands immediately in the current shell:
+The installer publishes `cerebro` and `cerebro-manage` in `~/.local/bin`
+when that directory can be verified. If the commands are outside the current
+PATH or the public directory cannot be verified, run the exact activation
+command printed by the installer. It uses the verified installation's own
+`bin` and leaves shell startup files untouched. Then run:
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH"
 cerebro --version
+cerebro --help
 cerebro-manage status --human
 ```
 
 The legacy `cerebro-next` and `cerebro-next-manage` launchers remain available.
-Commands work from arbitrary directories. Existing unrelated commands are not
-overwritten. Unsupported shells require adding `~/.local/bin` to PATH manually.
+Existing unrelated commands are preserved.
 Installing application resources does not register/initialize a workspace, activate
 one or configure MCP/Native Tools. A private empty `prefix/workspace` compatibility
 directory remains for legacy launcher behavior; it contains no initialized data.
@@ -117,7 +117,7 @@ not downgrade management code. All controller snapshots are retained; automatic
 controller storage cleanup is deliberately excluded. A failed activation leaves
 complete retained resources available for retry; activation intent precedes the
 single authoritative `current` selection, so history alone is not proof of success.
-There is no multi-resource atomic transaction across PATH, public links, controller,
+There is no multi-resource atomic transaction across public links, controller,
 runtime and application selection. Inspect status and retry the same verified
 command after partial publication; `recover` handles existing marked DIST-1 staging.
 

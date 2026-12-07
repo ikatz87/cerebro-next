@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0a3 — Cerebro 1.0 Alpha 3
+
+- HOTFIX-002 verifies the installation prefix and the public launcher directory
+  separately. Standard launchers work immediately when their verified directory
+  is already on PATH.
+- Report why the private prefix or private launchers are needed and print an
+  activation command when the current shell cannot find Cerebro. The public
+  installer leaves shell startup files untouched.
+
 ## 1.0.0a2 — Cerebro 1.0 Alpha 2
 
 - HOTFIX-001 supports user-owned mode 775 installation and launcher ancestors
