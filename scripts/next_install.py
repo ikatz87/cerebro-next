@@ -711,8 +711,12 @@ def _configure_public_path(directory, *, command="cerebro-next", prepend=False):
                     stream.write(block)
         except (OSError, ValueError) as error:
             print(f"Warning: Cannot configure PATH in {path}: {error}", file=sys.stderr)
-    print(f"Warning: Open a new shell to apply the PATH setup for {directory}, or use {directory / command} directly.",
-          file=sys.stderr)
+    if prepend:
+        print(f"Warning: Open a new shell to apply the PATH setup for {directory}, "
+              f"or use {shlex.quote(str(directory / command))} directly.", file=sys.stderr)
+    else:
+        print(f"Warning: {directory} is missing from the current PATH. Open a new shell and verify {command} --version.",
+              file=sys.stderr)
 
 
 def _environment():
