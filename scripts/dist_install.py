@@ -692,6 +692,29 @@ def launch(prefix, arguments):
 
 
 
+def default_prefix(home, *, installing=False, public=False):
+    standard = home / ".local/share/cerebro-next-private"
+    private = home / ".cerebro-next-private"
+    if os.path.lexists(private):
+        if os.path.lexists(standard):
+            runtimes.fail("prefix_conflict", "Both default Cerebro installation locations exist.",
+                          "Use --prefix to select the intended installation explicitly.")
+        return private
+    if installing and not os.path.lexists(standard):
+        # Check both paths before considering the private location.
+        paths = [standard, home / ".local/bin/cerebro"] if public else [standard]
+        uncertain = False
+        for path in paths:
+            try:
+                base._canonical(path.parent)
+                base._validate_ancestors(path)
+            except base.UnverifiedGroupAncestor:
+                uncertain = True
+        if uncertain:
+            return private
+    return standard
+
+
 class LifecycleParser(argparse.ArgumentParser):
     def error(self, message):
         runtimes.fail("invalid_arguments", message, "Use --help for the offline lifecycle command syntax.")
@@ -702,7 +725,7 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("install", "upgrade", "status", "rollback", "remove-release", "gc", "recover", "uninstall", "verify-runtimes"):
         command = actions.add_parser(action)
-        command.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private")
+        command.add_argument("--prefix", type=Path)
         command.add_argument("--human", action="store_true", help="Show a concise user-facing result instead of JSON.")
         if action not in {"install", "upgrade"}:
             command.add_argument("--sha256", help=argparse.SUPPRESS)  # Verified by the offline bundle dispatcher.
@@ -730,15 +753,25 @@ def main():
             launch(Path(sys.argv[2]), sys.argv[3:])
             return 0
         args = parser.parse_args()
-        if args.action in {"install", "upgrade"}:
+        installing = args.action in {"install", "upgrade"}
+        if args.prefix is None:
+            args.prefix = default_prefix(Path.home(), installing=installing,
+                                         public=installing and args.public)
+        if installing:
             existing_installation = os.path.lexists(args.prefix / MARKER)
             if args.action == "upgrade" and not args.prefix.exists():
                 runtimes.fail("not_installed", "Use install for a fresh installation.")
             if args.human:
                 descriptor, diagnostic_path = tempfile.mkstemp(prefix="cerebro-dependencies-", suffix=".log")
                 diagnostic = stack.enter_context(os.fdopen(descriptor, "w+b"))
-            result = install(args.bundle, args.sha256, args.prefix, public=args.public,
+            private_public = args.public and args.prefix == Path.home() / ".cerebro-next-private"
+            if private_public and args.replace_public_launcher:
+                runtimes.fail("prefix_conflict", "Public launcher migration requires the standard launcher directory.",
+                              "Use the private installation launcher without --replace-public-launcher.")
+            result = install(args.bundle, args.sha256, args.prefix, public=args.public and not private_public,
                              replace_public=args.replace_public_launcher, yes=args.yes, output=diagnostic)
+            if private_public:
+                base._configure_public_path(args.prefix / "bin", command="cerebro", prepend=True)
             if diagnostic:
                 if args.verbose:
                     diagnostic.seek(0)
@@ -765,7 +798,12 @@ def main():
                 if result.get("legacy_releases_retained"):
                     print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
-                print("Use cerebro --version. Workspace creation and AI setup are separate commands.")
+                if private_public:
+                    print(f"Installation directory: {args.prefix}")
+                    print(f"Verify with {shlex.quote(str(args.prefix / 'bin/cerebro'))} --version.")
+                    print("Workspace creation and AI setup are separate commands.")
+                else:
+                    print("Use cerebro --version. Workspace creation and AI setup are separate commands.")
             elif args.action == "status":
                 print("Previous application available for rollback." if result.get("previous") else "No automatic rollback target recorded.")
         else:

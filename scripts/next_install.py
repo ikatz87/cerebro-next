@@ -344,6 +344,14 @@ class UnsafeAncestor(ValueError):
                 "ask the system administrator to verify local membership and access ACLs.")
 
 
+class UnverifiedGroupAncestor(UnsafeAncestor):
+    pass
+
+
+class _UnverifiedGroup(ValueError):
+    pass
+
+
 def _systemd_local_group(gid):
     # The built-in DynamicUser and Machine providers allocate outside this range.
     # Other UserDB providers can define arbitrary primary and supplementary groups.
@@ -387,12 +395,14 @@ def _shadow_group_issue(group_name, owner, public_password):
     try:
         lines = (_ACCOUNT_CONFIG / "gshadow").read_text().splitlines()
     except FileNotFoundError:
-        return None if public_password.startswith(("!", "*")) else "no verifiable locked group credential"
+        if public_password.startswith(("!", "*")):
+            return None
+        raise _UnverifiedGroup("no verifiable locked group credential") from None
     except (OSError, UnicodeError):
-        return "cannot verify group membership and credentials in gshadow"
+        raise _UnverifiedGroup("cannot verify group membership and credentials in gshadow")
     records = [line.split(":") for line in lines if line.partition(":")[0] == group_name]
     if len(records) != 1 or len(records[0]) != 4:
-        return "cannot verify a unique shadow group record"
+        raise _UnverifiedGroup("cannot verify a unique shadow group record")
     _, password, administrators, members = records[0]
     if not password.startswith(("!", "*")):
         return "group credentials in gshadow are not locked"
@@ -406,37 +416,39 @@ def _private_group_issue(gid, uid):
         return "the system root group cannot be used as a private group"
     try:
         if not _local_identity_sources(gid):
-            return "cannot verify exclusive group membership with the configured account sources"
+            raise _UnverifiedGroup("cannot verify exclusive group membership with the configured account sources")
         # Read the authoritative local records directly. NSS enumeration can
         # suppress backend errors and omit duplicate numeric group records.
         users = [line.split(":") for line in (_ACCOUNT_CONFIG / "passwd").read_text().splitlines() if line]
         groups = [line.split(":") for line in (_ACCOUNT_CONFIG / "group").read_text().splitlines() if line]
         if (any(len(user) != 7 for user in users) or any(len(group) != 4 for group in groups)
                 or any(record[0].startswith(("+", "-")) for record in (*users, *groups))):
-            return "cannot verify exclusive group membership from the local account records"
+            raise _UnverifiedGroup("cannot verify exclusive group membership from the local account records")
         primary = [user for user in users if int(user[3]) == gid]
         matching = [group for group in groups if int(group[2]) == gid]
         if any(int(user[2]) != uid for user in primary):
             return "group is the primary group of another user"
         if len(primary) != 1 or len(matching) != 1:
-            return "cannot verify a unique private primary group in the local account records"
+            raise _UnverifiedGroup("cannot verify a unique private primary group in the local account records")
         owner = primary[0][0]
         if sum(user[0] == owner for user in users) != 1:
-            return "the owning account name is ambiguous"
+            raise _UnverifiedGroup("the owning account name is ambiguous")
         for policy in (_ACCOUNT_CONFIG / "security/group.conf", _PAM_GROUP_POLICY):
             try:
                 lines = policy.read_text().splitlines()
             except FileNotFoundError:
                 continue
             if any(line.partition("#")[0].strip() for line in lines):
-                return "local PAM group rules prevent verifying exclusive group membership"
+                raise _UnverifiedGroup("local PAM group rules prevent verifying exclusive group membership")
         if matching[0][1] not in {"x", "!", "*"}:
             return "the local group can be joined with a group password"
         if any(name and name != owner for name in matching[0][3].split(",")):
             return "group lists another supplementary member"
         return _shadow_group_issue(matching[0][0], owner, matching[0][1])
-    except (OSError, ValueError):
-        return "cannot read or interpret the local group membership records"
+    except _UnverifiedGroup:
+        raise
+    except (OSError, ValueError) as error:
+        raise _UnverifiedGroup("cannot read or interpret the local group membership records") from error
 
 
 def _ancestor_acl_issue(ancestor):
@@ -447,7 +459,7 @@ def _ancestor_acl_issue(ancestor):
     except OSError as error:
         if error.errno == errno.ENODATA:
             return None
-        return "cannot verify the directory access ACL"
+        raise _UnverifiedGroup("cannot verify the directory access ACL")
     return "an extended access ACL prevents verifying exclusive group write access"
 
 
@@ -462,9 +474,22 @@ def _check_ancestor(ancestor, info, uid, checked_groups):
         if info.st_uid != uid:
             issue = "group-writable directory is not owned by the installing user"
         else:
-            if info.st_gid not in checked_groups:
-                checked_groups[info.st_gid] = _private_group_issue(info.st_gid, uid)
-            issue = checked_groups[info.st_gid] or _ancestor_acl_issue(ancestor)
+            uncertainty = None
+            try:
+                issue = _ancestor_acl_issue(ancestor)
+            except _UnverifiedGroup as error:
+                uncertainty, issue = error, None
+            if issue is None:
+                try:
+                    if info.st_gid not in checked_groups:
+                        checked_groups[info.st_gid] = _private_group_issue(info.st_gid, uid)
+                    issue = checked_groups[info.st_gid]
+                except _UnverifiedGroup as error:
+                    uncertainty = uncertainty or error
+            if issue is None and uncertainty is not None:
+                raise UnverifiedGroupAncestor(
+                    f"Unsafe Cerebro Next installation ancestor: {ancestor} ({uncertainty})"
+                ) from uncertainty
         if issue:
             raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} ({issue})")
 
@@ -472,6 +497,7 @@ def _check_ancestor(ancestor, info, uid, checked_groups):
 def _validate_ancestors(prefix, *, create_missing=False):
     uid = os.getuid()
     checked_groups = {}
+    unverifiable = None
     for ancestor in reversed(prefix.parents):
         try:
             info = _ancestor_stat(ancestor)
@@ -484,7 +510,14 @@ def _validate_ancestors(prefix, *, create_missing=False):
                 # Check any path inserted after preflight before using it.
                 pass
             info = _ancestor_stat(ancestor)
-        _check_ancestor(ancestor, info, uid, checked_groups)
+        try:
+            _check_ancestor(ancestor, info, uid, checked_groups)
+        except UnverifiedGroupAncestor as error:
+            if create_missing:
+                raise
+            unverifiable = unverifiable or error
+    if unverifiable is not None:
+        raise unverifiable
 
 
 def _init(prefix, workspace, *, isolation_root=None):
@@ -636,8 +669,12 @@ def _bin_on_path(directory):
                for entry in os.environ.get("PATH", "").split(os.pathsep))
 
 
-def _configure_public_path(directory, *, command="cerebro-next"):
-    if _bin_on_path(directory):
+def _configure_public_path(directory, *, command="cerebro-next", prepend=False):
+    if prepend:
+        first = os.environ.get("PATH", "").partition(":")[0]
+        if os.path.isabs(first) and os.path.normpath(first) == str(directory):
+            return
+    elif _bin_on_path(directory):
         return
     home = directory.parent.parent
     shell = Path(os.environ.get("SHELL", "/bin/bash")).name
@@ -652,8 +689,14 @@ def _configure_public_path(directory, *, command="cerebro-next"):
         print(f"Warning: {directory} is missing from PATH. Automatic setup does not support {shell}.", file=sys.stderr)
         return
     quoted = shlex.quote(str(directory))
-    block = (f'\n# Cerebro Next user bin\ncase ":$PATH:" in\n    *:{quoted}:*) ;;\n'
-             f'    *) export PATH="${{PATH:+$PATH:}}"{quoted} ;;\nesac\n').encode("utf-8")
+    if prepend:
+        match = f":{quoted}:*"
+        assignment = f'{quoted}${{PATH:+:$PATH}}'
+    else:
+        match = f"*:{quoted}:*"
+        assignment = f'"${{PATH:+$PATH:}}"{quoted}'
+    block = (f'\n# Cerebro Next user bin\ncase ":$PATH:" in\n'
+             f'    {match}) ;;\n    *) export PATH={assignment} ;;\nesac\n').encode("utf-8")
     for name in startup_files:
         path = home / name
         try:
@@ -668,7 +711,7 @@ def _configure_public_path(directory, *, command="cerebro-next"):
                     stream.write(block)
         except (OSError, ValueError) as error:
             print(f"Warning: Cannot configure PATH in {path}: {error}", file=sys.stderr)
-    print(f"Warning: {directory} is missing from the current PATH. Open a new shell and verify {command} --version.",
+    print(f"Warning: Open a new shell to apply the PATH setup for {directory}, or use {directory / command} directly.",
           file=sys.stderr)
 
 

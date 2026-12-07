@@ -39,6 +39,7 @@ case "$1" in
         exit 0 ;;
 esac
 printf '%s\n' "$1" > "$TEST_DISPATCH"
+printf '%s\n' "$@" > "$TEST_DISPATCH.args"
 """)
         dispatcher.chmod(0o700)
         name = assets.asset_name(commit, architecture)
@@ -93,6 +94,16 @@ def test_explicit_alpha_and_existing_prefix(distribution):
     assert "Downloading cerebro-release.json" in result.stderr
     assert Path(env["TEST_DISPATCH"]).read_text() == "upgrade\n"
     assert not list(temporary.iterdir())
+
+
+def test_signed_bootstrap_defers_default_location_to_verified_controller(distribution):
+    stage, env, prefix, _ = distribution
+    with (stage / "install.sh").open("rb") as script:
+        result = subprocess.run(["sh", "-s", "--", "--version", stage.name], cwd=prefix.parent,
+                                stdin=script, capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr
+    arguments = Path(env["TEST_DISPATCH"] + ".args").read_text().splitlines()
+    assert arguments[0] == "install" and "--prefix" not in arguments
 
 
 @pytest.mark.parametrize(("failure", "message"), [

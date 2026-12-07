@@ -211,13 +211,13 @@ def verify_public(manifest, signature, public_key):
 def public_install(public_key):
     parser = argparse.ArgumentParser(prog="install.sh", description="Install or upgrade Cerebro.", allow_abbrev=False)
     parser.add_argument("--version", help="Exact release tag, including pre-releases. Defaults to the latest stable release.")
-    parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/cerebro-next-private",
+    parser.add_argument("--prefix", type=Path,
                         help="Absolute path to a dedicated Cerebro installation.")
     parser.add_argument("--verbose", action="store_true", help="Show detailed installation diagnostics.")
     args = parser.parse_args()
     if args.version is not None and (not TAG.fullmatch(args.version) or args.version == "latest"):
         parser.error("--version requires an exact release tag.")
-    if not args.prefix.is_absolute():
+    if args.prefix is not None and not args.prefix.is_absolute():
         parser.error("--prefix requires an absolute path.")
     machine = platform.machine()
     architecture = "aarch64" if machine == "arm64" else machine
@@ -298,8 +298,9 @@ def install_public_release(stage, public_key, architecture, args, log):
         raise ValueError("Verified archive does not match the signed bundle metadata.")
 
     def dispatch(action, *flags):
+        prefix_args = ("--prefix", str(args.prefix)) if args.prefix is not None else ()
         result = subprocess.run(
-            [str(bundle / "cerebro-install"), action, "--sha256", digest, "--prefix", str(args.prefix), *flags],
+            [str(bundle / "cerebro-install"), action, "--sha256", digest, *prefix_args, *flags],
             cwd=bundle, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True,
         )
         if result.returncode:
@@ -308,7 +309,7 @@ def install_public_release(stage, public_key, architecture, args, log):
         return result.stdout
 
     action = "install"
-    if os.path.lexists(args.prefix):
+    if args.prefix is not None and os.path.lexists(args.prefix):
         state = json.loads(dispatch("status"))["result"]
         if state["active"]:
             installed_version = state.get("active_version", state["active"])

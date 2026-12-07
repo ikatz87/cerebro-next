@@ -6,8 +6,10 @@
   when the local account databases establish a private group and the access ACL
   permits the check. Shared, world-writable and otherwise unsafe paths remain
   restricted, including the existing exception for root-owned sticky directories.
-- Report the rejected path and its cause on a clean installation. Rejected
-  preflights create no installation or public launchers.
+- Use a private prefix under HOME for a fresh default installation when the
+  group on the standard path cannot be verified. Explicitly selected and
+  known unsafe paths are still rejected. Rejected preflights create no
+  installation or public launchers.
 
 ## 0.4.28 — Accepted and frozen
 

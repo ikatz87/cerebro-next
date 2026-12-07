@@ -214,6 +214,70 @@ def test_public_ancestor_modes(tmp_path, model, monkeypatch, private_group, mode
         assert dist.install(bundle, digest, prefix, public=True)["active"]
 
 
+def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, private_group, capsys):
+    home = public_home(tmp_path, monkeypatch, 0o775)
+    standard = home / ".local/share/cerebro-next-private"
+    private = home / ".cerebro-next-private"
+    shadow = private_group / "gshadow"
+    shadow.unlink()
+    shadow.mkdir()  # The process cannot read the group credentials.
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    monkeypatch.setattr(dist.tempfile, "tempdir", str(tmp_path))
+    first, first_digest, one, _ = make_bundle(tmp_path)
+    second, second_digest, two, _ = make_bundle(tmp_path, "b", 17)
+
+    def run(*arguments):
+        monkeypatch.setattr(sys, "argv", ["cerebro-manage", *map(str, arguments)])
+        mask = os.umask(0o002)
+        try:
+            result = dist.main()
+        finally:
+            os.umask(mask)
+        return result, capsys.readouterr()
+
+    assert run("install", "--bundle", first, "--sha256", first_digest, "--public",
+               "--prefix", standard)[0] == 1
+    rc, output = run("install", "--bundle", first, "--sha256", first_digest, "--public", "--human")
+    assert rc == 0 and f"Installation directory: {private}" in output.out
+    assert f"export PATH={private / 'bin'}${{PATH:+:$PATH}}" in (home / ".bashrc").read_text()
+    assert str(private / "bin/cerebro") in output.out
+    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+    assert dist.status(private)["active"] == one["candidate"]
+
+    # The original private installation is reused even if its account records
+    # can now be verified and the standard installation location is available.
+    shadow.rmdir()
+    shadow.write_text("private:!::\n")
+    assert run("upgrade", "--bundle", second, "--sha256", second_digest, "--public")[0] == 0
+    assert dist.status(private)["active"] == two["candidate"]
+    assert run("rollback", "--candidate", one["candidate"])[0] == 0
+    assert dist.status(private)["active"] == one["candidate"]
+    assert run("uninstall")[0] == 0
+    assert dist.status(private)["installed"] == []
+    assert not standard.exists() and not list((home / ".local/bin").iterdir())
+    assert not (home / ".config").exists() and not (home / ".state").exists()
+    assert all(stat.S_IMODE((home / part).stat().st_mode) == 0o775
+               for part in (".local", ".local/bin", ".local/share"))
+
+
+@pytest.mark.parametrize("unsafe", ["world-writable", "shared", "symlink"])
+def test_default_fallback_does_not_hide_unsafe_paths(tmp_path, monkeypatch, private_group, unsafe):
+    home = public_home(tmp_path, monkeypatch, 0o775)
+    (private_group / "gshadow").unlink()
+    if unsafe == "world-writable":
+        (home / ".local/share").chmod(0o777)
+    elif unsafe == "shared":
+        group = private_group / "group"
+        group.write_text(group.read_text().strip() + "other\n")
+    else:
+        (home / ".local/bin").rmdir()
+        (home / ".local/bin").symlink_to(tmp_path)
+    message = {"shared": "supplementary member", "symlink": "symbolic links", "world-writable": unsafe}[unsafe]
+    with pytest.raises(ValueError, match=message):
+        dist.default_prefix(home, installing=True, public=True)
+    assert not (home / ".cerebro-next-private").exists()
+
+
 @pytest.mark.parametrize("path", [".local/bin", ".local/share"])
 def test_clean_install_unsafe_path_has_actionable_error_and_no_state(tmp_path, monkeypatch, capsys, path):
     home = public_home(tmp_path, monkeypatch, 0o755)

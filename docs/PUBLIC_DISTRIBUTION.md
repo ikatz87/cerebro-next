@@ -24,10 +24,16 @@ may be mode 775 on systems with a local user-private group. The installer
 checks primary and supplementary membership, shadow group credentials and
 directory access ACLs. It leaves existing directory permissions unchanged.
 Shared groups, unsupported identity providers and ambiguous membership are
-rejected. On Linux installations where the installer cannot read shadow group
-records, a 775 ancestor with unverifiable membership is rejected. The account
-check assumes consistent local records and no active group credentials issued
-outside the account configuration or retained from earlier membership.
+rejected as installation ancestors. For a fresh installation using the
+defaults, unverifiable group membership selects the private location
+`~/.cerebro-next-private`. For example, Ubuntu normally restricts access to
+`/etc/gshadow`. The installer keeps launchers in the private prefix, configures
+its `bin` ahead of other PATH entries for supported shells, and prints the full
+launcher path. Explicit prefixes are validated as supplied and an existing
+installation is never moved. An alternate default installation is reused for
+upgrade and management. The account check assumes consistent local records
+and no active group credentials issued outside the account configuration or
+retained from earlier membership.
 
 The bootstrap requires 64-bit Linux on x86_64 or ARM64 with glibc 2.34+,
 Python 3.11+, curl, OpenSSL and sha256sum. It verifies the release manifest

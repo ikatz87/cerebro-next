@@ -118,7 +118,9 @@ curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alph
 
 The second command shows how to select an exact published tag, including an
 Alpha tag. Add `--prefix /absolute/path` for an existing custom installation
-or `--verbose` for diagnostic output. Check the
+or `--verbose` for diagnostic output. A fresh default install can use
+`~/.cerebro-next-private` when membership on the standard path cannot be
+verified. The installer reports the selected private launcher path. Check the
 [public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
 status and offline options.
 

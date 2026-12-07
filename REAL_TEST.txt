@@ -8,10 +8,12 @@ prefix, verify runtimes, roll back, uninstall and reinstall offline. Check
 installation identity, workspace data, recovery history and MCP bindings.
 HOTFIX-001 release gate: a clean Ubuntu VM with a user-private primary group,
 umask 0002, HOME mode 750 and existing mode 775 ~/.local, ~/.local/share and
-~/.local/bin may have unprivileged access to gshadow denied. In that case
-expect an explicit preflight refusal and no installation or public launchers.
-The standard Ubuntu public-install acceptance remains blocked until a safe
-path is agreed for that case.
+~/.local/bin may have unprivileged access to gshadow denied. A fresh default
+install must use ~/.cerebro-next-private with a private bin directory and
+leave all existing directory permissions unchanged. Run the displayed
+absolute launcher first and check PATH precedence in a new shell. Repeat the
+install and manage that same prefix. An explicit insecure prefix must fail
+before creating a prefix or public launchers.
 
 In fixtures with verifiable private-group credentials, confirm that 775
 ancestors remain unchanged and newly created managed directories are private.
