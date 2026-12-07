@@ -1,9 +1,8 @@
 # Public distribution
 
-The official HTTPS installer endpoint and first GitHub Release require owner
-approval. The current repository is `ikatz87/cerebro-next`. Public installation
-requires anonymous read access to the script and release assets. The existing
-offline bundles and development VM delivery remain available.
+Versioned prerelease installers and their signed assets are distributed through
+GitHub Releases for `ikatz87/cerebro-next`. The offline bundles and development
+VM delivery remain available.
 
 ## Install or upgrade
 
@@ -11,15 +10,24 @@ Use the approved endpoint and a published tag:
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --version v1.0.0-alpha.1
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.2/install.sh | sh -s -- --version v1.0.0-alpha.2
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --prefix /absolute/path --verbose
 ```
 
 `CEREBRO_INSTALL_URL` is the official HTTPS base URL once published. The first
-command selects the latest stable release. The second uses an example Alpha
-tag. Pass the original prefix for a custom installation. A supported active
+command selects the latest stable release. The second selects Alpha 2 once published. Pass the original prefix for a custom installation. A supported active
 DIST-1 installation is upgraded in place. The default prefix is
 `~/.local/share/cerebro-next-private`. Installation requires no sudo.
+
+Existing user-owned directories such as `~/.local/share` and `~/.local/bin`
+may be mode 775 on systems with a local user-private group. The installer
+checks primary and supplementary membership, shadow group credentials and
+directory access ACLs. It leaves existing directory permissions unchanged.
+Shared groups, unsupported identity providers and ambiguous membership are
+rejected. On Linux installations where the installer cannot read shadow group
+records, a 775 ancestor with unverifiable membership is rejected. The account
+check assumes consistent local records and no active group credentials issued
+outside the account configuration or retained from earlier membership.
 
 The bootstrap requires 64-bit Linux on x86_64 or ARM64 with glibc 2.34+,
 Python 3.11+, curl, OpenSSL and sha256sum. It verifies the release manifest
@@ -42,21 +50,10 @@ under a private staging parent. The public bootstrap is a generated standalone
 `install.sh` artifact. The repository's root `install.sh` is the source checkout
 installer.
 
-Generate the publisher key in a private directory outside the repository using
-OpenSSL. Use a strong passphrase and keep an encrypted offline backup under
-owner control. Keep the key and passphrase out of Git, release artifacts,
-command arguments, logs and general CI secrets. Test keys are disposable and
-can authenticate only locally tested distributions.
-
-```sh
-umask 077
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -aes-256-cbc \
-  -out /secure/offline/cerebro-release-private.pem
-openssl pkey -in /secure/offline/cerebro-release-private.pem -pubout \
-  -out /secure/offline/cerebro-release-public.pem
-openssl pkey -pubin -in /secure/offline/cerebro-release-public.pem -outform DER |
-  openssl dgst -sha256
-```
+Use the existing owner-controlled publisher key from its private directory
+outside the repository. Keep private key material and passphrases out of Git,
+release artifacts, logs and CI secrets. Check the resulting public key
+fingerprint against the retained production fingerprint before creating a draft.
 
 Prepare the archives, signed manifest and bootstrap together. OpenSSL prompts
 for the signing key's passphrase. Omit `--prerelease` for a stable release.
@@ -65,7 +62,7 @@ for the signing key's passphrase. Omit `--prerelease` for a stable release.
 python3 -I scripts/release_assets.py prepare \
   --release-directory .artifacts/dist1/candidates/ng-SOURCE_COMMIT \
   --output /private/staging/NEW-ASSET-DIRECTORY \
-  --tag v1.0.0-alpha.1 --prerelease \
+  --tag v1.0.0-alpha.2 --prerelease \
   --signing-key /secure/offline/cerebro-release-private.pem
 
 python3 -I scripts/release_assets.py verify-public \

@@ -1,7 +1,7 @@
 """Offline private-runtime lifecycle for Cerebro Linux x86_64 and aarch64."""
 
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import fcntl
 import json
 import os
@@ -71,11 +71,7 @@ def validate(prefix, *, check_workspace=True):
     return workspace
 
 
-def initialize(prefix):
-    if os.path.lexists(prefix):
-        validate(prefix)
-        return
-    base._validate_ancestors(prefix)
+def check_prefix_collisions(prefix):
     # Honor legacy/workspace collision boundaries before creating any ancestor directories.
     for ancestor in (prefix, *prefix.parents):
         for marker in (".cerebro", ".cerebro-engine", "cerebro-install.json", base.INSTALLATION):
@@ -83,7 +79,15 @@ def initialize(prefix):
                 runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with existing marker {ancestor / marker}: "
                               "nesting inside an installation or workspace is forbidden.",
                               "Choose a separate dedicated prefix outside this workspace or installation. Inspect the marker manually; do not remove it automatically.")
-    prefix.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def initialize(prefix):
+    if os.path.lexists(prefix):
+        validate(prefix)
+        return
+    base._validate_ancestors(prefix)
+    check_prefix_collisions(prefix)
+    base._validate_ancestors(prefix, create_missing=True)
     with tempfile.TemporaryDirectory(prefix=".dist-init-", dir=prefix.parent) as temporary:
         staged = Path(temporary) / "installation"
         base._init(staged, staged / "workspace")
@@ -101,7 +105,11 @@ def initialize(prefix):
         base._write(staged / "bin/cerebro-next-manage", manager_launcher(prefix), 0o700)
         base._sync_tree(staged)
         staged.rename(prefix)
-    base._sync_directory(prefix.parent)
+    try:
+        base._sync_directory(prefix.parent)
+    except Exception:
+        shutil.rmtree(prefix)
+        raise
 
 
 def manager_launcher(prefix, candidate=None):
@@ -232,31 +240,47 @@ def public_plan(prefix, *, replace=False, yes=False):
     return result
 
 
+@contextmanager
 def publish_public(prefix, plan):
     directory = Path.home() / ".local/bin"
-    directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    directory.mkdir(mode=0o700, exist_ok=True)
     base._validate_ancestors(directory / "cerebro-next")
+    base._validate_ancestors(directory / "cerebro-next", create_missing=True)
     if any(previous is not None and previous != str(prefix / "bin" / path.name) for path, previous in plan.items()):
         write(prefix / f"public-links-before-{uuid4().hex}.json", {str(p): value for p, value in plan.items()})
-    for path, previous in plan.items():
-        if previous == str(prefix / "bin" / path.name):
-            continue
-        if (os.path.lexists(path) and (not path.is_symlink() or os.readlink(path) != previous)
-                or (not os.path.lexists(path) and previous is not None)):
-            runtimes.fail("public_launcher_conflict", "Public launcher changed concurrently; inspect and retry.")
-        if previous is None:
-            # Creation must never replace a path that appeared after preflight.
-            base._publish_alias(directory, path.name, prefix / "bin" / path.name)
-            continue
-        temporary = directory / (".cerebro-link-" + uuid4().hex)
-        try:
-            temporary.symlink_to(prefix / "bin" / path.name)
-            os.replace(temporary, path)
+    published = []
+    try:
+        for path, previous in plan.items():
+            target = prefix / "bin" / path.name
+            if base._managed_link(path, target):
+                continue
+            if previous is None:
+                path.symlink_to(target)  # Never replace a path that appeared after preflight.
+            else:
+                if not base._managed_link(path, previous):
+                    runtimes.fail("public_launcher_conflict", "Public launcher changed concurrently; inspect and retry.")
+                replace_link(path, target)
+            published.append((path, previous, target))
             base._sync_directory(directory)
-        finally:
-            temporary.unlink(missing_ok=True)
+        yield
+    except Exception:
+        for path, previous, target in reversed(published):
+            if base._managed_link(path, target):
+                if previous is None:
+                    path.unlink()
+                else:
+                    replace_link(path, previous)
+        base._sync_directory(directory)
+        raise
     base._configure_public_path(directory, command="cerebro")
+
+
+def replace_link(path, target):
+    temporary = path.with_name(".cerebro-link-" + uuid4().hex)
+    try:
+        temporary.symlink_to(target)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def reference(prefix, release):
@@ -352,6 +376,33 @@ def discard(prefix, path):
     marker.unlink()
     base._sync_directory(marker.parent)
 
+@contextmanager
+def installation_attempt(prefix):
+    base._validate_ancestors(prefix)
+    # Reject workspace collisions before creating missing parents.
+    if not os.path.lexists(prefix):
+        check_prefix_collisions(prefix)
+    base._validate_ancestors(prefix, create_missing=True)
+    fd = os.open(prefix.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        # Serialize initial publication and cleanup without leaving a separate
+        # lock file behind for a rejected or failed fresh install.
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        fresh = not os.path.lexists(prefix)
+        initialize(prefix)
+        with ExitStack() as locks:
+            try:
+                locks.enter_context(base._locked(prefix))
+                yield
+            except Exception:
+                if fresh:
+                    shutil.rmtree(prefix)
+                    base._sync_directory(prefix.parent)
+                raise
+    finally:
+        os.close(fd)
+
+
 def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=False, output=None):
     bundle, prefix = base._canonical(bundle), base._canonical(prefix)
     try:
@@ -367,8 +418,7 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
                       "bundle and installation prefix must not contain one another.",
                       "Keep the sealed bundle and choose a separate dedicated installation prefix.")
     plan = public_plan(prefix, replace=replace_public, yes=yes) if public else None
-    initialize(prefix)
-    with base._locked(prefix):
+    with installation_attempt(prefix):
         validate(prefix)
         base._active(prefix)
         base._publish_alias(prefix / "bin", "cerebro", "cerebro-next")
@@ -404,9 +454,9 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
                     raise
             bind_controller(prefix, runtime)
             publish_controller(prefix, snapshot, release.name)
+        publication = publish_public(prefix, plan) if plan is not None else nullcontext()
+        with publication:
             activate(prefix, release.name)
-    if plan is not None:
-        publish_public(prefix, plan)
     return status(prefix)
 
 
@@ -671,6 +721,7 @@ def main():
     diagnostic_path = None
     diagnostic = None
     args = None
+    existing_installation = False
     try:
         running_runtime = Path(sys.base_prefix).parent
         if running_runtime.parent.name == "runtimes":
@@ -680,6 +731,7 @@ def main():
             return 0
         args = parser.parse_args()
         if args.action in {"install", "upgrade"}:
+            existing_installation = os.path.lexists(args.prefix / MARKER)
             if args.action == "upgrade" and not args.prefix.exists():
                 runtimes.fail("not_installed", "Use install for a fresh installation.")
             if args.human:
@@ -720,8 +772,11 @@ def main():
             print(json.dumps({"ok": True, "result": result}, sort_keys=True))
         return 0
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, tarfile.TarError) as error:
+        recovery = "Run status and recover from the verified offline bundle, then retry."
+        if args and args.action in {"install", "upgrade"} and not existing_installation:
+            recovery = "Correct the reported installation problem, then retry the install command."
         details = {"code": getattr(error, "code", "lifecycle_failed"), "message": str(error),
-                   "recovery": getattr(error, "recovery", "Run status and recover from the verified offline bundle, then retry.")}
+                   "recovery": getattr(error, "recovery", None) or recovery}
         if args and args.human:
             print(f"{details['message']} ({details['code']})\n{details['recovery']}", file=sys.stderr)
             if diagnostic_path:

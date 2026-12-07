@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0a2 — Cerebro 1.0 Alpha 2
+
+- HOTFIX-001 supports user-owned mode 775 installation and launcher ancestors
+  when the local account databases establish a private group and the access ACL
+  permits the check. Shared, world-writable and otherwise unsafe paths remain
+  restricted, including the existing exception for root-owned sticky directories.
+- Report the rejected path and its cause on a clean installation. Rejected
+  preflights create no installation or public launchers.
+
 ## 0.4.28 — Accepted and frozen
 
 - Integrate the Assets groups and AI retrieval lines into one release.

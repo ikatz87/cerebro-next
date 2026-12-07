@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import json
@@ -329,16 +330,161 @@ def _ancestor_stat(path):
     return path.lstat()
 
 
-def _validate_ancestors(prefix):
+_ACCOUNT_CONFIG = Path("/etc")
+_PAM_GROUP_POLICY = Path("/usr/share/pam/security/group.conf")
+_USERDB_RECORDS = tuple(Path(root) / "userdb" for root in (
+    "/etc", "/run", "/run/host", "/usr/local/lib", "/usr/lib",
+))
+_USERDB_SERVICES = Path("/run/systemd/userdb")
+
+
+class UnsafeAncestor(ValueError):
+    code = "unsafe_installation_ancestor"
+    recovery = ("Use a trusted installation and launcher path. If this is a private group, "
+                "ask the system administrator to verify local membership and access ACLs.")
+
+
+def _systemd_local_group(gid):
+    # The built-in DynamicUser and Machine providers allocate outside this range.
+    # Other UserDB providers can define arbitrary primary and supplementary groups.
+    if not 0 < gid < 60000:
+        return False
+    for directory in _USERDB_RECORDS:
+        try:
+            if any(directory.iterdir()):
+                return False
+        except FileNotFoundError:
+            continue
+    try:
+        endpoints = list(_USERDB_SERVICES.iterdir())
+    except FileNotFoundError:
+        endpoints = []
+    for endpoint in endpoints:
+        info = endpoint.lstat()
+        if (endpoint.name not in {"io.systemd.DynamicUser", "io.systemd.Machine"}
+                or not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0):
+            return False
+    return True
+
+
+def _local_identity_sources(gid):
+    sources = {}
+    for line in (_ACCOUNT_CONFIG / "nsswitch.conf").read_text().splitlines():
+        database, separator, services = line.partition("#")[0].partition(":")
+        database = database.strip()
+        if separator and database in {"passwd", "group", "initgroups"}:
+            if database in sources:
+                return False
+            sources[database] = services.split()
+    if not {"passwd", "group"} <= sources.keys():
+        return False
+    if any(services not in (["files"], ["files", "systemd"]) for services in sources.values()):
+        return False
+    return not any("systemd" in services for services in sources.values()) or _systemd_local_group(gid)
+
+
+def _shadow_group_issue(group_name, owner, public_password):
+    try:
+        lines = (_ACCOUNT_CONFIG / "gshadow").read_text().splitlines()
+    except FileNotFoundError:
+        return None if public_password.startswith(("!", "*")) else "no verifiable locked group credential"
+    except (OSError, UnicodeError):
+        return "cannot verify group membership and credentials in gshadow"
+    records = [line.split(":") for line in lines if line.partition(":")[0] == group_name]
+    if len(records) != 1 or len(records[0]) != 4:
+        return "cannot verify a unique shadow group record"
+    _, password, administrators, members = records[0]
+    if not password.startswith(("!", "*")):
+        return "group credentials in gshadow are not locked"
+    if any(name and name != owner for names in (administrators, members) for name in names.split(",")):
+        return "gshadow lists another group member or administrator"
+    return None
+
+
+def _private_group_issue(gid, uid):
+    if gid == 0:
+        return "the system root group cannot be used as a private group"
+    try:
+        if not _local_identity_sources(gid):
+            return "cannot verify exclusive group membership with the configured account sources"
+        # Read the authoritative local records directly. NSS enumeration can
+        # suppress backend errors and omit duplicate numeric group records.
+        users = [line.split(":") for line in (_ACCOUNT_CONFIG / "passwd").read_text().splitlines() if line]
+        groups = [line.split(":") for line in (_ACCOUNT_CONFIG / "group").read_text().splitlines() if line]
+        if (any(len(user) != 7 for user in users) or any(len(group) != 4 for group in groups)
+                or any(record[0].startswith(("+", "-")) for record in (*users, *groups))):
+            return "cannot verify exclusive group membership from the local account records"
+        primary = [user for user in users if int(user[3]) == gid]
+        matching = [group for group in groups if int(group[2]) == gid]
+        if any(int(user[2]) != uid for user in primary):
+            return "group is the primary group of another user"
+        if len(primary) != 1 or len(matching) != 1:
+            return "cannot verify a unique private primary group in the local account records"
+        owner = primary[0][0]
+        if sum(user[0] == owner for user in users) != 1:
+            return "the owning account name is ambiguous"
+        for policy in (_ACCOUNT_CONFIG / "security/group.conf", _PAM_GROUP_POLICY):
+            try:
+                lines = policy.read_text().splitlines()
+            except FileNotFoundError:
+                continue
+            if any(line.partition("#")[0].strip() for line in lines):
+                return "local PAM group rules prevent verifying exclusive group membership"
+        if matching[0][1] not in {"x", "!", "*"}:
+            return "the local group can be joined with a group password"
+        if any(name and name != owner for name in matching[0][3].split(",")):
+            return "group lists another supplementary member"
+        return _shadow_group_issue(matching[0][0], owner, matching[0][1])
+    except (OSError, ValueError):
+        return "cannot read or interpret the local group membership records"
+
+
+def _ancestor_acl_issue(ancestor):
+    # With an extended POSIX ACL, the group mode bits represent the ACL mask.
+    # A named user or group can therefore have write access despite a private GID.
+    try:
+        os.getxattr(ancestor, "system.posix_acl_access", follow_symlinks=False)
+    except OSError as error:
+        if error.errno == errno.ENODATA:
+            return None
+        return "cannot verify the directory access ACL"
+    return "an extended access ACL prevents verifying exclusive group write access"
+
+
+def _check_ancestor(ancestor, info, uid, checked_groups):
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, uid}:
+        raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} (type or owner)")
+    if info.st_uid == 0 and info.st_mode & stat.S_ISVTX:
+        return  # Preserve root-owned sticky ancestors such as /tmp.
+    if info.st_mode & stat.S_IWOTH:
+        raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} (world-writable)")
+    if info.st_mode & stat.S_IWGRP:
+        if info.st_uid != uid:
+            issue = "group-writable directory is not owned by the installing user"
+        else:
+            if info.st_gid not in checked_groups:
+                checked_groups[info.st_gid] = _private_group_issue(info.st_gid, uid)
+            issue = checked_groups[info.st_gid] or _ancestor_acl_issue(ancestor)
+        if issue:
+            raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} ({issue})")
+
+
+def _validate_ancestors(prefix, *, create_missing=False):
+    uid = os.getuid()
+    checked_groups = {}
     for ancestor in reversed(prefix.parents):
         try:
             info = _ancestor_stat(ancestor)
         except FileNotFoundError:
-            continue
-        sticky_system = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, os.getuid()}
-                or (info.st_mode & 0o022 and not sticky_system)):
-            raise ValueError(f"Unsafe Cerebro Next installation ancestor: {ancestor}")
+            if not create_missing:
+                continue
+            try:
+                ancestor.mkdir(mode=0o700)
+            except FileExistsError:
+                # Check any path inserted after preflight before using it.
+                pass
+            info = _ancestor_stat(ancestor)
+        _check_ancestor(ancestor, info, uid, checked_groups)
 
 
 def _init(prefix, workspace, *, isolation_root=None):
@@ -361,10 +507,7 @@ def _init(prefix, workspace, *, isolation_root=None):
         else:
             workspace.mkdir(mode=0o700)
         record["workspace"] = str(workspace)
-    for ancestor in reversed(prefix.parents):
-        if not ancestor.exists():
-            ancestor.mkdir(mode=0o700, exist_ok=True)
-    _validate_ancestors(prefix)
+    _validate_ancestors(prefix, create_missing=True)
     prefix.mkdir(mode=0o700)
     for component in ("releases", "bin"):
         (prefix / component).mkdir(mode=0o700)

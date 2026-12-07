@@ -1,12 +1,23 @@
 # Cerebro 1.0 Alpha — candidate procedure
 
-Use release tag `v1.0.0-alpha.1` and confirm that the installed version is
-`1.0.0a1`. Use the generated bootstrap and signed DIST-1 assets from the
+Use release tag `v1.0.0-alpha.2` and confirm that the installed version is
+`1.0.0a2`. Use the generated bootstrap and signed DIST-1 assets from the
 matching source commit. See [public distribution](docs/PUBLIC_DISTRIBUTION.md).
 In disposable state, test the explicit Alpha tag, repeat installation, upgrade with the same
 prefix, verify runtimes, roll back, uninstall and reinstall offline. Check
 installation identity, workspace data, recovery history and MCP bindings.
-The public URL and independent verification are pending owner approval.
+HOTFIX-001 release gate: a clean Ubuntu VM with a user-private primary group,
+umask 0002, HOME mode 750 and existing mode 775 ~/.local, ~/.local/share and
+~/.local/bin may have unprivileged access to gshadow denied. In that case
+expect an explicit preflight refusal and no installation or public launchers.
+The standard Ubuntu public-install acceptance remains blocked until a safe
+path is agreed for that case.
+
+In fixtures with verifiable private-group credentials, confirm that 775
+ancestors remain unchanged and newly created managed directories are private.
+Confirm that shared groups, unverifiable groups and mode 777 ancestors are
+rejected without a prefix, public launcher or workspace registration. Use only
+the verified offline candidate for these checks.
 
 # RELEASE-2B — owner-confirmed independent Hermes VM acceptance
 

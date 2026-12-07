@@ -18,7 +18,7 @@ class LifecycleError(RuntimeError):
         self.code, self.recovery = code, recovery
 
 
-def fail(code, message, recovery="Inspect status, then retry from the verified offline bundle."):
+def fail(code, message, recovery=None):
     raise LifecycleError(code, message, recovery)
 
 
