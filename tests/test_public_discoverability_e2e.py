@@ -1,5 +1,6 @@
 """Exercise the signed public bootstrap with an offline native format-4 test bundle."""
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import platform
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 
@@ -50,31 +52,12 @@ shutil.copyfile(Path(os.environ["TEST_SERVER"]) / tag / name, destination)
 """)
     curl.chmod(0o700)
 
-    account_files = root / "test-accounts"
-    account_files.mkdir()
-    uid, gid = os.getuid(), os.getgid()
-    (account_files / "nsswitch.conf").write_text("passwd: files\ngroup: files\ngshadow: files\n")
-    (account_files / "passwd").write_text(f"fixture:x:{uid}:{gid}::/:/bin/sh\n")
-    (account_files / "group").write_text(f"fixture:x:{gid}:\n")
-    shadow = account_files / "gshadow"
-    shadow.write_text("fixture:!::\n")
-
     bundle = root / "bundle"
     shutil.copytree(source, bundle)
     manifest_path = bundle / "candidate.json"
     manifest = json.loads(manifest_path.read_text())
-    for name in ("cerebro-install", "dist_install.py", "private_runtime.py"):
+    for name in ("cerebro-install", "dist_install.py", "next_install.py", "private_runtime.py"):
         shutil.copy2(Path(__file__).resolve().parents[1] / "scripts" / name, bundle / name)
-    # Redirect only the account sources in the disposable controller. The
-    # actual account parser, directory checks and runtime are used unchanged.
-    controller = Path(__file__).resolve().parents[1] / "scripts/next_install.py"
-    code = controller.read_text()
-    assert '_ACCOUNT_CONFIG = Path("/etc")' in code
-    assert '_PAM_GROUP_POLICY = Path("/usr/share/pam/security/group.conf")' in code
-    code = code.replace('_ACCOUNT_CONFIG = Path("/etc")', f"_ACCOUNT_CONFIG = Path({str(account_files)!r})")
-    code = code.replace('_PAM_GROUP_POLICY = Path("/usr/share/pam/security/group.conf")',
-                        f"_PAM_GROUP_POLICY = Path({str(account_files / 'vendor-group.conf')!r})")
-    (bundle / "next_install.py").write_text(code)
 
     key = root / "disposable-test-key.pem"
     subprocess.run([str(tools / "openssl"), "genpkey", "-algorithm", "RSA",
@@ -100,13 +83,12 @@ shutil.copyfile(Path(os.environ["TEST_SERVER"]) / tag / name, destination)
              "sha256": "0" * 64, "bundle_sha256": "0" * 64},
         ]
         release_assets.prepare_public(stage, records, tag, key, prerelease=True)
-    return server, tools, shadow, tags, commits, manifest["version"]
+    return server, tools, tags, commits, manifest["version"]
 
 
 @pytest.fixture
 def public_home(tmp_path, public_releases):
-    server, tools, shadow, _, _, _ = public_releases
-    shadow.chmod(0o600)
+    server, tools, _, _, _ = public_releases
     home = tmp_path / "test home"
     home.mkdir(mode=0o750)
     home.chmod(0o750)
@@ -132,9 +114,10 @@ def shell(env, command):
                           env=env, cwd=env["HOME"], timeout=90)
 
 
-def bootstrap(env, tag):
+def bootstrap(env, tag, *options):
     source = Path(env["TEST_SERVER"]) / tag / "install.sh"
-    return shell(env, f"umask 0002; /bin/sh -s -- --version {shlex.quote(tag)} < {shlex.quote(str(source))}")
+    arguments = shlex.join(("--version", tag, *options))
+    return shell(env, f"umask 0002; /bin/sh -s -- {arguments} < {shlex.quote(str(source))}")
 
 
 def assert_cli(env, version, activation=None):
@@ -147,18 +130,30 @@ def assert_cli(env, version, activation=None):
     assert "Usage:" in result.stdout
 
 
-def assert_home_preserved(home):
+def directories(home):
+    return home / ".local", home / ".local/share", home / ".local/bin"
+
+
+def assert_home_preserved(home, modes=(0o775, 0o775, 0o775)):
     assert stat.S_IMODE(home.stat().st_mode) == 0o750
-    for directory in (home / ".local", home / ".local/share", home / ".local/bin"):
-        assert stat.S_IMODE(directory.stat().st_mode) == 0o775
+    for directory, mode in zip(directories(home), modes, strict=True):
+        assert stat.S_IMODE(directory.stat().st_mode) == mode
+        assert directory.stat().st_uid == os.getuid()
     assert (home / ".bashrc").read_text() == "# existing interactive shell config\n"
     assert (home / ".profile").read_text() == "# existing login shell config\n"
 
 
+def preserved_diagnostics(env, result):
+    reports = Path(env["TMPDIR"]).glob("cerebro-install-*.log")
+    return result.stderr + "".join(log.read_text() for log in reports)
+
+
 @pytest.mark.parametrize("public_bin_on_path", [True, False])
-def test_public_bootstrap_standard_775(public_releases, public_home, public_bin_on_path):
-    _, _, _, (first, _), _, version = public_releases
+def test_public_bootstrap_standard_755(public_releases, public_home, public_bin_on_path):
+    _, _, (first, _), _, version = public_releases
     home, env = public_home
+    for directory in directories(home):
+        directory.chmod(0o755)
     public_bin = home / ".local/bin"
     if public_bin_on_path:
         env["PATH"] = f"{public_bin}:{env['PATH']}"
@@ -178,86 +173,135 @@ def test_public_bootstrap_standard_775(public_releases, public_home, public_bin_
         assert line in result.stdout
         assert shell(env, "command -v cerebro").returncode != 0
         assert_cli(env, version, line)
-    assert_home_preserved(home)
+    assert_home_preserved(home, (0o755, 0o755, 0o755))
 
 
-def test_public_bootstrap_fallback_775_lifecycle(public_releases, public_home):
-    _, _, shadow, (first, second), (original, upgraded), version = public_releases
+def test_public_bootstrap_fallback_775_then_authorized_repair(public_releases, public_home):
+    _, _, (first, second), (original, upgraded), version = public_releases
     home, env = public_home
     public_bin = home / ".local/bin"
     env["PATH"] = f"{public_bin}:{env['PATH']}"
-    shadow.chmod(0o000)
     result = bootstrap(env, first)
     assert result.returncode == 0, (result.stdout, result.stderr)
     prefix = home / ".cerebro-next-private"
     activation = f"export PATH={shlex.quote(str(prefix / 'bin'))}${{PATH:+:$PATH}}"
     assert f"Installation directory: {prefix}" in result.stdout
-    assert "Private installation selected:" in result.stdout and "permission denied reading" in result.stdout
+    assert "Private installation selected:" in result.stdout
     assert "Public launchers were not registered:" in result.stdout and activation in result.stdout
     assert "CLI activation is required" in result.stdout
     assert shell(env, "command -v cerebro").returncode != 0
     assert_cli(env, version, activation)
-    assert not (home / ".local/share/cerebro-next-private").exists()
     assert list(public_bin.iterdir()) == []
+    assert_home_preserved(home)
 
-    result = bootstrap(env, second)
+    result = bootstrap(env, second, "--fix-launcher-permissions")
     assert result.returncode == 0, (result.stdout, result.stderr)
+    assert f"Installation directory: {prefix}" in result.stdout
+    assert "CLI activation is required" not in result.stdout
     assert (prefix / "current").readlink() == Path("releases") / f"ng-{upgraded}"
-    assert_cli(env, version, activation)
-    rollback = shell(env, f"{activation}\ncerebro-manage rollback --candidate ng-{original}")
+    assert not (home / ".local/share/cerebro-next-private").exists()
+    assert (public_bin / "cerebro").readlink() == prefix / "bin/cerebro"
+    assert (public_bin / "cerebro-manage").readlink() == prefix / "bin/cerebro-manage"
+    assert_home_preserved(home, (0o755, 0o775, 0o755))
+
+    assert_cli(env, version)
+    hermes_env = {"HOME": str(home), "PATH": str(public_bin), "LANG": "C.UTF-8"}
+    assert_cli(hermes_env, version)
+    rollback = shell(hermes_env, f"cerebro-manage rollback --candidate ng-{original}")
     assert rollback.returncode == 0, (rollback.stdout, rollback.stderr)
     assert (prefix / "current").readlink() == Path("releases") / f"ng-{original}"
-    assert_cli(env, version, activation)
-    uninstall = shell(env, f"{activation}\ncerebro-manage uninstall")
+    assert_cli(hermes_env, version)
+
+    unrelated = public_bin / "unrelated"
+    unrelated.write_text("keep me\n")
+    uninstall = shell(hermes_env, "cerebro-manage uninstall")
     assert uninstall.returncode == 0, (uninstall.stdout, uninstall.stderr)
     assert list((prefix / "releases").iterdir()) == []
-    assert shell(env, f"{activation}\ncerebro --version").returncode != 0
+    assert {path.name for path in public_bin.iterdir()} == {unrelated.name}
+    assert unrelated.read_text() == "keep me\n"
+    assert (prefix / "bin/cerebro-manage").is_file()
+    assert shell(hermes_env, "command -v cerebro").returncode != 0
+    assert_home_preserved(home, (0o755, 0o775, 0o755))
+
+
+@pytest.mark.parametrize("share_mode", [0o775, 0o755])
+def test_public_bootstrap_fresh_authorized_repair(public_releases, public_home, share_mode):
+    _, _, (first, _), _, version = public_releases
+    home, env = public_home
+    _, share, public_bin = directories(home)
+    share.chmod(share_mode)
+    env["PATH"] = f"{public_bin}:{env['PATH']}"
+    result = bootstrap(env, first, "--fix-launcher-permissions")
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    if share_mode & stat.S_IWGRP:
+        prefix = home / ".cerebro-next-private"
+    else:
+        prefix = share / "cerebro-next-private"
+    assert f"Installation directory: {prefix}" in result.stdout
+    assert "CLI activation is required" not in result.stdout
+    assert (public_bin / "cerebro").readlink() == prefix / "bin/cerebro"
+    assert_cli(env, version)
+    assert_home_preserved(home, (0o755, share_mode, 0o755))
+
+
+@pytest.mark.parametrize("unsafe", ["world-writable", "symlink"])
+def test_public_bootstrap_repair_rejects_unsafe_launcher_directory(public_releases, public_home, unsafe):
+    _, _, (first, _), _, _ = public_releases
+    home, env = public_home
+    local, share, public_bin = directories(home)
+    if unsafe == "world-writable":
+        public_bin.chmod(0o777)
+        target_dir = public_bin
+    else:
+        target_dir = home / "unrelated"
+        target_dir.mkdir(mode=0o755)
+        public_bin.rmdir()
+        public_bin.symlink_to(target_dir, target_is_directory=True)
+    result = bootstrap(env, first, "--fix-launcher-permissions")
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert not (home / ".cerebro-next-private").exists()
+    assert not (share / "cerebro-next-private").exists()
+    assert list(target_dir.iterdir()) == []
+    assert stat.S_IMODE(local.stat().st_mode) == 0o775
+    assert stat.S_IMODE(share.stat().st_mode) == 0o775
+    if unsafe == "world-writable":
+        assert stat.S_IMODE(public_bin.stat().st_mode) == 0o777
+    else:
+        assert public_bin.readlink() == target_dir
+
+
+def test_public_bootstrap_repair_preserves_default_acl(public_releases, public_home):
+    _, _, (first, _), _, _ = public_releases
+    home, env = public_home
+    public_bin = home / ".local/bin"
+    # Linux ACL xattr format with default owner, group and other permissions.
+    entries = ((0x01, 7), (0x04, 7), (0x20, 5))
+    acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, mode, 0xFFFFFFFF) for tag, mode in entries)
+    try:
+        os.setxattr(public_bin, "system.posix_acl_default", acl)
+    except OSError as error:
+        if error.errno != errno.ENOTSUP:
+            raise
+        pytest.skip("filesystem does not support POSIX ACLs")
+
+    result = bootstrap(env, first, "--fix-launcher-permissions")
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert "ACL" in preserved_diagnostics(env, result)
+    assert os.getxattr(public_bin, "system.posix_acl_default") == acl
+    assert not (home / ".cerebro-next-private").exists()
     assert list(public_bin.iterdir()) == []
     assert_home_preserved(home)
 
 
-@pytest.mark.parametrize("private_prefix", [False, True])
-def test_public_bootstrap_checks_prefix_and_launcher_directory_independently(public_releases, public_home, private_prefix):
-    _, _, shadow, (first, _), _, version = public_releases
-    home, env = public_home
-    (home / ".local").chmod(0o750)
-    share = home / ".local/share"
-    public_bin = home / ".local/bin"
-    env["PATH"] = f"{public_bin}:{env['PATH']}"
-    shadow.chmod(0o000)
-    if private_prefix:
-        prefix = home / ".cerebro-next-private"
-        public_bin.chmod(0o755)
-    else:
-        prefix = share / "cerebro-next-private"
-        share.chmod(0o755)
-
-    result = bootstrap(env, first)
-    assert result.returncode == 0, (result.stdout, result.stderr)
-    assert f"Installation directory: {prefix}" in result.stdout
-    if private_prefix:
-        assert "Private installation selected:" in result.stdout
-        assert (public_bin / "cerebro").readlink() == prefix / "bin/cerebro"
-        assert "CLI activation is required" not in result.stdout
-        assert_cli(env, version)
-    else:
-        line = f"export PATH={shlex.quote(str(prefix / 'bin'))}${{PATH:+:$PATH}}"
-        assert "Public launchers were not registered:" in result.stdout and line in result.stdout
-        assert list(public_bin.iterdir()) == []
-        assert_cli(env, version, line)
-
-
-def test_public_bootstrap_preserves_launcher_collision(public_releases, public_home):
-    _, _, _, (first, _), _, _ = public_releases
+def test_public_bootstrap_repair_preserves_launcher_collision(public_releases, public_home):
+    _, _, (first, _), _, _ = public_releases
     home, env = public_home
     launcher = home / ".local/bin/cerebro"
     launcher.write_text("# unrelated executable\n")
     launcher.chmod(0o700)
-    result = bootstrap(env, first)
-    assert result.returncode != 0
-    reports = Path(env["TMPDIR"]).glob("cerebro-install-*.log")
-    diagnostics = result.stderr + "".join(log.read_text() for log in reports)
-    assert "unrelated public command is preserved" in diagnostics
+    result = bootstrap(env, first, "--fix-launcher-permissions")
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert "unrelated public command is preserved" in preserved_diagnostics(env, result)
     assert launcher.read_text() == "# unrelated executable\n"
     assert {path.name for path in launcher.parent.iterdir()} == {"cerebro"}
     assert not (home / ".local/share/cerebro-next-private").exists()

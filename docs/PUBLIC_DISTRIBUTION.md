@@ -10,43 +10,42 @@ Use the approved endpoint and a published tag:
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.3/install.sh | sh -s -- --version v1.0.0-alpha.3
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.4/install.sh | sh -s -- --version v1.0.0-alpha.4
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --prefix /absolute/path --verbose
 ```
 
 `CEREBRO_INSTALL_URL` is the official HTTPS base URL once published. The first
-command selects the latest stable release. The second selects Alpha 3 once published. Pass the original prefix for a
+command selects the latest stable release. The second selects Alpha 4 once published. Pass the original prefix for a
 custom installation. A supported active
 DIST-1 installation is upgraded in place. The default prefix is
 `~/.local/share/cerebro-next-private`. Installation requires no sudo.
 
-Existing user-owned directories such as `~/.local/share` and `~/.local/bin`
-may be mode 775 on systems with a local user-private group. The installer
-checks primary and supplementary membership, shadow group credentials and
-directory access ACLs. It leaves existing directory permissions unchanged.
-Shared or otherwise unsafe ancestors are rejected. When the standard prefix
-cannot be verified on a fresh default install, for example because Ubuntu
-restricts access to `/etc/gshadow`, Cerebro reports the reason and uses
-`~/.cerebro-next-private`. The installer checks `~/.local/bin` independently
-and places managed launchers there only after verifying the directory. An
-existing installation is reused at its recorded prefix. The checks require
-no optional `getent` or `getfacl` utilities.
+Cerebro verifies the installation and launcher paths independently. It
+treats group-writable ancestors as unverified without consulting account
+databases. If the standard location cannot be used, a fresh default install
+selects `~/.cerebro-next-private`. An existing installation stays at its
+recorded prefix.
 
-With verified public launchers and `~/.local/bin` already on PATH, run
-`cerebro --version` and `cerebro --help` immediately. Otherwise, run the
-activation command printed by the installer in your current shell. A piped
-installer runs in a child process and cannot change the current shell's
-environment. Alpha 3 leaves shell startup files untouched. To use a private
-Alpha 2 installation in the current POSIX shell, run:
+On Ubuntu with user-owned mode 775 launcher directories, explicitly authorize
+clearing only the group-write bit from `~/.local` and `~/.local/bin`:
 
 ```sh
-export PATH="$HOME/.cerebro-next-private/bin${PATH:+:$PATH}"
-cerebro --version
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.4/install.sh |
+  sh -s -- --version v1.0.0-alpha.4 --fix-launcher-permissions
 ```
 
-The account check assumes consistent local records and no active group
-credentials issued outside the account configuration or retained from
-earlier membership.
+The option verifies the paths, ownership, ACLs and launcher collisions before
+changing a mode. It leaves `~/.local/share`, HOME, shell startup files and
+unrelated launchers untouched. It requires no sudo. Permission tightening
+already completed is kept if a later installation step fails. An older
+standard installation under a still group-writable `~/.local/share` needs
+a separately secured prefix before it can be upgraded by this installer.
+
+Registered launchers work in the current shell, new login sessions and
+agent processes that include `~/.local/bin` on PATH. For a Hermes runner with
+a separate PATH, use the registered launcher by absolute path in its command
+configuration. When public registration is unavailable, the installer prints
+a command for using the private launcher directory in the current shell.
 
 The bootstrap requires 64-bit Linux on x86_64 or ARM64 with glibc 2.34+,
 Python 3.11+, curl, OpenSSL and sha256sum. It verifies the release manifest
@@ -57,8 +56,7 @@ download and installation diagnostics.
 
 Use the [offline installation and lifecycle guide](INSTALLATION_A5.md) for
 rollback, runtime verification, recovery, uninstall and offline reinstallation.
-The application launcher and recovery manager are intentionally retained after
-uninstall. Recovery data and existing authorizations belong to the existing
+Uninstall removes managed public launchers and retains the private recovery manager. Recovery data and existing authorizations belong to the existing
 installation and workspace state.
 
 ## Prepare and sign
@@ -81,7 +79,7 @@ for the signing key's passphrase. Omit `--prerelease` for a stable release.
 python3 -I scripts/release_assets.py prepare \
   --release-directory .artifacts/dist1/candidates/ng-SOURCE_COMMIT \
   --output /private/staging/NEW-ASSET-DIRECTORY \
-  --tag v1.0.0-alpha.3 --prerelease \
+  --tag v1.0.0-alpha.4 --prerelease \
   --signing-key /secure/offline/cerebro-release-private.pem
 
 python3 -I scripts/release_assets.py verify-public \

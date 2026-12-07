@@ -113,14 +113,16 @@ upgrade. After the official endpoint is published, use its base URL in
 
 ```sh
 curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.3/install.sh | sh -s -- --version v1.0.0-alpha.3
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.4/install.sh | sh -s -- --version v1.0.0-alpha.4
 ```
 
 The second command shows how to select an exact published tag, including an
 Alpha tag. Add `--prefix /absolute/path` for an existing custom installation
 or `--verbose` for diagnostic output. A fresh default install can use
 `~/.cerebro-next-private` when membership on the standard path cannot be
-verified. If the installed CLI is not discoverable, run the exact PATH
+verified. Pass `--fix-launcher-permissions` to authorize clearing group
+write on the two verified launcher directories when that is the blocker.
+If the installed CLI is not discoverable, run the exact PATH
 activation command the installer prints in your current shell. Check the
 [public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
 status and offline options.
@@ -154,9 +156,10 @@ cerebro --version
 
 The digest for an upgrade must match the new bundle. Application rollback
 selects application code and leaves workspace data and schemas in place.
-Uninstall preserves workspaces, public launchers and the recovery manager. See the
+Uninstall removes managed public launcher links and preserves workspaces
+and the private recovery manager. See the
 [installation lifecycle guide](docs/INSTALLATION_A5.md#upgrade-rollback-recovery-and-uninstall)
-for retained launchers, recovery and custom prefixes.
+for recovery and custom prefixes.
 
 Source checkouts with a prepared offline wheelhouse can also use the legacy
 `bash install.sh` workflow, which requires system Python 3.12+ with

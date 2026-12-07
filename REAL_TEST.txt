@@ -1,20 +1,26 @@
 # Cerebro 1.0 Alpha — candidate procedure
 
-Use release tag `v1.0.0-alpha.3` and confirm that the installed version is
-`1.0.0a3`. Use the generated bootstrap and signed DIST-1 assets from the
+Use release tag `v1.0.0-alpha.4` and confirm that the installed version is
+`1.0.0a4`. Use the generated bootstrap and signed DIST-1 assets from the
 matching source commit. See [public distribution](docs/PUBLIC_DISTRIBUTION.md).
 In disposable state, test the explicit Alpha tag, repeat installation, upgrade with the same
 prefix, verify runtimes, roll back, uninstall and reinstall offline. Check
 installation identity, workspace data, recovery history and MCP bindings.
-HOTFIX-002 release gate: on clean Ubuntu use umask 0002, HOME mode 750 and
-existing mode 775 ~/.local, ~/.local/share and ~/.local/bin. Preserve the
-existing directory modes and startup file contents. For a verifiable group,
-expect the standard prefix and bare `cerebro --version` and `cerebro --help`
-when ~/.local/bin is already on PATH. With an unverified group, check the
-precise reason, safe prefix and no launchers in the unverified directory.
-Run the printed activation command in the original shell and verify both
-bare CLI commands. Also test absent ~/.local/bin in PATH, an existing
-fallback prefix, launcher collisions, rollback and uninstall.
+Launcher permission repair acceptance on clean Ubuntu:
+
+- Use umask 0002, HOME mode 750 and ~/.local/bin already on PATH. Test 755
+  ancestors with no repair flag and run both bare commands immediately.
+- With mode 775 ~/.local, ~/.local/bin and ~/.local/share, check that a
+  default install uses private launchers with no permission changes.
+- Repeat with --fix-launcher-permissions and verify that only group write on
+  ~/.local and ~/.local/bin is cleared. Run bare `cerebro --version` and
+  `cerebro-manage status` in the current shell, a new terminal, after logout
+  and reboot, and from the actual Hermes executor. Record the PATH inherited
+  by Hermes, including whether it contains ~/.local/bin.
+- Verify repeated install and upgrade, rollback, and removal of the managed
+  public links on uninstall. Keep unrelated CLI files, existing shell startup
+  files and the private recovery manager. Confirm that rejected ACL, ownership,
+  symlink and collision preflights leave existing modes unchanged.
 
 # RELEASE-2B — owner-confirmed independent Hermes VM acceptance
 

@@ -27,6 +27,7 @@ MARKER = ".dist-installation.json"
 SCRIPTS = ("dist_install.py", "private_runtime.py", "next_install.py")
 REFERENCE = "dist-runtime.json"
 TRANSACTION = ".dist-transaction.json"
+PUBLIC_NAMES = ("cerebro-next", "cerebro-next-manage", "cerebro", "cerebro-manage")
 
 
 def read(path):
@@ -53,8 +54,8 @@ def host(target):
                       "Use the offline bundle matching this host architecture and libc.")
 
 
-def validate(prefix, *, check_workspace=True):
-    base._validate_ancestors(prefix)
+def validate(prefix, *, check_workspace=True, planned_repair=()):
+    base._validate_ancestors(prefix, planned_repair=planned_repair)
     workspace = base._validate_prefix(prefix, check_workspace=check_workspace)
     marker = read(prefix / MARKER)
     if (marker.keys() != {"format", "prefix", "controller"} or marker["format"] != 1
@@ -204,13 +205,15 @@ def removable(release):
     return True
 
 
-def public_plan(prefix, *, replace=False, yes=False):
+def public_plan(prefix, *, replace=False, yes=False, check_location=True):
     """Only explicit migration may replace a known managed public symlink."""
     result = {}
-    for name in ("cerebro-next", "cerebro-next-manage", "cerebro", "cerebro-manage"):
-        path = Path.home() / ".local/bin" / name
-        base._canonical(path.parent)
-        base._validate_ancestors(path)
+    directory = Path.home() / ".local/bin"
+    if check_location:
+        base._canonical(directory)
+        base._validate_ancestors(directory / "cerebro")
+    for name in PUBLIC_NAMES:
+        path = directory / name
         target = prefix / "bin" / name
         if path.is_relative_to(prefix) or prefix.is_relative_to(path.parent):
             runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with public command path {path}: "
@@ -238,6 +241,108 @@ def public_plan(prefix, *, replace=False, yes=False):
                     check_manager(old_prefix)
         result[path] = previous
     return result
+
+
+def directory_mount(descriptor):
+    for line in Path(f"/proc/self/fdinfo/{descriptor}").read_text().splitlines():
+        if line.startswith("mnt_id:"):
+            return line.split(":", 1)[1].strip()
+    raise base.UnsafeAncestor("Cannot verify launcher directory mount identity.")
+
+
+def repair_launcher_permissions(prefix, *, replace=False, yes=False, report=None):
+    """Tighten existing launcher ancestors only after validating the whole plan."""
+    if os.getuid() != os.geteuid():
+        raise base.UnsafeAncestor("Launcher permission repair requires the installing user's effective identity.")
+    home = base._canonical(Path.home())
+    base._validate_ancestors(home / ".local")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    changes = [] if report is None else report
+    with ExitStack() as stack:
+        home_fd = os.open(home, flags)
+        stack.callback(os.close, home_fd)
+        home_info = os.fstat(home_fd)
+        if home_info.st_uid != os.getuid() or home_info.st_mode & 0o022:
+            raise base.UnsafeAncestor(f"Unsafe home directory for launcher permission repair: {home}")
+        base._require_no_acl(home, descriptor=home_fd)
+        plan = []
+        parent = home_fd
+        path = home
+        for name in (".local", "bin"):
+            path /= name
+            try:
+                descriptor = os.open(name, flags, dir_fd=parent)
+            except FileNotFoundError:
+                break
+            except OSError as error:
+                raise base.UnsafeAncestor(f"Cannot safely open launcher ancestor: {path} ({error.strerror})") from error
+            stack.callback(os.close, descriptor)
+            info = os.fstat(descriptor)
+            if info.st_uid != os.getuid() or info.st_mode & stat.S_IWOTH:
+                raise base.UnsafeAncestor(f"Unsafe launcher ancestor for permission repair: {path} (owner or mode)")
+            if directory_mount(parent) != directory_mount(descriptor):
+                raise base.UnsafeAncestor(f"Launcher permission repair cannot cross a mount boundary: {path}")
+            if info.st_mode & stat.S_IWGRP and info.st_mode & stat.S_ISGID:
+                if info.st_gid not in {os.getegid(), *os.getgroups()}:
+                    raise base.UnsafeAncestor(f"Cannot preserve the setgid bit during launcher permission repair: {path}")
+            base._require_no_acl(path, descriptor=descriptor,
+                                 attributes=("system.posix_acl_access", "system.posix_acl_default"))
+            plan.append((path, parent, descriptor, info))
+            parent = descriptor
+        public_plan(prefix, replace=replace, yes=yes, check_location=False)
+        for path, parent, descriptor, info in plan:
+            current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            if (current.st_dev, current.st_ino, current.st_uid, current.st_gid, current.st_mode) != (
+                info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode
+            ):
+                raise base.UnsafeAncestor(f"Launcher ancestor changed during permission repair: {path}")
+            if info.st_mode & stat.S_IWGRP:
+                base._require_no_acl(path, descriptor=descriptor,
+                                     attributes=("system.posix_acl_access", "system.posix_acl_default"))
+                mode = stat.S_IMODE(info.st_mode)
+                repaired_mode = mode & ~stat.S_IWGRP
+                os.fchmod(descriptor, repaired_mode)
+                changes.append(str(path))
+                os.fsync(descriptor)
+                if stat.S_IMODE(os.fstat(descriptor).st_mode) != repaired_mode:
+                    raise base.UnsafeAncestor(f"Unexpected directory mode after launcher permission repair: {path}")
+        base._validate_ancestors(home / ".local/bin/cerebro")
+    return changes
+
+
+def remove_public_launchers(prefix):
+    directory = Path.home() / ".local/bin"
+    try:
+        base._canonical(directory)
+        base._validate_ancestors(directory / "cerebro")
+    except (OSError, ValueError, RuntimeError) as error:
+        return [], str(error)
+    removed = []
+    try:
+        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return removed, None
+    except OSError as error:
+        return removed, str(error)
+    try:
+        try:
+            for name in PUBLIC_NAMES:
+                try:
+                    info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+                    if not stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
+                        continue
+                    if os.readlink(name, dir_fd=descriptor) == str(prefix / "bin" / name):
+                        os.unlink(name, dir_fd=descriptor)
+                        removed.append(str(directory / name))
+                except FileNotFoundError:
+                    continue
+            if removed:
+                os.fsync(descriptor)
+        except OSError as error:
+            return removed, str(error)
+    finally:
+        os.close(descriptor)
+    return removed, None
 
 
 @contextmanager
@@ -402,7 +507,8 @@ def installation_attempt(prefix):
         os.close(fd)
 
 
-def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=False, output=None):
+def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=False, output=None,
+            fix_launchers=False, repair_report=None):
     bundle, prefix = base._canonical(bundle), base._canonical(prefix)
     try:
         data = base.verify_bundle(bundle, digest)
@@ -416,7 +522,16 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
         runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with bundle path {bundle}: "
                       "bundle and installation prefix must not contain one another.",
                       "Keep the sealed bundle and choose a separate dedicated installation prefix.")
-    plan = public_plan(prefix, replace=replace_public, yes=yes) if public else None
+    repaired = []
+    if fix_launchers and public_directory_issue(Path.home()) is not None:
+        planned_repair = (Path.home() / ".local",)
+        base._validate_ancestors(prefix, planned_repair=planned_repair)
+        if os.path.lexists(prefix):
+            validate(prefix, planned_repair=planned_repair)
+        else:
+            check_prefix_collisions(prefix)
+        repaired = repair_launcher_permissions(prefix, replace=replace_public, yes=yes, report=repair_report)
+    plan = public_plan(prefix, replace=replace_public, yes=yes) if public or fix_launchers else None
     with installation_attempt(prefix):
         validate(prefix)
         base._active(prefix)
@@ -456,7 +571,10 @@ def install(bundle, digest, prefix, *, public=False, replace_public=False, yes=F
         publication = publish_public(prefix, plan) if plan is not None else nullcontext()
         with publication:
             activate(prefix, release.name)
-    return status(prefix)
+    result = status(prefix)
+    if fix_launchers:
+        result["launcher_permissions_repaired"] = repaired
+    return result
 
 
 def activation_history(prefix):
@@ -669,8 +787,10 @@ def uninstall(prefix):
             base._sync_directory(prefix)
             for release in releases:
                 discard(prefix, release)
+            removed, launcher_issue = remove_public_launchers(prefix)
     result = garbage_collect(prefix, apply=True)
-    return {**status(prefix), "runtime_cleanup": result, "controller_retained": True, "legacy_releases_retained": retained}
+    return {**status(prefix), "runtime_cleanup": result, "controller_retained": True, "legacy_releases_retained": retained,
+            "public_launchers_removed": removed, "launcher_cleanup_issue": launcher_issue}
 
 
 def launch(prefix, arguments):
@@ -691,7 +811,7 @@ def launch(prefix, arguments):
 
 
 
-def default_prefix(home, *, installing=False):
+def default_prefix(home, *, installing=False, repairing_launchers=False):
     standard = home / ".local/share/cerebro-next-private"
     private = home / ".cerebro-next-private"
     if os.path.lexists(private):
@@ -702,8 +822,8 @@ def default_prefix(home, *, installing=False):
     if installing and not os.path.lexists(standard):
         base._canonical(standard.parent)
         try:
-            base._validate_ancestors(standard)
-        except base.UnverifiedGroupAncestor as error:
+            base._validate_ancestors(standard, planned_repair=(home / ".local",) if repairing_launchers else ())
+        except base.GroupWritableAncestor as error:
             return private, str(error)
     return standard, None
 
@@ -713,7 +833,7 @@ def public_directory_issue(home):
     base._canonical(path.parent)
     try:
         base._validate_ancestors(path)
-    except base.UnverifiedGroupAncestor as error:
+    except base.GroupWritableAncestor as error:
         return str(error)
     return None
 
@@ -779,6 +899,8 @@ def main():
             command.add_argument("--sha256", required=True)
             command.add_argument("--public", action="store_true", help="Publish user commands in a verified launcher directory.")
             command.add_argument("--replace-public-launcher", action="store_true")
+            command.add_argument("--fix-launcher-permissions", action="store_true",
+                                 help="Allow removal of group write from verified user-owned ~/.local and ~/.local/bin.")
             command.add_argument("--yes", "-y", action="store_true")
             command.add_argument("--verbose", action="store_true", help="Show dependency installation diagnostics.")
         if action in {"rollback", "remove-release"}:
@@ -790,6 +912,7 @@ def main():
     diagnostic = None
     args = None
     existing_installation = False
+    permissions_repaired = []
     try:
         running_runtime = Path(sys.base_prefix).parent
         if running_runtime.parent.name == "runtimes":
@@ -801,7 +924,9 @@ def main():
         installing = args.action in {"install", "upgrade"}
         fallback_reason = None
         if args.prefix is None:
-            args.prefix, fallback_reason = default_prefix(Path.home(), installing=installing)
+            args.prefix, fallback_reason = default_prefix(
+                Path.home(), installing=installing, repairing_launchers=installing and args.fix_launcher_permissions,
+            )
         if installing:
             args.prefix = base._canonical(args.prefix)
             existing_installation = os.path.lexists(args.prefix / MARKER)
@@ -812,17 +937,21 @@ def main():
                 diagnostic = stack.enter_context(os.fdopen(descriptor, "w+b"))
             keep_private = (existing_installation and args.prefix == Path.home() / ".cerebro-next-private"
                             and not args.replace_public_launcher)
-            launcher_issue = registration_issue(Path.home(), args.prefix, keep_private=keep_private) if args.public else None
-            register = args.public and launcher_issue is None
+            public = args.public or args.fix_launcher_permissions
+            launcher_issue = None
+            if public and not args.fix_launcher_permissions:
+                launcher_issue = registration_issue(Path.home(), args.prefix, keep_private=keep_private)
+            register = public and launcher_issue is None
             if launcher_issue and args.replace_public_launcher:
                 runtimes.fail("unsafe_installation_ancestor", launcher_issue,
                               "Use the private installation launcher without --replace-public-launcher.")
             result = install(args.bundle, args.sha256, args.prefix, public=register,
-                             replace_public=args.replace_public_launcher, yes=args.yes, output=diagnostic)
+                             replace_public=args.replace_public_launcher, yes=args.yes, output=diagnostic,
+                             fix_launchers=args.fix_launcher_permissions, repair_report=permissions_repaired)
             private_bin = args.prefix / "bin"
             registered_bin = Path.home() / ".local/bin" if register else private_bin
             activation = cli_activation(private_bin, registered_bin)
-            if args.public and not args.human:
+            if public and not args.human:
                 result.update(cli_directory=str(registered_bin), cli_activation=activation,
                               fallback_reason=fallback_reason, registration_issue=launcher_issue)
             if diagnostic:
@@ -849,15 +978,21 @@ def main():
                 print("Application installed." if active else "Operation complete.")
             if args.action == "uninstall":
                 print("Workspace data, skills, integrations and the recovery manager were preserved.")
-                print("The public launchers remain available for status and offline reinstallation.")
+                if result["launcher_cleanup_issue"]:
+                    print(f"Public launcher cleanup skipped: {result['launcher_cleanup_issue']}")
+                print(f"Recovery manager: {shlex.quote(str(args.prefix / 'bin/cerebro-manage'))}")
                 if result.get("legacy_releases_retained"):
                     print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
                 print(f"Installation directory: {args.prefix}")
                 if fallback_reason:
                     print(f"Private installation selected: {fallback_reason}")
+                for directory in result.get("launcher_permissions_repaired", []):
+                    print(f"Removed group write permission: {directory}")
                 if launcher_issue:
                     print(f"Public launchers were not registered: {launcher_issue}")
+                    if "group-writable" in launcher_issue:
+                        print("Retry with --fix-launcher-permissions to authorize removing group write from ~/.local and ~/.local/bin.")
                 if activation:
                     print("Run this command in your current shell:")
                     print(f"  {activation}")
@@ -875,8 +1010,12 @@ def main():
             recovery = "Correct the reported installation problem, then retry the install command."
         details = {"code": getattr(error, "code", "lifecycle_failed"), "message": str(error),
                    "recovery": getattr(error, "recovery", None) or recovery}
+        if permissions_repaired:
+            details["launcher_permissions_repaired"] = permissions_repaired
         if args and args.human:
             print(f"{details['message']} ({details['code']})\n{details['recovery']}", file=sys.stderr)
+            for directory in permissions_repaired:
+                print(f"Removed group write permission: {directory}", file=sys.stderr)
             if diagnostic_path:
                 print(f"Dependency diagnostic log: {diagnostic_path}", file=sys.stderr)
                 if diagnostic and args.verbose:

@@ -50,7 +50,11 @@ cerebro-manage status --human
 ```
 
 The legacy `cerebro-next` and `cerebro-next-manage` launchers remain available.
-Existing unrelated commands are preserved.
+Existing unrelated commands are preserved. `--fix-launcher-permissions`
+authorizes clearing group write only on verified user-owned `~/.local` and
+`~/.local/bin`. Uninstall removes the managed public links when their
+directory remains trusted. The absolute `<prefix>/bin/cerebro-manage`
+remains available for recovery.
 Installing application resources does not register/initialize a workspace, activate
 one or configure MCP/Native Tools. A private empty `prefix/workspace` compatibility
 directory remains for legacy launcher behavior; it contains no initialized data.

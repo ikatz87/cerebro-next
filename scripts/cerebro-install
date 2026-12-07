@@ -4,7 +4,7 @@ set -eu
 case "${1:-}" in
     -h|--help)
         printf '%s\n' 'Install or manage Cerebro from this verified offline bundle.' \
-            'Usage: cerebro-install [install|upgrade|rollback|status|recover|uninstall] --sha256 DIGEST [--prefix PATH] [--human]' \
+            'Usage: cerebro-install [install|upgrade|rollback|status|recover|uninstall] --sha256 DIGEST [--prefix PATH] [--human] [--fix-launcher-permissions]' \
             'Use cerebro-manage --help after installation.'
         exit 0 ;;
 esac

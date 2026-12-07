@@ -214,6 +214,8 @@ def public_install(public_key):
     parser.add_argument("--prefix", type=Path,
                         help="Absolute path to a dedicated Cerebro installation.")
     parser.add_argument("--verbose", action="store_true", help="Show detailed installation diagnostics.")
+    parser.add_argument("--fix-launcher-permissions", action="store_true",
+                        help="Allow removal of group write from verified user-owned ~/.local and ~/.local/bin.")
     args = parser.parse_args()
     if args.version is not None and (not TAG.fullmatch(args.version) or args.version == "latest"):
         parser.error("--version requires an exact release tag.")
@@ -309,13 +311,15 @@ def install_public_release(stage, public_key, architecture, args, log):
         return result.stdout
 
     action = "install"
-    if args.prefix is not None and os.path.lexists(args.prefix):
+    if args.prefix is not None and not args.fix_launcher_permissions and os.path.lexists(args.prefix):
         state = json.loads(dispatch("status"))["result"]
         if state["active"]:
             installed_version = state.get("active_version", state["active"])
             print(f"Installed release: {installed_version}.", flush=True)
             action = "upgrade"
     flags = ("--human", "--verbose") if args.verbose else ("--human",)
+    if args.fix_launcher_permissions:
+        flags += ("--fix-launcher-permissions",)
     print(dispatch(action, *flags), end="")
 
 

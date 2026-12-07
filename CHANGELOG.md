@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0a4 — Cerebro 1.0 Alpha 4 candidate
+
+- Validate launcher and installation ancestors without reading shadow group
+  credentials. Group-writable paths require a private alternative.
+- Allow an explicit `--fix-launcher-permissions` option to clear group write
+  from verified, user-owned `~/.local` and `~/.local/bin` when needed.
+- Remove managed public launcher links on application uninstall and retain
+  the private recovery manager.
+
 ## 1.0.0a3 — Cerebro 1.0 Alpha 3
 
 - HOTFIX-002 verifies the installation prefix and the public launcher directory

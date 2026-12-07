@@ -134,31 +134,6 @@ def test_failed_upgrade_preserves_active_workspace_and_rollback(tmp_path, model,
     assert (model / "runtimes" / rt.identity(r1)).is_dir()
 
 
-@pytest.fixture
-def private_group(tmp_path, monkeypatch):
-    config = tmp_path / "nss"
-    config.mkdir()
-    (config / "nsswitch.conf").write_text("passwd: files\ngroup: files\n")
-    gid = (tmp_path.stat().st_gid or 1000)
-    (config / "passwd").write_text(f"owner:x:{os.getuid()}:{gid}::/:/bin/sh\n")
-    (config / "group").write_text(f"private:x:{gid}:\n")
-    (config / "gshadow").write_text("private:!::\n")
-    monkeypatch.setattr(base, "_ACCOUNT_CONFIG", config)
-    monkeypatch.setattr(base, "_PAM_GROUP_POLICY", config / "vendor-group.conf")
-    if tmp_path.stat().st_gid == 0:
-        ancestor_stat = base._ancestor_stat
-
-        def modeled_group(path):
-            info = ancestor_stat(path)
-            if not path.is_relative_to(tmp_path):
-                return info
-            from types import SimpleNamespace
-            return SimpleNamespace(st_uid=info.st_uid, st_mode=info.st_mode, st_gid=gid)
-
-        monkeypatch.setattr(base, "_ancestor_stat", modeled_group)
-    return config
-
-
 def public_home(tmp_path, monkeypatch, mode):
     home = tmp_path / "home"
     for path, permissions in ((home, 0o750), (home / ".local", mode),
@@ -173,8 +148,8 @@ def public_home(tmp_path, monkeypatch, mode):
 
 
 @pytest.mark.parametrize("mask", [0o002, 0o022, 0o077])
-def test_public_lifecycle_in_user_private_group(tmp_path, model, monkeypatch, private_group, mask):
-    home = public_home(tmp_path, monkeypatch, 0o775)
+def test_public_lifecycle_in_verified_directory(tmp_path, model, monkeypatch, mask):
+    home = public_home(tmp_path, monkeypatch, 0o755)
     prefix = home / ".local/share/cerebro-next-private"
     first, first_digest, one, _ = make_bundle(tmp_path)
     second, second_digest, two, _ = make_bundle(tmp_path, "b", 17)
@@ -190,23 +165,19 @@ def test_public_lifecycle_in_user_private_group(tmp_path, model, monkeypatch, pr
                  prefix / "bin", prefix / "workspace", prefix / "controllers", prefix / "trash"):
         assert stat.S_IMODE(path.stat().st_mode) == 0o700
     for directory in (home / ".local", home / ".local/share", home / ".local/bin"):
-        assert stat.S_IMODE(directory.stat().st_mode) == 0o775
-    assert (home / ".local/bin/cerebro").readlink() == prefix / "bin/cerebro"
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o755
+    assert list((home / ".local/bin").iterdir()) == []
     assert not (home / ".config").exists()
     assert not (home / ".state").exists()
 
 
 @pytest.mark.parametrize("mode", [0o700, 0o750, 0o755, 0o775, 0o777])
-@pytest.mark.parametrize("shared", [False, True])
-def test_public_ancestor_modes(tmp_path, model, monkeypatch, private_group, mode, shared):
+def test_public_ancestor_modes(tmp_path, model, monkeypatch, mode):
     home = public_home(tmp_path, monkeypatch, mode)
     prefix = home / ".local/share/cerebro-next-private"
-    if shared:
-        group = private_group / "group"
-        group.write_text(group.read_text().strip() + "another-user\n")
     bundle, digest, _, _ = make_bundle(tmp_path)
-    if mode == 0o777 or (shared and mode == 0o775):
-        with pytest.raises(base.UnsafeAncestor, match="world-writable|supplementary member"):
+    if mode in {0o775, 0o777}:
+        with pytest.raises(base.UnsafeAncestor, match="world-writable|group-writable"):
             dist.install(bundle, digest, prefix, public=True)
         assert not prefix.exists()
         assert list((home / ".local/bin").iterdir()) == []
@@ -215,13 +186,10 @@ def test_public_ancestor_modes(tmp_path, model, monkeypatch, private_group, mode
         assert dist.install(bundle, digest, prefix, public=True)["active"]
 
 
-def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, private_group, capsys):
+def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, capsys):
     home = public_home(tmp_path, monkeypatch, 0o775)
     standard = home / ".local/share/cerebro-next-private"
     private = home / ".cerebro-next-private"
-    shadow = private_group / "gshadow"
-    shadow.unlink()
-    shadow.mkdir()  # The process cannot read the group credentials.
     monkeypatch.setenv("SHELL", "/bin/bash")
     monkeypatch.setattr(dist.tempfile, "tempdir", str(tmp_path))
     first, first_digest, one, _ = make_bundle(tmp_path)
@@ -241,7 +209,7 @@ def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, private
     rc, output = run("install", "--bundle", first, "--sha256", first_digest, "--public", "--human")
     assert rc == 0 and f"Installation directory: {private}" in output.out
     assert f"export PATH={private / 'bin'}${{PATH:+:$PATH}}" in output.out
-    assert "Private installation selected:" in output.out and "gshadow" in output.out
+    assert "Private installation selected:" in output.out and "group-writable" in output.out
     assert "Public launchers were not registered:" in output.out
     assert not (home / ".bashrc").exists() and not (home / ".profile").exists()
     assert not list((home / ".local/bin").iterdir())
@@ -249,36 +217,30 @@ def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, private
     assert stat.S_IMODE(private.stat().st_mode) == 0o700
     assert dist.status(private)["active"] == one["candidate"]
 
-    # The original private installation is reused even if its account records
-    # can now be verified and the standard installation location is available.
-    shadow.rmdir()
-    shadow.write_text("private:!::\n")
-    assert run("upgrade", "--bundle", second, "--sha256", second_digest, "--public")[0] == 0
+    # The original private prefix is reused when launchers become eligible.
+    assert run("upgrade", "--bundle", second, "--sha256", second_digest, "--fix-launcher-permissions")[0] == 0
+    assert (home / ".local/bin/cerebro").readlink() == private / "bin/cerebro"
     assert dist.status(private)["active"] == two["candidate"]
     assert run("rollback", "--candidate", one["candidate"])[0] == 0
     assert dist.status(private)["active"] == one["candidate"]
     assert run("uninstall")[0] == 0
     assert dist.status(private)["installed"] == []
     assert not standard.exists()
-    assert (home / ".local/bin/cerebro").readlink() == private / "bin/cerebro"
+    assert list((home / ".local/bin").iterdir()) == []
     assert not (home / ".config").exists() and not (home / ".state").exists()
-    assert all(stat.S_IMODE((home / part).stat().st_mode) == 0o775
-               for part in (".local", ".local/bin", ".local/share"))
+    assert all(stat.S_IMODE((home / part).stat().st_mode) == 0o755 for part in (".local", ".local/bin"))
+    assert stat.S_IMODE((home / ".local/share").stat().st_mode) == 0o775
 
 
-@pytest.mark.parametrize("unsafe", ["world-writable", "shared", "symlink"])
-def test_default_fallback_does_not_hide_unsafe_paths(tmp_path, monkeypatch, private_group, unsafe):
+@pytest.mark.parametrize("unsafe", ["world-writable", "symlink"])
+def test_default_fallback_does_not_hide_unsafe_paths(tmp_path, monkeypatch, unsafe):
     home = public_home(tmp_path, monkeypatch, 0o775)
-    (private_group / "gshadow").unlink()
     if unsafe == "world-writable":
         (home / ".local/share").chmod(0o777)
-    elif unsafe == "shared":
-        group = private_group / "group"
-        group.write_text(group.read_text().strip() + "other\n")
     else:
         (home / ".local/bin").rmdir()
         (home / ".local/bin").symlink_to(tmp_path)
-    message = {"shared": "supplementary member", "symlink": "symbolic links", "world-writable": unsafe}[unsafe]
+    message = {"symlink": "symbolic links", "world-writable": unsafe}[unsafe]
     with pytest.raises(ValueError, match=message):
         if unsafe == "symlink":
             dist.public_directory_issue(home)
@@ -309,22 +271,12 @@ def test_existing_private_prefix_upgrade_can_keep_unrelated_public_command(tmp_p
     assert dist.status(private)["active"] == release["candidate"]
 
 
-def test_verified_standard_prefix_is_independent_of_public_bin(tmp_path, monkeypatch, private_group):
+def test_verified_standard_prefix_is_independent_of_public_bin(tmp_path, monkeypatch):
     home = public_home(tmp_path, monkeypatch, 0o750)
     (home / ".local/bin").chmod(0o775)
-    (private_group / "gshadow").unlink()
-    monkeypatch.setattr(Path, "read_text", _deny_shadow_read(Path.read_text, private_group))
     prefix, reason = dist.default_prefix(home, installing=True)
     assert prefix == home / ".local/share/cerebro-next-private" and reason is None
-    assert f"permission denied reading {private_group / 'gshadow'}" in dist.public_directory_issue(home)
-
-
-def _deny_shadow_read(read_text, account_config):
-    def read(path, *args, **kwargs):
-        if path == account_config / "gshadow":
-            raise PermissionError(errno.EACCES, "fixture")
-        return read_text(path, *args, **kwargs)
-    return read
+    assert "group-writable" in dist.public_directory_issue(home)
 
 
 def test_activation_uses_private_bin_when_public_command_is_shadowed(tmp_path, monkeypatch):
@@ -374,73 +326,13 @@ def test_clean_install_unsafe_path_has_actionable_error_and_no_state(tmp_path, m
     error = json.loads(capsys.readouterr().err)["error"]
     assert error["code"] == "unsafe_installation_ancestor"
     assert str(home / path) in error["message"] and "world-writable" in error["message"]
-    assert "trusted installation and launcher path" in error["recovery"]
+    assert "installation and launcher path with trusted" in error["recovery"]
     assert not prefix.exists() and not list((home / ".local/bin").iterdir())
     assert not (home / ".config").exists() and not (home / ".state").exists()
 
 
-@pytest.mark.parametrize("scenario", ["primary", "alias", "identity-provider", "initgroups", "gshadow-provider", "pam", "password"])
-def test_ambiguous_or_shared_group_is_rejected(tmp_path, monkeypatch, private_group, scenario):
-    home = public_home(tmp_path, monkeypatch, 0o775)
-    directory = home / ".local"
-    gid = base._ancestor_stat(directory).st_gid
-    passwd = private_group / "passwd"
-    group = private_group / "group"
-    nss = private_group / "nsswitch.conf"
-    if scenario == "primary":
-        passwd.write_text(passwd.read_text() + f"other:x:{os.getuid() + 1}:{gid}::/:/bin/sh\n")
-    elif scenario == "alias":
-        group.write_text(group.read_text() + f"alias:x:{gid}:other\n")
-    elif scenario == "identity-provider":
-        nss.write_text(nss.read_text().replace("group: files", "group: files sss"))
-    elif scenario == "initgroups":
-        nss.write_text(nss.read_text() + "initgroups: files ldap\n")
-    elif scenario == "gshadow-provider":
-        nss.write_text(nss.read_text() + "gshadow: sss files\n")
-    elif scenario == "pam":
-        (private_group / "security").mkdir()
-        (private_group / "security/group.conf").write_text("*;*;*;Al0000-2400;private\n")
-    else:
-        group.write_text(group.read_text().replace(":x:", ":password:", 1))
-    with pytest.raises(base.UnsafeAncestor, match="group"):
-        base._validate_ancestors(directory / "install")
-
-
-@pytest.mark.parametrize("record", ["private:!::other", "private:!:other:", "private:hash::", None])
-def test_shadow_group_can_invalidate_public_membership(tmp_path, monkeypatch, private_group, record):
-    home = public_home(tmp_path, monkeypatch, 0o775)
-    shadow = private_group / "gshadow"
-    if record is None:
-        shadow.unlink()
-        shadow.mkdir()  # Model an unreadable shadow database, even when run as root.
-    else:
-        shadow.write_text(record + "\n")
-    with pytest.raises(base.UnsafeAncestor, match="gshadow"):
-        base._validate_ancestors(home / ".local/install")
-
-
-@pytest.mark.parametrize("source", ["stock", "custom-record", "unreadable"])
-def test_systemd_local_identity_provider(tmp_path, monkeypatch, private_group, source):
-    home = public_home(tmp_path, monkeypatch, 0o775)
-    nss = private_group / "nsswitch.conf"
-    nss.write_text(nss.read_text().replace("files", "files systemd"))
-    userdb = tmp_path / "userdb"
-    monkeypatch.setattr(base, "_USERDB_SERVICES", tmp_path / "sockets")
-    monkeypatch.setattr(base, "_USERDB_RECORDS", (userdb,))
-    if source == "stock":
-        base._validate_ancestors(home / ".local/install")
-        return
-    if source == "custom-record":
-        userdb.mkdir()
-        (userdb / "other.user").touch()
-    else:
-        userdb.write_text("not a readable record directory")
-    with pytest.raises(base.UnsafeAncestor, match="group"):
-        base._validate_ancestors(home / ".local/install")
-
-
 @pytest.mark.parametrize("unreadable", [False, True])
-def test_group_writable_ancestor_with_acl_is_rejected(tmp_path, monkeypatch, private_group, unreadable):
+def test_group_writable_ancestor_with_acl_is_rejected(tmp_path, monkeypatch, unreadable):
     directory = public_home(tmp_path, monkeypatch, 0o775) / ".local"
     if unreadable:
         def no_acl_read(*args, **kwargs):
@@ -457,8 +349,85 @@ def test_group_writable_ancestor_with_acl_is_rejected(tmp_path, monkeypatch, pri
             if error.errno == errno.ENOTSUP:
                 pytest.skip("test filesystem does not support POSIX access ACLs")
             raise
-    with pytest.raises(base.UnsafeAncestor, match="access ACL"):
+    with pytest.raises(base.UnsafeAncestor, match="ACL"):
         base._validate_ancestors(directory / "install")
+
+
+@pytest.mark.parametrize("rejection", ["foreign", "mount", "digest", "access-acl"])
+def test_rejected_launcher_repair_preserves_modes(tmp_path, model, monkeypatch, rejection):
+    home = public_home(tmp_path, monkeypatch, 0o775)
+    prefix = home / ".cerebro-next-private"
+    public_bin = home / ".local/bin"
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    if rejection == "foreign":
+        target = public_bin.stat()
+        real_fstat = os.fstat
+
+        def foreign(descriptor):
+            info = real_fstat(descriptor)
+            if (info.st_dev, info.st_ino) == (target.st_dev, target.st_ino):
+                fields = list(info)
+                fields[4] = os.getuid() + 1
+                return os.stat_result(fields)
+            return info
+
+        monkeypatch.setattr(dist.os, "fstat", foreign)
+    elif rejection == "mount":
+        monkeypatch.setattr(dist, "directory_mount", lambda descriptor: os.fstat(descriptor).st_ino)
+    elif rejection == "digest":
+        digest = "0" * 64
+    else:
+        real_getxattr = os.getxattr
+        inode = public_bin.stat().st_ino
+
+        def inaccessible(path, *args, **kwargs):
+            if isinstance(path, int) and os.fstat(path).st_ino == inode:
+                raise PermissionError(errno.EACCES, "fixture denied ACL access")
+            return real_getxattr(path, *args, **kwargs)
+
+        monkeypatch.setattr(base.os, "getxattr", inaccessible)
+    messages = {"foreign": "owner or mode", "mount": "mount boundary", "digest": "SHA-256 mismatch", "access-acl": "ACL"}
+    with pytest.raises((base.UnsafeAncestor, rt.LifecycleError), match=messages[rejection]):
+        dist.install(bundle, digest, prefix, fix_launchers=True)
+    assert not prefix.exists() and not list(public_bin.iterdir())
+    assert stat.S_IMODE((home / ".local").stat().st_mode) == stat.S_IMODE(public_bin.stat().st_mode) == 0o775
+
+
+def test_launcher_repair_does_not_chmod_replaced_child(tmp_path, monkeypatch):
+    home = public_home(tmp_path, monkeypatch, 0o775)
+    public_bin = home / ".local/bin"
+    displaced = home / ".local/bin-displaced"
+    local_inode = (home / ".local").stat().st_ino
+    real_fchmod = os.fchmod
+
+    def replace_after_parent(descriptor, mode):
+        real_fchmod(descriptor, mode)
+        if os.fstat(descriptor).st_ino == local_inode:
+            public_bin.rename(displaced)
+            public_bin.mkdir(mode=0o700)
+            public_bin.chmod(0o775)
+
+    monkeypatch.setattr(dist.os, "fchmod", replace_after_parent)
+    with pytest.raises(base.UnsafeAncestor, match="changed during permission repair"):
+        dist.repair_launcher_permissions(home / ".cerebro-next-private")
+    assert stat.S_IMODE(displaced.stat().st_mode) == stat.S_IMODE(public_bin.stat().st_mode) == 0o775
+
+
+def test_uninstall_leaves_replaced_and_unrelated_public_commands(tmp_path, model, monkeypatch):
+    home = public_home(tmp_path, monkeypatch, 0o755)
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    dist.install(bundle, digest, model, public=True)
+    public_bin = home / ".local/bin"
+    replaced = public_bin / "cerebro"
+    replaced.unlink()
+    replaced.write_text("User replacement")
+    (public_bin / "other-cli").symlink_to(model / "bin/cerebro")
+    result = dist.uninstall(model)
+    assert {Path(path).name for path in result["public_launchers_removed"]} == set(dist.PUBLIC_NAMES) - {"cerebro"}
+    assert replaced.read_text() == "User replacement"
+    assert (public_bin / "other-cli").is_symlink()
+    assert (model / "bin/cerebro-manage").exists()
+    assert dist.uninstall(model)["public_launchers_removed"] == []
 
 
 @pytest.mark.parametrize("phase", ["lock", "prepare", "public", "activate"])

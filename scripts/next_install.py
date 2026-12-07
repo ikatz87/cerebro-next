@@ -330,176 +330,45 @@ def _ancestor_stat(path):
     return path.lstat()
 
 
-_ACCOUNT_CONFIG = Path("/etc")
-_PAM_GROUP_POLICY = Path("/usr/share/pam/security/group.conf")
-_USERDB_RECORDS = tuple(Path(root) / "userdb" for root in (
-    "/etc", "/run", "/run/host", "/usr/local/lib", "/usr/lib",
-))
-_USERDB_SERVICES = Path("/run/systemd/userdb")
-
-
 class UnsafeAncestor(ValueError):
     code = "unsafe_installation_ancestor"
-    recovery = ("Use a trusted installation and launcher path. If this is a private group, "
-                "ask the system administrator to verify local membership and access ACLs.")
+    recovery = "Use an installation and launcher path with trusted ownership and permissions."
 
 
-class UnverifiedGroupAncestor(UnsafeAncestor):
+class GroupWritableAncestor(UnsafeAncestor):
     pass
 
 
-class _UnverifiedGroup(ValueError):
-    pass
-
-
-def _systemd_local_group(gid):
-    # The built-in DynamicUser and Machine providers allocate outside this range.
-    # Other UserDB providers can define arbitrary primary and supplementary groups.
-    if not 0 < gid < 60000:
-        return False
-    for directory in _USERDB_RECORDS:
+def _require_no_acl(path, *, descriptor=None, attributes=("system.posix_acl_access",)):
+    for attribute in attributes:
         try:
-            if any(directory.iterdir()):
-                return False
-        except FileNotFoundError:
-            continue
-    try:
-        endpoints = list(_USERDB_SERVICES.iterdir())
-    except FileNotFoundError:
-        endpoints = []
-    for endpoint in endpoints:
-        info = endpoint.lstat()
-        if (endpoint.name not in {"io.systemd.DynamicUser", "io.systemd.Machine"}
-                or not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0):
-            return False
-    return True
-
-
-def _local_identity_sources(gid):
-    sources = {}
-    for line in (_ACCOUNT_CONFIG / "nsswitch.conf").read_text().splitlines():
-        database, separator, services = line.partition("#")[0].partition(":")
-        database = database.strip()
-        if separator and database in {"passwd", "group", "gshadow", "initgroups"}:
-            if database in sources:
-                return False
-            sources[database] = services.split()
-    if not {"passwd", "group"} <= sources.keys():
-        return False
-    if any(services not in (["files"], ["files", "systemd"]) for services in sources.values()):
-        return False
-    return not any("systemd" in services for services in sources.values()) or _systemd_local_group(gid)
-
-
-def _shadow_group_issue(group_name, owner, public_password):
-    try:
-        lines = (_ACCOUNT_CONFIG / "gshadow").read_text().splitlines()
-    except FileNotFoundError:
-        if public_password.startswith(("!", "*")):
-            return None
-        raise _UnverifiedGroup("no verifiable locked group credential") from None
-    except PermissionError as error:
-        raise _UnverifiedGroup(f"permission denied reading {_ACCOUNT_CONFIG / 'gshadow'}") from error
-    except (OSError, UnicodeError) as error:
-        raise _UnverifiedGroup(f"cannot read or interpret {_ACCOUNT_CONFIG / 'gshadow'}") from error
-    records = [line.split(":") for line in lines if line.partition(":")[0] == group_name]
-    if len(records) != 1 or len(records[0]) != 4:
-        raise _UnverifiedGroup("cannot verify a unique shadow group record")
-    _, password, administrators, members = records[0]
-    if not password.startswith(("!", "*")):
-        return "group credentials in gshadow are not locked"
-    if any(name and name != owner for names in (administrators, members) for name in names.split(",")):
-        return "gshadow lists another group member or administrator"
-    return None
-
-
-def _private_group_issue(gid, uid):
-    if gid == 0:
-        return "the system root group cannot be used as a private group"
-    try:
-        if not _local_identity_sources(gid):
-            raise _UnverifiedGroup("cannot verify exclusive group membership with the configured account sources")
-        # Read the authoritative local records directly. NSS enumeration can
-        # suppress backend errors and omit duplicate numeric group records.
-        users = [line.split(":") for line in (_ACCOUNT_CONFIG / "passwd").read_text().splitlines() if line]
-        groups = [line.split(":") for line in (_ACCOUNT_CONFIG / "group").read_text().splitlines() if line]
-        if (any(len(user) != 7 for user in users) or any(len(group) != 4 for group in groups)
-                or any(record[0].startswith(("+", "-")) for record in (*users, *groups))):
-            raise _UnverifiedGroup("cannot verify exclusive group membership from the local account records")
-        primary = [user for user in users if int(user[3]) == gid]
-        matching = [group for group in groups if int(group[2]) == gid]
-        if any(int(user[2]) != uid for user in primary):
-            return "group is the primary group of another user"
-        if len(primary) != 1 or len(matching) != 1:
-            raise _UnverifiedGroup("cannot verify a unique private primary group in the local account records")
-        owner = primary[0][0]
-        if sum(user[0] == owner for user in users) != 1:
-            raise _UnverifiedGroup("the owning account name is ambiguous")
-        for policy in (_ACCOUNT_CONFIG / "security/group.conf", _PAM_GROUP_POLICY):
-            try:
-                lines = policy.read_text().splitlines()
-            except FileNotFoundError:
+            if descriptor is None:
+                os.getxattr(path, attribute, follow_symlinks=False)
+            else:
+                os.getxattr(descriptor, attribute)
+        except OSError as error:
+            if error.errno == errno.ENODATA:
                 continue
-            if any(line.partition("#")[0].strip() for line in lines):
-                raise _UnverifiedGroup("local PAM group rules prevent verifying exclusive group membership")
-        if matching[0][1] not in {"x", "!", "*"}:
-            return "the local group can be joined with a group password"
-        if any(name and name != owner for name in matching[0][3].split(",")):
-            return "group lists another supplementary member"
-        return _shadow_group_issue(matching[0][0], owner, matching[0][1])
-    except _UnverifiedGroup:
-        raise
-    except (OSError, ValueError) as error:
-        raise _UnverifiedGroup("cannot read or interpret the local group membership records") from error
+            raise UnsafeAncestor(f"Cannot verify directory ACL: {path} ({error.strerror or error})") from error
+        raise UnsafeAncestor(f"Extended directory ACL is not supported for this operation: {path} ({attribute})")
 
 
-def _ancestor_acl_issue(ancestor):
-    # With an extended POSIX ACL, the group mode bits represent the ACL mask.
-    # A named user or group can therefore have write access despite a private GID.
-    try:
-        os.getxattr(ancestor, "system.posix_acl_access", follow_symlinks=False)
-    except OSError as error:
-        if error.errno == errno.ENODATA:
-            return None
-        raise _UnverifiedGroup(f"cannot verify the directory access ACL ({error.strerror or error})") from error
-    return "an extended access ACL prevents verifying exclusive group write access"
-
-
-def _check_ancestor(ancestor, info, uid, checked_groups):
+def _check_ancestor(ancestor, info, uid):
     if not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, uid}:
         raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} (type or owner)")
     if info.st_uid == 0 and info.st_mode & stat.S_ISVTX:
-        return  # Preserve root-owned sticky ancestors such as /tmp.
+        return  # Preserve the system's sticky-directory boundary, such as /tmp.
     if info.st_mode & stat.S_IWOTH:
         raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} (world-writable)")
     if info.st_mode & stat.S_IWGRP:
-        if info.st_uid != uid:
-            issue = "group-writable directory is not owned by the installing user"
-        else:
-            uncertainty = None
-            try:
-                issue = _ancestor_acl_issue(ancestor)
-            except _UnverifiedGroup as error:
-                uncertainty, issue = error, None
-            if issue is None:
-                try:
-                    if info.st_gid not in checked_groups:
-                        checked_groups[info.st_gid] = _private_group_issue(info.st_gid, uid)
-                    issue = checked_groups[info.st_gid]
-                except _UnverifiedGroup as error:
-                    uncertainty = uncertainty or error
-            if issue is None and uncertainty is not None:
-                raise UnverifiedGroupAncestor(
-                    f"Unsafe Cerebro Next installation ancestor: {ancestor} ({uncertainty})"
-                ) from uncertainty
-        if issue:
-            raise UnsafeAncestor(f"Unsafe Cerebro Next installation ancestor: {ancestor} ({issue})")
+        _require_no_acl(ancestor)
+        error = GroupWritableAncestor if info.st_uid == uid else UnsafeAncestor
+        raise error(f"Unsafe Cerebro Next installation ancestor: {ancestor} (group-writable)")
 
 
-def _validate_ancestors(prefix, *, create_missing=False):
+def _validate_ancestors(prefix, *, create_missing=False, planned_repair=()):
     uid = os.getuid()
-    checked_groups = {}
-    unverifiable = None
+    group_writable = None
     for ancestor in reversed(prefix.parents):
         try:
             info = _ancestor_stat(ancestor)
@@ -513,13 +382,14 @@ def _validate_ancestors(prefix, *, create_missing=False):
                 pass
             info = _ancestor_stat(ancestor)
         try:
-            _check_ancestor(ancestor, info, uid, checked_groups)
-        except UnverifiedGroupAncestor as error:
+            _check_ancestor(ancestor, info, uid)
+        except GroupWritableAncestor as error:
             if create_missing:
                 raise
-            unverifiable = unverifiable or error
-    if unverifiable is not None:
-        raise unverifiable
+            if ancestor not in planned_repair:
+                group_writable = group_writable or error
+    if group_writable is not None:
+        raise group_writable
 
 
 def _init(prefix, workspace, *, isolation_root=None):
