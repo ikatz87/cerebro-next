@@ -170,7 +170,7 @@ def test_native_bridge_and_cli_share_notes_and_graph(workspace, monkeypatch, cap
 def test_launcher_restores_missing_managed_workspace(tmp_path, monkeypatch):
     prefix = tmp_path / "prefix"
     workspace = prefix / "workspace"
-    monkeypatch.setattr(next_install, "_validate_ancestors", lambda path: None)
+    monkeypatch.setattr(next_install, "_validate_ancestors", lambda path, *, create_missing=False: None)
     next_install._init(prefix, workspace)
     success(workspace, "setup-notes", "--yes")
     output = tmp_path / "backup"
