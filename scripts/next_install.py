@@ -372,7 +372,7 @@ def _local_identity_sources(gid):
     for line in (_ACCOUNT_CONFIG / "nsswitch.conf").read_text().splitlines():
         database, separator, services = line.partition("#")[0].partition(":")
         database = database.strip()
-        if separator and database in {"passwd", "group", "initgroups"}:
+        if separator and database in {"passwd", "group", "gshadow", "initgroups"}:
             if database in sources:
                 return False
             sources[database] = services.split()

@@ -235,7 +235,7 @@ def test_clean_install_unsafe_path_has_actionable_error_and_no_state(tmp_path, m
     assert not (home / ".config").exists() and not (home / ".state").exists()
 
 
-@pytest.mark.parametrize("scenario", ["primary", "alias", "identity-provider", "initgroups", "pam", "password"])
+@pytest.mark.parametrize("scenario", ["primary", "alias", "identity-provider", "initgroups", "gshadow-provider", "pam", "password"])
 def test_ambiguous_or_shared_group_is_rejected(tmp_path, monkeypatch, private_group, scenario):
     home = public_home(tmp_path, monkeypatch, 0o775)
     directory = home / ".local"
@@ -251,6 +251,8 @@ def test_ambiguous_or_shared_group_is_rejected(tmp_path, monkeypatch, private_gr
         nss.write_text(nss.read_text().replace("group: files", "group: files sss"))
     elif scenario == "initgroups":
         nss.write_text(nss.read_text() + "initgroups: files ldap\n")
+    elif scenario == "gshadow-provider":
+        nss.write_text(nss.read_text() + "gshadow: sss files\n")
     elif scenario == "pam":
         (private_group / "security").mkdir()
         (private_group / "security/group.conf").write_text("*;*;*;Al0000-2400;private\n")
