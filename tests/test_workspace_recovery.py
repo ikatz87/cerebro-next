@@ -150,14 +150,14 @@ def test_cli_reports_workspace_contention_without_installing(workspace, monkeypa
     monkeypatch.setattr(profiles, "_WORKSPACE_LOCK_TIMEOUT", 0.05)
     with recovery._open_dir(workspace / target) as fd:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        attempt = CliRunner().invoke(app, ["modules", "install", "bills", "-d", str(workspace), "--yes"])
+        attempt = CliRunner().invoke(app, ["workspace", "initialize", "-d", str(workspace), "--yes"])
         assert attempt.exit_code == 1, attempt.output
         error = json.loads(attempt.stderr)
         assert error["code"] == "workspace_busy"
         assert "retry" in error["message"]
         assert _snapshot(workspace) == before
 
-    result = CliRunner().invoke(app, ["modules", "install", "bills", "-d", str(workspace), "--yes"])
+    result = CliRunner().invoke(app, ["workspace", "initialize", "-d", str(workspace), "--yes"])
     assert result.exit_code == 0, result.output
 
 

@@ -27,10 +27,12 @@ REGISTRATION_REQUIRED = "Current directory is not a registered Cerebro workspace
 class ProfileError(Exception):
     """A profile cannot safely serve the requested operation."""
 
-    def __init__(self, message: str, code: str = "profile_error", *, details: dict | None = None) -> None:
+    def __init__(self, message: str, code: str = "profile_error", *, details: dict | None = None,
+                 path: Path | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.details = details
+        self.path = path
 
 
 class RecoveryAnnotatedGraphError(ProfileError):
@@ -47,7 +49,7 @@ def _check_directory(info: os.stat_result, *, private: bool, path=None,
             requirement = (f"{context}: {path} (uid {info.st_uid}, expected uid {os.getuid()}, "
                            f"mode {stat.S_IMODE(info.st_mode):04o}). {requirement} "
                            + (recovery or "Inspect ownership and permissions; request an owner-authorized targeted correction."))
-        raise ProfileError(requirement, "unsafe_permissions")
+        raise ProfileError(requirement, "unsafe_permissions", path=path)
 
 
 def _check_file(info: os.stat_result) -> None:
@@ -121,7 +123,7 @@ def _workspace_directory(root: Path, *, register: bool = False, write: bool = Fa
             raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
         root_fd = os.open(canonical, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         descriptors.append(root_fd)
-        _check_directory(os.fstat(root_fd), private=False)
+        _check_directory(os.fstat(root_fd), private=False, path=canonical)
         locks.enter_context(_workspace_lock(root_fd))
         if register:
             try:
@@ -132,8 +134,10 @@ def _workspace_directory(root: Path, *, register: bool = False, write: bool = Fa
             directory_fd = os.open(".cerebro", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
         except FileNotFoundError as exc:
             raise ProfileError(REGISTRATION_REQUIRED, "workspace_not_registered") from exc
+        except OSError as exc:
+            raise ProfileError(f"Cannot safely open workspace metadata: {canonical / '.cerebro'}.", "unsafe_path") from exc
         descriptors.append(directory_fd)
-        _check_directory(os.fstat(directory_fd), private=True)
+        _check_directory(os.fstat(directory_fd), private=True, path=canonical / ".cerebro")
         yield canonical, directory_fd
     except OSError as exc:
         raise ProfileError("Cannot safely access this workspace's Cerebro profile.", "unsafe_path") from exc
@@ -201,17 +205,17 @@ def resolve_workspace(root: Path | None = None) -> Path:
         current = selected.resolve(strict=True)
         if selected.absolute() != current:
             raise ProfileError("Use the canonical workspace directory without symbolic links.", "unsafe_path")
-        _check_directory(current.stat(), private=False)
+        _check_directory(current.stat(), private=False, path=current)
         engine = _installation_root()
         if engine is not None and current.is_relative_to(engine):
             raise ProfileError("Select a workspace outside the Cerebro Engine installation.", "unsafe_path")
         return current
     except (OSError, ValueError, RuntimeError) as exc:
-        raise ProfileError("Cannot safely resolve the selected workspace directory. Check that it exists and is searchable.", "unsafe_path") from exc
+        raise ProfileError(f"Cannot safely resolve the selected workspace directory: {exc}", "unsafe_path") from exc
 
 
 @contextmanager
-def registration_scope(root, *, retained_database_code="profile_mismatch"):
+def registration_scope(root, *, retained_database_code="profile_mismatch", require_unclaimed_path=False):
     """Reserve or retain an identity for one complete bootstrap operation."""
     from cerebro.mutation import mutation_scope, recovery_internal, current_scope
     root = resolve_workspace(root)
@@ -231,7 +235,7 @@ def registration_scope(root, *, retained_database_code="profile_mismatch"):
             identity = str(uuid4())
         else:
             identity = None
-    with mutation_scope(root, new_identity=identity) as scope:
+    with mutation_scope(root, new_identity=identity, require_unclaimed_path=require_unclaimed_path) as scope:
         yield scope
 
 
@@ -350,7 +354,7 @@ def contacts_database(root: Path, *, install: bool = False, readonly: bool = Fal
                     legacy = False
                 selected_fd = directory_fd if legacy else module_fd
                 if selected_fd is None:
-                    raise ProfileError("Contacts is not installed. Run cerebro modules install contacts.", "module_not_installed")
+                    raise ProfileError("Contacts is not installed. Run cerebro init in the workspace.", "module_not_installed")
                 yield from _open_contacts_database(selected_fd, canonical, install=install, readonly=readonly)
     except sqlite3.Error as exc:
         raise ProfileError("Contacts database is unavailable, corrupt, locked, or incompatible; existing data was not reset.", "database_error") from exc

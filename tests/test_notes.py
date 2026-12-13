@@ -1,6 +1,7 @@
 """Verify Notes through the real CLI and exercise transactional failure boundaries."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
+from cerebro.core.modules import install_new_workspace_module
 from cerebro.module_sdk import Graph, ModuleError
 from cerebro.modules.notes import service, storage, validation
 from cerebro.modules.notes.graph_adapter import NotesSession
@@ -67,6 +69,24 @@ def snapshot(root):
     return {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
+def init(root, *args, input=None):
+    with chdir(root):
+        return CliRunner().invoke(app, ["init", *args], input=input)
+
+
+def initialized(root):
+    result = init(root, "--yes")
+    assert result.exit_code == 0, result.output
+    state = json.loads(result.stdout)["workspace"]
+    assert state["root"] == str(root) and state["initialization"]["ready"]
+    return root
+
+
+def notes_status(root):
+    inventory = ok(root, "modules", "list", "--json")["modules"]
+    return next(entry["status"] for entry in inventory if entry["name"] == "notes")
+
+
 @pytest.fixture(autouse=True)
 def isolated_skill_path(monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
@@ -74,11 +94,12 @@ def isolated_skill_path(monkeypatch):
 
 @pytest.fixture
 def workspace(tmp_path):
-    ok(tmp_path, "modules", "install", "notes", "--yes")
-    return tmp_path
+    root = tmp_path / "workspace"
+    root.mkdir(mode=0o700)
+    return initialized(root)
 
 
-def test_install_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
+def test_init_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
     root = tmp_path / "first"
     other = tmp_path / "second"
     root.mkdir(mode=0o700)
@@ -91,13 +112,18 @@ def test_install_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
     assert declaration["integration"]["module_version"] == "1.0.1"
     assert declaration["integration"]["graph_protocol"] == "1.0.0"
     assert declaration["integration"]["entity_types"] == ["note"]
-    error(root, "confirmation_required", "modules", "install", "notes", input="")
+    refused = init(root, input="")
+    assert refused.exit_code == 1 and json.loads(refused.stderr)["code"] == "confirmation_required"
     assert not list(root.iterdir())
-    assert ok(root, "modules", "install", "notes", input="Y\n")["schema_version"] == 1
+    accepted = init(root, input="Y\n")
+    assert accepted.exit_code == 0 and json.loads(accepted.stdout)["workspace"]["initialization"]["ready"]
+    with storage.database(root) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
     before = snapshot(root)
     monkeypatch.chdir(other)
     assert "│ notes " not in CliRunner().invoke(app, ["--help"]).stdout
-    assert "│ notes " in invoke(root, "--help").stdout
+    assert notes_status(root) == "installed" and notes_status(other) == "available"
+    assert invoke(root, "notes", "append", "--help").exit_code == 0
     assert snapshot(root) == before
     child = root / "child"
     child.mkdir(mode=0o700)
@@ -105,7 +131,7 @@ def test_install_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
     assert "│ notes " not in CliRunner().invoke(app, ["--help"]).stdout
     no_workspace = CliRunner().invoke(app, ["notes", "list"])
     assert json.loads(no_workspace.stderr)["code"] == "workspace_not_registered"
-    ok(other, "modules", "install", "tasks", "--yes")
+    install_new_workspace_module(other, "tasks")  # Retained workspace with only Tasks installed.
     error(other, "module_not_installed", "notes", "list")
     assert "Use Notes for" in notes(root, "skill")["markdown"]
 
@@ -231,13 +257,18 @@ def test_concurrent_append_preserves_every_fragment(workspace):
         try:
             return index, service.append_note(workspace, note["id"], content=f"line-{index}")
         except ModuleError as failure:
-            assert failure.code == "recovery_busy"
+            assert failure.code in {"recovery_busy", "workspace_busy"}
             return index, None
 
     with ThreadPoolExecutor(max_workers=8) as executor:
         outcomes = list(executor.map(append, range(8)))
     acknowledged = [(index, result) for index, result in outcomes if result is not None]
     assert acknowledged
+    assert len(generations(identity, storage=storage)["valid"]) == before + len(acknowledged)
+    for index, result in outcomes:
+        if result is None:
+            acknowledged.append((index, service.append_note(workspace, note["id"], content=f"line-{index}")))
+    assert len(acknowledged) == 8
     final = notes(workspace, "get", note["id"])
     assert all(result["changed"] and result["created_at"] == note["created_at"] for _, result in acknowledged)
     assert len({result["updated_at"] for _, result in acknowledged}) == len(acknowledged)
@@ -321,7 +352,6 @@ def test_recent_pins_statistics_and_noop_timestamps(workspace):
 
 
 def test_confirmation_trash_and_graph_relationship_survive_restore(workspace):
-    ok(workspace, "modules", "install", "tasks")
     task_id = ok(workspace, "tasks", "create", "--title", "Graph endpoint")["data"]["id"]
     original = create(workspace, "Unique title", "Findable content", "--category", "Tech", "--tags", "linux", "--pinned")
     note_id = original["id"]
@@ -401,10 +431,10 @@ def test_graph_repair_backs_up_notes_before_acknowledging(workspace, monkeypatch
     assert Graph(workspace).sync("notes")["acknowledged"] == 0
 
 
-def test_install_lifecycle_preserves_source_trash_pending_and_workspace_isolation(workspace, monkeypatch):
-    other = workspace / "other"
+def test_module_availability_preserves_source_trash_pending_and_workspace_isolation(workspace, monkeypatch):
+    other = workspace.with_name("other")
     other.mkdir(mode=0o700)
-    ok(other, "modules", "install", "notes", "--yes")
+    initialized(other)
     active = create(workspace, "Visible", "survives", "--pinned", "--category", "IT", "--tags", "Linux")
     deleted = create(workspace, "Trash", "hidden")
     notes(workspace, "delete", deleted["id"], "--yes")
@@ -418,16 +448,17 @@ def test_install_lifecycle_preserves_source_trash_pending_and_workspace_isolatio
     expected = notes(workspace, "get", active["id"])
     source = workspace / ".cerebro/notes/notes.sqlite3"
     before = source.read_bytes()
-    assert ok(workspace, "modules", "uninstall", "notes", input="DELETE\n")["status"] == "success"
+    assert ok(workspace, "modules", "disable", "notes")["enabled"] is False
     assert source.read_bytes() == before
-    error(workspace, "module_not_installed", "notes", "list")
-    assert "│ notes " not in invoke(workspace, "--help").stdout
-    ok(workspace, "modules", "install", "notes")
-    assert "│ notes " in invoke(workspace, "--help").stdout
+    error(workspace, "module_disabled", "notes", "list")
+    assert notes_status(workspace) == "disabled"
+    assert ok(workspace, "modules", "enable", "notes")["enabled"] is True
+    assert notes_status(workspace) == "installed"
     assert notes(workspace, "get", active["id"]) == expected
     assert ids(items(workspace, "find", "--query", "pending text")) == [active["id"]]
     assert ids(items(workspace, "trash", "list")) == [deleted["id"]]
     assert Graph(workspace).resolve(f"notes:note:{active['id']}")["node_uid"] == node["node_uid"]
+    assert Graph(workspace).sync("notes")["acknowledged"] == 1
     assert Graph(workspace).sync("notes")["acknowledged"] == 0
     assert items(other, "list") == []
     error(other, "note_not_found", "notes", "get", active["id"])
@@ -451,9 +482,9 @@ def test_parameterized_search_and_database_identity_guards(workspace):
 
 @pytest.mark.parametrize("link_kind", ["symlink", "hardlink", "foreign_copy"])
 def test_unsafe_storage_or_other_profile_is_rejected(workspace, link_kind):
-    other = workspace / "other"
+    other = workspace.with_name("other")
     other.mkdir(mode=0o700)
-    ok(other, "modules", "install", "notes", "--yes")
+    install_new_workspace_module(other, "notes")  # Exercise the Notes identity guard on pre-init storage.
     source = workspace / ".cerebro/notes/notes.sqlite3"
     target = other / ".cerebro/notes/notes.sqlite3"
     target.unlink()
@@ -472,7 +503,9 @@ def test_unsafe_storage_or_other_profile_is_rejected(workspace, link_kind):
     assert source.read_bytes() == before
 
 
-def test_missing_graph_preserves_pending_and_original_relationship(workspace):
+def test_missing_graph_preserves_pending_and_original_relationship(tmp_path):
+    workspace = tmp_path
+    install_new_workspace_module(workspace, "notes")  # Pre-init workspace with independent Graph recovery.
     note_id = create(workspace)["id"]
     peer_id = create(workspace, "Peer", "Body")["id"]
     graph = Graph(workspace)
@@ -494,13 +527,17 @@ def test_missing_graph_preserves_pending_and_original_relationship(workspace):
 
 
 @pytest.mark.parametrize("damaged_tags", ["malformed json", '{"tag":"wrong shape"}', "[123]"])
-def test_damaged_tags_fail_reads_and_install_without_reset(workspace, damaged_tags):
+def test_damaged_tags_fail_reads_and_init_without_reset(tmp_path, damaged_tags):
+    workspace = tmp_path
+    install_new_workspace_module(workspace, "notes")  # A retained Notes schema must pass init preflight.
     note_id = create(workspace)["id"]
     with storage.database(workspace, write=True) as db:
         db.execute("UPDATE notes SET tags=? WHERE id=?", (damaged_tags, note_id))
     error(workspace, "notes_database_error", "notes", "get", note_id)
     before = snapshot(workspace)
-    error(workspace, "notes_database_error", "modules", "install", "notes")
+    refused = init(workspace, "--yes")
+    assert refused.exit_code == 1, refused.output
+    _assert_error_code(json.loads(refused.stderr), "notes_database_error")
     assert snapshot(workspace) == before
 
 
@@ -599,16 +636,23 @@ def test_stdin_preserves_literal_shell_expressions_for_each_mutation(workspace):
     (0o700, None), (0o755, None), (0o775, "unsafe_permissions"), (0o757, "unsafe_permissions"),
     (None, "unsafe_path"),
 ])
-def test_shared_install_permissions(tmp_path, mode, code):
+def test_workspace_init_permissions(tmp_path, mode, code):
     root = tmp_path / "workspace"
     if mode is not None:
         root.mkdir(mode=0o700)
         root.chmod(mode)
     if code is None:
-        assert ok(root, "modules", "install", "notes", "--yes")["schema_version"] == 1
+        initialized(root)
         assert (root / ".cerebro").stat().st_mode & 0o777 == 0o700
+    elif mode is None:
+        from cerebro.core.initialization import initialize_directory
+        from cerebro.core.profiles import ProfileError
+        with pytest.raises(ProfileError) as refused:
+            initialize_directory(root)
+        assert refused.value.code == code
     else:
-        error(root, code, "modules", "install", "notes", "--yes")
+        refused = init(root, "--yes")
+        assert refused.exit_code == 1 and json.loads(refused.stderr)["code"] == code
         assert not (root / ".cerebro").exists()
     if mode is not None:
         assert root.stat().st_mode & 0o777 == mode

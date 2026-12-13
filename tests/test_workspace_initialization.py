@@ -44,14 +44,14 @@ def test_complete_default_set_cli_and_retry(isolated):
     identity = profiles.require_registration(root)
     entries = {entry["name"]: entry for entry in modules.list_modules(root)}
     assert {name for name, entry in entries.items() if entry["enabled"]} == set(initialization.DEFAULT_MODULES)
-    assert entries["timeline"]["status"] == "available"
+    assert entries["timeline"]["status"] == "installed"
     assert (root / ".cerebro/graph.sqlite3").is_file()
     assert initialization.initialization_status(root)["ready"]
     for command in (
         ["assets", "list"], ["bills", "list"], ["calendar", "list"],
         ["companies", "list"], ["contacts", "list"], ["learning", "status", "--json"],
         ["links", "list"], ["notes", "list"], ["projects", "list"],
-        ["shopping", "list"], ["tasks", "list"],
+        ["shopping", "list"], ["tasks", "list"], ["timeline", "list"],
     ):
         invoke("-d", str(root), *command)
     note = create_note(root, title="Retained", content="Synthetic data")
@@ -176,6 +176,7 @@ def test_enable_does_not_install_uninstalled_modules(isolated):
     with pytest.raises(profiles.ProfileError) as error:
         modules.set_module_enabled(root, "notes", True)
     assert error.value.code == "module_not_installed"
+    assert "cerebro modules install" not in str(error.value)
     assert snapshot(root) == before
 
 
@@ -239,12 +240,10 @@ def test_explicit_migration_required_without_data_changes(isolated):
     before = path.read_bytes()
     with pytest.raises(profiles.ProfileError) as error:
         initialization.initialize_workspace(root)
-    assert error.value.code == "mutation_partial_commit"
-    assert error.value.details["original_code"] == "migration_required"
-    assert error.value.details["recovery_published"] is True
+    assert error.value.code == "migration_required"
     assert path.read_bytes() == before
     assert not initialization.initialization_status(root)["ready"]
-    # Existing explicit install remains the migration authorization boundary.
+    # Model a separately authorized legacy schema migration, then retry init.
     modules.install_module(root, "learning")
     initialization.initialize_workspace(root)
     assert initialization.initialization_status(root)["ready"]
@@ -253,9 +252,7 @@ def test_explicit_migration_required_without_data_changes(isolated):
     assert not initialization.initialization_status(root)["ready"]
     with pytest.raises(profiles.ProfileError) as error:
         initialization.initialize_workspace(root)
-    assert error.value.code == "mutation_partial_commit"
-    assert error.value.details["original_code"] == "migration_required"
-    assert error.value.details["recovery_published"] is True
+    assert error.value.code == "migration_required"
     assert path.read_bytes() == before
     modules.install_module(root, "learning")
     initialization.initialize_workspace(root)

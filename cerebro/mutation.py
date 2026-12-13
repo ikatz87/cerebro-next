@@ -190,7 +190,7 @@ def _new_workspace_directory(root):
 
 
 @contextmanager
-def mutation_scope(root, *, storage=None, new_identity=None):
+def mutation_scope(root, *, storage=None, new_identity=None, require_unclaimed_path=False):
     """Hold ordered UUID/workspace locks through one durable logical mutation.
 
     Pure reads acquire locks but create no baseline, intent or generation.
@@ -219,10 +219,13 @@ def mutation_scope(root, *, storage=None, new_identity=None):
             try:
                 _fingerprint(root)
             except (OSError, RecoveryError) as exc:
-                raise RecoveryStorageError("Workspace cannot be safely captured.") from exc
+                raise RecoveryStorageError(f"Workspace cannot be safely captured: {root}: {exc}") from exc
     storage = RecoveryStorage() if storage is None else storage
     with recovery_internal():
-        identity = storage.register(root) if new_identity is None else storage.register_new(root, new_identity)
+        if new_identity is None:
+            identity = storage.register(root)
+        else:
+            identity = storage.register_new(root, new_identity, require_unclaimed_path=require_unclaimed_path)
     with storage.workspace(identity) as catalog:
         with recovery_internal():
             directory = (profiles._workspace_directory(root) if new_identity is None

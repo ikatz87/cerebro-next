@@ -20,7 +20,7 @@ interval belongs in Calendar and may be linked explicitly to a related entity.
 Past events represent scheduled time without confirming an activity happened.
 
 1. Use only the intended workspace. Select it with `cerebro calendar -d WORKSPACE`.
-   With owner authorization, run `cerebro modules install calendar -d WORKSPACE --yes`.
+   With owner authorization, run `cerebro init` inside that directory.
    Use `cerebro calendar --help` and command help for options.
 2. Record a scheduled occurrence with one command.
 

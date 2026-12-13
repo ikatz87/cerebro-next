@@ -13,7 +13,7 @@ from tests.test_timeline import branch, call, cli, event, snapshot, timeline
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
-    cli(tmp_path, "modules", "install", "timeline", "--yes")
+    cli(tmp_path, "init", "--yes")
     return tmp_path
 
 
@@ -30,7 +30,6 @@ def contact(root, name="Marko", **fields):
 
 
 def test_context_links_all_kinds_idempotency_and_provenance(root):
-    cli(root, "modules", "install", "contacts", "--yes")
     owner = timeline(root)
     a = branch(root, owner)
     e = event(root, owner, branch_id=a["id"])
@@ -56,7 +55,6 @@ def test_context_links_all_kinds_idempotency_and_provenance(root):
 
 
 def test_find_or_link_never_infers_name_identity(root):
-    cli(root, "modules", "install", "contacts", "--yes")
     owner = timeline(root)
     before = snapshot(root)
     missing = execute(root, context_ref=owner["entity_ref"], mode="find_or_link", query="Nobody")
@@ -75,7 +73,6 @@ def test_find_or_link_never_infers_name_identity(root):
 
 
 def test_permissions_invalid_context_target_and_relationship_failure(root, monkeypatch):
-    cli(root, "modules", "install", "contacts", "--yes")
     owner = timeline(root)
     peer = contact(root)
     args = {"context_ref": owner["entity_ref"], "entity_ref": peer["entity_ref"]}
@@ -102,7 +99,6 @@ def test_permissions_invalid_context_target_and_relationship_failure(root, monke
 
 
 def test_bridge_cli_discovery_and_unsupported_creation(root):
-    cli(root, "modules", "install", "contacts", "--yes")
     owner = timeline(root)
     peer = contact(root)
     linked = cli(root, "context", "contacts", owner["entity_ref"], "--entity-ref", peer["entity_ref"])
@@ -125,7 +121,6 @@ def test_bridge_cli_discovery_and_unsupported_creation(root):
 
 
 def test_commit_then_failure_retries_and_unavailable_summaries(root, monkeypatch):
-    cli(root, "modules", "install", "contacts", "--yes")
     owner = timeline(root)
     peer = contact(root)
     original = Graph.relate
@@ -142,22 +137,20 @@ def test_commit_then_failure_retries_and_unavailable_summaries(root, monkeypatch
     call(root, "overview", entity_id=owner["id"], output_budget=2048)
     call(root, "context", entity_id=owner["id"], output_budget=2048)
     assert snapshot(root) == before
-    cli(root, "modules", "uninstall", "contacts", input="DELETE\n")
+    cli(root, "modules", "disable", "contacts")
     unavailable = call(root, "context", entity_id=owner["id"])
     assert unavailable["entities"][unavailable["items"][0]["entity_key"]]["availability"] == "unavailable"
-    assert execute(root, **args)["error"]["code"] == "module_not_installed"
-    cli(root, "modules", "install", "contacts", "--yes")
+    assert execute(root, **args)["error"]["code"] == "module_disabled"
+    cli(root, "modules", "enable", "contacts")
     assert execute(root, **args)["data"]["outcome"] == "linked"
-    cli(root, "modules", "uninstall", "timeline", input="DELETE\n")
+    cli(root, "modules", "disable", "timeline")
     result = NativeToolEngine(root, allowed_effects=(Effect.READ,)).execute("cerebro_timeline_get", {"entity_id": owner["id"]})
-    assert result["error"]["code"] == "module_not_installed"
-    cli(root, "modules", "install", "timeline", "--yes")
+    assert result["error"]["code"] == "module_disabled"
+    cli(root, "modules", "enable", "timeline")
     assert call(root, "get", entity_id=owner["id"])["entity_ref"] == owner["entity_ref"]
 
 
 def test_authorized_task_calendar_resolution_without_contextual_creation(root):
-    for module in ("tasks", "calendar"):
-        cli(root, "modules", "install", module, "--yes")
     owner = timeline(root)
     engine = NativeToolEngine(root, allowed_effects=(Effect.READ, Effect.WRITE))
     def domain(name, **fields):

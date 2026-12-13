@@ -26,9 +26,9 @@ if __package__:
         install_module as install_workspace_module, build_module_plan, execute_module_plan, list_modules,
         module_info, install_new_workspace_module,
     )
-    from .profiles import ProfileError, register_profile, require_registration, resolve_workspace as resolve_selected_workspace
+    from .profiles import ProfileError, require_registration
     from ..modules.contacts import (
-        create_contact, install_contacts, list_contacts, get_contact, find_contacts,
+        create_contact, list_contacts, get_contact, find_contacts,
         update_contact, remove_relation, contacts_stats as get_contacts_stats, recent_contacts,
         change_trash_state, deletion_preview, trash_contacts, contacts_audit,
     )
@@ -43,7 +43,7 @@ else:
     def unavailable_module(*args, **kwargs):
         raise ProfileError("Module commands require the packaged Cerebro CLI; legacy service wrappers are unsupported.")
 
-    create_contact = install_contacts = list_contacts = register_profile = require_registration = resolve_selected_workspace = unavailable_module
+    create_contact = list_contacts = require_registration = unavailable_module
 
     CliUninstallError = UninstallError
     build_cli_plan = execute_cli_plan = unavailable_module
@@ -93,7 +93,7 @@ app = typer.Typer(
 )
 
 
-modules_app = typer.Typer(help="Browse supported module commands and manage installations. Run list for workspace status.")
+modules_app = typer.Typer(help="Browse and enable or disable built-in modules. Run list for workspace status.")
 
 
 @modules_app.callback()
@@ -116,13 +116,16 @@ class ContactsCommand(JsonCommand):
 
     def invoke(self, ctx):
         try:
-            entries = list_modules(resolve_workspace())
+            root = resolve_workspace()
+            entries = list_modules(root)
             contacts = next(entry for entry in entries if entry["name"] == "contacts")
+            if contacts.get("disabled"):
+                raise ProfileError("Contacts is disabled. Run cerebro modules enable contacts.", "module_disabled")
             if contacts["status"] != "installed" and not contacts.get("legacy_database"):
-                require_registration(resolve_workspace())
+                require_registration(root)
                 raise ProfileError(
                     "Contacts is available but not installed in the current workspace. "
-                    "Install: cerebro modules install contacts. List modules: cerebro modules list.",
+                    "Run cerebro init in the workspace. List modules with cerebro modules list.",
                     "module_not_installed",
                 )
         except (ProfileError, OSError) as exc:
@@ -197,7 +200,8 @@ def contacts_groups_delete(name: str):
 DELETE_PROMPT = "Are you and your user sure for this deletion? If yes, type DELETE"
 
 
-def confirm_operation(message: str, expected: set[str], *, require_input: bool = False, nonblocking: bool = False, **details) -> bool:
+def confirm_operation(message: str, expected: set[str], *, require_input: bool = False, nonblocking: bool = False,
+                      prompt_on_empty: bool = True, **details) -> bool:
     """Emit a JSON confirmation request and read the response without stripping whitespace."""
     if "workspace" not in details and click.get_current_context(silent=True) is not None:
         context = click.get_current_context()
@@ -206,13 +210,23 @@ def confirm_operation(message: str, expected: set[str], *, require_input: bool =
             root = resolve_workspace()
             profile = require_registration(root)
             details["workspace"] = {"root": str(root), "profile_id": profile["profile_id"]}
-    typer.echo(json.dumps({"status": "confirmation_required", "message": message, **details}), err=True)
+    prompt = json.dumps({"status": "confirmation_required", "message": message, **details}, ensure_ascii=False)
+    no_stream = not prompt_on_empty and (sys.stdin is None or sys.stdin.closed)
+    defer_prompt = not prompt_on_empty and (no_stream or not sys.stdin.isatty())
+    if not defer_prompt:
+        typer.echo(prompt, err=True)
     try:
-        answer = confirmation_line() if nonblocking else sys.stdin.readline()
+        if no_stream:
+            answer = ""
+        else:
+            answer = confirmation_line() if nonblocking else sys.stdin.readline()
     except (EOFError, OSError):
         answer = ""
+    if defer_prompt and answer:
+        typer.echo(prompt, err=True)
     if not answer and require_input:
-        raise ProfileError("Confirmation is required; provide an explicit response.", "confirmation_required")
+        raise ProfileError("Confirmation is required; provide an explicit response.", "confirmation_required",
+                           details=details if not prompt_on_empty else None)
     return answer.removesuffix("\n").removesuffix("\r") in expected
 
 
@@ -249,13 +263,25 @@ def uninstall_cli(
                            "targets": targets, "data_preserved": True}))
 
 
-@modules_app.command("uninstall", cls=JsonCommand)
+def _require_extension(module):
+    from cerebro.core.initialization import DEFAULT_MODULES
+    if module in DEFAULT_MODULES:
+        module_error("Built-in modules are prepared by cerebro init. Use modules enable or disable.",
+                     "builtin_module")
+
+
+@modules_app.command("uninstall", cls=JsonCommand, hidden=True)
 def uninstall_module(
-    module: Annotated[str, typer.Argument(help="Module to remove.")],
+    module: Annotated[str, typer.Argument(help="Registered extension to remove.")],
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview removal without changes.")] = False,
 ) -> None:
-    """Remove module files and any managed legacy skill. Preserve local data and editable CLI skills."""
+    """Remove files and any managed legacy skill for a registered extension only.
+
+    Local data and editable CLI skills are preserved. Run cerebro init to prepare built-in modules.
+    Use cerebro modules enable NAME or cerebro modules disable NAME to change their availability.
+    """
+    _require_extension(module)
     try:
         root = resolve_workspace(directory)
         plan = build_module_plan(root, module)
@@ -312,16 +338,21 @@ def _module_availability(module, directory, enabled):
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
-@modules_app.command("install", cls=JsonCommand)
+@modules_app.command("install", cls=JsonCommand, hidden=True)
 def install_module(
-    module: Annotated[str | None, typer.Argument(help="Bundled module to install.")] = None,
+    module: Annotated[str | None, typer.Argument(help="Registered extension to install.")] = None,
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly authorize registration, module and skill installation.")] = False,
 ) -> None:
-    """Install a module; register a new workspace after confirmation (default No)."""
+    """Install a registered extension only.
+
+    Registering a new workspace requires confirmation (default No). Run cerebro init to prepare built-in modules.
+    Use cerebro modules enable NAME or cerebro modules disable NAME to change their availability.
+    """
+    _require_extension(module)
     try:
         if module is None:
-            raise ProfileError("Choose a module from cerebro modules list, then run cerebro modules install MODULE.", "module_required")
+            raise ProfileError("Specify an extension name. Run cerebro init to prepare built-in modules.", "module_required")
         module_info(module)
         root = resolve_workspace(directory)
         while True:
@@ -447,7 +478,7 @@ def modules_list(
 ) -> None:
     """Discover the catalog even when the selected workspace is unregistered."""
     try:
-        modules = list_modules(resolve_workspace(directory))
+        modules = list_modules(resolve_workspace(directory, allow_incomplete=True))
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     if json_output:
@@ -466,7 +497,7 @@ def modules_info(
     """Show module information and its status in the selected workspace."""
     try:
         information = module_info(module)
-        entry = next(entry for entry in list_modules(resolve_workspace(directory)) if entry["name"] == module)
+        entry = next(entry for entry in list_modules(resolve_workspace(directory, allow_incomplete=True)) if entry["name"] == module)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(f"{module} — {information['description']}\n\n{information['details']}\n\nStatus: {entry['status']}")
@@ -802,7 +833,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "workspace", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "workspace", "init", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -906,7 +937,8 @@ if __package__:
     from cerebro.recovery_cli import app as recovery_app
     app.add_typer(recovery_app, name="recovery")
 
-    from .workspace_cli import app as workspace_app
+    from .workspace_cli import app as workspace_app, init
+    app.command("init", cls=JsonCommand)(init)
     app.add_typer(workspace_app, name="workspace")
     from .discovery import register_discovery
     from .entity import register_entity

@@ -1,7 +1,6 @@
 """Shared CLI workspace selection and structured argument errors."""
 
 import json
-from contextvars import ContextVar
 from pathlib import Path
 
 import click
@@ -12,9 +11,6 @@ if __package__:
     from .profiles import ProfileError
 else:
     from profiles import ProfileError
-
-
-managed_workspace: ContextVar[Path | None] = ContextVar("managed_cli_workspace", default=None)
 
 
 def workspace_selectors(root=None):
@@ -44,10 +40,10 @@ def resolve_workspace(root: Path | None = None, *, allow_incomplete: bool = Fals
     cache = context.find_root().meta.setdefault("cerebro_workspace_selection", {}) if context else {}
     key = (selector, str(directory.absolute()) if directory is not None else None, allow_incomplete)
     if key not in cache:
-        cache[key] = select_details(selector, directory, legacy=managed_workspace.get(), allow_incomplete=allow_incomplete)
+        cache[key] = select_details(selector, directory, allow_incomplete=allow_incomplete)
     else:
         # Activation in another process must not redirect an in-flight operation.
-        select(directory=cache[key].root)
+        select(directory=cache[key].root, allow_incomplete=allow_incomplete)
     if context:
         context.find_root().meta["cerebro_workspace"] = cache[key]
     return cache[key].root
@@ -74,7 +70,7 @@ def recovery_hint(code, ctx=None):
         ctx = click.get_current_context(silent=True)
     path = _command_path(ctx)
     if code in {"workspace_not_registered", "module_not_installed"}:
-        return {"command": ["capabilities"], "hint": "Check the exact workspace and module status. Install only with authorization."}
+        return {"command": ["capabilities"], "hint": "Check the exact workspace and module status. Use cerebro init to prepare built-in modules."}
     if code == "unsafe_permissions":
         return {"hint": "Use an existing directory owned by the ordinary user with no group or other write access. Cerebro storage requires private permissions."}
     if code == "unsafe_path":
@@ -99,9 +95,11 @@ def recovery_hint(code, ctx=None):
 
 
 def module_error(message: str, code: str = "operation_failed", *, details: dict | None = None,
-                 exit_code: int = 1) -> None:
+                 exit_code: int = 1, recovery: dict | None = None) -> None:
     payload = {"status": "error", "error": message, "message": message, "code": code}
-    if recovery := recovery_hint(code):
+    if recovery is None:
+        recovery = recovery_hint(code)
+    if recovery:
         payload["recovery"] = recovery
     if details:
         payload = {**details, **payload}

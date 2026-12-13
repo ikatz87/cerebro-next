@@ -303,7 +303,7 @@ def generations(workspace_id, *, storage=None):
 
 def restore(workspace_id, *, generation_id=None, offline=False, replace=False, yes=False, storage=None):
     """Restore a validated generation at its saved path under the UUID lock."""
-    from cerebro.integrations.mcp_bindings import config_path
+    from cerebro.integrations.mcp_bindings import storage_overlaps
     from cerebro.mutation import recovery_internal
 
     if yes is not True:
@@ -312,8 +312,7 @@ def restore(workspace_id, *, generation_id=None, offline=False, replace=False, y
     storage = RecoveryStorage() if storage is None else storage
     with recovery_internal(), storage.workspace(workspace_id) as catalog:
         root = backup._absolute(Path(catalog.entry["workspace_path"]), missing=True)
-        bindings = config_path()
-        if bindings.is_relative_to(root) or bindings.resolve().is_relative_to(root):
+        if storage_overlaps(root):
             raise RecoveryStorageError("Keep current MCP authorization storage outside the workspace.")
         if root.exists():
             storage._check_physical_layout(root)

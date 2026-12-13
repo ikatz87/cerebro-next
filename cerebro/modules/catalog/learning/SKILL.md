@@ -8,8 +8,8 @@ It works offline without an AI model or server.
 ## Public commands
 
 - `cerebro modules list --json`: discover available/installed modules.
-- `cerebro modules install learning --yes`: explicitly register the selected
-  workspace if needed, install Learning and initialize/upgrade its database.
+- Run `cerebro init` in the intended directory to initialize Learning with the
+  other built-in modules. Preexisting schemas requiring migration need owner review.
   Use `--yes` only when the user has authorized this installation.
 - `cerebro learning --help`: current syntax.
 - `cerebro learning status`: human-readable database validation.
@@ -23,8 +23,8 @@ It works offline without an AI model or server.
 - `cerebro learning concepts verify ID --expected-revision N --verifier LABEL [--note TEXT]`.
 - `cerebro learning concepts verification-history ID [--limit N] [--offset N]`.
 - `cerebro learning skill`: read these editable instructions.
-- `cerebro modules uninstall learning`: existing confirmed removal flow; preserves
-  Learning data and this Markdown file.
+- `cerebro modules disable learning` preserves the data and this Markdown file.
+  Use `cerebro modules enable learning` to make the module available again.
 
 Select the exact workspace with `cerebro learning -d /canonical/workspace status
 --json`, or run in that workspace. Children do not inherit their parent's profile.
@@ -68,8 +68,8 @@ outbox acknowledgement commit separately. Use `graph reconcile` to inspect
 discrepancies and `graph sync` to replay pending changes.
 
 Before upgrading, preserve a workspace backup with the profile and both
-databases. Run the explicit `modules install learning -d PATH` to apply
-migrations through v8. After an interrupted install, retry with the same paths.
+databases. Migrations through v8 require owner review. After an interrupted
+workspace initialization, retry `cerebro init` in the same directory.
 If the live database is absent and SQLite sidecars remain, preserve them and
 ask the operator to inspect the workspace backup. A corrupt or newer database
 requires operator review.
@@ -135,9 +135,8 @@ retains all pairs, and restore preserves explicit removals. Classification is
 many-to-many and stored in Learning, with one authoritative concept record and
 no Graph delivery. Subtree classification queries are not yet supported.
 
-Schema v5 adds the membership table to schema v4. Use
-`cerebro modules install learning -d PATH` to upgrade a registered workspace
-if commands report `learning_upgrade_required`.
+Schema v5 adds the membership table to schema v4. If commands report
+`learning_upgrade_required`, preserve the workspace for owner-authorized migration.
 
 ## Concept quality
 
@@ -265,8 +264,8 @@ leave their respective records independent.
 ## Learning Sessions
 
 Use `cerebro learning -d PATH sessions` with full UUIDs and the following
-subcommands. The session tables were introduced in schema v7. Explicitly run
-`cerebro modules install learning -d PATH` to apply any pending migrations.
+subcommands. The session tables were introduced in schema v7. Refer pending
+migrations to the workspace owner.
 
 - `create TITLE --at ISO_TIMESTAMP` records a completed activity. Optional
   flags are `--duration-minutes`, `--description`, `--notes`, `--actor-kind`
@@ -298,9 +297,8 @@ progress, concept verification, classification and Graph data unchanged.
 
 ## Learning Evidence
 
-Use `cerebro learning -d PATH evidence` with full UUIDs. Explicitly run
-`cerebro modules install learning -d PATH` to upgrade a registered v7 workspace
-to schema v8. Read operations never migrate.
+Use `cerebro learning -d PATH evidence` with full UUIDs. A registered v7
+workspace requires an owner-authorized migration to schema v8. Reads preserve its schema.
 
 - `create TITLE --type TYPE --at ISO_TIMESTAMP` records an outcome with no
   initial concept links. Types are `practical_task`, `project`, `test_result`,

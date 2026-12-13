@@ -120,10 +120,9 @@ def bootstrap(env, tag, *options):
     return shell(env, f"umask 0002; /bin/sh -s -- {arguments} < {shlex.quote(str(source))}")
 
 
-def assert_cli(env, version, activation=None):
-    command = "cerebro --version && cerebro --help"
-    if activation is not None:
-        command = f"{activation}\n{command}"
+def assert_cli(env, version, executable="cerebro"):
+    binary = shlex.quote(str(executable))
+    command = f"{binary} --version && {binary} --help"
     result = shell(env, command)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert f"Cerebro {version}" in result.stdout
@@ -160,7 +159,7 @@ def test_public_bootstrap_standard_755(public_releases, public_home, public_bin_
     assert shell(env, "command -v getent || command -v getfacl || command -v id").returncode != 0
     result = bootstrap(env, first)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    prefix = home / ".local/share/cerebro-next-private"
+    prefix = home / ".cerebro/app"
     assert f"Installation directory: {prefix}" in result.stdout
     assert (public_bin / "cerebro").readlink() == prefix / "bin/cerebro"
     assert not (home / ".cerebro-next-private").exists()
@@ -168,11 +167,10 @@ def test_public_bootstrap_standard_755(public_releases, public_home, public_bin_
         assert "CLI activation is required" not in result.stdout
         assert_cli(env, version)
     else:
-        assert "CLI activation is required" in result.stdout
-        line = f"export PATH={shlex.quote(str(prefix / 'bin'))}${{PATH:+:$PATH}}"
-        assert line in result.stdout
+        assert "export PATH" not in result.stdout
+        assert str(prefix / "bin/cerebro") in result.stdout
         assert shell(env, "command -v cerebro").returncode != 0
-        assert_cli(env, version, line)
+        assert_cli(env, version, prefix / "bin/cerebro")
     assert_home_preserved(home, (0o755, 0o755, 0o755))
 
 
@@ -183,14 +181,12 @@ def test_public_bootstrap_fallback_775_then_authorized_repair(public_releases, p
     env["PATH"] = f"{public_bin}:{env['PATH']}"
     result = bootstrap(env, first)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    prefix = home / ".cerebro-next-private"
-    activation = f"export PATH={shlex.quote(str(prefix / 'bin'))}${{PATH:+:$PATH}}"
+    prefix = home / ".cerebro/app"
     assert f"Installation directory: {prefix}" in result.stdout
-    assert "Private installation selected:" in result.stdout
-    assert "Public launchers were not registered:" in result.stdout and activation in result.stdout
-    assert "CLI activation is required" in result.stdout
+    assert "Public launchers were not registered:" in result.stdout and str(prefix / "bin/cerebro") in result.stdout
+    assert "export PATH" not in result.stdout
     assert shell(env, "command -v cerebro").returncode != 0
-    assert_cli(env, version, activation)
+    assert_cli(env, version, prefix / "bin/cerebro")
     assert list(public_bin.iterdir()) == []
     assert_home_preserved(home)
 
@@ -233,10 +229,7 @@ def test_public_bootstrap_fresh_authorized_repair(public_releases, public_home, 
     env["PATH"] = f"{public_bin}:{env['PATH']}"
     result = bootstrap(env, first, "--fix-launcher-permissions")
     assert result.returncode == 0, (result.stdout, result.stderr)
-    if share_mode & stat.S_IWGRP:
-        prefix = home / ".cerebro-next-private"
-    else:
-        prefix = share / "cerebro-next-private"
+    prefix = home / ".cerebro/app"
     assert f"Installation directory: {prefix}" in result.stdout
     assert "CLI activation is required" not in result.stdout
     assert (public_bin / "cerebro").readlink() == prefix / "bin/cerebro"
@@ -288,6 +281,7 @@ def test_public_bootstrap_repair_preserves_default_acl(public_releases, public_h
     assert result.returncode != 0, (result.stdout, result.stderr)
     assert "ACL" in preserved_diagnostics(env, result)
     assert os.getxattr(public_bin, "system.posix_acl_default") == acl
+    assert not (home / ".cerebro/app").exists()
     assert not (home / ".cerebro-next-private").exists()
     assert list(public_bin.iterdir()) == []
     assert_home_preserved(home)
@@ -304,6 +298,7 @@ def test_public_bootstrap_repair_preserves_launcher_collision(public_releases, p
     assert "unrelated public command is preserved" in preserved_diagnostics(env, result)
     assert launcher.read_text() == "# unrelated executable\n"
     assert {path.name for path in launcher.parent.iterdir()} == {"cerebro"}
+    assert not (home / ".cerebro/app").exists()
     assert not (home / ".local/share/cerebro-next-private").exists()
     assert not (home / ".cerebro-next-private").exists()
     assert_home_preserved(home)

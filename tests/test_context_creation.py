@@ -16,7 +16,7 @@ from tests.test_timeline import cli, snapshot, timeline
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
-    cli(tmp_path, "modules", "install", "timeline", "--yes")
+    cli(tmp_path, "init", "--yes")
     return tmp_path
 
 
@@ -29,13 +29,8 @@ def records(root):
     return contacts.list_contacts(root)
 
 
-def prepare(root, **changes):
-    cli(root, "modules", "install", "contacts", "--yes")
-    return request(root, **changes)
-
-
 def test_create_replay_conflicts_and_relationship_identity(root):
-    args = prepare(root)
+    args = request(root)
     first = execute(root, **args)["data"]
     again = execute(root, **args)["data"]
     assert first == again
@@ -49,7 +44,7 @@ def test_create_replay_conflicts_and_relationship_identity(root):
 
 
 def test_find_or_create_discovery_requires_selection_and_has_actionable_guidance(root):
-    args = prepare(root, mode="find_or_create")
+    args = request(root, mode="find_or_create")
     first = execute(root, **args)["data"]
     assert first["outcome"] == "linked"
     assert execute(root, **args)["data"] == first
@@ -68,7 +63,7 @@ def test_find_or_create_discovery_requires_selection_and_has_actionable_guidance
 
 @pytest.mark.parametrize("after_commit", [False, True])
 def test_interruption_at_graph_commit_boundary(root, monkeypatch, after_commit):
-    args = prepare(root)
+    args = request(root)
     original = Graph.relate
     edges = []
     def interrupt(*a, **kw):
@@ -91,7 +86,7 @@ def test_interruption_at_graph_commit_boundary(root, monkeypatch, after_commit):
 
 
 def test_interrupted_source_result_and_safe_explicit_replay(root, monkeypatch):
-    args = prepare(root, mode="find_or_create")
+    args = request(root, mode="find_or_create")
     original = contacts.create_contact
     calls = []
     def interrupt(*a, **kw):
@@ -110,7 +105,7 @@ def test_interrupted_source_result_and_safe_explicit_replay(root, monkeypatch):
 
 
 def test_domain_result_is_atomic_with_entity_and_pending_identity(root, monkeypatch):
-    args = prepare(root)
+    args = request(root)
     original = operation_requests.finish
     monkeypatch.setattr(operation_requests, "finish", lambda *a: (_ for _ in ()).throw(RuntimeError("before source commit")))
     assert execute(root, **args)["data"]["outcome"] == "uncertain"
@@ -129,7 +124,7 @@ def test_domain_result_is_atomic_with_entity_and_pending_identity(root, monkeypa
 
 
 def test_concurrent_replay_creates_one_entity(root):
-    args = prepare(root)
+    args = request(root)
     with ThreadPoolExecutor(max_workers=3) as pool:
         outcomes = list(pool.map(lambda _: execute(root, **args), range(3)))
     assert all(item["data"]["outcome"] == "linked" for item in outcomes), outcomes
@@ -138,7 +133,7 @@ def test_concurrent_replay_creates_one_entity(root):
 
 
 def test_authorization_disabled_modules_and_recovery_reauthorization(root, monkeypatch):
-    args = prepare(root)
+    args = request(root)
     before = snapshot(root)
     for grants in ((), (Effect.READ,), (Effect.WRITE,)):
         result = NativeToolEngine(root, allowed_effects=grants).execute("cerebro_context_contacts", args)
@@ -148,9 +143,9 @@ def test_authorization_disabled_modules_and_recovery_reauthorization(root, monke
     monkeypatch.setattr(Graph, "relate", lambda *a: (_ for _ in ()).throw(RuntimeError("link failed")))
     pending = execute(root, **args)["data"]
     monkeypatch.setattr(Graph, "relate", original)
-    cli(root, "modules", "uninstall", "contacts", input="DELETE\n")
-    assert execute(root, **args)["error"]["code"] == "module_not_installed"
-    cli(root, "modules", "install", "contacts", "--yes")
+    cli(root, "modules", "disable", "contacts")
+    assert execute(root, **args)["error"]["code"] == "module_disabled"
+    cli(root, "modules", "enable", "contacts")
     owner_id = args["context_ref"].split(":")[-1]
     from tests.test_timeline import call
     current = call(root, "get", entity_id=owner_id)
@@ -162,11 +157,10 @@ def test_authorization_disabled_modules_and_recovery_reauthorization(root, monke
 
 
 def test_independent_workspaces_and_cli(root, tmp_path_factory):
-    args = prepare(root)
+    args = request(root)
     first = execute(root, **args)["data"]
     other = tmp_path_factory.mktemp("tl2-independent")
-    cli(other, "modules", "install", "timeline", "--yes")
-    cli(other, "modules", "install", "contacts", "--yes")
+    cli(other, "init", "--yes")
     invalid = execute(other, **args)
     assert invalid["status"] != "ok" and records(other) == []
     other_args = request(other, request_id=args["request_id"])
@@ -182,7 +176,7 @@ def test_independent_workspaces_and_cli(root, tmp_path_factory):
 @pytest.mark.parametrize("changes", [{"request_id": None}, {"request_id": "bad/id"}, {"name": ""},
                                      {"entity_ref": "contacts:contact:1"}, {"query": "ignored"}])
 def test_invalid_creation_does_not_mutate(root, changes):
-    args = prepare(root)
+    args = request(root)
     before = snapshot(root)
     result = execute(root, **{**args, **changes})
     assert result["status"] != "ok", result
@@ -190,7 +184,7 @@ def test_invalid_creation_does_not_mutate(root, changes):
 
 
 def test_v8_migration_preserves_existing_contacts_and_graph_identities(root):
-    args = prepare(root)
+    args = request(root)
     peer = contact(root, name="Existing person")
     old_edge = Graph(root).relate(args["context_ref"], peer["entity_ref"], "RELATED_TO")
     from cerebro.core.profiles import contacts_database
@@ -207,7 +201,7 @@ def test_v8_migration_preserves_existing_contacts_and_graph_identities(root):
 
 
 def test_pending_sync_identity_is_published_for_existing_contacts_create(root, monkeypatch):
-    prepare(root)
+    request(root)
     from cerebro.modules import graph_adapters
     monkeypatch.setattr(graph_adapters, "sync_contacts", lambda *a: (_ for _ in ()).throw(ProfileError("sync failed")))
     response = NativeToolEngine(root, allowed_effects=(Effect.WRITE,)).execute(
@@ -217,7 +211,7 @@ def test_pending_sync_identity_is_published_for_existing_contacts_create(root, m
 
 
 def test_source_duplicate_policy_remains_explicit_and_no_error_text_leaks(root, monkeypatch):
-    args = prepare(root, phone="+381 123")
+    args = request(root, phone="+381 123")
     assert execute(root, **args)["data"]["outcome"] == "linked"
     duplicate = execute(root, **{**args, "request_id": "new-create"})
     assert duplicate["error"]["code"] == "duplicate_contact"
@@ -227,7 +221,7 @@ def test_source_duplicate_policy_remains_explicit_and_no_error_text_leaks(root, 
 
 
 def test_literal_and_fuzzy_search_are_candidates_and_context_preserves_direction(root):
-    args = prepare(root, name="Aleksandar")
+    args = request(root, name="Aleksandar")
     created = execute(root, **args)["data"]
     fuzzy = execute(root, context_ref=args["context_ref"], mode="find_or_link", query="Aleksandr")["data"]
     assert fuzzy["outcome"] == "clarification_required"
@@ -244,7 +238,7 @@ def test_literal_and_fuzzy_search_are_candidates_and_context_preserves_direction
 
 
 def test_replay_never_recreates_a_trashed_contact(root):
-    args = prepare(root)
+    args = request(root)
     first = execute(root, **args)["data"]
     identifier = int(first["entity_ref"].split(":")[-1])
     contacts.change_trash_state(root, identifier, delete=True,
@@ -256,7 +250,7 @@ def test_replay_never_recreates_a_trashed_contact(root):
 
 
 def test_direct_source_request_replay_returns_original_result(root):
-    prepare(root)
+    request(root)
     first = contacts.create_contact(root, "Source person", request_id="source-request")
     contacts.update_contact(root, first["id"], name="Updated person")
     assert contacts.create_contact(root, "Source person", request_id="source-request") == first
@@ -268,7 +262,7 @@ def test_direct_source_request_replay_returns_original_result(root):
 
 @pytest.mark.parametrize("module", ["contacts", "timeline"])
 def test_disabled_module_blocks_creation_and_replay(root, module):
-    args = prepare(root)
+    args = request(root)
     created = execute(root, **args)["data"]
     cli(root, "modules", "disable", module)
     before = snapshot(root)
@@ -281,7 +275,7 @@ def test_disabled_module_blocks_creation_and_replay(root, module):
 
 
 def test_cli_fields_json_cannot_override_operation_controls(root):
-    args = prepare(root)
+    args = request(root)
     before = snapshot(root)
     response = cli(root, "context", "contacts", args["context_ref"], "--mode", "find_or_create",
                    "--request-id", args["request_id"], "--name", args["name"],

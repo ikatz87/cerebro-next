@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import struct
@@ -81,6 +82,17 @@ def install_fixture(tmp_path, prefix, letter="a", patch=16):
     return result, manifest, data
 
 
+def legacy_workspace(prefix):
+    """Model the Alpha 4 receipt and retained managed workspace."""
+    receipt = prefix / base.INSTALLATION
+    record = json.loads(receipt.read_text())
+    del record["workspace"]
+    dist.write(receipt, record)
+    workspace = prefix / "workspace"
+    workspace.mkdir(mode=0o700)
+    return workspace
+
+
 def test_architecture_and_runtime_descriptor_locks():
     for arch in ("x86_64", "aarch64"):
         data = json.loads((builder.PROJECT / f"scripts/locks/runtime-linux-{arch}.json").read_text())
@@ -91,7 +103,7 @@ def test_architecture_and_runtime_descriptor_locks():
 def test_install_upgrade_rollback_and_runtime_retention(tmp_path, model):
     first, one, r1 = install_fixture(tmp_path, model)
     assert first["active"] == one["candidate"] and first["controller_ready"]
-    note = model / "workspace/user-data"
+    note = legacy_workspace(model) / "user-data"
     note.write_text("preserve Unicode: čćž")
     _, two, r2 = install_fixture(tmp_path, model, "b", 17)
     _, three, r3 = install_fixture(tmp_path, model, "c", 18)
@@ -116,7 +128,7 @@ def test_install_upgrade_rollback_and_runtime_retention(tmp_path, model):
 
 def test_failed_upgrade_preserves_active_workspace_and_rollback(tmp_path, model, monkeypatch):
     _, one, r1 = install_fixture(tmp_path, model)
-    note = model / "workspace/note"
+    note = legacy_workspace(model) / "note"
     note.write_text("keep")
     bundle, digest, two, r2 = make_bundle(tmp_path, "b", 17)
 
@@ -162,7 +174,7 @@ def test_public_lifecycle_in_verified_directory(tmp_path, model, monkeypatch, ma
     finally:
         os.umask(original_umask)
     for path in (prefix, prefix / "runtimes", prefix / "control", prefix / "releases",
-                 prefix / "bin", prefix / "workspace", prefix / "controllers", prefix / "trash"):
+                 prefix / "bin", prefix / "controllers", prefix / "trash"):
         assert stat.S_IMODE(path.stat().st_mode) == 0o700
     for directory in (home / ".local", home / ".local/share", home / ".local/bin"):
         assert stat.S_IMODE(directory.stat().st_mode) == 0o755
@@ -186,10 +198,10 @@ def test_public_ancestor_modes(tmp_path, model, monkeypatch, mode):
         assert dist.install(bundle, digest, prefix, public=True)["active"]
 
 
-def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, capsys):
+def test_public_default_private_lifecycle(tmp_path, model, monkeypatch, capsys):
     home = public_home(tmp_path, monkeypatch, 0o775)
     standard = home / ".local/share/cerebro-next-private"
-    private = home / ".cerebro-next-private"
+    private = home / ".cerebro/app"
     monkeypatch.setenv("SHELL", "/bin/bash")
     monkeypatch.setattr(dist.tempfile, "tempdir", str(tmp_path))
     first, first_digest, one, _ = make_bundle(tmp_path)
@@ -208,8 +220,7 @@ def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, capsys)
                "--prefix", standard)[0] == 1
     rc, output = run("install", "--bundle", first, "--sha256", first_digest, "--public", "--human")
     assert rc == 0 and f"Installation directory: {private}" in output.out
-    assert f"export PATH={private / 'bin'}${{PATH:+:$PATH}}" in output.out
-    assert "Private installation selected:" in output.out and "group-writable" in output.out
+    assert "export PATH" not in output.out and "group-writable" in output.out
     assert "Public launchers were not registered:" in output.out
     assert not (home / ".bashrc").exists() and not (home / ".profile").exists()
     assert not list((home / ".local/bin").iterdir())
@@ -233,20 +244,28 @@ def test_public_default_fallback_lifecycle(tmp_path, model, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("unsafe", ["world-writable", "symlink"])
-def test_default_fallback_does_not_hide_unsafe_paths(tmp_path, monkeypatch, unsafe):
-    home = public_home(tmp_path, monkeypatch, 0o775)
+def test_default_install_does_not_hide_unsafe_paths(tmp_path, model, monkeypatch, capsys, unsafe):
+    home = public_home(tmp_path, monkeypatch, 0o755)
+    previous = home / ".local/share/cerebro-next-private"
     if unsafe == "world-writable":
-        (home / ".local/share").chmod(0o777)
+        directory = previous.parent
+        previous.mkdir(mode=0o700)
+        directory.chmod(0o777)
     else:
-        (home / ".local/bin").rmdir()
-        (home / ".local/bin").symlink_to(tmp_path)
+        directory = home / ".local/bin"
+        directory.rmdir()
+        directory.symlink_to(tmp_path)
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["cerebro-install", "install", "--bundle", str(bundle),
+                                     "--sha256", digest, "--public"])
     message = {"symlink": "symbolic links", "world-writable": unsafe}[unsafe]
-    with pytest.raises(ValueError, match=message):
-        if unsafe == "symlink":
-            dist.public_directory_issue(home)
-        else:
-            dist.default_prefix(home, installing=True)
+    assert dist.main() == 1
+    error = json.loads(capsys.readouterr().err)["error"]["message"]
+    assert str(directory) in error and message in error
+    assert not (home / ".cerebro").exists()
     assert not (home / ".cerebro-next-private").exists()
+    if previous.exists():
+        assert not list(previous.iterdir())
 
 
 def test_existing_private_prefix_upgrade_can_keep_unrelated_public_command(tmp_path, model, monkeypatch, capsys):
@@ -274,25 +293,35 @@ def test_existing_private_prefix_upgrade_can_keep_unrelated_public_command(tmp_p
 def test_verified_standard_prefix_is_independent_of_public_bin(tmp_path, monkeypatch):
     home = public_home(tmp_path, monkeypatch, 0o750)
     (home / ".local/bin").chmod(0o775)
-    prefix, reason = dist.default_prefix(home, installing=True)
-    assert prefix == home / ".local/share/cerebro-next-private" and reason is None
+    prefix = dist.default_prefix(home)
+    assert prefix == home / ".cerebro/app"
     assert "group-writable" in dist.public_directory_issue(home)
 
 
-def test_activation_uses_private_bin_when_public_command_is_shadowed(tmp_path, monkeypatch):
+def test_activation_uses_private_bin_when_public_command_is_shadowed(tmp_path, monkeypatch,
+                                                                    model_system_ancestor_ownership):
+    home = public_home(tmp_path, monkeypatch, 0o755)
     private = tmp_path / "prefix/bin"
-    registered = tmp_path / "public/bin"
-    for directory in (private, registered):
-        directory.mkdir(parents=True)
-        for name in ("cerebro", "cerebro-manage"):
-            launcher = directory / name
-            launcher.write_text("#!/bin/sh\n")
-            launcher.chmod(0o700)
+    public = home / ".local/bin"
+    private.mkdir(parents=True)
+    for name in ("cerebro", "cerebro-manage"):
+        launcher = private / name
+        launcher.write_text(f"#!/bin/sh\nprintf '%s\\n' 'synthetic {name}'\n")
+        launcher.chmod(0o700)
+        (public / name).symlink_to(launcher)
     monkeypatch.setenv("SHELL", "/bin/sh")
-    monkeypatch.setenv("PATH", str(registered))
-    assert dist.cli_activation(private, registered) is None
-    monkeypatch.setenv("PATH", f".:{registered}")
-    assert dist.cli_activation(private, registered) == f"export PATH={private}${{PATH:+:$PATH}}"
+    for directory in (public, private):
+        monkeypatch.setenv("PATH", str(directory))
+        assert dist.launchers_on_path(private) == {"cerebro", "cerebro-manage"}
+        resolved = subprocess.run(["cerebro", "--version"], capture_output=True, text=True, check=True)
+        assert resolved.stdout == "synthetic cerebro\n"
+    monkeypatch.setenv("PATH", f".:{public}")
+    assert not dist.launchers_on_path(private)
+    assert dist.activation_command(private) == f"export PATH={private}${{PATH:+:$PATH}}"
+    (public / "cerebro").unlink()
+    (public / "cerebro").symlink_to(private / "cerebro-manage")
+    monkeypatch.setenv("PATH", f"{public}:{private}")
+    assert dist.launchers_on_path(private) == {"cerebro-manage"}
 
 
 def test_posix_activation_for_directory_with_path_separator(tmp_path, monkeypatch):
@@ -304,7 +333,7 @@ def test_posix_activation_for_directory_with_path_separator(tmp_path, monkeypatc
         launcher.chmod(0o700)
     monkeypatch.setenv("SHELL", "/bin/sh")
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    activation = dist.cli_activation(directory, directory)
+    activation = dist.activation_command(directory)
     result = subprocess.run(["/bin/sh", "-c", f"{activation}\ncerebro && cerebro-manage"],
                             capture_output=True, text=True, check=True)
     assert result.stdout.splitlines() == ["cerebro", "cerebro-manage"]
@@ -576,7 +605,7 @@ def test_runtime_archive_escape_rejected(tmp_path, name, link):
 
 def test_unknown_state_and_deletion_journal_fail_closed(tmp_path, model):
     install_fixture(tmp_path, model)
-    note = model / "workspace/note"
+    note = legacy_workspace(model) / "note"
     note.write_text("keep")
     dump(model / "trash" / (uuid4().hex + ".json"), {"format": 1, "path": "../workspace"})
     with pytest.raises(rt.LifecycleError, match="journal"):
@@ -700,10 +729,10 @@ def test_rebrand_upgrade_preserves_receipt_and_legacy_launchers(tmp_path, model,
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", str(tmp_path / ".local/bin"))
     _, previous, _ = install_fixture(tmp_path, model)
+    note = legacy_workspace(model) / "note"
     identity = installation_identity(model)
     for name in ("cerebro", "cerebro-manage"):
         (model / "bin" / name).unlink()
-    note = model / "workspace/note"
     note.write_text("preserve")
     bundle, digest, _, _ = make_bundle(tmp_path, "b")
 
@@ -731,14 +760,16 @@ def test_rebrand_upgrade_preserves_receipt_and_legacy_launchers(tmp_path, model,
 
 def test_recovery_dispatch_without_managed_workspace(tmp_path, model, monkeypatch):
     install_fixture(tmp_path, model)
-    (model / "workspace").rename(tmp_path / "workspace-away")
+    legacy_workspace(model).rename(tmp_path / "workspace-away")
     executed = []
     monkeypatch.setattr(dist.os, "execve", lambda executable, argv, env: executed.append(argv))
     args = ["--json", "recovery", "catalog"]
     dist.launch(model, args)
     assert executed[0][-len(args):] == args
+    dist.launch(model, ["notes", "list"])
+    assert executed[-1][-2:] == ["notes", "list"]
     with pytest.raises(FileNotFoundError):
-        dist.launch(model, ["notes", "list"])
+        dist.launch(model, ["native-tools"])
 
 
 @pytest.mark.parametrize("mode", ["quiet", "verbose", "failure"])
@@ -766,3 +797,121 @@ def test_human_dependency_diagnostics(monkeypatch, tmp_path, capsys, mode):
         assert log.read_text() == "Fixture dependency diagnostic\n"
     else:
         assert logs == []
+
+
+def test_fresh_dist_install_has_no_managed_workspace(tmp_path, model, monkeypatch):
+    home = public_home(tmp_path, monkeypatch, 0o775)
+    prefix = dist.default_prefix(home)
+    assert prefix == home / ".cerebro/app"
+    original, first, _ = install_fixture(tmp_path, prefix)
+    assert original["workspace"] is None and not (prefix / "workspace").exists()
+    assert stat.S_IMODE(prefix.parent.stat().st_mode) == 0o700
+    assert not (prefix.parent / "workspaces.json").exists()
+    assert not (prefix.parent / "recovery").exists()
+    install_fixture(tmp_path, prefix, "b", 17)
+    assert dist.rollback(prefix)["active"] == first["candidate"]
+    assert not (prefix / "workspace").exists()
+
+
+def test_private_resources_can_precede_installation(tmp_path, model, monkeypatch):
+    home = public_home(tmp_path, monkeypatch, 0o755)
+    private = home / ".cerebro"
+    private.mkdir(mode=0o700)
+    recovery = private / "recovery"
+    recovery.mkdir(mode=0o700)
+    retained = recovery / "retained"
+    retained.write_text("synthetic")
+    prefix = private / "app"
+    assert install_fixture(tmp_path, prefix)[0]["active"]
+    assert retained.read_text() == "synthetic"
+    assert not (prefix / "workspace").exists()
+
+
+def test_dist_preserves_both_legacy_default_prefixes_or_refuses_ambiguity(tmp_path):
+    for name in ("standard", "fallback"):
+        home = tmp_path / name
+        standard = home / ".local/share/cerebro-next-private"
+        fallback = home / ".cerebro-next-private"
+        original = standard if name == "standard" else fallback
+        original.mkdir(parents=True, mode=0o700)
+        assert dist.default_prefix(home) == original
+        current = home / ".cerebro/app"
+        current.mkdir(mode=0o700, parents=True)
+        with pytest.raises(rt.LifecycleError, match="installation locations"):
+            dist.default_prefix(home)
+
+
+@pytest.mark.parametrize("case", ["active", "missing", "unsafe", "occupied", "legacy_link", "shadowed", "manager_shadowed"])
+def test_installer_reports_command_availability(tmp_path, model, monkeypatch, capsys,
+                                                model_system_ancestor_ownership, case):
+    mode = 0o775 if case == "unsafe" else 0o755
+    home = public_home(tmp_path, monkeypatch, mode)
+    public = home / ".local/bin"
+    prefix = home / ".cerebro/app" if case == "unsafe" else home / "private prefix"
+    other_bin = tmp_path / "other-bin"
+    other_bin.mkdir(mode=0o700)
+    path = str(other_bin) if case == "missing" else os.pathsep.join(map(str, (other_bin, public)))
+    monkeypatch.setenv("PATH", path)
+    unrelated = None
+    if case in {"occupied", "shadowed", "manager_shadowed"}:
+        unrelated = {"occupied": public / "cerebro", "shadowed": other_bin / "cerebro",
+                     "manager_shadowed": other_bin / "cerebro-manage"}[case]
+        unrelated.write_bytes(b"unrelated command")
+        unrelated.chmod(0o700)
+    if case == "legacy_link":
+        (public / "cerebro-next").symlink_to(other_bin / "earlier-launcher")
+    bundle, digest, _, _ = make_bundle(tmp_path)
+    args = ["cerebro-install", "install", "--public", "--bundle", str(bundle), "--sha256", digest]
+    if case != "unsafe":
+        args.extend(["--prefix", str(prefix)])
+    mask = os.umask(0o077)
+    try:
+        monkeypatch.setattr(sys, "argv", args)
+        assert dist.main() == 0
+        result = json.loads(capsys.readouterr().out)["result"]
+        monkeypatch.setattr(sys, "argv", [*args, "--human"])
+        assert dist.main() == 0
+    finally:
+        os.umask(mask)
+    output = capsys.readouterr().out
+    cli = prefix / "bin/cerebro"
+    active = case in {"active", "manager_shadowed"}
+    assert result["cerebro_on_path"] is active and result["private_launcher"] == str(cli)
+    assert (result["cli_activation"] is None) == (case == "active")
+    if active:
+        assert "Use cerebro --version" in output and Path(shutil.which("cerebro")) == public / "cerebro"
+        assert (public / "cerebro").samefile(cli)
+    else:
+        assert "short command 'cerebro' is not active" in output
+        assert f"Run {shlex.quote(str(cli))} --version" in output
+        assert cli.is_file() and os.access(cli, os.X_OK)
+    if case == "manager_shadowed":
+        assert f"Manage with {shlex.quote(str(prefix / 'bin/cerebro-manage'))} status" in output
+    if unrelated is not None:
+        assert unrelated.read_bytes() == b"unrelated command" and not unrelated.is_symlink()
+    if case == "legacy_link":
+        assert (public / "cerebro-next").readlink() == other_bin / "earlier-launcher"
+        assert not os.path.lexists(public / "cerebro")
+    assert "export PATH" not in output and "activation is required" not in output
+    assert stat.S_IMODE(public.stat().st_mode) == mode and os.environ["PATH"] == path
+    assert not (home / ".profile").exists() and not (home / ".bashrc").exists()
+
+
+def test_existing_install_validates_private_home_mode(tmp_path, model, monkeypatch):
+    home = public_home(tmp_path, monkeypatch, 0o755)
+    private = home / ".cerebro"
+    prefix = private / "app"
+    install_fixture(tmp_path, prefix)
+    private.chmod(0o755)
+    with pytest.raises(ValueError, match=str(private)):
+        dist.status(prefix)
+    assert stat.S_IMODE(private.stat().st_mode) == 0o755
+
+
+@pytest.mark.parametrize("machine,arch", [("aarch64", "aarch64"), ("arm64", "aarch64"), ("x86_64", "x86_64")])
+def test_linux_installer_matches_architecture_aliases(monkeypatch, machine, arch):
+    monkeypatch.setattr(dist.platform, "machine", lambda: machine)
+    dist.host(builder.target(arch))
+    wrong = "x86_64" if arch == "aarch64" else "aarch64"
+    with pytest.raises(rt.LifecycleError, match="Requires Linux"):
+        dist.host(builder.target(wrong))

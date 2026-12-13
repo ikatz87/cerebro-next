@@ -1,4 +1,15 @@
-# Cerebro 1.0 Alpha — candidate procedure
+# BTS-PKG-003 — unsigned Linux x86_64 offline candidate
+
+On the x86_64 VM, open the transferred linux-x86_64 directory. Use the
+owner-provided SHA-256 of SHA256SUMS in the following command:
+
+    ./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+
+Confirm that the installed CLI reports 1.0.0a4 with --version. In a disposable
+workspace, run cerebro init --yes before testing the Timeline and Contacts MCP
+reference flow. Preserve the existing MCP grants for this check.
+
+# Cerebro 1.0 Alpha — signed release procedure
 
 Use release tag `v1.0.0-alpha.4` and confirm that the installed version is
 `1.0.0a4`. Use the generated bootstrap and signed DIST-1 assets from the

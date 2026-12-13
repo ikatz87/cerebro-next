@@ -23,7 +23,7 @@ def tools_command(workspace, install_prefix, mode):
         return interactive() and click.confirm(message, default=False, err=True)
 
     def run(action, integration=None, directory=None, profile=None, groups=None,
-            allow_write=None, read_only=False, yes=False, trust_project=False):
+            allow_write=None, read_only=False, trust_project=False):
         try:
             if integration is None:
                 integration = (choose("Select AI integration", [("Hermes", "hermes")])
@@ -32,6 +32,8 @@ def tools_command(workspace, install_prefix, mode):
                 raise manager.IntegrationError("Only the hermes integration is supported.", "unknown_integration")
             if install_prefix is None:
                 raise manager.IntegrationError("Run tools through the managed cerebro launcher.", "installation_required")
+            if workspace is None and action in {"install", "update", "doctor"}:
+                raise manager.IntegrationError("This integration requires an existing managed workspace.", "workspace_required")
             prefix = Path(install_prefix)
             if action == "install" and interactive() and directory is None and profile is None:
                 choice = choose("Select destination type", [
@@ -51,7 +53,7 @@ def tools_command(workspace, install_prefix, mode):
             target = manager.destination(directory=directory, profile=profile)
             if action in {"status", "doctor"}:
                 state = manager.inspect(target, prefix)
-                if state["installed"]:
+                if state["installed"] and workspace is not None:
                     state["missing_modules"] = manager.missing_modules(workspace, state["binding"]["groups"])
                     state.update(manager.activation(target, profile))
                     if profile:
@@ -110,14 +112,11 @@ def tools_command(workspace, install_prefix, mode):
             elif previous is None and interactive() and confirm("Allow Cerebro write operations?"):
                 effects = ["read", "write"]
             missing = manager.missing_modules(workspace, selected)
-            if missing and not yes and not confirm(
-                f"Initialize required modules in {workspace}: {', '.join(missing)}? This may register the workspace",
-            ):
-                emit({"message": "Module initialization requires --yes or manual approval.",
-                      "missing_modules": missing, "workspace": str(workspace)}, status="confirmation_required")
-                raise click.exceptions.Exit(1)
             if missing:
-                manager.initialize_modules(workspace, missing)
+                raise manager.IntegrationError(
+                    f"Run cerebro init in the workspace and enable the required modules: {', '.join(missing)}.",
+                    "modules_unavailable",
+                )
             config = {"install_prefix": str(prefix), "groups": selected, "allowed_effects": effects}
             result = manager.install(target, prefix, config, update=action == "update", profile=profile,
                                      selection="all" if selection == "all" or previous is None and groups is None else "explicit")
@@ -160,7 +159,7 @@ def tools_command(workspace, install_prefix, mode):
                 command = click.option("--groups", help="Comma-separated registry groups or all; existing selection is preserved.")(command)
                 command = click.option("--allow-write", is_flag=True, default=None, help="Explicitly authorize write operations.")(command)
                 command = click.option("--read-only", is_flag=True, help="Explicitly replace existing grants with read-only access.")(command)
-                command = click.option("--yes", "-y", is_flag=True, help="Authorize initialization of missing workspace modules.")(command)
+                command = click.option("--yes", "-y", is_flag=True, expose_value=False, hidden=True)(command)
             if action == "doctor":
                 command = click.option("--trust-project", is_flag=True, help="Trust this project's plugins for this diagnostic invocation only.")(command)
             return click.command(action, help=f"{action.capitalize()} the Cerebro Hermes integration.")(command)

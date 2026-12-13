@@ -1,6 +1,7 @@
 """TL-1 first-boundary integration checks using disposable registered workspaces."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir
 import json
 
 import pytest
@@ -14,7 +15,7 @@ from cerebro.modules.timeline import queries, service, storage
 
 
 def cli(root, *arguments, code=0, input=None):
-    with CliRunner().isolation(input=input) as (stdout, stderr, _):
+    with chdir(root), CliRunner().isolation(input=input) as (stdout, stderr, _):
         with pytest.raises(SystemExit) as exit_info:
             main(root, [*map(str, arguments), "--json"])
         sys.stdout.flush()
@@ -26,7 +27,7 @@ def cli(root, *arguments, code=0, input=None):
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
-    cli(tmp_path, "modules", "install", "timeline", "--yes")
+    cli(tmp_path, "init", "--yes")
     return tmp_path
 
 
@@ -107,12 +108,13 @@ def test_cli_reject_non_timeline_status_without_partial_records(root, timeline_r
     assert [item["id"] for item in items["items"]] == [owner["id"]]
 
 
-def test_install_authorization_standalone_and_identity(tmp_path, monkeypatch):
+def test_init_authorization_and_timeline_identity(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
-    result = cli(tmp_path, "modules", "install", "timeline", code=1)
+    assert cli(tmp_path, "modules", "install", "timeline", "--yes", code=1)["code"] == "builtin_module"
+    result = cli(tmp_path, "init", code=1)
     assert result["code"] == "confirmation_required"
     assert not list(tmp_path.iterdir())
-    cli(tmp_path, "modules", "install", "timeline", "--yes")
+    cli(tmp_path, "init", "--yes")
     item = timeline(tmp_path, "Legal proceedings")
     assert "started_at" not in item and "ended_at" not in item
     assert (tmp_path / ".cerebro/timeline/timeline.sqlite3").is_file()
@@ -236,7 +238,7 @@ def test_authorization_unavailable_isolation_and_unsafe_storage(root, tmp_path):
     assert denied.execute("cerebro_timeline_create", {"kind": "timeline", "title": "Denied"})["error"]["code"] == "not_authorized"
     foreign = root / "foreign"
     foreign.mkdir(mode=0o700)
-    cli(foreign, "modules", "install", "timeline", "--yes")
+    cli(foreign, "init", "--yes")
     assert queries.list_entities(foreign)["total"] == 0
     error("timeline_entity_not_found", service.get_entity, foreign, owner["id"])
     path = root / ".cerebro/timeline/timeline.sqlite3"

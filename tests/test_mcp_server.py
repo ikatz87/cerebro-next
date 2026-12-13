@@ -132,8 +132,7 @@ def test_explicit_write_and_bound_workspace(managed, tmp_path, monkeypatch):
 
 def test_timeline_context_reference_integration_stdio(managed):
     from tests.test_timeline import cli
-    cli(managed[1], "modules", "install", "timeline", "--yes")
-    cli(managed[1], "modules", "install", "contacts", "--yes")
+    cli(managed[1], "init", "--yes")
     peer = NativeToolEngine(managed[1], allowed_effects=(Effect.WRITE,)).execute(
         "cerebro_contacts_create", {"name": "MCP reference"})["data"]
 

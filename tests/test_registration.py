@@ -21,8 +21,8 @@ def workspace(tmp_path, monkeypatch):
     return root
 
 
-def test_unregistered_install_requires_confirmation_without_writes(workspace):
-    result = CliRunner().invoke(app, ["modules", "install", "contacts"])
+def test_unregistered_init_requires_confirmation_without_writes(workspace):
+    result = CliRunner().invoke(app, ["init"])
     assert result.exit_code == 1, result.output
     assert '"code": "confirmation_required"' in result.stderr
     assert list(workspace.iterdir()) == []
@@ -48,7 +48,7 @@ def test_register_creates_only_private_profile_and_is_idempotent(workspace):
     repeated = register_profile(workspace)
     assert repeated["status"] == "already_registered"
     assert marker.read_bytes() == original
-    result = runner.invoke(app, ["modules", "install", "contacts", "--yes"])
+    result = runner.invoke(app, ["init", "--yes"])
     assert result.exit_code == 0, result.output
     create_contact(workspace, "Test", "Registration", "+381600000000")
     original_database = (marker.parent / "contacts/contacts.sqlite3").read_bytes()
@@ -147,5 +147,6 @@ def test_registered_workspace_still_requires_a_valid_installed_module(workspace,
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 1, result.output
     assert json.loads(result.stderr)["code"] == code
+    assert "run cerebro modules install" not in result.stderr.lower()
     assert marker.read_bytes() == before
     assert sorted(p.name for p in marker.parent.iterdir()) == ["profile.json"]

@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from cerebro.core import modules, profiles
 from cerebro.core.main_router import app
 from cerebro.modules import contacts
+from cerebro.modules.registration import get_module_registrations
 
 
 @pytest.fixture
@@ -24,12 +25,16 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     monkeypatch.chdir(root)
     yield root
-    assert list(home.iterdir()) == []
+    private = home / ".cerebro"
+    assert set(home.iterdir()) <= {private}
+    if private.exists():
+        assert private.stat().st_mode & 0o777 == 0o700
+        assert set(private.iterdir()) <= {private / "recovery"}
 
 
-@pytest.mark.parametrize("module", sorted(modules.MODULE_SOURCES))
+@pytest.mark.parametrize("module", sorted(get_module_registrations()))
 @pytest.mark.parametrize("selection", ["cwd", "explicit", "child"])
-def test_every_module_requires_consent_without_writes(workspace, tmp_path, monkeypatch, module, selection):
+def test_every_builtin_refuses_individual_install_without_writes(workspace, tmp_path, monkeypatch, module, selection):
     target = workspace
     args = ["modules", "install", module]
     if selection == "explicit":
@@ -45,31 +50,30 @@ def test_every_module_requires_consent_without_writes(workspace, tmp_path, monke
               for path in workspace.rglob("*") if path.is_file()}
     result = CliRunner().invoke(app, args, input="")
     assert result.exit_code == 1, result.output
-    assert json.loads(result.stderr.splitlines()[-1])["code"] == "confirmation_required"
+    assert json.loads(result.stderr)["code"] == "builtin_module"
     assert list(target.iterdir()) == []
     assert before == {path.relative_to(workspace): path.read_bytes()
                       for path in workspace.rglob("*") if path.is_file()}
 
 
-@pytest.mark.parametrize("module", sorted(modules.MODULE_SOURCES))
+@pytest.mark.parametrize("module", sorted(get_module_registrations()))
 @pytest.mark.parametrize("consent", ["--yes", "-y", "manual"])
-def test_every_module_accepts_explicit_installation_consent(workspace, module, consent):
+def test_every_builtin_refuses_individual_install_even_with_consent(workspace, module, consent):
     args = ["modules", "install", module]
     if consent != "manual":
         args.append(consent)
     result = CliRunner().invoke(app, args, input="yes\n" if consent == "manual" else "")
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["module"] == module
-    assert profiles.require_registration(workspace)["workspace_root"] == str(workspace)
+    assert result.exit_code != 0 and json.loads(result.stderr)["code"] == "builtin_module"
+    assert not list(workspace.iterdir()) and not list(Path.home().iterdir())
 
 
 @pytest.mark.parametrize("answer", ["Y", "y", "yes", "YES"])
-def test_first_install_confirms_and_registers_exact_cwd(workspace, answer):
-    result = CliRunner().invoke(app, ["modules", "install", "contacts"], input=answer + "\n")
+def test_first_init_confirms_and_registers_exact_cwd(workspace, answer):
+    result = CliRunner().invoke(app, ["init"], input=answer + "\n")
     assert result.exit_code == 0, result.output
-    assert f"Workspace: {workspace}" in result.stderr
+    assert json.loads(result.stderr)["workspace"]["root"] == str(workspace)
     record = json.loads(result.stdout)
-    assert record["root"] == str(Path.cwd().resolve())
+    assert record["workspace"]["root"] == str(Path.cwd().resolve())
     assert record["status"] == "success"
     assert profiles.require_registration(workspace)["root"] == str(workspace)
     assert not (workspace / "skills/cerebro-contacts/SKILL.md").exists()
@@ -77,37 +81,45 @@ def test_first_install_confirms_and_registers_exact_cwd(workspace, answer):
 
 
 @pytest.mark.parametrize("answer", ["N", "n", "no", "NO", "", "invalid"])
-@pytest.mark.parametrize("module", sorted(modules.MODULE_SOURCES))
+@pytest.mark.parametrize("module", sorted(get_module_registrations()))
 def test_cancel_defaults_to_no_and_creates_nothing(workspace, answer, module):
-    result = CliRunner().invoke(app, ["modules", "install", module], input=answer + "\n")
+    result = CliRunner().invoke(app, ["init"], input=answer + "\n")
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["status"] == "cancelled"
+    removal = CliRunner().invoke(app, ["modules", "uninstall", module], input=answer + "\n")
+    assert removal.exit_code != 0 and json.loads(removal.stderr)["code"] == "builtin_module"
     assert list(workspace.iterdir()) == []
+    assert not list(Path.home().iterdir())
 
 
 @pytest.mark.parametrize("answer", ["D", "d"])
-def test_select_different_directory_then_confirm(workspace, tmp_path, answer):
+def test_init_never_selects_another_directory_from_input(workspace, tmp_path, answer, monkeypatch):
     selected = tmp_path / "different directory"
     selected.mkdir(mode=0o700)
-    result = CliRunner().invoke(app, ["modules", "install", "contacts"], input=f"{answer}\n{selected}\nyes\n")
+    result = CliRunner().invoke(app, ["init"], input=f"{answer}\n{selected}\nyes\n")
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["root"] == str(selected)
+    assert json.loads(result.stdout)["status"] == "cancelled"
+    assert not list(selected.iterdir())
+    monkeypatch.chdir(selected)
+    assert CliRunner().invoke(app, ["init"], input="yes\n").exit_code == 0
     assert list(workspace.iterdir()) == []
     assert (selected / ".cerebro/contacts/contacts.sqlite3").is_file()
 
 
 @pytest.mark.parametrize("option", ["-d", "--directory"])
-def test_explicit_directory_selects_target_but_requires_consent(workspace, tmp_path, option):
+def test_explicit_directory_inspects_only_the_requested_target(workspace, tmp_path, option, monkeypatch):
     selected = tmp_path / "explicit"
     selected.mkdir(mode=0o700)
-    args = ["modules", "install", "contacts", option, str(selected)]
+    args = [option, str(selected), "init"]
     refused = CliRunner().invoke(app, args, input="")
     assert refused.exit_code == 1
-    assert '"code": "confirmation_required"' in refused.stderr
+    assert '"code": "workspace_selector_conflict"' in refused.stderr
     assert list(selected.iterdir()) == []
-    installed = CliRunner().invoke(app, args, input="y\n")
+    with monkeypatch.context() as change:
+        change.chdir(selected)
+        installed = CliRunner().invoke(app, ["init"], input="y\n")
     assert installed.exit_code == 0, installed.output
-    assert json.loads(installed.stdout)["root"] == str(selected)
+    assert json.loads(installed.stdout)["workspace"]["root"] == str(selected)
     assert list(workspace.iterdir()) == []
     discovery = CliRunner().invoke(app, ["modules", "list", option, str(selected), "--json"])
     entry = next(entry for entry in json.loads(discovery.stdout)["modules"] if entry["name"] == "contacts")
@@ -115,7 +127,7 @@ def test_explicit_directory_selects_target_but_requires_consent(workspace, tmp_p
     info = CliRunner().invoke(app, ["modules", "info", "contacts", option, str(selected)])
     assert "Status: installed" in info.stdout
     preview = CliRunner().invoke(app, ["modules", "uninstall", "contacts", option, str(selected), "--dry-run"])
-    assert json.loads(preview.stdout)["targets"]["root"] == str(selected)
+    assert preview.exit_code != 0 and json.loads(preview.stderr)["code"] == "builtin_module"
     # The same group-level selection applies to module-specific commands and help.
     listed = CliRunner().invoke(app, ["modules", option, str(selected), "contacts", "list"])
     assert listed.exit_code == 0, listed.output
@@ -123,25 +135,26 @@ def test_explicit_directory_selects_target_but_requires_consent(workspace, tmp_p
     assert "contacts" in CliRunner().invoke(app, ["modules", option, str(selected), "--help"]).stdout
 
 
-def test_registered_install_uninstall_and_reinstall_preserve_data(workspace):
+def test_registered_disable_enable_and_repeat_init_preserve_data(workspace):
     runner = CliRunner()
-    assert runner.invoke(app, ["modules", "install", "contacts", "-y"]).exit_code == 0
+    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
     original_profile = (workspace / ".cerebro/profile.json").read_bytes()
     contact = contacts.create_contact(workspace, "Synthetic", notes="Keep me")
     before = (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes()
-    repeated = runner.invoke(app, ["modules", "install", "contacts"])
+    repeated = runner.invoke(app, ["init", "--yes"])
     assert repeated.exit_code == 0 and repeated.stderr == ""
-    assert json.loads(repeated.stdout)["installation"] == "already_installed"
+    assert json.loads(repeated.stdout)["workspace"]["initialization"]["ready"]
     missing_confirmation = runner.invoke(app, ["modules", "uninstall", "contacts"], input="")
     assert missing_confirmation.exit_code == 1
-    assert '"code": "confirmation_required"' in missing_confirmation.stderr
+    assert '"code": "builtin_module"' in missing_confirmation.stderr
     removed = runner.invoke(app, ["modules", "uninstall", "contacts"], input="DELETE\n")
-    assert removed.exit_code == 0, removed.output
+    assert removed.exit_code != 0 and json.loads(removed.stderr)["code"] == "builtin_module"
+    assert runner.invoke(app, ["modules", "disable", "contacts"]).exit_code == 0
     assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_profile
     assert runner.invoke(app, ["modules", "contacts", "list"]).exit_code == 1
     assert "contacts" in CliRunner().invoke(app, ["modules", "--help"]).stdout.split("Commands")[1]
-    assert runner.invoke(app, ["modules", "install", "contacts"]).exit_code == 0
+    assert runner.invoke(app, ["modules", "enable", "contacts"]).exit_code == 0
     assert contacts.list_contacts(workspace) == [contact]
 
 
@@ -174,7 +187,7 @@ def test_discovery_and_help_without_registration(workspace):
         assert runner.invoke(app, [command]).exit_code != 0
         assert f"│ {command} " not in root_help
     module_help = runner.invoke(app, ["modules", "--help"]).stdout
-    for command in ("list", "info", "install", "uninstall"):
+    for command in ("list", "info", "enable", "disable"):
         assert command in module_help
     assert list(workspace.iterdir()) == []
 
@@ -187,7 +200,7 @@ def test_invalid_selection_never_falls_back(workspace, tmp_path, kind):
     elif kind == "writable":
         selected.mkdir(mode=0o777)
         selected.chmod(0o777)
-    result = CliRunner().invoke(app, ["modules", "install", "contacts", "-d", str(selected), "-y"])
+    result = CliRunner().invoke(app, ["-d", str(selected), "workspace", "initialize", "-y"])
     assert result.exit_code == 1
     assert list(workspace.iterdir()) == []
     assert not (selected / ".cerebro").exists()
@@ -207,10 +220,10 @@ def test_first_install_write_failure_rolls_back_all_new_paths(workspace, monkeyp
 
     with monkeypatch.context() as patch:
         patch.setattr(os, "fsync", fail_once)
-        result = CliRunner().invoke(app, ["modules", "install", "contacts", "-y"])
+        result = CliRunner().invoke(app, ["init", "-y"])
     assert result.exit_code == 1, result.output
     assert list(workspace.iterdir()) == []
-    assert CliRunner().invoke(app, ["modules", "install", "contacts", "-y"]).exit_code == 0
+    assert CliRunner().invoke(app, ["init", "-y"]).exit_code == 0
 
 
 def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace, monkeypatch):
@@ -226,13 +239,12 @@ def test_failure_preserves_preexisting_data_and_unmanaged_files(workspace, monke
     database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
     def fail_install(root):
-        raise profiles.ProfileError("Synthetic database installation failure", "database_error")
+        pytest.fail("An unidentifiable workspace must be refused before module installation")
 
     monkeypatch.setattr(contacts, "install_contacts", fail_install)
-    # Explicit recovery retains its contract; implicit discovery rejects a missing profile.
-    result = CliRunner().invoke(app, ["-d", str(workspace), "modules", "install", "contacts", "-y"])
+    result = CliRunner().invoke(app, ["init", "-y"])
     assert result.exit_code == 1
-    assert '"code": "database_error"' in result.stderr
+    assert '"code": "invalid_profile"' in result.stderr
     assert database.read_bytes() == before
     assert skill.read_text() == "Unmanaged skill"
     assert not (workspace / ".cerebro/profile.json").exists()

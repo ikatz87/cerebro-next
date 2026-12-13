@@ -6,8 +6,7 @@ description: Manage workspace-local physical assets, asset groups, types, and ty
 # Cerebro Assets
 
 Run commands inside the target workspace or use `cerebro assets -d PATH`.
-Install or upgrade with `cerebro modules install assets -d PATH --yes` after
-explicit authorization. Upgrading to schema 4 preserves existing assets and
+Run `cerebro init` in that directory with owner authorization. Upgrading to schema 4 preserves existing assets and
 Graph identities. Existing assets start ungrouped. In `cerebro modules list -d PATH --json`, the `assets`
 entry gives the running module version in `integration.module_version` and
 the selected workspace's installation state in `status`.

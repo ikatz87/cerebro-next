@@ -7,7 +7,7 @@ description: Manage workspace-local obligations, categories, providers, recurrin
 
 Use the exact workspace directory with `cerebro bills -d PATH`. Run
 `cerebro bills -d PATH status` to check the installation. In a new workspace,
-use `cerebro modules install bills -d PATH --yes` only with explicit authorization. Record confirmed transactions through
+run `cerebro init` in the intended directory only with explicit authorization. Record confirmed transactions through
 `payments add` and verify with `payments summary`.
 
 - Search before creating an obligation with `search --name TEXT`.
@@ -31,7 +31,7 @@ the certainty of the bill amount. Payment status is derived from recorded paymen
 ## Recurring templates
 
 Use `cerebro bills -d PATH recurring --help` to discover commands. Older Bills
-workspaces need an explicit `cerebro modules install bills -d PATH` upgrade.
+workspaces with an incompatible schema require owner-authorized migration.
 
 - `recurring create "Internet" --frequency monthly --start-date 2027-01-31 --amount 3500.00 --currency RSD --amount-kind estimated`
 - `recurring list`, `recurring get UUID`, `recurring update UUID --amount 4000.00`

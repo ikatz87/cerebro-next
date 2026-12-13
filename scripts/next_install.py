@@ -303,11 +303,14 @@ def _publish_alias(directory, name, legacy):
     _sync_directory(directory)
 
 
-def _validate_prefix(prefix, *, allow_missing_workspace=False, check_workspace=True):
+def _validate_prefix(prefix, *, check_workspace=True):
     _owned_directory(prefix)
     record = _read_record(prefix / INSTALLATION)
     standard = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
     workspace = prefix / "workspace"
+    if record == {**standard, "workspace": None} and os.path.lexists(prefix / ".dist-installation.json"):
+        standard["workspace"] = None
+        workspace = None
     if prefix.name == "install" and prefix.parent.name == "testing":
         testing_workspace = prefix.parent.parent / "user_workspace"
         if record == {**standard, "workspace": str(testing_workspace)}:
@@ -315,7 +318,7 @@ def _validate_prefix(prefix, *, allow_missing_workspace=False, check_workspace=T
             standard["workspace"] = str(workspace)
     if record != standard:
         raise ValueError("Prefix is not a managed Cerebro Next development installation.")
-    if check_workspace and (not allow_missing_workspace or os.path.lexists(workspace)):
+    if workspace is not None and check_workspace:
         _owned_directory(workspace)
     for component in ("bin", "releases"):
         _owned_directory(prefix / component)
@@ -404,7 +407,9 @@ def _init(prefix, workspace, *, isolation_root=None):
                 raise ValueError(f"Refusing a prefix in an existing Cerebro installation or workspace: "
                                  f"{ancestor} (found {name})")
     record = {"format": 1, "channel": CHANNEL, "prefix": str(prefix)}
-    if workspace != prefix / "workspace":
+    if workspace is None:
+        record["workspace"] = None
+    elif workspace != prefix / "workspace":
         if os.path.lexists(workspace):
             _owned_directory(workspace)
             if any(workspace.iterdir()):
@@ -416,10 +421,12 @@ def _init(prefix, workspace, *, isolation_root=None):
     prefix.mkdir(mode=0o700)
     for component in ("releases", "bin"):
         (prefix / component).mkdir(mode=0o700)
-    workspace.mkdir(mode=0o700, exist_ok=True)
+    if workspace is not None:
+        workspace.mkdir(mode=0o700, exist_ok=True)
     _write(prefix / "bin/cerebro-next", _launcher(prefix), 0o700)
     _publish_alias(prefix / "bin", "cerebro", "cerebro-next")
-    _write(prefix / WORKSPACE_INITIALIZATION, json.dumps({"root": str(workspace), "state": "pending"}) + "\n")
+    if workspace is not None:
+        _write(prefix / WORKSPACE_INITIALIZATION, json.dumps({"root": str(workspace), "state": "pending"}) + "\n")
     _write(prefix / INSTALLATION, json.dumps(record) + "\n")
 
 
@@ -799,24 +806,17 @@ def uninstall(prefix):
     return status(prefix)
 
 
-def _is_recovery_command(arguments):
-    command = arguments[1:] if arguments[:1] == ["--json"] else arguments
-    return command[:1] == ["recovery"]
+def _uses_managed_workspace(arguments):
+    unbound_mcp = (arguments[:2] == ["mcp", "serve"] and "--binding" not in arguments
+                   and not any(arg.startswith("--binding=") for arg in arguments))
+    return arguments[:1] in (["native-tools"], ["hermes-notes"]) or unbound_mcp
 
 
 def _launch(prefix, arguments):
-    command = arguments[1:] if arguments[:1] == ["--json"] else arguments
-    persistent_mcp = arguments[:1] == ["mcp"] and (
-        arguments[1:2] != ["serve"] or "--binding" in arguments
-        or any(arg.startswith("--binding=") for arg in arguments)
-    )
-    if persistent_mcp or _is_recovery_command(arguments):
-        workspace = _validate_prefix(prefix, check_workspace=False)
-    elif command[:2] == ["workspace", "restore"] or command[:3] == ["workspace", "--json", "restore"]:
-        workspace = _validate_prefix(prefix, allow_missing_workspace=True)
-    else:
-        workspace = _validate_prefix(prefix)
+    workspace = _validate_prefix(prefix, check_workspace=_uses_managed_workspace(arguments))
     os.environ.pop("HERMES_SKILLS_DIR", None)
+    if workspace is None and arguments[:1] in (["native-tools"], ["hermes-notes"]):
+        raise ValueError("This installation has no managed integration workspace.")
     if arguments[:1] == ["mcp"]:
         from cerebro.integrations.mcp_server import serve
 

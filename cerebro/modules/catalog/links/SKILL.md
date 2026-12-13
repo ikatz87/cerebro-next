@@ -2,8 +2,8 @@
 
 Save and retrieve bookmarks in a workspace, entirely offline. Use the exact
 workspace directory as the working directory or pass it with
-`cerebro links -d PATH COMMAND`. In a new workspace, install with explicit
-authorization using `cerebro modules install links -d PATH --yes`.
+`cerebro links -d PATH COMMAND`. In a new workspace, run `cerebro init` in the intended
+directory with explicit authorization.
 Run `cerebro links --help` or `cerebro links COMMAND --help` for options.
 
 ## Save and search
@@ -132,10 +132,9 @@ and both endpoints are active.
 
 For `graph_sync_pending`, use the committed Link's `id` and run
 `cerebro graph sync` in the same workspace. Graph node listings may reflect the
-last delivered state while synchronization is pending. A failed or interrupted
-module installation is retried with `cerebro modules install links -d PATH`.
-Use that command with the new CLI to migrate an existing Links 1.0.0 or 1.1.0
-workspace to schema v3. Both active and deleted bookmarks are registered.
+last delivered state while synchronization is pending. An interrupted workspace
+initialization can be retried with `cerebro init`. Links 1.0.0 or 1.1.0
+databases require an owner-authorized migration to schema v3. Both active and deleted bookmarks are registered.
 
 Workspace selection scopes commands. Agents sharing a Unix UID have the same
 OS-level access, and workspace selection provides no authentication boundary

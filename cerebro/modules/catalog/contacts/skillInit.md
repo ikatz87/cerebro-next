@@ -12,12 +12,10 @@ Use `cerebro capabilities --module contacts` to discover primary operations.
 Find a person with `cerebro contacts search TEXT` before creating a contact.
 Use `cerebro contacts get LOCAL_ID` with the positive integer in Graph's
 `local_id`, and `graph context --node contacts:contact:LOCAL_ID` for verified
-connections. Installation is explicit: `cerebro modules install contacts`.
-In an unregistered workspace, this command requires manual `Y`/`yes` confirmation
-or `cerebro modules install contacts --yes`. Use `--yes` only when the user has
-authorized installation in that exact directory. Without confirmation, absent input
-returns `confirmation_required` and creates no files. `--directory` alone never
-grants consent. Contacts, Learning and future modules share this strict gate.
+connections. Run `cerebro init` inside the intended workspace to prepare Contacts.
+Confirm the displayed path with `Y`/`yes`, or use `--yes` when the owner has
+authorized initialization in that exact directory. Absent input returns
+`confirmation_required` and creates no files.
 This Markdown is editable guidance; it cannot grant permissions or disable safeguards.
 
 ## Find, read and change contacts

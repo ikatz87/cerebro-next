@@ -6,53 +6,42 @@ VM delivery remain available.
 
 ## Install or upgrade
 
-Use the approved endpoint and a published tag:
+Once a stable release built with BTS-DEV-001 is published, use its
+publisher-pinned bootstrap from the approved release repository. For a
+prerelease, use the matching release asset and append `-s -- --version TAG`
+to `sh`.
 
 ```sh
-curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh
-curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.4/install.sh | sh -s -- --version v1.0.0-alpha.4
-curl -fsSL "$CEREBRO_INSTALL_URL/install.sh" | sh -s -- --prefix /absolute/path --verbose
+curl -fsSL https://github.com/ikatz87/cerebro-next/releases/latest/download/install.sh | sh
 ```
 
-`CEREBRO_INSTALL_URL` is the official HTTPS base URL once published. The first
-command selects the latest stable release. The second selects Alpha 4 once published. Pass the original prefix for a
-custom installation. A supported active
-DIST-1 installation is upgraded in place. The default prefix is
-`~/.local/share/cerebro-next-private`. Installation requires no sudo.
-
-Cerebro verifies the installation and launcher paths independently. It
-treats group-writable ancestors as unverified without consulting account
-databases. If the standard location cannot be used, a fresh default install
-selects `~/.cerebro-next-private`. An existing installation stays at its
-recorded prefix.
-
-On Ubuntu with user-owned mode 775 launcher directories, explicitly authorize
-clearing only the group-write bit from `~/.local` and `~/.local/bin`:
+For offline installation, obtain that trusted script, the signed release
+manifest (`cerebro-release.json`), its detached signature
+(`cerebro-release.json.sig`), and the archive for your architecture in one
+directory. Run the following command from that directory.
 
 ```sh
-curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alpha.4/install.sh |
-  sh -s -- --version v1.0.0-alpha.4 --fix-launcher-permissions
+sh ./install.sh --offline .
 ```
 
-The option verifies the paths, ownership, ACLs and launcher collisions before
-changing a mode. It leaves `~/.local/share`, HOME, shell startup files and
-unrelated launchers untouched. It requires no sudo. Permission tightening
-already completed is kept if a later installation step fails. An older
-standard installation under a still group-writable `~/.local/share` needs
-a separately secured prefix before it can be upgraded by this installer.
+Both commands select Linux x86_64 or ARM64 and require 64-bit glibc 2.34+.
+They use standard Linux shell utilities, tar, gzip and sha256sum.
+Online transport also uses curl. Host Python 3.11+ and OpenSSL can start
+verification. If either is unavailable the bootstrap verifies the architecture
+archive and the embedded CPython against the hashes pinned in the trusted
+script. Without the OpenSSL command it uses the verified archive's bundled
+cryptography libraries. Both paths verify the signed manifest with the pinned publisher
+key, then check the archive, bundle and runtime. The application uses its
+private Python and bundled wheels. A failure prints diagnostics. Use
+`--verbose` for details.
 
-Registered launchers work in the current shell, new login sessions and
-agent processes that include `~/.local/bin` on PATH. For a Hermes runner with
-a separate PATH, use the registered launcher by absolute path in its command
-configuration. When public registration is unavailable, the installer prints
-a command for using the private launcher directory in the current shell.
-
-The bootstrap requires 64-bit Linux on x86_64 or ARM64 with glibc 2.34+,
-Python 3.11+, curl, OpenSSL and sha256sum. It verifies the release manifest
-using a pinned publisher key, verifies the downloaded archive before
-extraction, then delegates bundle and runtime verification to DIST-1. It
-reports a private diagnostic log on failure. Use `--verbose` to show the
-download and installation diagnostics.
+A fresh default installation creates `~/.cerebro/app` with a private runtime.
+A single existing legacy default prefix is retained in place. If more than
+one location exists, inspect the paths reported by the installer and use
+`--prefix /absolute/path` to select the intended installation. The installer
+uses verified public launchers when available and otherwise prints the
+absolute private executable. Neither command requires shell configuration,
+XDG changes, sudo, or manual dependency installation.
 
 Use the [offline installation and lifecycle guide](INSTALLATION_A5.md) for
 rollback, runtime verification, recovery, uninstall and offline reinstallation.

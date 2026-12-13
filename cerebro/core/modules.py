@@ -293,7 +293,7 @@ def ensure_module_enabled(root, name, *, require_receipt=False):
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile, suffix="inactive"):
             _error(f"Module {name} is disabled; run cerebro modules enable {name}.", "module_disabled")
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile):
-            _error(f"Module {name} is uninstalled or incomplete; run cerebro modules install {name}.", "module_not_installed")
+            _error(f"Module {name} is uninstalled or incomplete. Inspect cerebro modules list.", "module_not_installed")
         if require_receipt:
             if modules_fd is not None:
                 with _child(modules_fd, name, missing=True) as module_fd:
@@ -301,7 +301,7 @@ def ensure_module_enabled(root, name, *, require_receipt=False):
                     if record is not None and record[0]["state"] == "installed":
                         if _check_content(module_fd, descriptor["module_path"], record[0]["module_hash"]) is not None:
                             return
-            _error(f"Module {name} is not installed; run cerebro modules install {name}.", "module_not_installed")
+            _error(f"Module {name} is not installed. Inspect cerebro modules list.", "module_not_installed")
 
 
 def _check_content(directory_fd, filename, expected_hash):
@@ -770,14 +770,14 @@ def _require_current_storage(root, name, preflight_complete=True):
         with database(root, graph_delivery=True):
             preflight_complete = True
     if not preflight_complete:
-        _error(f"Module {name} requires explicit recovery or migration; run cerebro modules install {name}.",
+        _error(f"Module {name} requires owner-authorized recovery or migration.",
                "migration_required")
     if name == "learning":
         from cerebro.modules.learning.storage import database, SCHEMA_VERSION
         try:
             with database(root) as (db, *_):
                 if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                    _error("Learning requires explicit migration; run cerebro modules install learning.", "migration_required")
+                    _error("Learning requires owner-authorized migration.", "migration_required")
         except ProfileError as exc:
             if exc.code != "module_not_installed":
                 raise
@@ -787,7 +787,7 @@ def _require_current_storage(root, name, preflight_complete=True):
         try:
             with contacts_database(root, readonly=True) as (db, *_):
                 if db.execute("SELECT schema_version FROM profile").fetchone()[0] != SCHEMA_VERSION:
-                    _error("Contacts requires explicit migration; run cerebro modules install contacts.", "migration_required")
+                    _error("Contacts requires owner-authorized migration.", "migration_required")
         except ProfileError as exc:
             if exc.code != "module_not_installed":
                 raise
@@ -800,7 +800,7 @@ def set_module_enabled(root, name, enabled):
     with _storage(root) as (canonical, profile, modules_fd):
         entry = _inventory_entry(canonical, profile, modules_fd, name, set(os.listdir(modules_fd)))
         if entry["status"] not in {"installed", "disabled"}:
-            _error(f"Module {name} is incomplete; run cerebro modules install {name}.", "module_not_installed")
+            _error(f"Module {name} is incomplete. Inspect cerebro modules list before retrying cerebro init.", "module_not_installed")
         if enabled:
             registration = _registration(name)
             complete = registration.preflight_install(canonical) if registration.preflight_install else True

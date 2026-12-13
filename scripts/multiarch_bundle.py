@@ -130,7 +130,24 @@ def verify(bundle, digest):
     return {**data, "target": platform, "path": str(bundle), "sha256": digest}
 
 
-def build(project, artifacts, cache, runtime_source=None, *, source_branch=None):
+def pin_bootstrap_runtime(bundle, runtime):
+    """Embed the verified private Python identity in both offline entry points."""
+    private.descriptor(runtime)
+    for name in ("cerebro-install", "cerebro-next-install"):
+        entry = bundle / name
+        script = entry.read_text()
+        for token, key in (("@RUNTIME_ARCH@", "architecture"), ("@RUNTIME_ARCHIVE@", "archive"),
+                           ("@RUNTIME_SHA256@", "sha256")):
+            if script.count(token) != 1:
+                raise ValueError(f"Missing bootstrap runtime placeholder in {name}: {token}")
+            script = script.replace(token, runtime[key])
+        entry.write_text(script)
+
+
+def build(project, artifacts, cache, runtime_source=None, *, source_branch=None, architecture=None):
+    if architecture is not None and architecture not in ARCHITECTURES:
+        raise ValueError(f"Unsupported build architecture: {architecture}")
+    architectures = ARCHITECTURES if architecture is None else (architecture,)
     commit = candidate._source_commit(project, source_branch) if source_branch else candidate._source_commit(project)
     artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination = artifacts / f"ng-{commit}"
@@ -142,7 +159,7 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None)
         release = stage / destination.name
         release.mkdir(mode=0o700)
         application_wheel = None
-        for architecture in ARCHITECTURES:
+        for architecture in architectures:
             source = stage / architecture
             source.mkdir()
             with tarfile.open(fileobj=io.BytesIO(candidate._git(project, "archive", commit)), mode="r:") as archive:
@@ -183,6 +200,7 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None)
                 for name in ("dist_install.py", "dist_acceptance.py", "check_a5_installation.py",
                              "check_mcp_bindings.py", "check_hermes_mcp.py"):
                     shutil.copyfile(source / "scripts" / name, bundle / name)
+                pin_bootstrap_runtime(bundle, runtime)
                 write_json(bundle / "runtime.json", runtime)
                 data.update(format=4, runtime_sha256=candidate._sha(bundle / "runtime.json"))
             write_json(bundle / "candidate.json", data)
@@ -190,7 +208,7 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None)
             records.append(verify(bundle, digest))
         if len({record["wheel_sha256"] for record in records}) != 1:
             raise ValueError("Application wheel differs across architectures.")
-        # No selector is written. Publish the pair atomically after both verify.
+        # Publish the requested bundles together after verification.
         write_json(release / "release.json", [{**record, "path": f"linux-{record['target']['architecture']}"}
                                               for record in records])
         release.rename(destination)
@@ -205,6 +223,8 @@ def main():
         command.add_argument("--wheel-source", required=True, type=Path)
         if action == "build":
             command.add_argument("--artifacts", type=Path)
+            command.add_argument("--architecture", choices=ARCHITECTURES,
+                                 help="Build only this Linux architecture (default: build both).")
             command.add_argument("--source-branch", help="Explicit authorized pre-integration task branch.")
             command.add_argument("--runtime-source", type=Path, help="Include pinned standalone runtimes for DIST-1.")
     command = commands.add_parser("verify")
@@ -217,7 +237,8 @@ def main():
         elif args.action == "build":
             artifacts = args.artifacts or PROJECT / (".artifacts/dist1/candidates" if args.runtime_source else ".artifacts/port4/releases")
             result = build(PROJECT, artifacts.resolve(), args.wheel_source.resolve(),
-                           args.runtime_source.resolve() if args.runtime_source else None, source_branch=args.source_branch)
+                           args.runtime_source.resolve() if args.runtime_source else None,
+                           source_branch=args.source_branch, architecture=args.architecture)
         else:
             result = fetch(PROJECT, args.wheel_source.resolve(), audit=args.action == "audit-provenance")
         print(json.dumps(result, sort_keys=True, indent=2))

@@ -161,6 +161,8 @@ def serve(workspace: Path, arguments, *, registry: ToolRegistry | None = None, i
                 from .mcp_bindings import validated
                 with validated(install_prefix, options.binding) as binding:
                     workspace = Path(binding["workspace_path"])
+            if workspace is None:
+                raise ValueError("This installation requires an explicit MCP binding.")
             server = create_server(workspace, modules=options.module, allow_write=options.allow_write, registry=registry,
                                    binding=binding, install_prefix=install_prefix)
             import anyio

@@ -7,68 +7,38 @@ consolidated pre-Alpha acceptance. A6 is not implemented.
 
 ## Ordinary Linux installation
 
-For signed online distribution and version selection, see the
-[public distribution guide](PUBLIC_DISTRIBUTION.md). The steps below cover
-offline installation.
-
-A5 extends the existing DIST-1 installer and private Python runtime; it does not
-add an independent installer. Supported hosts: Linux x86_64 or aarch64/ARM64,
-64-bit glibc >= 2.34. Initial verification/bootstrap needs Python 3.11+; installed
-application and management use private CPython 3.12.16 / PBS 20261124, including
-when system Python is absent from PATH. No sudo, service, Hermes installation,
-Native Tools plugin, model/provider configuration or source checkout is required.
-
-Obtain the matching owner-approved offline bundle and its **trusted expected
-SHA-256 of SHA256SUMS**. An unauthenticated checksum downloaded alongside an
-untrusted installer is not an independent trust root. Verify the bundle before
-executing its installer (replace the placeholders with owner-provided values):
+For a release built with BTS-DEV-001, the [public distribution guide](PUBLIC_DISTRIBUTION.md)
+gives a single command for either online or signed offline installation.
+Both support Linux x86_64 or ARM64 with 64-bit glibc 2.34+. If you received
+an already verified unpacked DIST-1 bundle from the owner, its offline entry
+point also accepts the independently trusted SHA-256 of its checksum manifest.
 
 ```sh
-cd /path/to/verified-bundle
-printf '%s  SHA256SUMS\n' 'TRUSTED_BUNDLE_SHA256' | sha256sum --check --strict
-sha256sum --check --strict SHA256SUMS
-./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+/path/to/verified-bundle/cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
 ```
 
-This entry point delegates to DIST-1 with public launcher publication. It retains
-the existing Next development/VM behavior for bundles without `dist_install.py`.
-Default installation: `~/.local/share/cerebro-next-private`. Use `--prefix /ABS/PATH`
-for an explicit private destination. Prefixes, bundles and public command storage
-must be separate; unsafe or unknown destinations are rejected, never adopted.
+The trusted entry point checks the manifest and payload before dispatch. A
+new installation keeps the application and runtime in `~/.cerebro/app`. It
+creates no workspace, binding, or Recovery history. Existing supported
+prefixes retain their receipts and workspace data. Release rollback and
+offline reinstall remain available through the private manager.
 
-The bundle also includes the legacy `cerebro-next-install` entry point.
-The installer publishes `cerebro` and `cerebro-manage` in `~/.local/bin`
-when that directory can be verified. If the commands are outside the current
-PATH or the public directory cannot be verified, run the exact activation
-command printed by the installer. It uses the verified installation's own
-`bin` and leaves shell startup files untouched. Then run:
+The installer can publish `cerebro` and `cerebro-manage` in the supported
+user directory `~/.local/bin`. It checks which executable the current PATH
+finds first for each name. If the short command is inactive, use the printed
+absolute command. An earlier executable or a relative PATH entry can prevent
+verification. Install and upgrade JSON results include `cerebro_on_path` and
+`private_launcher`. For a fresh default installation:
 
 ```sh
-cerebro --version
-cerebro --help
-cerebro-manage status --human
+"$HOME/.cerebro/app/bin/cerebro" --version
+"$HOME/.cerebro/app/bin/cerebro-manage" status --human
 ```
 
-The legacy `cerebro-next` and `cerebro-next-manage` launchers remain available.
-Existing unrelated commands are preserved. `--fix-launcher-permissions`
-authorizes clearing group write only on verified user-owned `~/.local` and
-`~/.local/bin`. Uninstall removes the managed public links when their
-directory remains trusted. The absolute `<prefix>/bin/cerebro-manage`
-remains available for recovery.
-Installing application resources does not register/initialize a workspace, activate
-one or configure MCP/Native Tools. A private empty `prefix/workspace` compatibility
-directory remains for legacy launcher behavior; it contains no initialized data.
-Use explicit separate operations when desired:
-
-```sh
-cerebro workspace create personal --yes
-cerebro workspace activate personal
-# Optional AI integration, independent of installation:
-cerebro mcp install --profile personal --workspace personal --module all --allow-write --yes
-```
-
-One installation/private runtime supports multiple registered independent
-workspaces. CLI-only users stop before the optional AI command.
+Use `--fix-launcher-permissions` only to authorize a permission change
+on verified launcher directories.
+Use [local workspace initialization](WORKSPACE_INIT.md) to prepare the
+working directory. MCP grants are a separate owner operation.
 
 ## Upgrade, rollback, recovery and uninstall
 
@@ -133,8 +103,8 @@ legacy workspace data inside their release directories); uninstall reports
 `legacy_releases_retained`. Their runtime references remain protected. Root-level
 unknown files, all workspace data, backups, customized skills, registry/active
 selection, bindings/grants, Hermes configuration and Native Tools are untouched.
-Uninstall leaves public commands and the private recovery controller available;
-the application reports not installed until explicitly reinstalled.
+Uninstall removes verified managed public launchers and retains the private
+recovery controller for explicit reinstallation.
 
 Run `cerebro-manage verify-runtimes --human` to verify the installed runtime
 inventory and probe each retained interpreter. For interrupted installation,

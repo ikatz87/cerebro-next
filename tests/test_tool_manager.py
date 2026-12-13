@@ -44,7 +44,10 @@ def system_ownership(monkeypatch):
 
 @pytest.fixture
 def installation(request, tmp_path):
+    from cerebro.core.initialization import initialize_workspace
+
     _, _, prefix, workspace, _ = request.getfixturevalue("integration")
+    initialize_workspace(workspace)
     project = tmp_path / "project"
     project.mkdir(mode=0o700)
     return prefix, workspace, project
@@ -143,14 +146,17 @@ def test_install_into_uninstalled_directory_preserves_state_on_failure(installat
     assert all((target / name).read_bytes() == value for name, value in before.items())
 
 
-def test_no_approval_no_registration_or_integration_writes(installation, tmp_path):
+def test_integration_approval_does_not_authorize_workspace_initialization(installation, tmp_path, monkeypatch):
     prefix, _, project = installation
     empty = tmp_path / "empty-workspace"
     empty.mkdir(mode=0o700)
     args = (prefix, empty, project)
-    code, output, _ = invoke(args, "tools", "install", "hermes", "--directory", str(project), "--json")
-    assert code == 1 and json.loads(output)["status"] == "confirmation_required", output
-    assert list(empty.iterdir()) == [] and list(project.iterdir()) == []
+    for options in ([], ["--yes"]):
+        code, output, _ = invoke(args, "tools", "install", "hermes", "--directory", str(project), "--json", *options)
+        assert code == 1 and json.loads(output)["code"] == "modules_unavailable", output
+        assert list(empty.iterdir()) == [] and list(project.iterdir()) == []
+    monkeypatch.chdir(empty)
+    assert invoke(args, "init", "--yes")[0] == 0
     result = command(args, "install", "hermes", "--directory", str(project), "--groups", "all", "--yes")
     assert result["installation"] == "installed"
     assert len((manager.destination(directory=project) / "plugin.yaml").read_text().split('  - "')) - 1 == len(NativeToolEngine(installation[1]).list_tools())
@@ -301,14 +307,14 @@ def test_interactive_menu_and_group_write_selection(installation, monkeypatch):
     assert state["binding"]["allowed_effects"] == ["read"]
 
 
-def test_interactive_module_confirmation_initializes_only_selected_group(installation, tmp_path):
+def test_interactive_integration_cannot_initialize_a_builtin(installation, tmp_path):
     prefix, _, project = installation
     empty = tmp_path / "interactive-workspace"
     empty.mkdir(mode=0o700)
     code, output, error = invoke((prefix, empty, project), "tools", "install", "hermes", "--directory", str(project),
                                  "--groups", "notes", stdin="n\ny\n", tty=True)
-    assert code == 0, (output, error)
-    assert [row["name"] for row in manager.list_modules(empty) if row["status"] == "installed"] == ["notes"]
+    assert code == 1 and "cerebro init" in output + error
+    assert not list(empty.iterdir()) and not list(project.iterdir())
 
 
 @pytest.mark.parametrize("action", ["update", "uninstall"])

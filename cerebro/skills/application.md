@@ -57,9 +57,10 @@ Use an alternative record only when the user asks for it.
    `cerebro` when working elsewhere.
 2. Run `cerebro capabilities` for the catalog, workspace status and available
    skills. Use it to distinguish a skipped module from an empty result.
-3. Install only with authorization. In a new workspace, `cerebro modules
-   install MODULE` requires manual `Y`/`yes` or explicit `--yes`/`-y`.
-   Missing input returns `confirmation_required` without writing.
+3. Run `cerebro init` in the intended directory to prepare all twelve built-in
+   modules, including Timeline. Confirm the displayed directory or use `--yes`
+   with owner authorization. Missing input returns `confirmation_required`
+   without writing. Use `modules enable` and `modules disable` for availability.
 4. Read `cerebro MODULE skill` for specialized operations. Contacts and
    Learning print Markdown. Other module skills return it in `data.markdown`.
    Create with named fields, such as `tasks create --title TEXT`, and use

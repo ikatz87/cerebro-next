@@ -16,6 +16,9 @@ from cerebro.recovery_storage import (
 
 @pytest.fixture
 def storage(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     return RecoveryStorage()
 
@@ -81,8 +84,7 @@ def test_symlink_state_rejected(tmp_path, monkeypatch):
 
 
 def test_unsafe_existing_root_is_not_chmodded(storage, source):
-    storage.root.parent.parent.mkdir(mode=0o700)
-    storage.root.parent.mkdir(mode=0o700)
+    storage.root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     storage.root.mkdir(parents=True, mode=0o700)
     storage.root.chmod(0o755)
     with pytest.raises(profiles.ProfileError):

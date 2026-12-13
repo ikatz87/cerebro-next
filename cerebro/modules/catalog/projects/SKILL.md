@@ -1,8 +1,7 @@
 # Cerebro Projects
 
-Run `cerebro projects -d WORKSPACE --help` for command options. Install in an
-existing directory using `cerebro modules install projects -d WORKSPACE --yes`
-once the owner authorizes installation. Without explicit directory selection,
+Run `cerebro projects -d WORKSPACE --help` for command options. Run `cerebro init` in the working
+directory when the owner authorizes initialization. Without explicit directory selection,
 Cerebro uses the exact current directory.
 
 Use `create --name NAME` to register a project. The default work status is

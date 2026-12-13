@@ -107,7 +107,8 @@ def inventory_registry():
 def test_mcp_binding_requires_explicit_module_and_write_grants(example_module, tmp_path, monkeypatch):
     root = tmp_path / "workspace"
     root.mkdir(mode=0o700)
-    register = runner.invoke(app, ["modules", "install", "notes", "-d", str(root), "--yes"])
+    monkeypatch.chdir(root)
+    register = runner.invoke(app, ["init", "--yes"])
     assert register.exit_code == 0, register.output
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     prefix = tmp_path / "installation"

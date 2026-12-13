@@ -9,14 +9,28 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
 from cerebro.core.modules import _publish_file, _read_file, list_modules
 from cerebro.core.profiles import (
-    ProfileError, _check_directory, _check_file, _workspace_directory, _workspace_lock,
+    ProfileError, _check_file, _workspace_directory, _workspace_lock,
     require_registration, resolve_workspace,
 )
-from cerebro.core.workspaces import _mkdir, _xdg
+from cerebro.core.workspaces import _xdg, resource_directory, user_resource
 
 
 def config_path():
-    return _xdg("XDG_CONFIG_HOME", ".config") / "mcp" / "bindings.json"
+    return user_resource("mcp/bindings.json", "XDG_CONFIG_HOME", ".config")
+
+
+def storage_overlaps(workspace):
+    """Include dormant legacy authorization storage that a restore could reintroduce."""
+    paths = (config_path().parent, _xdg("XDG_CONFIG_HOME", ".config") / "mcp",
+             Path.home() / ".cerebro/mcp")
+    return any(path.is_relative_to(workspace) or workspace.is_relative_to(path) for path in paths)
+
+
+def config_environment():
+    path = config_path()
+    if path == Path.home() / ".cerebro/mcp/bindings.json":
+        return {"HOME": str(Path.home())}
+    return {"XDG_CONFIG_HOME": str(path.parents[2])}
 
 
 def installation_identity(prefix):
@@ -91,19 +105,10 @@ def store(*, write=False):
     empty = {"schema_version": 1, "bindings": []}
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         raise ProfileError("MCP bindings require an ordinary user.", "unsupported_identity")
-    if write:
-        _mkdir(path.parent)
-    try:
-        if path.parent.resolve() != path.parent:
-            raise ProfileError("Unsafe MCP configuration path.", "unsafe_path")
-        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        if write:
-            raise
-        yield empty
-        return
-    try:
-        _check_directory(os.fstat(fd), private=True)
+    with resource_directory(path, write=write) as fd:
+        if fd is None:
+            yield empty
+            return
         with _workspace_lock(fd, domain=False):
             record = _read_file(fd, path.name, missing=True)
             try:
@@ -134,8 +139,6 @@ def store(*, write=False):
                         raise ProfileError("Binding publication and rollback failed; inspect grants before retrying.",
                                            "binding_recovery_required") from recovery
                     raise
-    finally:
-        os.close(fd)
 
 
 def lookup(state, identity):
@@ -259,5 +262,5 @@ def configuration(prefix, identity):
             args.append("--allow-write")
         return {"mcpServers": {"cerebro": {
             "command": str(Path(prefix) / "bin/cerebro"), "args": args,
-            "env": {"XDG_CONFIG_HOME": str(config_path().parents[2])},
+            "env": config_environment(),
         }}}

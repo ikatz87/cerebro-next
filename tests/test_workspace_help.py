@@ -12,7 +12,8 @@ from cerebro.core.profiles import register_profile
 from cerebro.modules.registration import get_module_registrations
 
 
-GLOBAL = {"workspace", "context", "modules", "uninstall", "ps", "service", "skill", "capabilities", "entity", "search"}
+GLOBAL = {"init", "workspace", "context", "modules", "recovery", "uninstall", "ps", "service", "skill",
+          "capabilities", "entity", "search"}
 
 
 @pytest.fixture
@@ -51,7 +52,9 @@ def test_unregistered_help_shows_global_commands_and_discovery(workspace):
                  "cerebro skill", "cerebro capabilities", "cerebro calendar now"):
         assert item in output
     assert inventory() == dict.fromkeys(get_module_registrations(), "available")
-    assert {"list", "install", "uninstall", "info"} <= command_rows(success("modules", "--help"))
+    commands = command_rows(success("modules", "--help"))
+    assert {"list", "enable", "disable", "info"} <= commands
+    assert not {"install", "uninstall"} & commands
     assert list(workspace.iterdir()) == []
 
 
@@ -63,36 +66,36 @@ def test_empty_registered_workspace(workspace):
     assert set(inventory().values()) == {"available"}
 
 
-def test_help_is_stable_while_inventory_tracks_install_uninstall_and_reinstall(workspace):
-    success("modules", "install", "contacts", "--yes")
+def test_help_is_stable_while_inventory_tracks_module_availability(workspace):
+    success("init", "--yes")
     assert command_rows(success("--help")) == GLOBAL
     success("contacts", "create", "--name", "Synthetic")
     contacts = json.loads(success("contacts", "list"))["contacts"]
     assert len(contacts) == 1
-    success("modules", "install", "tasks")
+    success("modules", "enable", "tasks")
     assert command_rows(success("--help")) == GLOBAL
     assert json.loads(success("tasks", "list"))["status"] == "success"
     database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
-    success("modules", "uninstall", "contacts", input="DELETE\n")
+    success("modules", "disable", "contacts")
     assert database.read_bytes() == before
-    assert inventory()["contacts"] == "available"
+    assert inventory()["contacts"] == "disabled"
     assert command_rows(success("--help")) == GLOBAL
     result = invoke("contacts", "list")
     assert result.exit_code == 1
-    assert json.loads(result.stderr)["code"] == "module_not_installed"
-    success("modules", "install", "contacts")
+    assert json.loads(result.stderr)["code"] == "module_disabled"
+    success("modules", "enable", "contacts")
     assert command_rows(success("--help")) == GLOBAL
     assert inventory()["contacts"] == "installed"
     assert json.loads(success("contacts", "list"))["contacts"] == contacts
 
 
 def test_help_is_independent_of_graph_storage(workspace):
-    success("modules", "install", "bills", "--yes")
+    success("init", "--yes")
     assert command_rows(success("--help")) == GLOBAL
-    success("modules", "install", "projects")
+    success("modules", "enable", "projects")
     assert command_rows(success("--help")) == GLOBAL
-    success("modules", "uninstall", "projects", input="DELETE\n")
+    success("modules", "disable", "projects")
     assert command_rows(success("--help")) == GLOBAL
     assert json.loads(success("graph", "status"))["data"]["available"] is True
     (workspace / ".cerebro/graph.sqlite3").chmod(0o644)
@@ -104,10 +107,11 @@ def test_help_is_independent_of_graph_storage(workspace):
 def test_selection_is_isolated_and_nested_directories_are_exact(workspace, tmp_path, monkeypatch):
     second = tmp_path / "second"
     second.mkdir(mode=0o700)
-    success("modules", "install", "contacts", "--yes")
-    success("modules", "install", "tasks")
-    success("modules", "install", "assets", "-d", str(second), "--yes")
-    success("modules", "install", "calendar", "-d", str(second))
+    success("init", "--yes")
+    with monkeypatch.context() as change:
+        change.chdir(second)
+        success("init", "--yes")
+    success("modules", "disable", "calendar")
     assert command_rows(success("--help")) == GLOBAL
     assert command_rows(success("-d", str(second), "--help")) == GLOBAL
     assert inventory("-d", str(second))["calendar"] == "installed"
@@ -134,7 +138,7 @@ def test_uninstalled_documentation_and_calendar_clock_remain_accessible(workspac
 
 @pytest.mark.parametrize("invalid", ["malformed", "nested_json", "permissions", "symlink", "missing_path"])
 def test_invalid_workspace_shows_no_workspace_metadata(workspace, tmp_path, invalid):
-    success("modules", "install", "contacts", "--yes")
+    success("init", "--yes")
     profile = workspace / ".cerebro/profile.json"
     selected = workspace
     if invalid == "malformed":
@@ -156,8 +160,7 @@ def test_invalid_workspace_shows_no_workspace_metadata(workspace, tmp_path, inva
 
 
 def test_help_leaves_workspace_unchanged_and_opens_no_database(workspace, monkeypatch):
-    for name in get_module_registrations():
-        success("modules", "install", name, "--yes")
+    success("init", "--yes")
 
     def snapshot():
         return {

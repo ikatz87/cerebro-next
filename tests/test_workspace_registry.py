@@ -52,15 +52,12 @@ def test_default_creation_with_vm_home_and_state_permissions(isolated, monkeypat
     assert profiles.resolve_workspace() == home
     for name in ("personal", "business"):
         result = CliRunner().invoke(app, ["workspace", "create", name, "--yes"])
-        if state_mode == 0o775:
-            assert result.exit_code == 1 and "unsafe_permissions" in result.output
-            assert not (state / "cerebro").exists()
-            assert not (home / ".local/share/cerebro").exists()
-        else:
-            assert result.exit_code == 0, result.output
-            entry = json.loads(result.stdout)["workspace"]
-            assert Path(entry["root"]) == home / ".local/share/cerebro/workspaces" / name
-            assert entry["initialization"]["ready"]
+        assert result.exit_code == 0, result.output
+        entry = json.loads(result.stdout)["workspace"]
+        assert Path(entry["root"]) == home / ".local/share/cerebro/workspaces" / name
+        assert entry["initialization"]["ready"]
+        assert workspaces.registry_path() == home / ".cerebro/workspaces.json"
+        assert not (state / "cerebro").exists()
     assert state.stat().st_mode & 0o777 == state_mode
     assert home.stat().st_mode & 0o777 == 0o750
     assert not (home / "Cerebro").exists()
@@ -84,7 +81,7 @@ def test_named_workspace_administration_does_not_validate_unrelated_cwd(isolated
 
 @pytest.mark.parametrize("level", ["root", "group", "command"])
 @pytest.mark.parametrize("answer", ["", "n\n", "Y\n"])
-def test_module_interactive_directory_replaces_selection_and_requires_consent(isolated, level, answer):
+def test_builtin_commands_reject_interactive_directory_and_consent(isolated, level, answer):
     first, second = isolated / "first", isolated / "second"
     first.mkdir(mode=0o700)
     second.mkdir(mode=0o700)
@@ -93,18 +90,10 @@ def test_module_interactive_directory_replaces_selection_and_requires_consent(is
                 "command": ["modules", "install", "contacts", "-d", str(first)]}
     result = CliRunner().invoke(app, commands[level], input=f"D\n{second}\n{answer}")
     assert list(first.iterdir()) == []
-    assert result.stderr.count("This workspace is not registered.") == 2
-    if not answer:
-        assert result.exit_code == 1
-        assert json.loads(result.stderr.splitlines()[-1])["code"] == "confirmation_required"
-        assert list(second.iterdir()) == []
-    elif answer == "n\n":
-        assert result.exit_code == 0 and json.loads(result.stdout)["status"] == "cancelled"
-        assert list(second.iterdir()) == []
-    else:
-        assert result.exit_code == 0, result.output
-        assert json.loads(result.stdout)["status"] == "success"
-        assert profiles.require_registration(second)["workspace_root"] == str(second)
+    assert result.exit_code != 0
+    assert json.loads(result.stderr)["code"] == "builtin_module"
+    assert list(second.iterdir()) == []
+    assert not workspaces.registry_path().exists()
 
 
 def test_consent_and_read_only_discovery(isolated):
@@ -179,11 +168,12 @@ def test_uniqueness_uuid_and_selector_conflicts(isolated):
 def test_precedence_activation_processes_and_invalid_targets(isolated, monkeypatch):
     first, second = registered(isolated, "First"), registered(isolated, "Second")
     run("workspace", "activate", "First")
-    assert workspaces.select() == Path(first["root"])
+    assert workspaces.select() == isolated
     project = Path(__file__).resolve().parents[1]
     environment = {**os.environ, "PYTHONPATH": str(project)}
-    result = subprocess.run([sys.executable, "-m", "cerebro", "workspace", "status"],
-                            cwd=isolated, env=environment, capture_output=True, text=True, check=True)
+    result = subprocess.run([sys.executable, "-m", "cerebro", "-w", "First", "workspace", "status"],
+                            cwd=isolated, env=environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["workspace"]["profile_id"] == first["profile_id"]
     monkeypatch.chdir(second["root"])
     assert workspaces.select() == Path(second["root"])
@@ -192,7 +182,7 @@ def test_precedence_activation_processes_and_invalid_targets(isolated, monkeypat
     child = Path(second["root"]) / "child"
     child.mkdir(mode=0o700)
     monkeypatch.chdir(child)
-    assert workspaces.select() == Path(first["root"])
+    assert workspaces.select() == child
     before = workspaces.registry_path().read_bytes()
     for selector in ("Unknown", "Second"):
         if selector == "Second":
@@ -212,7 +202,8 @@ def test_precedence_activation_processes_and_invalid_targets(isolated, monkeypat
     monkeypatch.chdir(isolated)
     Path(first["root"]).rename(isolated / "moved")
     with pytest.raises(profiles.ProfileError):
-        workspaces.select()
+        workspaces.select("First")
+    assert workspaces.select() == isolated
     assert workspaces.registry_path().read_bytes() == before
 
 
@@ -243,7 +234,8 @@ def test_failed_atomic_publish_preserves_active_and_registration_retry(isolated,
     assert set(workspaces.registry_path().parent.iterdir()) == existing
     monkeypatch.setattr(modules.os, "replace", original)
     assert workspaces.register("Third", third)["profile_id"] == identity
-    assert workspaces.select() == Path(first["root"])
+    assert workspaces.select("First") == Path(first["root"])
+    assert workspaces.select() == isolated
     assert workspaces.activate("Second")["profile_id"] == second["profile_id"]
 
 
@@ -258,7 +250,8 @@ def test_concurrent_registration_and_activation(isolated):
         list(pool.map(workspaces.activate, [entry["name"] for entry in entries]))
     state = json.loads(workspaces.registry_path().read_text())
     assert state["active"] in {entry["profile_id"] for entry in entries}
-    assert workspaces.select() in roots
+    assert workspaces.select(state["active"]) in roots
+    assert workspaces.select() == isolated
 
 
 @pytest.mark.parametrize("kind", ["symlink", "permissions", "owner", "root", "schema", "malformed", "hardlink"])
@@ -297,12 +290,13 @@ def test_bound_cli_operation_and_destructive_confirmation(isolated, monkeypatch)
     first = registered(isolated, "First")
     registered(isolated, "Second")
     workspaces.activate("First")
+    monkeypatch.chdir(first["root"])
     with click.Context(click.Command("test")):
         assert resolve_workspace() == Path(first["root"])
         workspaces.activate("Second")
         assert resolve_workspace() == Path(first["root"])
-    run("-w", "First", "modules", "install", "notes", "-y")
-    run("-w", "Second", "modules", "install", "notes", "-y")
+    run("-w", "First", "workspace", "initialize", "-y")
+    run("-w", "Second", "workspace", "initialize", "-y")
     note = run("-w", "First", "notes", "create", "--title", "Private first", "--content", "Synthetic content")["data"]
     result = CliRunner().invoke(app, ["-w", "First", "notes", "delete", note["id"]], input="n\n")
     assert result.exit_code == 0, result.output
@@ -436,7 +430,8 @@ def test_directory_fsync_failure_restores_previous_activation(isolated, monkeypa
         workspaces.activate("Second")
     assert failed
     assert workspaces.registry_path().read_bytes() == before
-    assert workspaces.select() == isolated / "First"
+    assert json.loads(before)["active"] == profiles.require_registration(isolated / "First")["profile_id"]
+    assert workspaces.select() == isolated
 
 
 def test_registry_contention_is_bounded_and_preserves_state(isolated, monkeypatch):
@@ -475,10 +470,13 @@ def test_registry_permission_diagnostics_identify_ancestor(isolated, monkeypatch
     state.mkdir(mode=0o700)
     state.chmod(0o775)
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    parent = state / "cerebro"
+    parent.mkdir(mode=0o700)
+    retained = parent / "workspaces.json"
+    retained.touch(mode=0o600)
+    before = retained.read_bytes()
     with pytest.raises(profiles.ProfileError) as caught:
-        workspaces._mkdir(workspaces.registry_path().parent, registry=True)
-    assert caught.value.code == "unsafe_permissions"
-    text = str(caught.value)
-    assert str(state) in text and "0775" in text and "XDG_STATE_HOME" in text and "uid" in text
+        workspaces.list_workspaces()
+    assert str(state) in str(caught.value) and "0775" in str(caught.value)
     assert state.stat().st_mode & 0o777 == 0o775
-    assert not (state / "cerebro").exists()
+    assert retained.read_bytes() == before

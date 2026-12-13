@@ -33,9 +33,9 @@ def options(directory: Annotated[Path | None, typer.Option("--directory", "-d")]
     """Select the exact workspace; diagnostics never initialize storage."""
 
 
-def _report(operation=None, *, write=False):
+def _report(operation=None, *, write=False, allow_incomplete=False):
     try:
-        with _workspace_directory(resolve_workspace(), write=write) as (root, _):
+        with _workspace_directory(resolve_workspace(allow_incomplete=allow_incomplete), write=write) as (root, _):
             data = read_status(root) if operation is None else operation(root)
     except (ProfileError, OSError, ValueError) as exc:
         code = getattr(exc, "code", "graph_error")
@@ -71,7 +71,8 @@ def status():
 @graph_app.command("check", cls=JsonCommand)
 def check():
     """Check database, Graph and authoritative module consistency without writes."""
-    _report(lambda root: check_graph(root, adapters=module_adapters(), available_modules=available_modules(root)))
+    _report(lambda root: check_graph(root, adapters=module_adapters(), available_modules=available_modules(root)),
+            allow_incomplete=True)
 
 
 @graph_app.command("reconcile", cls=JsonCommand)

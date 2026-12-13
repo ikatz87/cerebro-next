@@ -29,7 +29,7 @@ to automate record keeping with an MCP-compatible client.
   filesystem. Core operations run offline without a Cerebro account or daemon.
 - **Independent workspaces.** Use separate records, settings and module
   availability for different projects or areas of your life.
-- **Modular storage and commands.** Install, enable or disable modules per
+- **Modular storage and commands.** Enable or disable built-in modules per
   workspace. Modules own their schemas and records.
 - **CLI and AI integration.** Use the CLI directly, connect an MCP client over
   local stdio, or integrate the Native Tools interface from a trusted host.
@@ -41,9 +41,10 @@ to automate record keeping with an MCP-compatible client.
 
 ## Available Modules
 
-Workspace creation initializes the default modules and shared Graph
-infrastructure. Inspect a selected workspace with `cerebro modules list`.
-Use `cerebro modules install timeline` to add the optional Timeline module.
+Run `cerebro init` in the intended workspace directory to initialize all 12
+built-in modules and the shared Graph. Inspect their status with
+`cerebro modules list`. Use `cerebro modules disable timeline` or
+`cerebro modules enable timeline` to change Timeline availability.
 
 | Module | Setup | What it manages |
 | --- | --- | --- |
@@ -58,7 +59,7 @@ Use `cerebro modules install timeline` to add the optional Timeline module.
 | [Projects](docs/projects/RECORDS.md) | Default | Projects, structured records and revision history. Preserve decisions and project context. |
 | [Shopping](docs/shopping/CLI.md) | Default | Shopping lists, wishlists and purchase history. Plan purchases and track what was bought. |
 | [Tasks](docs/tasks/CLI.md) | Default | Tasks, priorities and activity timestamps. Track work from planning through completion. |
-| [Timeline](docs/TIMELINE_TL2.md) | Optional | Chronologies, branches and historical events. Organize a sequence of events and link supporting records. |
+| [Timeline](docs/TIMELINE_TL2.md) | Default | Chronologies, branches and historical events. Organize a sequence of events and link supporting records. |
 
 <a id="assets-custom-properties"></a>
 <a id="assets-in-graph"></a>
@@ -118,12 +119,10 @@ curl -fsSL https://github.com/ikatz87/cerebro-next/releases/download/v1.0.0-alph
 
 The second command shows how to select an exact published tag, including an
 Alpha tag. Add `--prefix /absolute/path` for an existing custom installation
-or `--verbose` for diagnostic output. A fresh default install can use
-`~/.cerebro-next-private` when membership on the standard path cannot be
-verified. Pass `--fix-launcher-permissions` to authorize clearing group
-write on the two verified launcher directories when that is the blocker.
-If the installed CLI is not discoverable, run the exact PATH
-activation command the installer prints in your current shell. Check the
+or `--verbose` for diagnostic output. A fresh BTS installation defaults to
+`~/.cerebro/app`. The installer can publish commands in the supported
+user directory `~/.local/bin`. If the short command is inactive on PATH,
+use the absolute private command printed by the installer. Check the
 [public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
 status and offline options.
 
@@ -137,9 +136,9 @@ printf '%s  SHA256SUMS\n' 'TRUSTED_BUNDLE_SHA256' | sha256sum --check --strict &
   ./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
 ```
 
-Continue only after both checksum checks report success. If the installer
-prints a CLI activation command, run it in your current shell before using
-the bare commands. See the [installation guide](docs/INSTALLATION_A5.md).
+Continue only after both checksum checks report success. Use the launcher
+reported by the installer for the following commands. See the
+[installation guide](docs/INSTALLATION_A5.md).
 
 ```sh
 cerebro-manage status --human
@@ -312,7 +311,7 @@ acceptance for clean managed installation, workspace and Graph identity
 preservation, repeat installation and automatic snapshots. Recovery stabilization
 also has recorded VM and independent Hermes MCP coverage within its tested scope.
 Cross-version upgrade acceptance and final release verification remain open.
-Timeline is optional, and published tool coverage varies by module and interface.
+Published tool coverage varies by module and interface.
 [Roadmap and acceptance history](ROADMAP.md)
 
 ## Contributing and License

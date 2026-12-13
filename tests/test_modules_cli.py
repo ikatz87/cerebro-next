@@ -30,7 +30,7 @@ def test_cli_inventory_transitions_without_creating_data_during_listing(tmp_path
         for name in sorted(get_module_registrations())
     ]
     assert sorted(path.name for path in (workspace / '.cerebro').iterdir()) == ['profile.json']
-    installed = runner.invoke(app, ['modules', 'install', 'contacts', '--yes'])
+    installed = runner.invoke(app, ['init', '--yes'])
     assert installed.exit_code == 0, installed.output
     listed = runner.invoke(app, ['modules', 'list', '--json'])
     assert listed.exit_code == 0, listed.output

@@ -15,7 +15,7 @@ from uuid import UUID
 
 from cerebro.core import modules, profiles
 from cerebro.core.modules import _publish_file, _read_file
-from cerebro.core.workspaces import _xdg
+from cerebro.core.workspaces import user_resource
 
 
 FORMAT_VERSION = 1
@@ -32,16 +32,23 @@ class RecoveryStorageError(profiles.ProfileError, ValueError):
         super().__init__(message, code, details={"domain_changes_may_be_committed": False})
 
 
+class UnsafeStorageAncestor(RecoveryStorageError):
+    def __init__(self, path, mode, directory):
+        super().__init__(f"Unsafe storage ancestor: {path} (mode {stat.S_IMODE(mode):04o}).")
+        self.path = path
+        self.directory = directory
+
+
 def _uuid(value):
     if not isinstance(value, str) or str(UUID(value)) != value:
         raise RecoveryStorageError("Use a canonical lowercase UUID.")
     return value
 
 
-def _path(value):
+def _path(value, *, inspect_source=True):
     path = Path(value)
     if (not path.is_absolute() or any(c in str(value) for c in "\0\r\n")
-            or ".." in path.parts or path.resolve() != path):
+            or ".." in path.parts or (inspect_source and path.resolve() != path)):
         raise RecoveryStorageError("Use an absolute canonical path without symbolic links.")
     return path
 
@@ -135,8 +142,10 @@ def _directory(path, *, create=False, private=True):
     """Walk from / through pinned, non-symlink ancestors; never chmod existing data."""
     fd = os.open("/", _DIRECTORY)
     system_uid = os.fstat(fd).st_uid
+    component = Path("/")
     try:
         for index, part in enumerate(path.parts[1:]):
+            component /= part
             if create:
                 try:
                     os.mkdir(part, mode=0o700, dir_fd=fd)
@@ -153,9 +162,9 @@ def _directory(path, *, create=False, private=True):
             # ancestors and ancestors belonging to another ordinary uid fail.
             if (info.st_uid not in (system_uid, os.getuid())
                     or info.st_mode & 0o022 and not (info.st_uid == system_uid and info.st_mode & stat.S_ISVTX)):
-                raise RecoveryStorageError("Unsafe recovery storage ancestor.")
-            if index == len(path.parts) - 2:
-                profiles._check_directory(info, private=private)
+                raise UnsafeStorageAncestor(component, info.st_mode, path)
+            if component == Path.home() / ".cerebro" or index == len(path.parts) - 2:
+                profiles._check_directory(info, private=private or component == Path.home() / ".cerebro", path=component)
         yield fd
     finally:
         os.close(fd)
@@ -208,24 +217,32 @@ class RecoveryStorage:
     """Per-user central storage, independent of installation and workspace paths."""
 
     def __init__(self):
-        self.root = _path(_xdg("XDG_STATE_HOME", ".local/state") / "recovery")
+        self.root = _path(user_resource("recovery", "XDG_STATE_HOME", ".local/state"))
+
+    def _format(self, directory_fd):
+        try:
+            return _read(directory_fd, "format.json")
+        except (OSError, profiles.ProfileError) as exc:
+            raise RecoveryStorageError(f"Cannot read Recovery format at {self.root / 'format.json'}: {exc}") from exc
 
     @contextmanager
     def _root(self, *, create=False):
         if os.getuid() == 0 or os.getuid() != os.geteuid():
             raise RecoveryStorageError("Recovery storage requires an ordinary user without sudo.")
         with _directory(self.root, create=create) as fd:
-            version = _read(fd, "format.json")
+            version = self._format(fd)
             expected = {"format_version": FORMAT_VERSION, "uid": os.getuid()}
             if version is None and create:
                 # Serialize initial format creation using the persistent root inode.
                 with _lock(fd, "catalog"):
-                    version = _read(fd, "format.json")
+                    version = self._format(fd)
                     if version is None:
+                        if os.listdir(fd):
+                            raise RecoveryStorageError(f"Missing format.json in nonempty Recovery directory: {self.root}")
                         _publish_file(fd, "format.json", _json(expected))
                         version = expected
             if version != expected or any(type(version[k]) is not int for k in expected):
-                raise RecoveryStorageError("Unsupported recovery format or owner.")
+                raise RecoveryStorageError(f"Unsupported recovery format or owner: {self.root}")
             yield fd
 
     @contextmanager
@@ -241,24 +258,32 @@ class RecoveryStorage:
             finally:
                 workspace._fd = None
 
-    def _validate_entry(self, entry, workspace_id):
+    def _validate_entry(self, entry, workspace_id, *, inspect_source=True):
         if (not isinstance(entry, dict) or set(entry) != {"format_version", "workspace_id", "workspace_path", "uid"}
                 or type(entry["format_version"]) is not int or entry["format_version"] != FORMAT_VERSION
                 or type(entry["uid"]) is not int or entry["uid"] != os.getuid()
                 or entry["workspace_id"] != workspace_id):
             raise RecoveryStorageError("Invalid recovery catalog entry.")
-        _separate(_path(entry["workspace_path"]), self.root)
+        _separate(_path(entry["workspace_path"], inspect_source=inspect_source), self.root)
 
     def catalog(self):
         """Discover recorded UUIDs without consulting source directories."""
-        entries = []
         with self._root() as fd, _lock(fd, "catalog"):
-            for name in sorted(os.listdir(fd)):
-                if name == "format.json" or name.startswith(".module-"):
-                    continue
-                with self.workspace(_uuid(name)) as workspace:
-                    entries.append(dict(workspace.entry))
-        return entries
+            return list(self._catalog_entries(fd))
+
+    def _catalog_entries(self, catalog_fd):
+        # Catalog entries are immutable and published under the catalog lock.
+        for name in sorted(os.listdir(catalog_fd)):
+            if name == "format.json" or name.startswith(".module-"):
+                continue
+            try:
+                identity = _uuid(name)
+                with modules._child(catalog_fd, identity) as entry_fd:
+                    entry = _read(entry_fd, "catalog.json")
+                self._validate_entry(entry, identity, inspect_source=False)
+            except (OSError, ValueError, TypeError, profiles.ProfileError) as exc:
+                raise RecoveryStorageError(f"Cannot validate Recovery catalog entry {self.root / name}: {exc}") from exc
+            yield entry
 
     def register(self, workspace):
         """Explicitly register an existing workspace; never modify its data."""
@@ -291,7 +316,7 @@ class RecoveryStorage:
                 os.fsync(fd)
         return identity
 
-    def register_new(self, workspace, identity):
+    def register_new(self, workspace, identity, *, require_unclaimed_path=False):
         """Reserve a bootstrap UUID before creating workspace registration."""
         workspace = _path(workspace)
         identity = _uuid(identity)
@@ -300,6 +325,12 @@ class RecoveryStorage:
         with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
             if os.path.lexists(workspace / ".cerebro/profile.json"):
                 raise RecoveryStorageError("Workspace is already registered.", "registration_race")
+            if require_unclaimed_path:
+                for entry in self._catalog_entries(root_fd):
+                    if entry["workspace_path"] == str(workspace) and entry["workspace_id"] != identity:
+                        raise RecoveryStorageError(
+                            f"Recovery already records {workspace} with identity {entry['workspace_id']}. "
+                            "Inspect its recovery history before initializing.", "recovery_identity_conflict")
             with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
                 expected = {"format_version": FORMAT_VERSION, "workspace_id": identity,
                             "workspace_path": str(workspace), "uid": os.getuid()}

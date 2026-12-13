@@ -6,8 +6,7 @@ description: Find, record, update, and link workspace-local organizations in Cer
 # Companies
 
 Use `cerebro companies -d PATH COMMAND` with the exact workspace directory.
-The default is the current directory. To install in a new workspace, obtain
-explicit authorization and run `cerebro modules install companies -d PATH --yes`.
+The default is the current directory. In a new workspace, run `cerebro init` there with owner authorization.
 Use `cerebro companies --help` and subcommand help for available options.
 
 Companies stores organizations. Contacts stores people. Use Graph to record

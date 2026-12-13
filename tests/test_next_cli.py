@@ -3,6 +3,7 @@
 import io
 import json
 import os
+from pathlib import Path
 import sqlite3
 import subprocess
 import sys
@@ -30,6 +31,7 @@ def workspace(tmp_path, monkeypatch):
     root = tmp_path / "managed"
     root.mkdir(mode=0o700)
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
+    monkeypatch.chdir(root)
     return root
 
 
@@ -74,7 +76,7 @@ def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
     monkeypatch.setattr(next_cli, "get_command", capture)
     assert "manage bindings" in success(workspace, "--help")
     assert captured[0].commands.keys() == (
-        baseline.commands.keys() - {"service", "ps", "uninstall"} | {"workspace", "setup-notes", "tools", "mcp"}
+        baseline.commands.keys() - {"service", "ps", "uninstall"} | {"workspace", "tools", "mcp"}
     )
     for name in MODULES | {"graph", "modules", "entity", "search"}:
         assert "Usage: cerebro " + name in success(workspace, name, "--help")
@@ -83,10 +85,9 @@ def test_next_dispatches_frozen_application_commands(workspace, monkeypatch):
     assert {entry["name"] for entry in unregistered["modules"]} == MODULES
     assert not list(workspace.iterdir())
     code, _, stderr = invoke(workspace, "modules", "install", "contacts")
-    assert code != 0 and "confirmation_required" in stderr
+    assert code != 0 and "builtin_module" in stderr
     assert not list(workspace.iterdir())
-    for name in sorted(MODULES):
-        success(workspace, "modules", "install", name, "-y")
+    success(workspace, "init", "-y")
     installed = json.loads(success(workspace, "modules", "list", "--json"))
     assert {entry["name"] for entry in installed["modules"] if entry["status"] == "installed"} == MODULES
     capabilities = json.loads(success(workspace, "capabilities", "--json"))
@@ -114,23 +115,26 @@ def test_managed_workspace_selection_and_legacy_destination(workspace, tmp_path,
     assert not list(workspace.iterdir())
     assert {path: path.read_bytes() for path in legacy.rglob("*") if path.is_file()} == before
 
-    success(workspace, "-d", str(workspace), "modules", "install", "notes", stdin="Y\n")
+    monkeypatch.chdir(workspace)
+    success(workspace, "init", stdin="Y\n")
     monkeypatch.chdir(tmp_path)
-    assert success(workspace, "workspace").strip() == str(workspace)
-    assert json.loads(success(workspace, "notes", "list", "--json"))["data"]["items"] == []
+    assert success(workspace, "workspace").strip() == str(tmp_path)
+    assert invoke(workspace, "notes", "list")[0] != 0
+    selected = ("-d", str(workspace))
+    assert json.loads(success(workspace, *selected, "notes", "list", "--json"))["data"]["items"] == []
     output = tmp_path / "workspace-backup"
-    assert json.loads(success(workspace, "workspace", "backup", "--output", str(output), "--offline", "--json"))[
+    assert json.loads(success(workspace, *selected, "workspace", "backup", "--output", str(output), "--offline", "--json"))[
         "workspace"
     ] == str(workspace)
-    restored = success(workspace, "workspace", "restore", "--backup", str(output), "--replace", "--offline", "--json")
+    restored = success(workspace, *selected, "workspace", "restore", "--backup", str(output), "--replace", "--offline", "--json")
     assert json.loads(restored)["workspace"] == str(workspace)
     assert {path: path.read_bytes() for path in legacy.rglob("*") if path.is_file()} == before
 
 
 def test_native_bridge_and_cli_share_notes_and_graph(workspace, monkeypatch, capsys):
-    success(workspace, "setup-notes", "--yes")
+    success(workspace, "init", "--yes")
     prefix = workspace.parent / "prefix"
-    monkeypatch.setattr(next_install, "_validate_prefix", lambda _: workspace)
+    monkeypatch.setattr(next_install, "_validate_prefix", lambda _, **kwargs: workspace)
     native = NativeToolEngine(workspace)
     names = [tool.name for tool in native.list_tools(group="notes")]
 
@@ -172,17 +176,18 @@ def test_launcher_restores_missing_managed_workspace(tmp_path, monkeypatch):
     workspace = prefix / "workspace"
     monkeypatch.setattr(next_install, "_validate_ancestors", lambda path, *, create_missing=False: None)
     next_install._init(prefix, workspace)
-    success(workspace, "setup-notes", "--yes")
+    monkeypatch.chdir(workspace)
+    install_new_workspace_module(workspace, "notes")
     output = tmp_path / "backup"
     human = success(workspace, "workspace", "backup", "--output", str(output), "--offline")
     assert "Backup:" in human and not human.lstrip().startswith("{")
+    monkeypatch.chdir(tmp_path)
     workspace.rename(tmp_path / "original")
-    with pytest.raises(FileNotFoundError):
-        next_install._launch(prefix, ["notes", "list"])
-    args = ["--json", "workspace", "restore", "--backup", str(output), "--offline"]
+    args = ["--json", "-d", str(workspace), "workspace", "restore", "--backup", str(output), "--offline"]
     code, stdout, stderr = run_command(lambda: next_install._launch(prefix, args))
     assert code == 0, stderr
     assert json.loads(stdout)["workspace"] == str(workspace)
+    monkeypatch.chdir(workspace)
     assert json.loads(success(workspace, "notes", "list", "--json"))["data"]["items"] == []
 
 
@@ -220,7 +225,7 @@ def assert_json_parity(workspace, monkeypatch, *arguments, legacy_options=()):
 ])
 def test_module_lists_have_human_output_and_frozen_json(workspace, monkeypatch, module, subgroup, create_options):
     monkeypatch.setenv("COLUMNS", "120")
-    success(workspace, "modules", "install", module, "-y")
+    success(workspace, "init", "-y")
     listing = (module, *subgroup, "list")
     empty = success(workspace, *listing)
     assert "No results." in empty
@@ -237,7 +242,7 @@ def test_module_lists_have_human_output_and_frozen_json(workspace, monkeypatch, 
 
 
 def test_search_retrieval_and_inventory_output(workspace, monkeypatch):
-    success(workspace, "setup-notes", "-y")
+    success(workspace, "init", "-y")
     created = json.loads(success(workspace, "--json", "notes", "create", "--title", "Svetlo", "--content", "Žar"))
     note_id = created["data"]["id"]
     reference = f"notes:note:{note_id}"
@@ -261,7 +266,7 @@ def test_search_retrieval_and_inventory_output(workspace, monkeypatch):
 
 
 def test_graph_integrity_report_in_both_modes(workspace, monkeypatch):
-    success(workspace, "setup-notes", "-y")
+    success(workspace, "init", "-y")
     assert "Integrity: ok" in success(workspace, "graph", "check")
     with sqlite3.connect(workspace / ".cerebro" / "graph.sqlite3") as db:
         db.execute("DROP TABLE graph_relationships")
@@ -274,7 +279,7 @@ def test_graph_integrity_report_in_both_modes(workspace, monkeypatch):
 
 
 def test_redirected_unicode_and_pagination(workspace, monkeypatch):
-    success(workspace, "setup-notes", "-y")
+    success(workspace, "init", "-y")
     title = "Čvor [red]日本語[/red]"
     content = "Žuta mreža.\n" + ("long-text-" * 10) + "\nTail sentence."
     created = json.loads(success(workspace, "--json", "notes", "create", "--title", title, "--content", content))
@@ -300,7 +305,7 @@ def test_redirected_unicode_and_pagination(workspace, monkeypatch):
 
 
 def test_human_errors_and_json_exit_codes(workspace, monkeypatch):
-    success(workspace, "setup-notes", "-y")
+    success(workspace, "init", "-y")
     for args, expected_code in (
         (("notes", "get", "bad-id"), "invalid_uuid"),
         (("notes", "list", "--limit", "0"), "invalid_arguments"),
@@ -315,12 +320,12 @@ def test_human_errors_and_json_exit_codes(workspace, monkeypatch):
             assert json_code == expected.exit_code and json_stdout == expected.stdout == ""
             assert "\x1b" not in json_stderr
             assert json.loads(json_stderr) == json.loads(expected.stderr)
-    code, stdout, stderr = invoke(workspace, "--json", "modules", "install", "links", "-d", "/")
+    code, stdout, stderr = invoke(workspace, "--json", "-d", "/", "links", "list")
     assert code == 1 and not stdout and json.loads(stderr)["code"] == "unsafe_permissions"
 
 
 def test_json_token_can_be_a_literal_argument(workspace):
-    success(workspace, "modules", "install", "bills", "-y")
+    success(workspace, "init", "-y")
     output = success(workspace, "bills", "create", "--", "--json")
     assert "--json" in output and not output.lstrip().startswith("{")
     data = json.loads(success(workspace, "--json", "bills", "list"))["data"]
@@ -328,7 +333,7 @@ def test_json_token_can_be_a_literal_argument(workspace):
 
 
 def test_human_output_does_not_emit_stored_terminal_controls(workspace):
-    success(workspace, "modules", "install", "companies", "-y")
+    success(workspace, "init", "-y")
     description = "\x1b[31mBlood Orange\x1b[0m"
     created = json.loads(success(workspace, "companies", "create", "--name", "Example",
                                  "--description", description, "--json"))
@@ -340,7 +345,7 @@ def test_human_output_does_not_emit_stored_terminal_controls(workspace):
 
 
 def test_skill_markdown_output_and_legacy_json_parity(workspace, monkeypatch):
-    success(workspace, "setup-notes", "-y")
+    success(workspace, "init", "-y")
     _, original, _ = assert_json_parity(workspace, monkeypatch, "notes", "skill")
     markdown = json.loads(original)["data"]["markdown"]
     assert success(workspace, "notes", "skill").strip() == markdown.strip()
@@ -353,15 +358,81 @@ def test_skill_markdown_output_and_legacy_json_parity(workspace, monkeypatch):
 
 
 def test_interactive_confirmation_keeps_json_stdout_clean(workspace):
-    args = ("modules", "install", "notes", "--json")
+    args = ("init", "--json")
     code, stdout, stderr = invoke(workspace, *args)
-    assert code == 1 and not stdout and "confirmation_required" in stderr
-    assert not list(workspace.iterdir())
+    assert code == 1 and not stdout and len(stderr.splitlines()) == 1
+    error = json.loads(stderr)
+    assert (error["status"], error["code"], error["workspace"]["root"]) == (
+        "error", "confirmation_required", str(workspace))
+    assert not list(workspace.iterdir()) and not (Path.home() / ".cerebro").exists()
+
+    code, stdout, stderr = invoke(workspace, *args, stdin="n\n")
+    assert code == 0 and json.loads(stdout) == {"status": "cancelled", "root": str(workspace)}
+    assert json.loads(stderr)["workspace"]["root"] == str(workspace)
+    assert not list(workspace.iterdir()) and not (Path.home() / ".cerebro").exists()
 
     code, stdout, stderr = invoke(workspace, *args, stdin="Y\n")
     assert code == 0 and json.loads(stdout)["status"] == "success"
-    assert "Register this directory and install notes?" in stderr
+    assert "Initialize this directory" in stderr
     assert "\x1b" not in stdout
+
+
+@pytest.mark.parametrize("private_child,code", [(False, "unsafe_permissions"), (True, "recovery_initialization_failed")])
+def test_init_explains_rejected_workspace_path(workspace, monkeypatch, private_child, code):
+    shared = workspace / "shared"
+    shared.mkdir(mode=0o700)
+    shared.chmod(0o775)
+    target = shared
+    if private_child:
+        target = shared / "private child"
+        target.mkdir(mode=0o700)
+    (target / "existing.txt").write_bytes(b"keep")
+    monkeypatch.chdir(target)
+    before = set(workspace.rglob("*"))
+    status, stdout, stderr = invoke(None, "init", "--yes", "--json")
+    error = json.loads(stderr)
+    assert status == 1 and stdout == "" and error["code"] == code
+    assert error["workspace"]["root"] == str(target) and error["unsafe_directory"] == str(shared)
+    assert "0775" in error["message"] and str(shared) in error["message"]
+    hint = error["recovery"]["hint"]
+    assert "existing directory" in hint and "pwd -P" in hint and "cerebro init" in hint
+    if private_child:
+        assert "ancestor" in hint and error["domain_changes_may_be_committed"] is False
+        assert target.stat().st_mode & 0o777 == 0o700
+    assert shared.stat().st_mode & 0o777 == 0o775
+    assert set(workspace.rglob("*")) == before and (target / "existing.txt").read_bytes() == b"keep"
+    assert not (Path.home() / ".cerebro").exists()
+
+
+def test_init_identifies_unsafe_ancestor_of_per_user_storage(tmp_path, monkeypatch):
+    home = tmp_path / "shared home"
+    home.mkdir(mode=0o700)
+    home.chmod(0o775)
+    target = home / "workspace"
+    target.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(target)
+    status, stdout, stderr = invoke(None, "init", "--yes", "--json")
+    error = json.loads(stderr)
+    assert status == 1 and not stdout and error["code"] == "recovery_initialization_failed"
+    assert error["unsafe_directory"] == str(home) and error["workspace"]["root"] == str(target)
+    assert str(home / ".cerebro") in error["recovery"]["hint"]
+    assert "Changing the workspace alone" in error["recovery"]["hint"]
+    assert set(home.rglob("*")) == {target} and home.stat().st_mode & 0o777 == 0o775
+
+
+@pytest.mark.parametrize("operation", ["install", "uninstall"])
+def test_extension_commands_explain_and_refuse_every_builtin(workspace, operation):
+    help_text = " ".join(success(workspace, "modules", operation, "--help").split())
+    for term in ("registered extension", "built-in modules", "cerebro init", "enable", "disable"):
+        assert term in help_text.lower()
+    success(workspace, "init", "--yes")
+    before = {path: path.read_bytes() for path in workspace.rglob("*") if path.is_file()}
+    options = ("--yes",) if operation == "install" else ()
+    for name in sorted(MODULES):
+        status, stdout, stderr = invoke(workspace, "modules", operation, name, *options, "--json", stdin="DELETE\n")
+        assert status == 1 and not stdout and json.loads(stderr)["code"] == "builtin_module", name
+    assert {path: path.read_bytes() for path in workspace.rglob("*") if path.is_file()} == before
 
 
 def test_version_is_human_or_json_independent_of_flag_order(workspace, monkeypatch):

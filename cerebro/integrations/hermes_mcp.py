@@ -194,7 +194,7 @@ def entry_for(prefix, binding, *, server=SERVER):
     if "write" in binding["effects"]:
         args.append("--allow-write")
     return {"command": str(Path(prefix) / "bin" / server), "args": args,
-            "env": {"XDG_CONFIG_HOME": str(bindings.config_path().parents[2])}}
+            "env": bindings.config_environment()}
 
 
 def legacy_conflicts(data):

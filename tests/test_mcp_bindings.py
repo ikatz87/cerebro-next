@@ -59,6 +59,24 @@ async def discover(instance):
     return (await instance.get_request_handler("tools/list").handler(None, None)).tools
 
 
+def test_cli_cannot_use_a_binding_id_or_read_its_data_implicitly(environment, capsys):
+    from cerebro.next_cli import main
+
+    env = environment
+    binding = grant(env, allow_write=True)
+    private_title = "Synthetic MCP record"
+    stored = asyncio.run(call(server(env, binding, allow_write=True), "cerebro_notes_create",
+                              title=private_title, content="Bound workspace only"))
+    assert stored["status"] == "ok"
+    workspaces.activate("First")
+    for selectors, expected in (([], "workspace_not_registered"), (["-w", binding["id"]], "workspace_not_found")):
+        with pytest.raises(SystemExit) as stopped:
+            main(env.first, ["--json", *selectors, "notes", "list"], install_prefix=env.prefix)
+        output = capsys.readouterr()
+        assert stopped.value.code != 0 and expected in output.err
+        assert private_title not in output.out + output.err
+
+
 def test_persistence_identity_and_no_cli_activation_dependency(environment, monkeypatch):
     env = environment
     first = grant(env, allow_write=True)
@@ -77,11 +95,9 @@ def test_persistence_identity_and_no_cli_activation_dependency(environment, monk
     async def check():
         workspaces.activate("Second")
         monkeypatch.chdir(env.second)
-        # Invalid CLI-local discovery must neither redirect nor invalidate MCP bindings.
+        # An unrelated child directory cannot redirect the owner CLI or a binding.
         (env.second / "workspace").mkdir(mode=0o700)
-        with pytest.raises(profiles.ProfileError) as rejected:
-            workspaces.select()
-        assert rejected.value.code == "workspace_local_conflict"
+        assert workspaces.select() == env.second
         a = await call(one, "cerebro_notes_create", title="Only A", content="first")
         b = await call(two, "cerebro_notes_create", title="Only B", content="second")
         assert a["status"] == b["status"] == "ok"
@@ -242,7 +258,7 @@ def test_generic_configuration_and_consent(environment, capsys):
     entry = configuration["mcpServers"]["cerebro"]
     assert entry["command"] == str(env.prefix / "bin/cerebro")
     assert entry["args"] == ["mcp", "serve", "--binding", created["id"]]
-    assert entry["env"]["XDG_CONFIG_HOME"] == str(bindings.config_path().parents[2])
+    assert entry["env"] == {"HOME": str(Path.home())}
     assert bindings.authorize(env.prefix, env.first, "generic:work", ["all"])["modules"] == ["notes"]
 
 

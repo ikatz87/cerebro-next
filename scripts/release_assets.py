@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -84,6 +85,7 @@ def prepare(release, output, *, tag=None, signing_key=None, prerelease=False):
             or {r["target"]["architecture"] for r in records} != set(ARCHITECTURES)):
         raise ValueError("Require a complete verified two-platform DIST-1 release.")
     assets = []
+    runtimes = {}
     with tempfile.TemporaryDirectory(prefix=".release-assets-", dir=output.parent) as temporary:
         stage = Path(temporary) / "assets"
         stage.mkdir(mode=0o700)
@@ -96,6 +98,9 @@ def prepare(release, output, *, tag=None, signing_key=None, prerelease=False):
             if (verified["format"] != 4 or verified["source_commit"] != record["source_commit"]
                     or verified["target"]["architecture"] != arch):
                 raise ValueError("Release provenance differs from the verified bundle.")
+            runtimes[arch] = builder.private.descriptor(json.loads((bundle / "runtime.json").read_bytes()))
+            if runtimes[arch]["architecture"] != arch:
+                raise ValueError("Release runtime architecture differs from its verified target.")
             filename = asset_name(verified["source_commit"], arch)
             archive_bundle(bundle, stage / filename, top=f"cerebro-linux-{arch}")
             # Recheck after archiving to detect a source modified during packaging.
@@ -109,7 +114,7 @@ def prepare(release, output, *, tag=None, signing_key=None, prerelease=False):
         (stage / "release-assets.json").write_text(json.dumps({"repository": REPOSITORY, "assets": assets, "download_helper_sha256": helper_sha}, indent=2) + "\n")
         (stage / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['filename']}\n" for a in assets) + f"{helper_sha}  cerebro-download.py\n")
         if tag is not None:
-            prepare_public(stage, assets, tag, signing_key, prerelease)
+            prepare_public(stage, assets, tag, signing_key, prerelease, runtimes=runtimes)
         stage.rename(output)
     return {"output": str(output), "assets": assets, "published": False}
 
@@ -146,7 +151,7 @@ def extract(archive, destination, architecture):
     return bundle, sha(bundle / "SHA256SUMS"), manifest
 
 
-def prepare_public(stage, assets, tag, signing_key, prerelease):
+def prepare_public(stage, assets, tag, signing_key, prerelease, *, runtimes=None):
     manifest = stage / PUBLIC_MANIFEST
     manifest.write_text(json.dumps({
         "format": 1, "repository": REPOSITORY, "tag": tag,
@@ -164,14 +169,23 @@ def prepare_public(stage, assets, tag, signing_key, prerelease):
     # Embed the shared verifier/extractor and pin the public key in a POSIX entry point.
     source = Path(__file__).read_text(encoding="utf-8")
     bootstrap = stage / "install.sh"
+    prelude = Path(__file__).with_name("bootstrap_python.sh").read_text()
+    cases = []
+    for asset in assets:
+        arch = asset["architecture"]
+        if runtimes is None:
+            locked = Path(__file__).parent / "locks" / f"runtime-linux-{arch}.json"
+            runtime = json.loads(locked.read_text())
+        else:
+            runtime = runtimes[arch]
+        pattern = "aarch64|arm64" if arch == "aarch64" else arch
+        cases.append(f"{pattern}) arch={arch}; asset={shlex.quote(asset['filename'])}; "
+                     f"asset_sha={asset['sha256']}; runtime={shlex.quote(runtime['archive'])}; "
+                     f"runtime_sha={runtime['sha256']} ;;")
+    prelude = prelude.replace("# @RUNTIME_CASES@", "\n        ".join(cases)).replace(
+        "@RELEASE_URL@", f"https://github.com/{REPOSITORY}/releases/download/{tag}")
     bootstrap.write_text(
-        '#!/bin/sh\n'
-        'set -eu\n'
-        'if ! command -v python3 >/dev/null 2>&1; then\n'
-        '    printf "%s\\n" "Cerebro installation requires Python 3.11 or newer." >&2\n'
-        '    exit 1\n'
-        'fi\n'
-        'exec python3 -I -B - "$@" <<\'CEREBRO_BOOTSTRAP_PYTHON\'\n'
+        prelude + '\n"$python" -I -B - "$@" <<\'CEREBRO_BOOTSTRAP_PYTHON\'\n'
         f'PUBLIC_KEY = {public_key!r}\n'
         + source + '\nCEREBRO_BOOTSTRAP_PYTHON\n',
         encoding="utf-8",
@@ -179,16 +193,64 @@ def prepare_public(stage, assets, tag, signing_key, prerelease):
     bootstrap.chmod(0o700)
 
 
-def verify_public(manifest, signature, public_key):
+def verify_with_bundled_crypto(manifest, signature, public_key, archive, architecture):
+    """Load the verifier wheels from the archive authenticated by the trusted shell prelude."""
+    import io
+    import zipfile
+
+    needed = {"cryptography", "cffi", "pycparser"}
+    target = manifest.parent / "verification-libraries"
+    target.mkdir(mode=0o700)
+    with tarfile.open(archive, "r:gz") as stream:
+        for member in stream:
+            path = Path(member.name)
+            package = path.name.partition("-")[0]
+            if (path.parent != Path(f"cerebro-linux-{architecture}/wheels")
+                    or path.suffix != ".whl" or package not in needed):
+                continue
+            if not member.isfile() or member.size > 64 * 1024**2:
+                raise ValueError(f"Invalid bundled signature verification wheel: {path.name}")
+            with stream.extractfile(member) as source, zipfile.ZipFile(io.BytesIO(source.read())) as wheel:
+                wheel.extractall(target)
+            needed.remove(package)
+    if needed:
+        raise ValueError("The verified archive lacks its signature verification dependencies.")
+    sys.path.insert(0, str(target))
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import dsa, ec, padding, rsa
+
+        key = serialization.load_pem_public_key(public_key.read_bytes())
+        if isinstance(key, rsa.RSAPublicKey):
+            algorithm = (padding.PKCS1v15(), hashes.SHA256())
+        elif isinstance(key, ec.EllipticCurvePublicKey):
+            algorithm = (ec.ECDSA(hashes.SHA256()),)
+        elif isinstance(key, dsa.DSAPublicKey):
+            algorithm = (hashes.SHA256(),)
+        else:
+            raise ValueError("Unsupported release signature key.")
+        try:
+            key.verify(signature.read_bytes(), manifest.read_bytes(), *algorithm)
+        except InvalidSignature:
+            raise ValueError("Release manifest signature verification failed.") from None
+    finally:
+        sys.path.remove(str(target))
+
+
+def verify_public(manifest, signature, public_key, *, bootstrap_archive=None, architecture=None):
     if manifest.stat().st_size > 16384 or signature.stat().st_size > 8192:
         raise ValueError("Release manifest or signature exceeds its size limit.")
-    result = subprocess.run(
-        ["openssl", "dgst", "-sha256", "-verify", str(public_key),
-         "-signature", str(signature), str(manifest)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    if result.returncode:
-        raise ValueError("Release manifest signature verification failed.")
+    if bootstrap_archive is not None and not shutil.which("openssl"):
+        verify_with_bundled_crypto(manifest, signature, public_key, bootstrap_archive, architecture)
+    else:
+        result = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-verify", str(public_key),
+             "-signature", str(signature), str(manifest)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if result.returncode:
+            raise ValueError("Release manifest signature verification failed.")
     data = json.loads(manifest.read_bytes())
     if (data["format"] != 1 or data["repository"] != REPOSITORY
             or not TAG.fullmatch(data["tag"]) or data["tag"] == "latest"
@@ -210,6 +272,7 @@ def verify_public(manifest, signature, public_key):
 
 def public_install(public_key):
     parser = argparse.ArgumentParser(prog="install.sh", description="Install or upgrade Cerebro.", allow_abbrev=False)
+    parser.add_argument("--offline", type=Path, metavar="DIRECTORY", help="Use signed local release assets.")
     parser.add_argument("--version", help="Exact release tag, including pre-releases. Defaults to the latest stable release.")
     parser.add_argument("--prefix", type=Path,
                         help="Absolute path to a dedicated Cerebro installation.")
@@ -228,7 +291,8 @@ def public_install(public_key):
     if (sys.platform != "linux" or sys.maxsize <= 2**32 or architecture not in ARCHITECTURES
             or libc != "glibc" or not libc_version or tuple(map(int, libc_version.groups())) < (2, 34)):
         parser.exit(1, "Cerebro requires 64-bit Linux x86_64 or ARM64 with glibc 2.34 or newer.\n")
-    missing = [tool for tool in ("curl", "openssl", "sha256sum") if not shutil.which(tool)]
+    required = ("sha256sum",) if args.offline is not None else ("curl", "sha256sum")
+    missing = [tool for tool in required if not shutil.which(tool)]
     if sys.version_info < (3, 11):
         missing.append("Python 3.11 or newer")
     if missing:
@@ -264,6 +328,17 @@ def install_public_release(stage, public_key, architecture, args, log):
     download_path = f"download/{args.version}" if args.version else "latest/download"
 
     def download(relative, name, size_limit):
+        if args.offline is not None:
+            source = args.offline / name
+            destination = stage / name
+            descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(descriptor, "rb") as incoming:
+                info = os.fstat(descriptor)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > size_limit:
+                    raise ValueError(f"Invalid offline asset: {source}")
+                with destination.open("xb") as outgoing:
+                    shutil.copyfileobj(incoming, outgoing)
+            return destination
         if args.verbose:
             print(f"Downloading {name}", file=sys.stderr)
         destination = stage / name
@@ -284,13 +359,15 @@ def install_public_release(stage, public_key, architecture, args, log):
     signature = download(download_path, PUBLIC_SIGNATURE, 8192)
     key_file = stage / "release-public.pem"
     key_file.write_text(public_key, encoding="ascii")
-    release = verify_public(manifest, signature, key_file)
+    cached = os.environ.get("CEREBRO_BOOTSTRAP_ARCHIVE")
+    release = verify_public(manifest, signature, key_file, bootstrap_archive=cached, architecture=architecture)
     tag = release["tag"]
-    if (args.version and tag != args.version) or (not args.version and release["prerelease"]):
+    if (args.version and tag != args.version) or (args.offline is None and not args.version and release["prerelease"]):
         raise ValueError("Signed release does not match the requested version or stable channel.")
     asset = next(item for item in release["assets"] if item["architecture"] == architecture)
     print(f"Preparing Cerebro {tag} for Linux {architecture}.", flush=True)
-    archive = download(f"download/{tag}", asset["filename"], 8 * 1024**3)
+    archive = (Path(cached) if cached and Path(cached).name == asset["filename"]
+               else download(f"download/{tag}", asset["filename"], 8 * 1024**3))
     if sha(archive) != asset["sha256"]:
         raise ValueError("Release package SHA-256 verification failed.")
     destination = stage / "extracted"
@@ -301,9 +378,13 @@ def install_public_release(stage, public_key, architecture, args, log):
 
     def dispatch(action, *flags):
         prefix_args = ("--prefix", str(args.prefix)) if args.prefix is not None else ()
+        environment = os.environ.copy()
+        if cached:
+            environment["PATH"] = str(Path(sys.executable).parent) + os.pathsep + environment.get("PATH", "")
         result = subprocess.run(
             [str(bundle / "cerebro-install"), action, "--sha256", digest, *prefix_args, *flags],
             cwd=bundle, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True,
+            env=environment,
         )
         if result.returncode:
             log.write(result.stdout.encode())

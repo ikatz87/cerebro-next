@@ -10,8 +10,8 @@ project records to Projects, physical items to Assets, financial obligations to
 Bills, and bookmarks to Links. Save information once in the appropriate module.
 
 - Use the exact workspace CWD or `cerebro -d WORKSPACE notes …`. Discover
-  installation with `cerebro modules list -d WORKSPACE`. Use
-  `cerebro modules install notes -d WORKSPACE --yes` when registration is authorized.
+  installation with `cerebro modules list -d WORKSPACE`. Run
+  `cerebro init` inside the workspace when initialization is authorized.
 - Save a required title and literal body with `cerebro notes create --title "Home server — Debian 12 and 1 TB SSD configuration" --content "Runs Debian 12."`.
   Use concise, searchable titles that name the subject and distinguish its key
   detail. Use "Raspberry Pi 5 — 5V 5A USB-C power requirements" instead of

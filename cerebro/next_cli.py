@@ -1,4 +1,4 @@
-"""Expose the packaged Cerebro CLI inside the managed Next workspace."""
+"""Expose the packaged Cerebro CLI and its explicitly bound integrations."""
 
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import version
@@ -9,8 +9,7 @@ import click
 from typer.main import get_command
 
 from cerebro.cli_presentation import OutputMode, OutputStream
-from cerebro.core.cli_common import managed_workspace
-from cerebro.core.main_router import app, install_module
+from cerebro.core.main_router import app
 from cerebro.workspace_recovery import main as workspace_recovery
 
 
@@ -28,7 +27,7 @@ def _version_callback(mode):
     return show_version
 
 
-def _workspace_command(command, mode, legacy_workspace):
+def _workspace_command(command, mode):
     # Preserve the legacy path query and recovery grammar alongside A1 commands.
     command.invoke_without_command = True
 
@@ -52,30 +51,22 @@ def _workspace_command(command, mode, legacy_workspace):
         def recovery(ctx, operation=name):
             from cerebro.core.cli_common import workspace_selectors, module_error
             from cerebro.core.profiles import ProfileError
-            from cerebro.core.workspaces import select
+            from cerebro.core.workspaces import restore_target, select
             try:
                 selector, directory = workspace_selectors()
-                workspace = select(selector, directory, legacy=legacy_workspace,
-                                   allow_missing_legacy=operation == "restore")
+                identity = None
+                if operation == "restore":
+                    workspace, identity = restore_target(selector, directory)
+                else:
+                    workspace = select(selector, directory, allow_incomplete=True)
             except ProfileError as exc:
                 module_error(str(exc), exc.code)
-            workspace_recovery([operation, *ctx.args], managed_workspace=workspace)
+            workspace_recovery([operation, *ctx.args], managed_workspace=workspace, expected_identity=identity)
 
         child = click.Command(name, callback=click.pass_context(recovery), add_help_option=False,
                               context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
                               help=f"{name.capitalize()} the selected workspace using the existing recovery contract.")
         command.add_command(child)
-    return command
-
-
-def _setup_notes_command():
-    @click.command("setup-notes", help="Authorize Notes setup in the managed workspace.")
-    @click.option("--yes", "-y", is_flag=True, help="Authorize registration and installation.")
-    def command(yes):
-        if not yes:
-            raise click.UsageError("Specify --yes to authorize Notes setup.")
-        install_module(module="notes", directory=None, yes=True)
-
     return command
 
 
@@ -139,8 +130,7 @@ def main(workspace, arguments, *, install_prefix=None):
     root = get_command(app)
     for name in ("service", "ps", "uninstall"):
         del root.commands[name]
-    root.add_command(_workspace_command(root.commands["workspace"], mode, workspace))
-    root.add_command(_setup_notes_command())
+    root.add_command(_workspace_command(root.commands["workspace"], mode))
 
     @click.command("mcp", help="Serve tools or manage bindings, client config, and Hermes setup.",
                    add_help_option=False,
@@ -160,12 +150,12 @@ def main(workspace, arguments, *, install_prefix=None):
     _configure_output(root, mode)
     mode.json = _json_requested(root, arguments)
 
-    token = managed_workspace.set(workspace)
     stdout = OutputStream(sys.stdout, mode, _command_name)
     stderr = OutputStream(sys.stderr, mode, _command_name, stderr=True)
     try:
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            root.main(args=arguments, prog_name="cerebro")
+            root.main(args=arguments, prog_name="cerebro",
+                      obj={"install_prefix": install_prefix, "managed_workspace": workspace})
     finally:
         try:
             stdout.finish()
@@ -173,5 +163,3 @@ def main(workspace, arguments, *, install_prefix=None):
             # The deferred JSON write runs outside Typer's broken pipe handler.
             sys.stdout = click.utils.PacifyFlushWrapper(sys.stdout)
             raise SystemExit(1) from None
-        finally:
-            managed_workspace.reset(token)

@@ -1,8 +1,9 @@
 # Cerebro 1.0 Alpha
 
-For the offline candidate, use the matching bundle and trusted SHA-256.
-Confirm that `cerebro --version` reports `1.0.0a4`. The public release tag is
-`v1.0.0-alpha.4`. Follow the lifecycle checks in `REAL_TEST.txt`.
+For BTS-PKG-003, use the unpacked `linux-x86_64` directory from the
+`feature/bts-dev-001` candidate. This offline bundle is unsigned. Obtain the
+expected SHA-256 of `SHA256SUMS` from the owner and follow the BTS-PKG-003
+instructions at the start of `REAL_TEST.txt` on the VM.
 
 # RELEASE-1 — workspace recovery storage management
 

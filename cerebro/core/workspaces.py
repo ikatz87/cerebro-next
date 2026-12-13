@@ -1,6 +1,6 @@
 """Named workspace registry and CLI selection; integrations use profiles directly."""
 
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -34,33 +34,96 @@ def _xdg(variable, fallback):
     path = Path(value)
     if not path.is_absolute() or any(char in value for char in "\x00\n\r"):
         raise ProfileError(f"{variable} must be an absolute canonical path.", "unsafe_path")
-    if path.resolve() != path:
-        raise ProfileError(f"{variable} must not contain symbolic links or noncanonical components.", "unsafe_path")
+    _canonical_storage(path, variable)
     return path / "cerebro"
 
 
+def _canonical_storage(path, label):
+    try:
+        if path.is_absolute() and path.resolve() == path:
+            return
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ProfileError(f"Cannot safely resolve {label}: {path}", "unsafe_path") from exc
+    raise ProfileError(f"Use a canonical {label} path without symbolic links: {path}", "unsafe_path")
+
+
+def _user_storage_layout(directory):
+    allowed = {"app", "recovery", "workspaces.json", "mcp"}
+    return all(entry.name in allowed or entry.name.startswith(".module-") for entry in directory.iterdir())
+
+
+def user_resource(relative, variable, fallback):
+    """Select retained storage in place, or the private home for a new resource."""
+    legacy = _xdg(variable, fallback) / relative
+    private = Path.home() / ".cerebro"
+    current = private / relative
+    for candidate in (private, legacy, current):
+        _canonical_storage(candidate, "Cerebro storage")
+    # lstat distinguishes a missing resource from a path that cannot be inspected.
+    try:
+        legacy.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        try:
+            current.lstat()
+        except FileNotFoundError:
+            return legacy
+        raise ProfileError(f"Conflicting Cerebro resources: {legacy} and {current}.", "storage_conflict")
+    try:
+        info = private.lstat()
+    except FileNotFoundError:
+        return current
+    _check_directory(info, private=True, path=private, context="Private Cerebro directory")
+    # Preserve profiles registered at HOME and refuse unfamiliar partial layouts.
+    if not _user_storage_layout(private):
+        if os.path.lexists(private / "profile.json") and not os.path.lexists(current):
+            try:
+                require_registration(Path.home())
+            except ProfileError as exc:
+                raise ProfileError(f"Invalid retained workspace metadata: {private}", "storage_conflict") from exc
+            return legacy
+        raise ProfileError(f"Unrecognized contents in private Cerebro directory: {private}", "storage_conflict")
+    return current
+
+
 def registry_path():
-    return _xdg("XDG_STATE_HOME", ".local/state") / "workspaces.json"
+    return user_resource("workspaces.json", "XDG_STATE_HOME", ".local/state")
 
 
 def default_directory(name):
     return _xdg("XDG_DATA_HOME", ".local/share") / "workspaces" / validate_name(name)
 
 
-def _mkdir(path, *, registry=False):
-    """Create missing owned directories without accepting symlink destinations."""
+def _mkdir(path):
+    """Create an explicitly requested workspace directory."""
     if path.resolve() != path:
-        raise ProfileError("Use a canonical directory without symbolic links.", "unsafe_path")
+        raise ProfileError(f"Use a canonical directory without symbolic links: {path}", "unsafe_path")
     if not path.exists():
-        _mkdir(path.parent, registry=registry)
+        _mkdir(path.parent)
         try:
             path.mkdir(mode=0o700)
         except FileExistsError:
             pass
-    _check_directory(path.lstat(), private=False, path=path,
-                     context="Workspace registry directory or ancestor" if registry else "Workspace directory",
-                     recovery=("Inspect this path; request an owner-authorized targeted correction or choose a safe "
-                               "XDG_STATE_HOME. No permissions were changed.") if registry else None)
+    _check_directory(path.lstat(), private=False, path=path)
+
+
+@contextmanager
+def resource_directory(path, *, write):
+    """Keep the verified parent pinned through the entire registry or binding operation."""
+    from cerebro.recovery_storage import _directory
+
+    with ExitStack() as stack:
+        try:
+            fd = stack.enter_context(_directory(path.parent, create=write and not path.parent.exists()))
+        except FileNotFoundError:
+            if write:
+                raise
+            fd = None
+        except OSError as exc:
+            raise ProfileError(f"Cannot safely access the private resource directory {path.parent}: {exc}",
+                               "unsafe_path") from exc
+        yield fd
 
 
 @contextmanager
@@ -68,23 +131,12 @@ def _registry(*, write=False, persist_on_error=False):
     from .modules import _publish_file, _read_file
 
     path = registry_path()
-    if write:
-        # Match workspace registration's ordinary-user boundary before any writes.
-        if os.getuid() == 0 or os.getuid() != os.geteuid():
-            raise ProfileError("Workspace management requires an ordinary user without sudo.", "unsupported_identity")
-        _mkdir(path.parent, registry=True)
-    try:
-        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        if write:
-            raise
-        yield {"schema_version": 1, "workspaces": [], "active": None}
-        return
-    except OSError as exc:
-        raise ProfileError("Cannot safely access the workspace registry.", "unsafe_path") from exc
-    try:
-        _check_directory(os.fstat(fd), private=True, path=path.parent, context="Workspace registry directory",
-                         recovery="Inspect this path; request an owner-authorized targeted correction or choose a safe XDG_STATE_HOME.")
+    if write and (os.getuid() == 0 or os.getuid() != os.geteuid()):
+        raise ProfileError("Workspace management requires an ordinary user without sudo.", "unsupported_identity")
+    with resource_directory(path, write=write) as fd:
+        if fd is None:
+            yield {"schema_version": 1, "workspaces": [], "active": None}
+            return
         with _workspace_lock(fd, domain=False):
             try:
                 record = _read_file(fd, path.name, missing=True)
@@ -128,8 +180,6 @@ def _registry(*, write=False, persist_on_error=False):
                     raise
             if operation_error is not None:
                 raise operation_error
-    finally:
-        os.close(fd)
 
 
 def _validate_state(state):
@@ -183,6 +233,10 @@ def register(name, directory, *, create=False, initialize=False):
     """Consent is required by the CLI before entering this write operation."""
     validate_name(name)
     target = Path(directory).absolute()
+    private = Path.home() / ".cerebro"
+    if (target.is_relative_to(private) or target.is_relative_to(_xdg("XDG_CONFIG_HOME", ".config") / "mcp")
+            or target.is_relative_to(_xdg("XDG_STATE_HOME", ".local/state") / "recovery")):
+        raise ProfileError(f"Choose a workspace outside private Cerebro storage: {target}", "unsafe_path")
     # Registry lock always precedes workspace locks. Retry can index a profile
     # published before interruption without regenerating its identity.
     with _registry(write=True, persist_on_error=True) as state:
@@ -223,7 +277,7 @@ def register(name, directory, *, create=False, initialize=False):
             if any(UUID(entry["profile_id"]) == UUID(profile["profile_id"]) for entry in state["workspaces"]):
                 raise ProfileError("Workspace UUID is already registered at another root.", "workspace_identity_conflict")
         from .profiles import registration_scope
-        with (registration_scope(root) if profile is None or initialize else nullcontext()):
+        with (registration_scope(root, require_unclaimed_path=True) if profile is None or initialize else nullcontext()):
             if profile is None:
                 profile = register_profile(root)
             entry = {"name": name, "root": str(root), "profile_id": profile["profile_id"], "uid": profile["uid"]}
@@ -264,73 +318,55 @@ class WorkspaceSelection:
     name: str | None
 
 
-def _local_root(cwd):
-    """Probe all supported layouts; ambiguity requires an explicit selector."""
-    candidates = []
-    for candidate, root in ((cwd / "workspace", cwd / "workspace"), (cwd / ".cerebro", cwd)):
-        try:
-            candidate.lstat()
-        except FileNotFoundError:
-            continue
-        candidates.append(root)
-    if cwd.name == ".cerebro":
-        candidates.append(cwd.parent)
-    if len(candidates) > 1:
-        raise ProfileError("Multiple local workspace candidates detected. Use --workspace or --directory explicitly.",
-                           "workspace_local_conflict")
-    return candidates[0] if candidates else None
-
-
-def _select(state, selector=None, directory=None, *, legacy=None, allow_missing_legacy=False, allow_incomplete=False):
+def _select(state, selector=None, directory=None, *, allow_incomplete=False):
     if selector is not None and directory is not None:
         raise ProfileError("Supply either --workspace or --directory, not both.", "workspace_selector_conflict")
     if selector is not None:
         entry = _lookup(state, selector)
-        return WorkspaceSelection(_validated(entry), "EXPLICIT", entry["name"])
-    if directory is not None:
-        root = resolve_workspace(directory)
-        source = "EXPLICIT"
+        root = _validated(entry)
     else:
-        cwd = Path.cwd()
-        # Inspect only these layouts. Even a dangling symlink is a candidate:
-        # validation must reject it rather than redirect to the active workspace.
-        local = _local_root(cwd)
-        source = "LOCAL"
-        if local is not None:
-            root = resolve_workspace(local)
-            require_registration(root)
+        root = resolve_workspace(directory)
+        entry = next((item for item in state["workspaces"] if item["root"] == str(root)), None)
+        if entry:
+            _validated(entry)
+    source = "LOCAL" if selector is None and directory is None else "EXPLICIT"
+    metadata = root / ".cerebro"
+    if os.path.lexists(metadata) and not (root == Path.home() and _user_storage_layout(metadata)):
+        if not allow_incomplete:
             from .initialization import initialization_status
-            status = initialization_status(root)
-            if status["state"] == "incomplete" and not allow_incomplete:
-                raise ProfileError("Local workspace initialization is incomplete; use workspace initialize --directory ROOT --yes explicitly.",
+            if initialization_status(root)["state"] == "incomplete":
+                raise ProfileError("Workspace initialization is incomplete; inspect workspace status before retrying cerebro init.",
                                    "workspace_initialization_incomplete")
-        elif state["active"] is not None:
-            entry = _lookup(state, state["active"])
-            return WorkspaceSelection(_validated(entry), "GLOBAL", entry["name"])
-        else:
-            # Existing launcher destinations and unregistered module installation
-            # remain usable; domain access still requires local registration.
-            if allow_missing_legacy and legacy is not None and not os.path.lexists(legacy):
-                return WorkspaceSelection(Path(legacy).absolute(), source, None)
-            root = resolve_workspace(legacy if legacy is not None else cwd)
-    entry = next((item for item in state["workspaces"] if item["root"] == str(root)), None)
-    if entry:
-        _validated(entry)
+        elif source == "LOCAL" and entry is None:
+            require_registration(root)
     return WorkspaceSelection(root, source, entry["name"] if entry else None)
 
 
-def select(selector=None, directory=None, *, legacy=None, allow_missing_legacy=False):
-    return select_details(selector, directory, legacy=legacy, allow_missing_legacy=allow_missing_legacy).root
+def select(selector=None, directory=None, *, allow_incomplete=False):
+    return select_details(selector, directory, allow_incomplete=allow_incomplete).root
 
 
-def select_details(selector=None, directory=None, *, legacy=None, allow_missing_legacy=False, allow_incomplete=False):
+def select_details(selector=None, directory=None, *, allow_incomplete=False):
     # A registry identity at the selected root must agree with local metadata.
     try:
         with _registry() as state:
-            return _select(state, selector, directory, legacy=legacy, allow_missing_legacy=allow_missing_legacy,
-                           allow_incomplete=allow_incomplete)
+            return _select(state, selector, directory, allow_incomplete=allow_incomplete)
     except OSError as exc:
-        raise ProfileError("Cannot safely resolve the selected CLI workspace.", "unsafe_path") from exc
+        raise ProfileError(f"Cannot safely resolve the selected CLI workspace: {exc}", "unsafe_path") from exc
+
+
+def restore_target(selector, directory):
+    """A missing restore target must be explicit. Retain any registered identity."""
+    with _registry() as state:
+        if selector is not None:
+            entry = _lookup(state, selector)
+            root = Path(entry["root"])
+        else:
+            root = Path.cwd() if directory is None else directory.absolute()
+            entry = next((item for item in state["workspaces"] if item["root"] == str(root)), None)
+        if os.path.lexists(root):
+            root = _select(state, selector, directory, allow_incomplete=True).root
+        return root, entry["profile_id"] if entry else None
 
 
 def activate(selector=None, directory=None):

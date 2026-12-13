@@ -6,8 +6,7 @@ description: Manage workspace-local tasks and record confirmed completed activit
 # Cerebro Tasks
 
 Select the workspace explicitly with `cerebro tasks -d WORKSPACE` or run inside
-it. Install with `cerebro modules install tasks -d WORKSPACE --yes` after the
-owner authorizes installation and any required workspace registration.
+it. Run `cerebro init` there when the owner authorizes workspace initialization.
 Use `cerebro tasks --help` and command help for the CLI syntax.
 
 1. Plan work with `cerebro tasks -d WORKSPACE create --title "Buy yogurt" --activity-key shopping.yogurt`.

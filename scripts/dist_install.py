@@ -48,7 +48,10 @@ def host(target):
         compatible = tuple(int(part) for part in version.split(".")[:2]) >= (2, 34)
     except ValueError:
         compatible = False
-    if (sys.platform != "linux" or platform.machine() != target["architecture"] or sys.maxsize <= 2**32
+    architecture = platform.machine()
+    if architecture == "arm64":
+        architecture = "aarch64"
+    if (sys.platform != "linux" or architecture != target["architecture"] or sys.maxsize <= 2**32
             or libc != "glibc" or not compatible):
         runtimes.fail("platform_incompatible", "Requires Linux " + target["architecture"] + " and glibc >= 2.34.",
                       "Use the offline bundle matching this host architecture and libc.")
@@ -56,6 +59,8 @@ def host(target):
 
 def validate(prefix, *, check_workspace=True, planned_repair=()):
     base._validate_ancestors(prefix, planned_repair=planned_repair)
+    if prefix == Path.home() / ".cerebro/app":
+        base._owned_directory(prefix.parent)
     workspace = base._validate_prefix(prefix, check_workspace=check_workspace)
     marker = read(prefix / MARKER)
     if (marker.keys() != {"format", "prefix", "controller"} or marker["format"] != 1
@@ -74,9 +79,17 @@ def validate(prefix, *, check_workspace=True, planned_repair=()):
 
 def check_prefix_collisions(prefix):
     # Honor legacy/workspace collision boundaries before creating any ancestor directories.
+    private = Path.home() / ".cerebro"
+    if prefix.is_relative_to(private) and prefix != private / "app":
+        runtimes.fail("prefix_conflict", f"The private application prefix is {private / 'app'} (requested {prefix}).")
     for ancestor in (prefix, *prefix.parents):
         for marker in (".cerebro", ".cerebro-engine", "cerebro-install.json", base.INSTALLATION):
             if os.path.lexists(ancestor / marker):
+                if ancestor / marker == private:
+                    base._owned_directory(private)
+                    if all(path.name in {"app", "recovery", "workspaces.json", "mcp"}
+                           or path.name.startswith(".module-") for path in private.iterdir()):
+                        continue
                 runtimes.fail("prefix_conflict", f"Requested prefix {prefix} conflicts with existing marker {ancestor / marker}: "
                               "nesting inside an installation or workspace is forbidden.",
                               "Choose a separate dedicated prefix outside this workspace or installation. Inspect the marker manually; do not remove it automatically.")
@@ -91,15 +104,14 @@ def initialize(prefix):
     base._validate_ancestors(prefix, create_missing=True)
     with tempfile.TemporaryDirectory(prefix=".dist-init-", dir=prefix.parent) as temporary:
         staged = Path(temporary) / "installation"
-        base._init(staged, staged / "workspace")
-        # Reserve the legacy fallback directory without initializing workspace data.
-        (staged / base.WORKSPACE_INITIALIZATION).unlink()
+        # The final path and ancestors were checked before staging.
+        base._init(staged, None, isolation_root=staged)
         (staged / "runtimes").mkdir(mode=0o700)
         (staged / "trash").mkdir(mode=0o700)
         (staged / "control").mkdir(mode=0o700)
         for name in SCRIPTS:
             base._copy_regular(Path(__file__).parent / name, staged / "control" / name).chmod(0o600)
-        write(staged / base.INSTALLATION, {"format": 1, "channel": base.CHANNEL, "prefix": str(prefix)})
+        write(staged / base.INSTALLATION, {"format": 1, "channel": base.CHANNEL, "prefix": str(prefix), "workspace": None})
         write(staged / MARKER, {"format": 1, "prefix": str(prefix),
                                "controller": {name: base._digest(staged / "control" / name) for name in SCRIPTS}})
         base._write(staged / "bin/cerebro-next", base._launcher(prefix, private_runtime=True), 0o700)
@@ -634,7 +646,7 @@ def status(prefix):
         refs = references(prefix)
         active = base._active(prefix)
         ready = sorted(path.name for path in (prefix / "releases").iterdir() if (path / "installed.json").is_file())
-        return {"prefix": str(prefix), "workspace": str(workspace), "active": active,
+        return {"prefix": str(prefix), "workspace": str(workspace) if workspace is not None else None, "active": active,
                 "active_version": base._release(prefix, active)[1]["version"] if active else None,
                 "installed": ready, "rollback_candidates": [name for name in ready if name != active],
                 "runtime_references": sorted(refs), "launcher": str(prefix / "bin/cerebro-next"),
@@ -795,7 +807,7 @@ def uninstall(prefix):
 
 def launch(prefix, arguments):
     prefix = base._canonical(prefix)
-    validate(prefix, check_workspace=not base._is_recovery_command(arguments))
+    validate(prefix, check_workspace=base._uses_managed_workspace(arguments))
     with base._locked(prefix):
         candidate = base._active(prefix)
         if candidate is None:
@@ -811,21 +823,14 @@ def launch(prefix, arguments):
 
 
 
-def default_prefix(home, *, installing=False, repairing_launchers=False):
-    standard = home / ".local/share/cerebro-next-private"
-    private = home / ".cerebro-next-private"
-    if os.path.lexists(private):
-        if os.path.lexists(standard):
-            runtimes.fail("prefix_conflict", "Both default Cerebro installation locations exist.",
-                          "Use --prefix to select the intended installation explicitly.")
-        return private, None
-    if installing and not os.path.lexists(standard):
-        base._canonical(standard.parent)
-        try:
-            base._validate_ancestors(standard, planned_repair=(home / ".local",) if repairing_launchers else ())
-        except base.GroupWritableAncestor as error:
-            return private, str(error)
-    return standard, None
+def default_prefix(home):
+    current = home / ".cerebro/app"
+    locations = (current, home / ".local/share/cerebro-next-private", home / ".cerebro-next-private")
+    retained = [path for path in locations if os.path.lexists(path)]
+    if len(retained) > 1:
+        runtimes.fail("prefix_conflict", f"Conflicting installation locations: {', '.join(map(str, retained))}.",
+                      "Use --prefix to select the existing installation explicitly.")
+    return retained[0] if retained else current
 
 
 def public_directory_issue(home):
@@ -838,9 +843,9 @@ def public_directory_issue(home):
     return None
 
 
-def registration_issue(home, prefix, *, keep_private=False):
+def registration_issue(home, prefix, *, replace=False):
     issue = public_directory_issue(home)
-    if issue is None and keep_private:
+    if issue is None and not replace:
         try:
             public_plan(prefix)
         except runtimes.LifecycleError as error:
@@ -850,7 +855,7 @@ def registration_issue(home, prefix, *, keep_private=False):
     return issue
 
 
-def cli_activation(private_bin, registered_bin):
+def launchers_on_path(private_bin):
     # Relative entries are interpreted in the caller's directory, which the
     # signed bootstrap does not share. Only report ready before such an entry.
     absolute_entries = []
@@ -859,13 +864,25 @@ def cli_activation(private_bin, registered_bin):
             break
         absolute_entries.append(entry)
     search = os.pathsep.join(absolute_entries)
-    names = ("cerebro", "cerebro-manage")
-    if search and all(
-        (found := shutil.which(name, path=search)) and Path(found) in {private_bin / name, registered_bin / name}
-        for name in names
-    ):
-        return None
+    available = set()
+    public_bin = Path.home() / ".local/bin"
+    for name in ("cerebro", "cerebro-manage"):
+        found = shutil.which(name, path=search) if search else None
+        if found is None:
+            continue
+        if Path(found) == private_bin / name:
+            available.add(name)
+        elif Path(found) == public_bin / name:
+            try:
+                if public_directory_issue(Path.home()) is None and base._managed_link(Path(found), private_bin / name):
+                    available.add(name)
+            except (OSError, ValueError):
+                continue
+    return available
 
+
+def activation_command(private_bin):
+    names = ("cerebro", "cerebro-manage")
     fish = Path(os.environ.get("SHELL", "")).name == "fish"
     if os.pathsep in str(private_bin):
         if fish:
@@ -922,11 +939,8 @@ def main():
             return 0
         args = parser.parse_args()
         installing = args.action in {"install", "upgrade"}
-        fallback_reason = None
         if args.prefix is None:
-            args.prefix, fallback_reason = default_prefix(
-                Path.home(), installing=installing, repairing_launchers=installing and args.fix_launcher_permissions,
-            )
+            args.prefix = default_prefix(Path.home())
         if installing:
             args.prefix = base._canonical(args.prefix)
             existing_installation = os.path.lexists(args.prefix / MARKER)
@@ -935,12 +949,10 @@ def main():
             if args.human:
                 descriptor, diagnostic_path = tempfile.mkstemp(prefix="cerebro-dependencies-", suffix=".log")
                 diagnostic = stack.enter_context(os.fdopen(descriptor, "w+b"))
-            keep_private = (existing_installation and args.prefix == Path.home() / ".cerebro-next-private"
-                            and not args.replace_public_launcher)
             public = args.public or args.fix_launcher_permissions
             launcher_issue = None
             if public and not args.fix_launcher_permissions:
-                launcher_issue = registration_issue(Path.home(), args.prefix, keep_private=keep_private)
+                launcher_issue = registration_issue(Path.home(), args.prefix, replace=args.replace_public_launcher)
             register = public and launcher_issue is None
             if launcher_issue and args.replace_public_launcher:
                 runtimes.fail("unsafe_installation_ancestor", launcher_issue,
@@ -950,10 +962,13 @@ def main():
                              fix_launchers=args.fix_launcher_permissions, repair_report=permissions_repaired)
             private_bin = args.prefix / "bin"
             registered_bin = Path.home() / ".local/bin" if register else private_bin
-            activation = cli_activation(private_bin, registered_bin)
+            available = launchers_on_path(private_bin)
+            private_launcher = private_bin / "cerebro"
+            result.update(cerebro_on_path="cerebro" in available, private_launcher=str(private_launcher))
             if public and not args.human:
-                result.update(cli_directory=str(registered_bin), cli_activation=activation,
-                              fallback_reason=fallback_reason, registration_issue=launcher_issue)
+                result.update(cli_directory=str(registered_bin),
+                              cli_activation=None if len(available) == 2 else activation_command(private_bin),
+                              fallback_reason=None, registration_issue=launcher_issue)
             if diagnostic:
                 if args.verbose:
                     diagnostic.seek(0)
@@ -972,8 +987,6 @@ def main():
             active = result.get("active")
             if args.action == "status":
                 print("Application installed." if active else "Application is not installed.")
-            elif installing and activation:
-                print("Application installed. CLI activation is required in your current shell.")
             else:
                 print("Application installed." if active else "Operation complete.")
             if args.action == "uninstall":
@@ -985,20 +998,17 @@ def main():
                     print("Older application resources were retained for safety; inspect status before manual cleanup.")
             elif args.action in {"install", "upgrade"}:
                 print(f"Installation directory: {args.prefix}")
-                if fallback_reason:
-                    print(f"Private installation selected: {fallback_reason}")
                 for directory in result.get("launcher_permissions_repaired", []):
                     print(f"Removed group write permission: {directory}")
                 if launcher_issue:
                     print(f"Public launchers were not registered: {launcher_issue}")
-                    if "group-writable" in launcher_issue:
-                        print("Retry with --fix-launcher-permissions to authorize removing group write from ~/.local and ~/.local/bin.")
-                if activation:
-                    print("Run this command in your current shell:")
-                    print(f"  {activation}")
-                    print(f"Or run {shlex.quote(str(private_bin / 'cerebro'))} --version directly.")
-                else:
+                if "cerebro" in available:
                     print("Use cerebro --version or cerebro --help.")
+                else:
+                    print("The short command 'cerebro' is not active for this installation on the current PATH.")
+                    print(f"Run {shlex.quote(str(private_launcher))} --version")
+                if "cerebro-manage" not in available:
+                    print(f"Manage with {shlex.quote(str(private_bin / 'cerebro-manage'))} status")
             elif args.action == "status":
                 print("Previous application available for rollback." if result.get("previous") else "No automatic rollback target recorded.")
         else:

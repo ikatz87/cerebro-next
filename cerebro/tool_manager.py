@@ -17,9 +17,9 @@ import sys
 import tempfile
 from uuid import uuid4
 
-from cerebro.core.modules import list_modules, install_new_workspace_module
+from cerebro.core.modules import list_modules
 from cerebro.integrations import hermes_manifest, hermes_runtime
-from cerebro.native_tools import NativeToolEngine
+from cerebro.native_tools import NativeToolEngine, _production_registry
 
 PLUGIN_ID = "cerebro-notes"
 ASSETS = Path(__file__).with_name("integrations") / "hermes_plugin"
@@ -86,12 +86,15 @@ def _read(path):
 
 
 def catalog(workspace):
-    engine = NativeToolEngine(workspace)
-    return [{"name": group.name, "description": group.description,
-             "tools": len(engine.list_tools(group=group.name)),
-             "read": sum(tool.effect.value == "read" for tool in engine.list_tools(group=group.name)),
-             "write": sum(tool.effect.value == "write" for tool in engine.list_tools(group=group.name))}
-            for group in engine.list_groups()]
+    """Static tool discovery is also available before the first workspace exists."""
+    registry = _production_registry()
+    groups = []
+    for group in registry.list_groups():
+        tools = registry.list_tools(group=group.name)
+        groups.append({"name": group.name, "description": group.description, "tools": len(tools),
+                       "read": sum(tool.effect.value == "read" for tool in tools),
+                       "write": sum(tool.effect.value == "write" for tool in tools)})
+    return groups
 
 
 def select_groups(workspace, selection):
@@ -112,12 +115,6 @@ def missing_modules(workspace, groups):
         if entry["status"] != "installed":
             missing.append(group)
     return missing
-
-
-def initialize_modules(workspace, modules):
-    """Call only after operator approval, through the existing shared installation gate."""
-    for module in modules:
-        install_new_workspace_module(workspace, module)
 
 
 def hermes(arguments, *, cwd=None, project=False):

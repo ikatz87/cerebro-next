@@ -406,7 +406,7 @@ def backup(workspace, output, *, offline=False):
     return {"status": "success", "backup": str(output), "workspace": str(root), "sha256": digest}
 
 
-def restore(workspace, backup_dir, *, offline=False, replace=False):
+def restore(workspace, backup_dir, *, offline=False, replace=False, expected_identity=None):
     _require_offline(offline)
     root = _absolute(workspace, missing=True)
     if root == root.parent:
@@ -414,10 +414,10 @@ def restore(workspace, backup_dir, *, offline=False, replace=False):
     source = _absolute(backup_dir)
     if source.is_relative_to(root):
         raise RecoveryError("Keep the backup outside the workspace being restored.")
-    return _restore(root, source, replace=replace)
+    return _restore(root, source, replace=replace, expected_identity=expected_identity)
 
 
-def _restore(root, source, *, replace, generation=None):
+def _restore(root, source, *, replace, generation=None, expected_identity=None):
     with ExitStack() as locks:
         parent, parent_fd = locks.enter_context(_destination_parent(root.parent))
         target = parent / root.name
@@ -444,6 +444,8 @@ def _restore(root, source, *, replace, generation=None):
                 if (digest != generation["archive_sha256"]
                         or str(UUID(registration["profile_id"])) != generation["workspace_id"]):
                     raise RecoveryError("Restored archive does not match the selected generation.")
+            if expected_identity and UUID(expected_identity) != UUID(registration["profile_id"]):
+                raise RecoveryError("Backup and registered workspace have different profile identities.")
             if existing and previous["profile_id"] != registration["profile_id"]:
                 raise RecoveryError("Backup and existing workspace have different profile identities.")
             staged_fd = locks.enter_context(_lock_workspace(staged_workspace))
@@ -480,7 +482,7 @@ def _restore(root, source, *, replace, generation=None):
             "profile_id": registration["profile_id"], "original": str(recovery_path) if existing else None}
 
 
-def main(arguments=None, *, managed_workspace=None):
+def main(arguments=None, *, managed_workspace=None, expected_identity=None):
     prog = "cerebro workspace" if managed_workspace is not None else None
     parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
@@ -501,7 +503,8 @@ def main(arguments=None, *, managed_workspace=None):
         if args.operation == "backup":
             result = backup(args.workspace, args.output, offline=args.offline)
         else:
-            result = restore(args.workspace, args.backup, offline=args.offline, replace=args.replace)
+            result = restore(args.workspace, args.backup, offline=args.offline, replace=args.replace,
+                             expected_identity=expected_identity)
     except KeyboardInterrupt:
         parser.exit(1, "Workspace recovery operation interrupted. See the recovery procedure.\n")
     except (RecoveryError, OSError, ValueError, OverflowError, RecursionError, tarfile.TarError,

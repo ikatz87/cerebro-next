@@ -5,6 +5,7 @@ import platform
 from pathlib import Path
 import shutil
 import sys
+import tarfile
 
 import pytest
 
@@ -100,8 +101,8 @@ def test_lock_rejects_untrusted_provenance(tmp_path):
         release.read_lock(tmp_path, "aarch64")
 
 
-def make_bundle(tmp_path):
-    bundle = tmp_path / "linux-aarch64"
+def make_bundle(tmp_path, architecture="aarch64"):
+    bundle = tmp_path / f"linux-{architecture}"
     bundle.mkdir()
     wheels = bundle / "wheels"
     wheels.mkdir()
@@ -110,8 +111,8 @@ def make_bundle(tmp_path):
     digest = release.candidate._sha(wheel)
     requirements = bundle / "requirements.txt"
     requirements.write_text(f"cerebro-next==0.4.28 --hash=sha256:{digest}\n")
-    release.write_json(bundle / "target.json", release.target("aarch64"))
-    release.write_json(bundle / "dependency-lock.json", {"format": 1, "target": release.target("aarch64"), "wheels": []})
+    release.write_json(bundle / "target.json", release.target(architecture))
+    release.write_json(bundle / "dependency-lock.json", {"format": 1, "target": release.target(architecture), "wheels": []})
     release.write_json(bundle / "candidate.json", {
         "format": 3, "channel": next_install.CHANNEL, "candidate": "ng-" + "a" * 40,
         "source_commit": "a" * 40, "distribution": "cerebro-next", "version": "0.4.28",
@@ -121,6 +122,44 @@ def make_bundle(tmp_path):
     })
     (bundle / "next_install.py").write_text("# Installer fixture\n")
     return bundle
+
+
+def test_build_only_selected_architecture(tmp_path, monkeypatch, capsys):
+    fixture = make_bundle(tmp_path, "x86_64")
+    snapshot = tmp_path / "source.tar"
+    with tarfile.open(snapshot, "w") as archive:
+        archive.add(fixture / "dependency-lock.json", arcname="scripts/locks/linux-x86_64.json")
+        archive.addfile(tarfile.TarInfo("scripts/requirements-runtime.txt"))
+        for name in ("multiarch_bundle.py", "next_candidate.py", "port4_acceptance.py", "private_runtime.py"):
+            archive.add(release.PROJECT / "scripts" / name, arcname=f"scripts/{name}")
+
+    def package(source, bundle, cache, commit, **kwargs):
+        shutil.copytree(fixture, bundle, dirs_exist_ok=True)
+        return json.loads((bundle / "candidate.json").read_text()), None
+
+    commit = "a" * 40
+    monkeypatch.setattr(release.candidate, "_source_commit", lambda project: commit)
+    monkeypatch.setattr(release.candidate, "_git", lambda *args: snapshot.read_bytes())
+    monkeypatch.setattr(release.candidate, "_package", package)
+    artifacts = tmp_path / "candidates"
+    monkeypatch.setattr(sys, "argv", ["multiarch_bundle.py", "build", "--architecture", "x86_64",
+                                      "--wheel-source", str(tmp_path), "--artifacts", str(artifacts)])
+    assert release.main() == 0
+    destination = artifacts / f"ng-{commit}"
+    assert {path.name for path in destination.iterdir()} == {"linux-x86_64", "release.json"}
+    record, = json.loads((destination / "release.json").read_text())
+    assert record["path"] == "linux-x86_64" and record["target"] == release.target("x86_64")
+    assert json.loads(capsys.readouterr().out) == [{**record, "path": str(destination / record["path"])}]
+
+
+def test_build_rejects_unknown_architecture(tmp_path, monkeypatch, capsys):
+    artifacts = tmp_path / "candidates"
+    monkeypatch.setattr(sys, "argv", ["multiarch_bundle.py", "build", "--architecture", "i686",
+                                      "--wheel-source", str(tmp_path), "--artifacts", str(artifacts)])
+    with pytest.raises(SystemExit) as error:
+        release.main()
+    assert error.value.code == 2 and "invalid choice" in capsys.readouterr().err
+    assert not artifacts.exists()
 
 
 def test_deterministic_integrity_and_transferred_corruption(tmp_path):

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Annotated
 
+import click
 import typer
 
 from . import workspaces
@@ -18,7 +19,7 @@ def _result(action):
     try:
         result = action()
     except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "unsafe_path"))
+        module_error(str(exc), getattr(exc, "code", "unsafe_path"), details=getattr(exc, "details", None))
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
@@ -39,6 +40,57 @@ def _register(name, directory, yes, *, create):
             return {"status": "cancelled"}
         entry = workspaces.register(name, root, create=create, initialize=create)
         return {"workspace": entry}
+
+    _result(action)
+
+
+def _init_path_hint(exc, root):
+    from cerebro.recovery_storage import UnsafeStorageAncestor
+
+    if isinstance(exc, UnsafeStorageAncestor):
+        if exc.directory != root:
+            return (f"Per-user storage at {exc.directory} depends on the rejected directory. "
+                    "Ask its owner to review ownership and shared write access before retrying cerebro init. "
+                    "Changing the workspace alone cannot secure per-user storage.")
+        reason = "Recovery cannot trust the path through this ancestor, even if the workspace itself is private."
+    elif exc.code == "unsafe_permissions" and exc.path == root:
+        reason = "The selected workspace directory does not meet the ownership or write-permission requirements."
+    else:
+        return None
+    return (f"{reason} Select an existing directory you own outside the rejected path, with trusted ancestors "
+            "and no group or other write access. Change to that directory, check pwd -P, then run cerebro init. "
+            "Using this exact path requires the owner's decision about shared access.")
+
+
+def init(
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Initialize the displayed current directory.")] = False,
+):
+    """Initialize the exact current directory as a Cerebro workspace."""
+    from .main_router import confirm_operation
+    from .initialization import initialize_directory
+
+    def action():
+        if workspace_selectors() != (None, None):
+            raise ProfileError("Run cerebro init in the intended directory without a selector.", "workspace_selector_conflict")
+        root = Path.cwd()
+        if not yes and not confirm_operation(
+            "Initialize this directory and include its contents in workspace Recovery? [y/N]",
+            {"Y", "y", "yes", "YES"}, require_input=True, nonblocking=True, prompt_on_empty=False,
+            workspace={"root": str(root)},
+        ):
+            return {"status": "cancelled", "root": str(root)}
+        context = click.get_current_context().find_root()
+        try:
+            return {"workspace": initialize_directory(root, **(context.obj or {}))}
+        except ProfileError as exc:
+            hint = _init_path_hint(exc, root)
+            if hint is None:
+                raise
+            module_error(
+                str(exc), exc.code,
+                details={**(exc.details or {}), "workspace": {"root": str(root)}, "unsafe_directory": str(exc.path)},
+                recovery={"hint": hint},
+            )
 
     _result(action)
 
@@ -87,7 +139,7 @@ def activate(
 def status():
     """Validate and identify the workspace selected for this CLI operation."""
     def action():
-        root = resolve_workspace()
+        root = resolve_workspace(allow_incomplete=True)
         profile = require_registration(root)
         from .initialization import initialization_status
         return {"workspace": {"initialization": initialization_status(root), "root": str(root), "profile_id": profile["profile_id"],

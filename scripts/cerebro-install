@@ -10,36 +10,100 @@ case "${1:-}" in
 esac
 
 cd -P -- "$(dirname -- "$0")"
-if [ -f dist_install.py ]; then
+runtime_digest='@RUNTIME_SHA256@'
+if [ -f dist_install.py ] || [ "${#runtime_digest}" -eq 64 ]; then
     action=install
     case "${1:-}" in
         install|upgrade|rollback|status|recover|uninstall) action=$1; shift ;;
     esac
-    if [ -f .next-transfer-sha256 ]; then
-        sha256sum --check --strict --quiet .next-transfer-sha256
+    # Authenticate the owner's manifest before loading a controller or runtime.
+    expected=
+    need_value=no
+    seen_digest=no
+    for arg do
+        if [ "$need_value" = yes ]; then
+            expected=$arg
+            need_value=no
+        else
+            case "$arg" in
+                --sha256|--sha256=*)
+                    [ "$seen_digest" = no ] || { echo 'Provide exactly one --sha256.' >&2; exit 1; }
+                    seen_digest=yes
+                    case "$arg" in
+                        --sha256) need_value=yes ;;
+                        *) expected=${arg#--sha256=} ;;
+                    esac ;;
+            esac
+        fi
+        case "$arg" in --sha256=) echo 'Expected a SHA-256 digest.' >&2; exit 1 ;; esac
+    done
+    case "$expected" in ''|*[!0-9a-f]*) echo 'Provide a trusted expected --sha256 digest.' >&2; exit 1 ;; esac
+    [ "${#expected}" -eq 64 ] && [ "$need_value" = no ] || { echo 'Invalid --sha256.' >&2; exit 1; }
+    [ -f SHA256SUMS ] && [ ! -L SHA256SUMS ] || { echo 'Unsafe checksum manifest: SHA256SUMS' >&2; exit 1; }
+    printf '%s  SHA256SUMS\n' "$expected" | sha256sum --check --strict --quiet
+    if [ -e .next-transfer-sha256 ] || [ -L .next-transfer-sha256 ]; then
+        [ -f .next-transfer-sha256 ] && [ ! -L .next-transfer-sha256 ] || {
+            echo 'Unsafe offline transfer receipt.' >&2; exit 1;
+        }
+        receipt_hash=$(printf '%s  SHA256SUMS\n' "$expected" | sha256sum)
+        printf '%s  .next-transfer-sha256\n' "${receipt_hash%% *}" | sha256sum --check --strict --quiet
     fi
-    # Validate the trusted manifest digest before executing bundled controller code.
-    python3 -I -B - "$@" <<'PY'
-import hashlib
+    python=python3
+    if ! python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+        # DIST-1 fills these constants from the reviewed lock before sealing.
+        archive='@RUNTIME_ARCHIVE@'
+        arch=$(uname -m)
+        [ "$arch" != arm64 ] || arch=aarch64
+        [ "$(uname -s)" = Linux ] && [ "$arch" = '@RUNTIME_ARCH@' ] || {
+            echo 'The offline bundle does not match this Linux architecture.' >&2; exit 1;
+        }
+        [ ! -L runtime ] && [ -f "runtime/$archive" ] && [ ! -L "runtime/$archive" ] || {
+            echo "Unsafe offline runtime source: runtime/$archive" >&2; exit 1;
+        }
+        umask 077
+        stage=$(mktemp -d "${TMPDIR:-/tmp}/cerebro-bootstrap.XXXXXXXX")
+        trap 'rm -rf -- "$stage"' EXIT
+        trap 'exit 1' HUP INT TERM
+        cp -- "runtime/$archive" "$stage/runtime.tar.gz"
+        (cd -- "$stage" && printf '%s  runtime.tar.gz\n' "$runtime_digest" | sha256sum --check --strict --quiet)
+        tar -xzf "$stage/runtime.tar.gz" --directory "$stage" --no-same-owner --no-same-permissions
+        python="$stage/python/bin/python3.12"
+    fi
+    "$python" -I -B - <<'PYTHON'
 import json
+import os
 from pathlib import Path
-import re
-import sys
+import stat
+import subprocess
 
-arguments = sys.argv[1:]
-values = [arg.split("=", 1)[1] for arg in arguments if arg.startswith("--sha256=")]
-values += [arguments[index + 1] for index, arg in enumerate(arguments[:-1]) if arg == "--sha256"]
-if (len(values) != 1 or not re.fullmatch(r"[a-f0-9]{64}", values[0])
-        or hashlib.sha256(Path("SHA256SUMS").read_bytes()).hexdigest() != values[0]):
-    sys.exit("Provide one trusted expected --sha256 digest matching SHA256SUMS.")
-if json.loads(Path("candidate.json").read_text()).get("format") != 4:
-    sys.exit("Conflicting installer files; expected a DIST-1 format-4 bundle.")
-PY
-    sha256sum --check --strict --quiet SHA256SUMS
+manifest = Path("SHA256SUMS").read_text().splitlines()
+verified = {line[66:] for line in manifest if line[64:66] == "  "}
+present = set()
+def walk_error(error):
+    raise error
+
+for folder, directories, files in os.walk(".", onerror=walk_error):
+    for name in directories:
+        path = Path(folder, name)
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise SystemExit(f"Unsafe directory in the bundle: {path}")
+    for name in files:
+        path = Path(folder, name)
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise SystemExit(f"Unsafe file in the bundle: {path}")
+        if str(path) not in {"SHA256SUMS", ".next-transfer-sha256"}:
+            present.add(str(path))
+if verified != present or not {"dist_install.py", "candidate.json"} <= verified:
+    raise SystemExit("Bundle contents differ from the verified manifest.")
+subprocess.run(["sha256sum", "--check", "--strict", "--quiet", "SHA256SUMS"], check=True)
+if json.loads(Path("candidate.json").read_bytes()).get("format") != 4:
+    raise SystemExit("Expected a DIST-1 format-4 bundle.")
+PYTHON
     case "$action" in
-        install|upgrade) exec python3 -I -B dist_install.py "$action" --bundle "$PWD" --public "$@" ;;
-        *) exec python3 -I -B dist_install.py "$action" "$@" ;;
+        install|upgrade) "$python" -I -B dist_install.py "$action" --bundle "$PWD" --public "$@" ;;
+        *) "$python" -I -B dist_install.py "$action" "$@" ;;
     esac
+    exit $?
 fi
 sha256sum --check --strict --quiet .next-transfer-sha256
 sha256sum --check --strict --quiet SHA256SUMS
