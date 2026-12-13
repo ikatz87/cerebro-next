@@ -324,6 +324,85 @@ def test_activation_uses_private_bin_when_public_command_is_shadowed(tmp_path, m
     assert dist.launchers_on_path(private) == {"cerebro-manage"}
 
 
+@pytest.mark.parametrize("case", ["user", "system", "denied", "conflict", "occupied", "partial", "relative"])
+def test_offline_path_activation_without_installation(tmp_path, monkeypatch, capsys, case):
+    private_bin = tmp_path / "private prefix/bin"
+    system_bin = tmp_path / "system-bin"
+    occupied = system_bin / "cerebro-manage"
+    if case == "occupied":
+        system_bin.mkdir()
+        occupied.symlink_to("missing")
+    monkeypatch.setenv("PATH", ".:/usr/bin:/bin" if case == "relative" else "/usr/bin:/bin")
+    monkeypatch.setattr(dist.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(dist, "registration_issue", lambda *args, **kwargs: None)
+    monkeypatch.setattr(dist, "install", lambda *args, **kwargs: {"active": "synthetic"})
+    monkeypatch.setattr(dist, "trusted_system_bin", lambda path: system_bin if path == Path("/usr/bin") else None)
+    monkeypatch.setattr(dist.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(dist.os, "geteuid", lambda: 1000)
+    available = set(dist.SHORT_NAMES) if case == "user" else set()
+    if case == "conflict":
+        monkeypatch.setattr(dist, "selected_launchers", lambda: {"cerebro-manage": "/usr/bin/cerebro-manage"})
+    else:
+        monkeypatch.setattr(dist, "selected_launchers", lambda: {})
+    monkeypatch.setattr(dist, "launchers_on_path", lambda path: available)
+    sudo_calls = []
+
+    def sudo(argv, *, check):
+        sudo_calls.append(argv)
+        assert check and argv[:7] == ["/usr/bin/sudo", "-u", "root", "--", "/bin/sh", "-c", dist.PUBLISH_SYSTEM]
+        assert argv[8] == str(system_bin)
+        assert argv[9:] == [dist.system_launcher(private_bin / name) for name in dist.SHORT_NAMES]
+        if case == "denied":
+            raise subprocess.CalledProcessError(1, argv)
+        available.add("cerebro")
+        if case == "system":
+            available.add("cerebro-manage")
+
+    monkeypatch.setattr(dist.subprocess, "run", sudo)
+    monkeypatch.setattr(sys, "argv", ["dist_install.py", "install", "--bundle", str(tmp_path),
+                                     "--prefix", str(private_bin.parent), "--sha256", "synthetic",
+                                     "--public", "--activate-path"])
+    mask = os.umask(0o077)
+    try:
+        result = dist.main()
+    finally:
+        os.umask(mask)
+    report = capsys.readouterr()
+    assert len(sudo_calls) == (case in {"system", "denied", "partial"})
+    if case in {"user", "system"}:
+        assert result == 0 and json.loads(report.out)["result"]["cli_activation"] is None
+    else:
+        assert result != 0 and json.loads(report.err)["error"]["code"] == "cli_activation_failed"
+    if case == "occupied":
+        assert occupied.readlink() == Path("missing")
+
+
+def test_system_publication_shell_stops_before_writes_on_bad_destination(tmp_path):
+    result = subprocess.run(
+        ["/bin/sh", "-c", dist.PUBLISH_SYSTEM, "cerebro-launchers",
+         str(tmp_path / "missing"), "synthetic launcher", "synthetic manager"],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode != 0 and "missing" in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_system_wrapper_executes_only_for_matching_identity(tmp_path, monkeypatch):
+    target = tmp_path / "private 'command"
+    target.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    target.chmod(0o700)
+    launcher = tmp_path / "launcher"
+    launcher.write_text(dist.system_launcher(target))
+    command = ["/bin/sh", str(launcher), "argument with spaces", "*"]
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    assert result.stdout == "argument with spaces\n*\n"
+    uid = os.getuid()
+    monkeypatch.setattr(dist.os, "getuid", lambda: uid + 1)
+    launcher.write_text(dist.system_launcher(target))
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 1 and result.stdout == ""
+
+
 def test_posix_activation_for_directory_with_path_separator(tmp_path, monkeypatch):
     directory = tmp_path / "private:a b"
     directory.mkdir()

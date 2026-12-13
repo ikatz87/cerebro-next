@@ -100,7 +100,7 @@ if json.loads(Path("candidate.json").read_bytes()).get("format") != 4:
     raise SystemExit("Expected a DIST-1 format-4 bundle.")
 PYTHON
     case "$action" in
-        install|upgrade) "$python" -I -B dist_install.py "$action" --bundle "$PWD" --public "$@" ;;
+        install|upgrade) "$python" -I -B dist_install.py "$action" --bundle "$PWD" --public --activate-path "$@" ;;
         *) "$python" -I -B dist_install.py "$action" "$@" ;;
     esac
     exit $?

@@ -24,11 +24,21 @@ prefixes retain their receipts and workspace data. Release rollback and
 offline reinstall remain available through the private manager.
 
 The installer can publish `cerebro` and `cerebro-manage` in the supported
-user directory `~/.local/bin`. It checks which executable the current PATH
-finds first for each name. If the short command is inactive, use the printed
-absolute command. An earlier executable or a relative PATH entry can prevent
-verification. Install and upgrade JSON results include `cerebro_on_path` and
-`private_launcher`. For a fresh default installation:
+user directory `~/.local/bin`. The Linux x86_64 offline entry point checks
+which executable the current PATH finds first for both names. If user
+activation is unavailable, it can request sudo to create two root-owned
+launchers in an existing trusted system directory on PATH, such as
+`/usr/bin` when PATH is `/usr/bin:/bin`. Each launcher runs the private
+command only with the installing user's unprivileged identity. Keep running
+the installer as your regular user. System launchers reserve both command
+names for that installation and remain in place after an application
+uninstall.
+
+An existing conflicting command, an unsuitable PATH, or denied sudo makes
+activation fail with a nonzero exit status. Existing commands, PATH, shell
+startup files, sudo policy, and workspace data are preserved. The private
+installation remains available after an activation failure. For a fresh
+default installation:
 
 ```sh
 "$HOME/.cerebro/app/bin/cerebro" --version

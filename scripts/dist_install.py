@@ -28,6 +28,28 @@ SCRIPTS = ("dist_install.py", "private_runtime.py", "next_install.py")
 REFERENCE = "dist-runtime.json"
 TRANSACTION = ".dist-transaction.json"
 PUBLIC_NAMES = ("cerebro-next", "cerebro-next-manage", "cerebro", "cerebro-manage")
+SHORT_NAMES = ("cerebro", "cerebro-manage")
+SYSTEM_BINS = ("/usr/local/bin", "/usr/bin", "/bin")
+
+# Arguments are filenames or literal launcher contents. The privileged shell
+# never opens a user-owned source file or executes the private installation.
+PUBLISH_SYSTEM = """set -eu
+cd -- "$1"
+shift
+umask 077
+stage=$(/usr/bin/mktemp -d .cerebro-launchers.XXXXXXXX)
+trap '/usr/bin/rm -f -- "$stage/cerebro" "$stage/cerebro-manage"; /usr/bin/rmdir -- "$stage"' EXIT
+printf '%s' "$1" > "$stage/cerebro"
+printf '%s' "$2" > "$stage/cerebro-manage"
+/usr/bin/chmod 755 -- "$stage/cerebro" "$stage/cerebro-manage"
+/usr/bin/ln -T -- "$stage/cerebro" cerebro
+if ! /usr/bin/ln -T -- "$stage/cerebro-manage" cerebro-manage; then
+    if [ cerebro -ef "$stage/cerebro" ]; then
+        /usr/bin/rm -- cerebro
+    fi
+    exit 1
+fi
+"""
 
 
 def read(path):
@@ -855,22 +877,70 @@ def registration_issue(home, prefix, *, replace=False):
     return issue
 
 
-def launchers_on_path(private_bin):
+def absolute_path_entries():
     # Relative entries are interpreted in the caller's directory, which the
     # signed bootstrap does not share. Only report ready before such an entry.
-    absolute_entries = []
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not os.path.isabs(entry):
             break
-        absolute_entries.append(entry)
-    search = os.pathsep.join(absolute_entries)
+        yield entry
+
+
+def trusted_system_bin(directory):
+    if str(directory) not in SYSTEM_BINS:
+        return None
+    try:
+        canonical = directory.resolve(strict=True)
+        if canonical != directory and (directory, canonical) != (Path("/bin"), Path("/usr/bin")):
+            return None
+        if canonical != directory and directory.lstat().st_uid != 0:
+            return None
+        for part in (canonical, *canonical.parents):
+            info = part.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                return None
+        return canonical
+    except OSError:
+        return None
+
+
+def system_launcher(target):
+    return (
+        "#!/bin/sh\n"
+        f'if [ "$(/usr/bin/id -ru)" = {os.getuid()} ] && [ "$(/usr/bin/id -u)" = {os.getuid()} ] &&\n'
+        f'   [ "$(/usr/bin/id -rg)" = {os.getgid()} ] && [ "$(/usr/bin/id -g)" = {os.getgid()} ]; then\n'
+        f'    exec {shlex.quote(str(target))} "$@"\n'
+        "fi\n"
+        "echo 'This Cerebro launcher requires the installing user without elevated privileges.' >&2\n"
+        "exit 1\n"
+    )
+
+
+def is_system_launcher(path, target):
+    if not os.getuid() or trusted_system_bin(path.parent) is None:
+        return False
+    expected = system_launcher(target).encode()
+    try:
+        info = path.lstat()
+        return (stat.S_ISREG(info.st_mode) and info.st_uid == 0
+                and stat.S_IMODE(info.st_mode) == 0o755
+                and info.st_size == len(expected) and path.read_bytes() == expected)
+    except OSError:
+        return False
+
+
+def selected_launchers():
+    search = os.pathsep.join(absolute_path_entries())
+    return {name: shutil.which(name, path=search) if search else None for name in SHORT_NAMES}
+
+
+def launchers_on_path(private_bin):
     available = set()
     public_bin = Path.home() / ".local/bin"
-    for name in ("cerebro", "cerebro-manage"):
-        found = shutil.which(name, path=search) if search else None
+    for name, found in selected_launchers().items():
         if found is None:
             continue
-        if Path(found) == private_bin / name:
+        if Path(found) == private_bin / name or is_system_launcher(Path(found), private_bin / name):
             available.add(name)
         elif Path(found) == public_bin / name:
             try:
@@ -879,6 +949,35 @@ def launchers_on_path(private_bin):
             except (OSError, ValueError):
                 continue
     return available
+
+
+def activate_system_launchers(private_bin):
+    recovery = f"Private installation is available at {private_bin}. Resolve the activation issue and retry."
+    available = launchers_on_path(private_bin)
+    for name, selected in selected_launchers().items():
+        if selected and name not in available:
+            runtimes.fail("cli_activation_failed", f"Command conflict on PATH: {selected}", recovery)
+    if os.getuid() == 0 or os.getuid() != os.geteuid() or os.getgid() != os.getegid():
+        runtimes.fail("cli_activation_failed", "System launcher setup requires an ordinary user.", recovery)
+    directory = next((trusted for entry in absolute_path_entries()
+                      if (trusted := trusted_system_bin(Path(entry))) is not None), None)
+    if directory is None:
+        runtimes.fail("cli_activation_failed", "No trusted system launcher directory on PATH.", recovery)
+    for name in SHORT_NAMES:
+        if os.path.lexists(directory / name):
+            runtimes.fail("cli_activation_failed", f"System launcher path already exists: {directory / name}", recovery)
+    try:
+        subprocess.run(["/usr/bin/sudo", "-u", "root", "--", "/bin/sh", "-c", PUBLISH_SYSTEM, "cerebro-launchers",
+                        str(directory), *(system_launcher(private_bin / name) for name in SHORT_NAMES)], check=True)
+    except OSError as error:
+        runtimes.fail("cli_activation_failed", f"Could not run sudo: {error.strerror}", recovery)
+    except subprocess.CalledProcessError as error:
+        runtimes.fail("cli_activation_failed",
+                      f"sudo did not publish both system launchers (exit status {error.returncode}).", recovery)
+    available = launchers_on_path(private_bin)
+    if available != set(SHORT_NAMES):
+        runtimes.fail("cli_activation_failed", "PATH does not select both launchers for this installation.", recovery)
+    return available, directory
 
 
 def activation_command(private_bin):
@@ -915,6 +1014,7 @@ def main():
             command.add_argument("--bundle", type=Path, required=True)
             command.add_argument("--sha256", required=True)
             command.add_argument("--public", action="store_true", help="Publish user commands in a verified launcher directory.")
+            command.add_argument("--activate-path", action="store_true", help=argparse.SUPPRESS)
             command.add_argument("--replace-public-launcher", action="store_true")
             command.add_argument("--fix-launcher-permissions", action="store_true",
                                  help="Allow removal of group write from verified user-owned ~/.local and ~/.local/bin.")
@@ -963,18 +1063,20 @@ def main():
             private_bin = args.prefix / "bin"
             registered_bin = Path.home() / ".local/bin" if register else private_bin
             available = launchers_on_path(private_bin)
-            private_launcher = private_bin / "cerebro"
-            result.update(cerebro_on_path="cerebro" in available, private_launcher=str(private_launcher))
-            if public and not args.human:
-                result.update(cli_directory=str(registered_bin),
-                              cli_activation=None if len(available) == 2 else activation_command(private_bin),
-                              fallback_reason=None, registration_issue=launcher_issue)
             if diagnostic:
                 if args.verbose:
                     diagnostic.seek(0)
                     shutil.copyfileobj(diagnostic, sys.stderr.buffer)
                 os.unlink(diagnostic_path)
                 diagnostic_path = None
+            if args.activate_path and platform.machine() == "x86_64" and available != set(SHORT_NAMES):
+                available, registered_bin = activate_system_launchers(private_bin)
+            private_launcher = private_bin / "cerebro"
+            result.update(cerebro_on_path="cerebro" in available, private_launcher=str(private_launcher))
+            if public and not args.human:
+                result.update(cli_directory=str(registered_bin),
+                              cli_activation=None if len(available) == 2 else activation_command(private_bin),
+                              fallback_reason=None, registration_issue=launcher_issue)
         elif args.action == "rollback":
             result = rollback(args.prefix, args.candidate)
         elif args.action == "remove-release":
