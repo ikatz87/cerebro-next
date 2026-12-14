@@ -192,6 +192,11 @@ Editable guidance cannot override mandatory application safety rules.
   learning` for a filter-only page. An empty normalized query without filters
   returns `empty_search`. Area errors include `invalid_area_id`,
   `area_not_found` and `area_deleted`. Status errors use `invalid_progress_status`.
+- Native Learning links, verification tied to a content revision, and declared
+  progress are separate records. Progress and reported evidence do not prove
+  knowledge. Progress history uses `next_before_sequence` with
+  `--before-sequence`; Context reports `invalid_pagination` for out-of-range
+  collection sizes, and concept reads can return concept-specific codes.
 - Search has `limit`, `offset` and `next_offset` in `data`. The default
   limit is 50 and the maximum is 200. Pass `next_offset` as `--offset`.
   A null value means the last page. Concurrent edits can shift page boundaries.

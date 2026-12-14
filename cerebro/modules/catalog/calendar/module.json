@@ -23,7 +23,7 @@
     "preferred_parameters": {"search": ["--query"]},
     "prerequisites": {
       "create": [
-        "Timed events require --start-at and --end-at. All-day events use --all-day, --start-date and --end-date."
+        "Timed events require --start-at. The optional --end-at sets the end; omit it for an instant. All-day events use --all-day and --start-date, with an optional --end-date."
       ]
     }
   }

@@ -115,7 +115,7 @@ def update(
     notes: Notes = None,
     clear: Annotated[list[ClearField] | None, typer.Option(help="Clear an optional field or collection. Repeat as needed.")] = None,
 ):
-    """Set supplied fields atomically. Collection options replace the full collection."""
+    """Update supplied fields. Supplied collections replace existing values, and omitted ones are preserved."""
     fields = dict(name=name, organization_type=organization_type, roles=roles, phones=phones, emails=emails,
                   website=website, address=address, working_hours=working_hours, description=description, notes=notes)
     changes = {field: value for field, value in fields.items() if value is not None}

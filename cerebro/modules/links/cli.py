@@ -56,7 +56,7 @@ def link_create(
     category: Category = None,
     tag: Annotated[list[str] | None, typer.Option(help="Tag to assign. Repeat to assign multiple tags.")] = None,
 ):
-    """Save a new URL. An existing URL returns its Link UUID without changing it."""
+    """Save a new URL. An active duplicate exits with code 1 and returns duplicate_url and existing_link_id."""
     module_result("create", service.create_link, url=url, title=title, description=description, category=category, tags=tag)
 
 

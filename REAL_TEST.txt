@@ -1,3 +1,19 @@
+# BTS-QA-FIX-001 — Linux x86_64 offline task candidate
+
+Hermes installs this candidate only on the VM after verifying the source pin
+and the trusted SHA-256 of SHA256SUMS. Run from the transferred bundle directory:
+
+    ./cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+
+Use a disposable workspace for Calendar instant create and full readback,
+Notes literal flag and stdin round trips, and rejection of missing, empty or
+combined content inputs. Compare root and modules help, legacy module routing
+with workspace selectors, and the recovery commands on equivalent errors.
+Exercise all six retired tools paths and verify preserved plugin and binding
+state. Independently check MCP discovery, allowed reads and denied writes
+through an existing limited binding. Record the exact candidate SHA and
+separate runtime evidence from CLI help coverage.
+
 # BTS-PKG-003 — unsigned Linux x86_64 offline candidate
 
 On the x86_64 VM, open the transferred linux-x86_64 directory. Use the

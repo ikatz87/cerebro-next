@@ -111,14 +111,14 @@ def structure(timeline_id: str, limit: Limit = 500, offset: Offset = 0, output_b
 def events(entity_id: str, descendants: bool = False, limit: Limit = 50, offset: Offset = 0,
            output_budget: Budget = 16384, occurred_from: str | None = None, occurred_to: str | None = None,
            recent: bool = False):
-    """Read historical events in chronological order."""
+    """Read scoped events oldest first. Add --descendants for nested scopes or --recent for newest first."""
     invoke("timeline", "events", **{key: value for key, value in locals().items() if value is not None})
 
 
 @app.command("context", cls=JsonCommand)
 def context(entity_id: str, descendants: bool = False, limit: Limit = 50, offset: Offset = 0,
             output_budget: Budget = 16384):
-    """Read explicit Graph relationships and compact connected entity summaries."""
+    """Page explicit external Graph edges by source reference and edge ID. Includes a recent history preview."""
     invoke("timeline", "context", **locals())
 
 
@@ -141,7 +141,7 @@ def update(entity_id: str, changes: Annotated[str, typer.Option(help="JSON objec
 
 @app.command("overview", cls=JsonCommand)
 def overview(entity_id: str, descendants: bool = True, output_budget: Budget = 16384):
-    """Read structure, event counts, recent history and connected summaries together."""
+    """Read a bounded structure and history summary. Includes descendants by default."""
     invoke("timeline", "overview", **locals())
 
 

@@ -23,7 +23,7 @@ def test_installer_repeated_navigation_in_place_and_terminal_restoration(ending)
     before = termios.tcgetattr(slave)
     project = Path(__file__).resolve().parents[1]
     script = '''
-from cerebro.tool_manager_cli import tools_command
+from tests.legacy_tools_command import tools_command
 from cerebro.cli_presentation import OutputMode
 from cerebro import tool_manager
 from pathlib import Path

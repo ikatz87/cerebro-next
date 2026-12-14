@@ -209,6 +209,11 @@ operation results. See [workspace resolution](docs/WORKSPACES_A1.md) and
 
 ## AI Agent Integration
 
+Use `cerebro MODULE --help` for domain commands and `cerebro modules --help`
+for module administration. Agent onboarding uses `cerebro mcp --help` and
+explicit workspace grants. The former `cerebro tools` commands now report
+`native_tools_retired`.
+
 Manual configuration is the primary way to connect an MCP client. After
 [installing Cerebro](#installation), create or select a workspace. For the Demo
 workspace from [Quick Start](#quick-start), authorize a read-only Notes binding.

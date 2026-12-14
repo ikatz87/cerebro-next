@@ -8,9 +8,8 @@ timestamp-range arguments. Relative kinds return the exact period used.
 
 Use returned ID as `event_id` for get/update/delete/restore. Create requires
 `title` plus the selected mode's start fields: timed `start_at` or all-day
-`start_date` with `all_day: true` and no timestamps/timezone. A timed end must
-follow start; timestamps
-normalize to UTC. Inspect schema descriptions for timezone and all-day end
+`start_date` with `all_day: true` and no timestamps/timezone. The timed end is optional. Omitting it creates
+an instant. A supplied end must follow start. Timestamps normalize to UTC. Inspect schema descriptions for timezone and all-day end
 semantics instead of guessing. `cerebro_calendar_now` supplies current date/time
 metadata if a relative request needs it and context lacks a reliable clock.
 Do not call it for an already explicit date. Changing modes requires the new

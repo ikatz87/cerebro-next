@@ -111,7 +111,7 @@ def context(
         min=1, max=retrieval.MAX_CHARS, help="Maximum Unicode characters across returned record text fields.",
     )] = retrieval.DEFAULT_MAX_CHARS,
 ):
-    """Return project metadata and a bounded package of matching active records."""
+    """Return bounded active records with matching and returned counts plus truncation totals."""
     module_result("context", retrieval.context, project_id, record_type=record_type, types=types, query=query,
                   from_date=from_date, to_date=to_date, date_field=date_field, sort=sort, limit=limit,
                   view=view, max_chars=max_chars)

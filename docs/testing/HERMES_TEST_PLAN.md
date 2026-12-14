@@ -65,7 +65,6 @@ cerebro contacts create --name Đorđe --surname Čačić --phone '+381601234567
   --fixed-phone 011123456 --additional-phone 061234567 --business-phone 011987654 \
   --email 'test@example.test' --notes 'Synthetic Šđž data' --tags '["porodica"]'
 cerebro contacts list full
-cerebro modules contacts list full
 mkdir -p "$TEST_ROOT/first/documents/notes"
 cd "$TEST_ROOT/first/documents/notes"
 cerebro contacts find --surname Čačić

@@ -125,6 +125,33 @@ def _command_name():
     return command
 
 
+def _retired_tools_command(mode):
+    message = ("The standalone Native Tools adapter has been retired. "
+               "Run cerebro mcp --help for separate MCP onboarding and explicit grants.")
+
+    def retired():
+        mode.json = True
+        from cerebro.core.cli_common import module_error
+
+        module_error(message, "native_tools_retired",
+                     recovery={"command": ["mcp", "--help"]})
+
+    group = click.Group("tools", hidden=True, help=message, invoke_without_command=True)
+
+    @click.pass_context
+    def tools(ctx):
+        if ctx.invoked_subcommand is None:
+            retired()
+
+    group.callback = tools
+    for name in ("doctor", "install", "list", "status", "uninstall", "update"):
+        group.add_command(click.Command(
+            name, callback=retired, hidden=True, add_help_option=False,
+            context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+        ))
+    return group
+
+
 def main(workspace, arguments, *, install_prefix=None):
     mode = OutputMode()
     root = get_command(app)
@@ -142,9 +169,7 @@ def main(workspace, arguments, *, install_prefix=None):
         serve(workspace, ctx.args, install_prefix=install_prefix)
 
     root.add_command(mcp)
-    from cerebro.tool_manager_cli import tools_command
-
-    root.add_command(tools_command(workspace, install_prefix, mode))
+    root.add_command(_retired_tools_command(mode))
     options = {param.name: param for param in root.params}
     options["version"].callback = _version_callback(mode)
     _configure_output(root, mode)

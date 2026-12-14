@@ -141,7 +141,7 @@ def add(
     currency: str | None = None,
     url: str | None = None,
 ):
-    """Add one pending product to an existing list."""
+    """Add one pending product. Duplicate matching uses the list and normalized name, brand and unit."""
     module_result("add", service.add_item, selector, name=name, quantity=quantity, unit=unit, category=category,
                   note=note, brand=brand, target_price=target_price, currency=currency, url=url)
 

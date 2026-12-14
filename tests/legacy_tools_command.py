@@ -1,4 +1,4 @@
-"""Lightweight Click menu for packaged agent integrations."""
+"""Historical CLI harness for the internal Hermes tool manager tests."""
 
 import json
 from pathlib import Path

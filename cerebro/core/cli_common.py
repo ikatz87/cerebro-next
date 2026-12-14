@@ -57,11 +57,17 @@ def workspace_selection():
 
 
 def _command_path(ctx):
-    path = []
+    contexts = []
     while ctx is not None and ctx.parent is not None:
-        path.append(ctx.info_name)
+        contexts.append(ctx)
         ctx = ctx.parent
-    return list(reversed(path))
+    contexts.reverse()
+    # Keep the alias parent for workspace selection while recommending the
+    # canonical domain path in diagnostics.
+    if (len(contexts) >= 2 and contexts[0].info_name == "modules"
+            and isinstance(contexts[1].command, TyperGroup) and contexts[1].command.hidden):
+        contexts = contexts[1:]
+    return [context.info_name for context in contexts]
 
 
 def recovery_hint(code, ctx=None):
@@ -117,7 +123,8 @@ def argument_error(exc, ctx, *, exit_code=1):
             expected = {"name": "contact_id", "type": "positive_integer",
                         "hint": "Use the Contacts local_id from the Graph retrieval hint."}
         details["expected"] = expected
-    module_error(exc.format_message(), "invalid_arguments", details=details, exit_code=exit_code)
+    module_error(exc.format_message(), "invalid_arguments", details=details, exit_code=exit_code,
+                 recovery=recovery_hint("invalid_arguments", ctx))
 
 
 def select_name(positional: str | None, named: str | None) -> str:

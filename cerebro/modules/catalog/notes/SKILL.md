@@ -29,7 +29,9 @@ Bills, and bookmarks to Links. Save information once in the appropriate module.
   literal text every time. `update UUID --content "New text"` replaces the body.
   Use `--content-stdin` with a quoted heredoc such as `<<'EOF'` for multiline
   UTF-8, Markdown, code, backticks, quotes and expressions like `$(date)`.
-  The calling shell controls expansion. Choose one content input per command.
+  The calling shell controls expansion. For create, supply exactly one of
+  `--content` or `--content-stdin` with a non-empty body. Whitespace-only
+  bodies are rejected, and whitespace in valid bodies is preserved.
   Use `update UUID --clear category --clear tags` to clear metadata.
   `pin UUID` and `unpin UUID` are idempotent.
 - With deletion authorization, use `cerebro notes delete UUID --yes`.

@@ -54,7 +54,7 @@ class GroupBy(StrEnum):
 TaskID = Annotated[str, typer.Argument(help="Full UUID of the task.")]
 Description = Annotated[str | None, typer.Option(help="Optional literal task description.")]
 PriorityOption = Annotated[Priority | None, typer.Option(help="Task priority.")]
-ActivityKey = Annotated[str | None, typer.Option(help="Explicit activity classification, matched exactly.")]
+ActivityKey = Annotated[str | None, typer.Option(help="At most 64 ASCII characters, e.g. shopping.yogurt. Dot-separated lowercase segments start with a letter and may include digits, underscores or hyphens.")]
 DueAt = Annotated[str | None, typer.Option(help="Deadline as an ISO-8601 timestamp with explicit timezone.")]
 StartedAt = Annotated[str | None, typer.Option(help="Actual start as an ISO-8601 timestamp with explicit timezone.")]
 CompletedAt = Annotated[str | None, typer.Option(help="Actual completion as an ISO-8601 timestamp with explicit timezone.")]

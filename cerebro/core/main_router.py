@@ -610,7 +610,10 @@ def contacts_update(
     timezone: Annotated[str | None, typer.Option("--timezone")] = None,
     meeting_details: Annotated[str | None, typer.Option("--meeting-details", "--meeting_details")] = None,
     is_favorite: Annotated[bool | None, typer.Option("--favorite/--no-favorite", help="Set or clear favorite status.")] = None,
-    clear_field: Annotated[list[str] | None, typer.Option("--clear-field", help="Clear a field; repeat to clear several.")] = None,
+    clear_field: Annotated[list[str] | None, typer.Option(
+        "--clear-field",
+        help="Clear an optional Contacts field. Repeat as needed. Use --relations [] to clear relationships.",
+    )] = None,
 ) -> None:
     """Menja samo navedena polja kontakta, uz eksplicitno pražnjenje vrednosti."""
     values = locals()
@@ -759,11 +762,16 @@ def contacts_export(file_path: Annotated[Path, typer.Argument(help="New .csv or 
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
+def _register_domain(name, domain_app, *, legacy_alias=True):
+    app.add_typer(domain_app, name=name)
+    if legacy_alias:
+        # Keep Click's parent context so workspace selectors are parsed at
+        # their original level and checked together by workspace_selectors.
+        modules_app.add_typer(domain_app, name=name, hidden=True)
+
+
 contacts_app.add_typer(trash_app, name="trash")
-app.add_typer(contacts_app, name="contacts")
-
-
-modules_app.add_typer(contacts_app, name="contacts")
+_register_domain("contacts", contacts_app)
 app.add_typer(modules_app, name="modules")
 
 if __package__:
@@ -778,28 +786,18 @@ if __package__:
     from ..modules.projects.cli import app as projects_app
     from ..modules.shopping.cli import app as shopping_app
     from ..modules.tasks.cli import app as tasks_app
-    app.add_typer(assets_app, name="assets")
-    modules_app.add_typer(assets_app, name="assets")
-    app.add_typer(bills_app, name="bills")
-    modules_app.add_typer(bills_app, name="bills")
-    app.add_typer(calendar_app, name="calendar")
-    modules_app.add_typer(calendar_app, name="calendar")
-    app.add_typer(companies_app, name="companies")
-    modules_app.add_typer(companies_app, name="companies")
-    app.add_typer(learning_app, name="learning")
-    modules_app.add_typer(learning_app, name="learning")
-    app.add_typer(links_app, name="links")
-    modules_app.add_typer(links_app, name="links")
-    app.add_typer(timeline_app, name="timeline")
-    modules_app.add_typer(timeline_app, name="timeline")
+    _register_domain("assets", assets_app)
+    _register_domain("bills", bills_app)
+    _register_domain("calendar", calendar_app)
+    _register_domain("companies", companies_app)
+    _register_domain("learning", learning_app)
+    _register_domain("links", links_app)
+    _register_domain("timeline", timeline_app)
     app.add_typer(context_app, name="context")
-    app.add_typer(notes_app, name="notes")
-    modules_app.add_typer(notes_app, name="notes")
-    app.add_typer(projects_app, name="projects")
-    modules_app.add_typer(projects_app, name="projects")
-    app.add_typer(shopping_app, name="shopping")
-    app.add_typer(tasks_app, name="tasks")
-    modules_app.add_typer(tasks_app, name="tasks")
+    _register_domain("notes", notes_app)
+    _register_domain("projects", projects_app)
+    _register_domain("shopping", shopping_app, legacy_alias=False)
+    _register_domain("tasks", tasks_app)
 
 
 def print_version(value: bool) -> None:

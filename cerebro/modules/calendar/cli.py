@@ -86,7 +86,9 @@ def create(
     end_date: EndDate = None,
     timezone: EventTimezone = None,
 ):
-    """Create one timed or all-day occurrence."""
+    """Create a timed event with --start-at and optional --end-at. Omit the end for an instant.
+
+    For an all-day event use --all-day and --start-date, with an optional --end-date."""
     module_result(
         "create", service.create_event, title=title, event_type=event_type, description=description,
         location=location, all_day=all_day, start_at=start_at, end_at=end_at,

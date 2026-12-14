@@ -13,7 +13,7 @@ from cerebro.modules.registration import get_module_registrations
 
 
 GLOBAL = {"init", "workspace", "context", "modules", "recovery", "uninstall", "ps", "service", "skill",
-          "capabilities", "entity", "search"}
+          "capabilities", "entity", "search"} | set(get_module_registrations())
 
 
 @pytest.fixture
@@ -53,8 +53,7 @@ def test_unregistered_help_shows_global_commands_and_discovery(workspace):
         assert item in output
     assert inventory() == dict.fromkeys(get_module_registrations(), "available")
     commands = command_rows(success("modules", "--help"))
-    assert {"list", "enable", "disable", "info"} <= commands
-    assert not {"install", "uninstall"} & commands
+    assert commands == {"list", "enable", "disable", "info"}
     assert list(workspace.iterdir()) == []
 
 

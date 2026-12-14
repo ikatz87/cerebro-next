@@ -32,6 +32,10 @@ Use `cerebro tasks --help` and command help for the CLI syntax.
    uncertain response, check the workspace with get, list, or find before retrying.
 6. Retrieve confirmed completions with `cerebro tasks -d WORKSPACE list --status finished`.
    Use an explicitly assigned activity key to compare repeated occurrences.
+   Keys are at most 64 ASCII characters. Each dot-separated segment starts
+   with a lowercase letter and can include lowercase letters, digits,
+   underscores or hyphens. A valid example is `shopping.yogurt`.
+   Planned work does not count as a completion.
    Keys match exactly. Create a separate record for each distinct occurrence.
 7. Use `cerebro tasks -d WORKSPACE stats --activity-key shopping.yogurt --from 2026-11-01 --to 2026-11-30 --timezone Europe/Belgrade --group-by weekday`.
    Cerebro computes deterministic counts and elapsed duration from current records.
@@ -51,8 +55,8 @@ Use `cerebro tasks --help` and command help for the CLI syntax.
    UUID and run `cerebro graph -d WORKSPACE sync` when Graph is available.
    Check the record before taking further action to avoid duplicate creations.
 
-`reopen TASK_UUID` resets both activity timestamps and returns a finished task to
-the queue. T1 keeps the current execution cycle. Use `delete TASK_UUID --yes`
+`reopen TASK_UUID` returns a finished task to the queue and clears both activity
+timestamps for its current cycle. Use separate tasks to record distinct completions. Use `delete TASK_UUID --yes`
 after authorization to move the task to Trash. Use `trash list`,
 `get TASK_UUID --include-deleted`, or `restore TASK_UUID` to recover it.
 

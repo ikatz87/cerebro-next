@@ -1,9 +1,9 @@
 # Cerebro 1.0 Alpha
 
-For BTS-PKG-003, use the unpacked `linux-x86_64` directory from the
-`feature/bts-dev-001` candidate. This offline bundle is unsigned. Obtain the
-expected SHA-256 of `SHA256SUMS` from the owner and follow the BTS-PKG-003
-instructions at the start of `REAL_TEST.txt` on the VM.
+For BTS-QA-FIX-001, use the unpacked `linux-x86_64` directory from the
+`feature/bts-dev-001` candidate. Obtain the owner-approved SHA-256 of
+`SHA256SUMS` and follow the instructions at the start of `REAL_TEST.txt`.
+Record the exact source commit alongside independent VM test results.
 
 # RELEASE-1 — workspace recovery storage management
 

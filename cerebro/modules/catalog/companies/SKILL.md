@@ -34,8 +34,9 @@ Repeat `--role` to require multiple exact roles. Text matching ignores case.
 
 Use the UUID from create or find for the following commands. An update leaves
 omitted fields as recorded. Repeat `--role`, `--phone` or `--email` to supply
-the full replacement collection. To remove one value, supply the values to
-keep. Use `--clear FIELD` to clear any optional field. Use JSON field names
+the full replacement collection. Omitted collections are preserved. To
+remove one value, supply the values to keep. Embedded company details do not
+create Contacts links. Use `--clear FIELD` to clear any optional field. Use JSON field names
 such as `organization_type`, `working_hours`, `roles`, `phones`, or `emails`.
 Setting and clearing the same field in one update is an error. All changes
 commit together.

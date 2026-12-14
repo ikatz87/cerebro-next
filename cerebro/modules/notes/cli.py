@@ -81,7 +81,9 @@ def create(
     tags: Tags = None,
     pinned: Annotated[bool, typer.Option("--pinned", help="Pin this note on creation.")] = False,
 ):
-    """Create one independent note from a title and content."""
+    """Create a note with a title and exactly one of --content or --content-stdin.
+
+    The body must contain a non-whitespace character."""
     def action(root):
         return service.create_note(
             root, title=title, content=_input_content(content, content_stdin, required=True),

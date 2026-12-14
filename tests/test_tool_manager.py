@@ -15,6 +15,7 @@ from click.testing import CliRunner
 
 from cerebro import next_cli, tool_manager as manager
 from tests.hermes_runtime_support import HermesConfigAPI
+from tests.legacy_tools_command import tools_command
 from tests.test_hermes_native_tools import integration  # noqa: F401
 
 
@@ -59,8 +60,12 @@ def invoke(installation, *args, stdin="", tty=False):
     with runner.isolation(input=stdin) as (stdout, stderr, _):
         if tty:
             sys.stdin.isatty = lambda: True
-        with pytest.raises(SystemExit) as exc:
-            next_cli.main(workspace, list(args), install_prefix=prefix)
+        # Exercise the retained internal manager through the historical
+        # adapter. The public retirement guard has its own regression tests.
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(next_cli, "_retired_tools_command", lambda mode: tools_command(workspace, prefix, mode))
+            with pytest.raises(SystemExit) as exc:
+                next_cli.main(workspace, list(args), install_prefix=prefix)
         sys.stdout.flush()
         sys.stderr.flush()
         return exc.value.code, stdout.getvalue().decode(), stderr.getvalue().decode()
@@ -433,7 +438,7 @@ def test_discover_profiles_parses_hermes_profile_list(monkeypatch):
 
 def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch):
     _, workspace, _ = installation
-    from cerebro import tool_manager_cli
+    from tests import legacy_tools_command as tool_manager_cli
     monkeypatch.setattr(manager, "discover_profiles", lambda: ["cerebro_next", "other"])
     monkeypatch.setattr(manager, "hermes", lambda args: "enabled")
     keys = iter(["\r", "\r", "\r", " ", "\x1b[B", "\r"])
@@ -449,7 +454,6 @@ def test_interactive_group_menu_arrow_space_and_enter(installation, monkeypatch)
     monkeypatch.setattr(manager, "check_hermes_version", lambda: None)
     monkeypatch.setattr(manager, "hermes", lambda args: "enabled" if "enable" in args else "Active profile: cerebro_next\nPath: " + str(profile_home))
     from cerebro.cli_presentation import OutputMode
-    from cerebro.tool_manager_cli import tools_command
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     calls = []
     def hermes(args):
@@ -552,7 +556,7 @@ def test_default_profile_uses_verified_canonical_home(tmp_path, monkeypatch):
 
 
 def test_exact_vm_layout_interactive_installation_and_activation(installation, monkeypatch):
-    from cerebro import tool_manager_cli
+    from tests import legacy_tools_command as tool_manager_cli
 
     prefix, workspace, project = installation
     root = project / ".hermes"

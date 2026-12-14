@@ -104,7 +104,7 @@ def test_init_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
     other = tmp_path / "second"
     root.mkdir(mode=0o700)
     other.mkdir(mode=0o700)
-    assert "│ notes " not in invoke(root, "--help").stdout
+    assert "│ notes " in invoke(root, "--help").stdout
     assert invoke(root, "notes", "append", "--help").exit_code == 0
     catalog = ok(root, "modules", "list", "--json")["modules"]
     declaration = next(entry for entry in catalog if entry["name"] == "notes")
@@ -121,14 +121,14 @@ def test_init_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
         assert db.execute("PRAGMA user_version").fetchone()[0] == 1
     before = snapshot(root)
     monkeypatch.chdir(other)
-    assert "│ notes " not in CliRunner().invoke(app, ["--help"]).stdout
+    assert "│ notes " in CliRunner().invoke(app, ["--help"]).stdout
     assert notes_status(root) == "installed" and notes_status(other) == "available"
     assert invoke(root, "notes", "append", "--help").exit_code == 0
     assert snapshot(root) == before
     child = root / "child"
     child.mkdir(mode=0o700)
     monkeypatch.chdir(child)
-    assert "│ notes " not in CliRunner().invoke(app, ["--help"]).stdout
+    assert "│ notes " in CliRunner().invoke(app, ["--help"]).stdout
     no_workspace = CliRunner().invoke(app, ["notes", "list"])
     assert json.loads(no_workspace.stderr)["code"] == "workspace_not_registered"
     install_new_workspace_module(other, "tasks")  # Retained workspace with only Tasks installed.

@@ -30,8 +30,8 @@ Past events represent scheduled time without confirming an activity happened.
    ```
 
    Use explicit offsets on timed inputs. If the event timezone is supplied,
-   each offset must agree with it. Timed values are returned in UTC and
-   an omitted end represents an instant. For all-day events, use dates only.
+   each offset must agree with it. Timed events require `--start-at` and return
+   UTC timestamps. Omit the optional `--end-at` to record an instant. For all-day events, use dates only.
    The optional end date is exclusive and defaults to the following day.
    A birthday is a single occurrence. Calendar does not generate future years.
 3. Read `today`, `tomorrow`, `week`, `month`, `upcoming --days 7`, or

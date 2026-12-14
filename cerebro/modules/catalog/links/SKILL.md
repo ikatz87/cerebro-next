@@ -36,7 +36,7 @@ locally, without fetching or DNS lookups.
 An active duplicate returns `duplicate_url` with `existing_link_id` in the JSON
 error on stderr and exit code 1. A URL in Trash returns `duplicate_deleted_url`
 with its original UUID in the same field. Use `get`, `update`, or explicit
-`restore` as appropriate. A rejected duplicate never changes existing data.
+`restore` as appropriate. A rejected duplicate preserves the existing metadata.
 
 ## Update and Trash
 

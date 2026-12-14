@@ -16,9 +16,10 @@ UUIDs for subsequent writes.
    `shopping find --list LIST --query PRODUCT` to check pending products.
 3. Add a missing product with `shopping add --list LIST -n PRODUCT`.
    Set `--quantity`, `--unit`, `--brand` or `--note` as required.
-4. On `duplicate_item`, inspect `existing_item`. Repeated sensor notifications
-   do not imply more units. Use `shopping edit ITEM_UUID --quantity N` only
-   when there is evidence the requested total should change.
+4. On `duplicate_item`, inspect `existing_item`. Equivalence uses list UUID
+   and the normalized name, brand and unit of a pending item. Quantity,
+   category, price, note and URL do not affect the match. `shopping edit
+   ITEM_UUID --quantity N` replaces the requested quantity with N.
 5. After purchase is confirmed, run `shopping buy --list LIST --item ITEM_UUID`.
    Supply `--price` and `--currency` when the actual total is known. A sensor
    reading alone cannot confirm a purchase.
@@ -54,4 +55,6 @@ the same confirmation and recording workflow.
 Use `cerebro shopping lists get LIST_UUID` for exact list metadata and
 `cerebro shopping items get ITEM_UUID` for exact item details. Both accept
 `--include-deleted` for history. Check `list_deleted_at` on an item for parent
-Trash state. Purchase history remains separate from list and item lifecycle.
+Trash state. Pending items are active and unpurchased. A purchase records
+a confirmation in purchase history. A removed item is in Trash and can be
+inspected or restored by UUID.

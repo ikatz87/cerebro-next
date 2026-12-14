@@ -174,7 +174,7 @@ def test_discovery_and_help_without_registration(workspace):
     assert "workspace availability" in root_help
     assert "cerebro skill" in root_help and "capabilities" in root_help
     for module in ("contacts", "learning", "bills", "graph"):
-        assert f"│ {module} " not in root_help
+        assert (f"│ {module} " in root_help) == (module != "graph")
         assert runner.invoke(app, [module, "--help"]).exit_code == 0
     assert runner.invoke(app, ["contacts", "create", "--help"]).exit_code == 0
     get_help = runner.invoke(app, ["contacts", "get", "--help"])

@@ -39,7 +39,10 @@ Use `create --project-id UUID --type TYPE --title TEXT --content TEXT` and
 optionally `--source TEXT`, `--created-by TEXT` and `--change-reason TEXT`.
 Use `get RECORD_UUID` for a single record, `list --project-id UUID` for
 browsing, and `find --project-id UUID --query TEXT` to search title, content
-and source. Use `--type`, `--limit` and `--offset` with list and find.
+and source. Use `--type`, `--limit` and `--offset` with list and find. These read current
+records and return `data.items` without continuation metadata. `records history`
+reads revision snapshots and includes `total`, `count`, `limit` and `offset`.
+`context` reports its limit and character-budget omissions under `truncation`.
 Use `update RECORD_UUID` with the fields to change (`--type`, `--title`,
 `--content`, `--source` or `--clear source`). The record and parent UUIDs,
 creation time and original author are immutable. Update, delete and restore

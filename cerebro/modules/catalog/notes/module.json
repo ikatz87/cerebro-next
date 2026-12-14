@@ -21,7 +21,11 @@
       }
     },
     "preferred_parameters": {
-      "search": ["--query"]
+      "search": ["--query"],
+      "create": ["--content", "--content-stdin"]
+    },
+    "prerequisites": {
+      "create": ["Supply exactly one of --content or --content-stdin with non-empty, non-whitespace-only content."]
     }
   }
 }
