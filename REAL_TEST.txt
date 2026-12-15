@@ -1,3 +1,15 @@
+# BTS-FORGE-002 r3 — Forge and Workflows
+
+Use the unselected x86_64 offline task candidate. Verify the supplied SHA-256
+of SHA256SUMS and the source commit from candidate.json before the owner-approved
+VM trial. Follow docs/modules/FORGE_WORKFLOWS.md from a synthetic workspace.
+Use separate CLI processes for the Antharas example and its retained results.
+Verify caption rendering, omitted text, missing image, both standalone and
+workflow export, and the pinned workflow after a newer draft. Cover Clean Text
+followed by Count Words, all six port types, isolation in probe and run,
+duplicate request keys, interrupted initialization and v3 Recovery data.
+Record VM evidence separately from source checks.
+
 # BTS-DIRECTORY-002 — Organizations, Places and explicit directory links
 
 Use the one unselected Linux x86_64 offline DIST-1 candidate on

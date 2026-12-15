@@ -15,13 +15,14 @@ from scripts import multiarch_bundle as release, next_install
 @pytest.mark.parametrize("architecture", release.ARCHITECTURES)
 def test_reviewed_locks_cover_exact_baseline(architecture):
     lock = release.read_lock(release.PROJECT, architecture)
-    assert len(lock["wheels"]) == 36
+    assert len(lock["wheels"]) == (37 if architecture == "x86_64" else 36)
     assert all("cerebro" not in entry["name"] for entry in lock["wheels"])
 
 
 def test_locks_share_pure_wheels_and_versions():
     locks = [release.read_lock(release.PROJECT, arch) for arch in release.ARCHITECTURES]
     left, right = ({entry["name"]: entry for entry in lock["wheels"]} for lock in locks)
+    assert left.pop("pillow")["version"] == "13.0.0"
     assert left.keys() == right.keys()
     native = []
     for name, entry in left.items():
@@ -126,6 +127,26 @@ def make_bundle(tmp_path, architecture="aarch64"):
 
 def test_build_only_selected_architecture(tmp_path, monkeypatch, capsys):
     fixture = make_bundle(tmp_path, "x86_64")
+    lock_path = fixture / "dependency-lock.json"
+    lock = json.loads(lock_path.read_text())
+    pillow, = (
+        entry for entry in release.read_lock(release.PROJECT, "x86_64")["wheels"]
+        if entry["name"] == "pillow"
+    )
+    cached_wheel = tmp_path / pillow["filename"]
+    cached_wheel.write_bytes(b"synthetic Pillow wheel fixture")
+    pillow["sha256"] = release.candidate._sha(cached_wheel)
+    shutil.copyfile(cached_wheel, fixture / "wheels" / cached_wheel.name)
+    lock["wheels"].append(pillow)
+    release.write_json(lock_path, lock)
+    requirements = fixture / "requirements.txt"
+    requirements.write_text(
+        requirements.read_text() + f"pillow=={pillow['version']} --hash=sha256:{pillow['sha256']}\n"
+    )
+    metadata_path = fixture / "candidate.json"
+    metadata = json.loads(metadata_path.read_text())
+    metadata["requirements_sha256"] = release.candidate._sha(requirements)
+    release.write_json(metadata_path, metadata)
     snapshot = tmp_path / "source.tar"
     with tarfile.open(snapshot, "w") as archive:
         archive.add(fixture / "dependency-lock.json", arcname="scripts/locks/linux-x86_64.json")

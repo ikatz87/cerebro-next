@@ -94,6 +94,12 @@ def register_discovery(app):
                     for command in commands:
                         preferred = metadata.get("preferred_parameters", {}).get(command, ())
                         operation = _describe_command(context.parent, [command_name, *command.split()], preferred)
+                        if name in {"forge", "workflows"}:
+                            from cerebro.application.execution import registry
+                            registered = registry.get(f"{name}_{command.replace('-', '_')}")
+                            if registered is not None:
+                                operation["request_schema"] = registered.schema()
+                                operation["effect"] = registered.effect.value
                         prerequisites = metadata.get("prerequisites", {}).get(command)
                         if prerequisites:
                             operation["prerequisites"] = prerequisites

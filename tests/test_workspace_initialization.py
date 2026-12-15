@@ -259,6 +259,41 @@ def test_explicit_migration_required_without_data_changes(isolated):
     assert initialization.initialization_status(root)["ready"]
 
 
+@pytest.mark.parametrize(("storage", "code"), [
+    ("current", "workspace_initialization_incomplete"),
+    ("foreign", "learning_profile_mismatch"),
+    ("corrupt", "learning_database_error"),
+])
+def test_unconfirmed_learning_storage_stays_inactive(isolated, storage, code):
+    import os
+    import sqlite3
+    from uuid import uuid4
+
+    from cerebro.modules.learning.migrations import MIGRATIONS, migrate, utc_now
+
+    root = isolated / "retained"
+    root.mkdir(mode=0o700)
+    profile = profiles.register_profile(root)
+    folder = root / ".cerebro/learning"
+    folder.mkdir(mode=0o700)
+    path = folder / "learning.sqlite3"
+    if storage == "corrupt":
+        path.write_bytes(b"not a SQLite database")
+    else:
+        profile_id = str(uuid4()) if storage == "foreign" else profile["profile_id"]
+        migrations = MIGRATIONS[:1] if storage == "foreign" else MIGRATIONS
+        with sqlite3.connect(path) as db:
+            migrate(db, migrations=migrations, initialize=lambda db: db.execute(
+                "INSERT INTO learning_metadata VALUES (1, ?, ?, ?, ?, ?)",
+                (str(uuid4()), profile_id, str(root), os.getuid(), utc_now())))
+    before = snapshot(root)
+    with pytest.raises(profiles.ProfileError) as error:
+        initialization.initialize_workspace(root)
+    assert error.value.code == code
+    assert snapshot(root) == before
+    assert "learning" not in modules.available_module_keys(root)
+
+
 def test_availability_never_grants_integration_authorization(isolated):
     from cerebro.native_tools import Effect, NativeToolEngine
     root = create()

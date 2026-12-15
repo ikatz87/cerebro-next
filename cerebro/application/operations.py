@@ -470,6 +470,13 @@ def _domain_result(exc, effect, group):
             note = {**note, "entity_ref": identity["entity_ref"]}
         return _error("committed_pending_sync", exc.code, "The note committed. Graph synchronization is pending.",
                       data=note)
+    if group in {"forge", "workflows"} and exc.code in {
+        "invalid_arguments", "invalid_port_value", "invalid_file", "invalid_image", "invalid_link", "invalid_step",
+        "invalid_artifact", "invalid_destination", "invalid_script", "invalid_script_result", "script_failed",
+        "missing_required_input", "definition_not_found", "execution_not_found", "ambiguous_name", "approval_required",
+        "definition_changed", "incompatible_executor", "executor_unavailable", "execution_limit", "request_conflict",
+    }:
+        return _error("rejected", exc.code, str(exc))
     if exc.code in _DOMAIN_REJECTIONS:
         stage = "validation" if exc.code in _VALIDATION_CODES else "execution"
         message = _DOMAIN_REJECTIONS[exc.code]

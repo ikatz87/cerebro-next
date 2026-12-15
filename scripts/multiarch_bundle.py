@@ -51,6 +51,8 @@ def read_lock(project, architecture):
                 raise ValueError("Invalid baseline runtime requirement.")
             name, version, _ = match.groups()
             expected[name] = version
+    if architecture == "x86_64":
+        expected["pillow"] = "13.0.0"
     found = {}
     for entry in lock["wheels"]:
         if entry.keys() != {"name", "version", "filename", "sha256", "url", "index"}:

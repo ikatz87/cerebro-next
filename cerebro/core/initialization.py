@@ -19,8 +19,10 @@ ALPHA4_MODULES = (
     "links", "notes", "projects", "shopping", "tasks",
 )
 TIMELINE_MODULES = (*ALPHA4_MODULES, "timeline")
-DEFAULT_MODULES = (*TIMELINE_MODULES, "places")
-VERSION_MODULES = {1: ALPHA4_MODULES, 2: TIMELINE_MODULES, 3: DEFAULT_MODULES}
+DIRECTORY_MODULES = (*TIMELINE_MODULES, "places")
+DEFAULT_MODULES = (*DIRECTORY_MODULES, "forge", "workflows")
+CURRENT_VERSION = 4
+VERSION_MODULES = {1: ALPHA4_MODULES, 2: TIMELINE_MODULES, 3: DIRECTORY_MODULES, CURRENT_VERSION: DEFAULT_MODULES}
 STATE_FILE = "initialization.json"
 
 
@@ -89,14 +91,14 @@ def initialization_status(root):
         graph_error = None
         try:
             _graph_current(canonical, entries, historic_companies=state["version"] < 3 or state["state"] == "initializing")
-            if state["version"] == 3 and state["state"] == "ready":
+            if state["version"] >= 3 and state["state"] == "ready":
                 if prepare_directory_types(canonical):
                     raise ProfileError("Directory relationship types are missing.", "workspace_initialization_incomplete")
         except ProfileError as exc:
             graph_error = exc.code
         ready = state["state"] == "ready" and not pending and not graph_error
         status = "ready" if ready else "incomplete"
-        if state["version"] < 3 and state["state"] == "ready" and not graph_error:
+        if state["version"] < CURRENT_VERSION and state["state"] == "ready" and not graph_error:
             expected = set(DEFAULT_MODULES) - set(state["modules"])
             if module_errors.get("companies") == "migration_required":
                 expected.add("companies")
@@ -122,6 +124,10 @@ def _module_plan(canonical, state, entries):
             resumable = state is not None and needs_repair and module_preparation_pending(canonical, name)
             if (was_ready or was_removed or (needs_repair and not resumable) or "database" in entry.get("missing", ())
                     or module_is_disabled(canonical, name)):
+                if (name == "learning" and state is None and entry["status"] == "available"
+                        and entry.get("data_present") and not was_removed and not module_is_disabled(canonical, name)):
+                    # Diagnose legacy storage without treating it as an installed module.
+                    _module_current(canonical, name)
                 raise ProfileError(f"Retained {name} storage requires owner recovery: {canonical / '.cerebro'}.",
                                    "workspace_initialization_incomplete")
         if entry["initialized"] or entry.get("data_present"):
@@ -152,17 +158,18 @@ def initialize_workspace(root):
         if previous_ready or retained_data or _database_present(fd, filename="graph.sqlite3"):
             _graph_current(canonical, entries, historic_companies=not previous_ready or state["version"] < 3)
             missing_types = prepare_directory_types(canonical)
-            if previous_ready and state["version"] == 3:
+            if previous_ready and state["version"] >= 3:
                 if missing_types or upgrade_companies:
                     raise ProfileError("Initialized directory metadata needs owner recovery.", "workspace_initialization_incomplete")
+            if previous_ready and state["version"] == CURRENT_VERSION:
                 return initialization_status(canonical)
         if upgrade_companies:
             from cerebro.modules.companies.storage import upgrade_schema
             upgrade_schema(canonical)
         previous_state = state
-        state = {"version": 3, "root": str(canonical), "profile_id": profile["profile_id"],
+        state = {"version": CURRENT_VERSION, "root": str(canonical), "profile_id": profile["profile_id"],
                  "modules": list(DEFAULT_MODULES), "state": "initializing"}
-        if previous_state is None:
+        if previous_state != state:
             _publish_file(fd, STATE_FILE, _json(state), replace=True)
         for name in missing_modules:
             install_module(canonical, name, allow_migrations=False)

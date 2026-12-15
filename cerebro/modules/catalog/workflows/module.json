@@ -1,0 +1,47 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Save manual triggers and linear Forge workflows.",
+  "details": "Use cerebro workflows --help for reusable trigger and workflow commands.",
+  "cli": {
+    "entities": {
+      "trigger": [
+        "trigger-create",
+        "trigger-show",
+        "trigger-list",
+        "trigger-run"
+      ],
+      "workflow": [
+        "save",
+        "validate",
+        "list",
+        "show",
+        "run"
+      ],
+      "execution": [
+        "execution",
+        "download"
+      ]
+    },
+    "preferred_parameters": {
+      "save": [
+        "--request"
+      ],
+      "run": [
+        "--request"
+      ]
+    },
+    "retrieval": {
+      "workflow": {
+        "command": "show",
+        "argument": "target",
+        "type": "uuid"
+      },
+      "trigger": {
+        "command": "trigger-show",
+        "argument": "target",
+        "type": "uuid"
+      }
+    }
+  }
+}

@@ -843,7 +843,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "organizations", "places", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "workspace", "init", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "organizations", "places", "notes", "projects", "shopping", "tasks", "timeline", "forge", "workflows", "context", "modules", "workspace", "init", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -952,6 +952,8 @@ if __package__:
     app.add_typer(workspace_app, name="workspace")
     from .inbox_cli import app as inbox_app
     app.add_typer(inbox_app, name="inbox")
+    from .execution_cli import register_execution_cli
+    register_execution_cli(app)
     from .discovery import register_discovery
     from .entity import register_entity
     from .search import register_search

@@ -366,3 +366,10 @@ index lists the domain guides and test procedures. [Documentation index](docs/RE
 
 This repository does not declare a project license. Contact the project owner
 for reuse or redistribution terms.
+
+### Forge and Workflows
+
+Use `cerebro forge` for reviewed local scripts and `cerebro workflows` for
+saved manual triggers and linear execution plans. See the
+[Forge and Workflows guide](docs/modules/FORGE_WORKFLOWS.md) for CLI requests,
+examples, approval and offline executor requirements.

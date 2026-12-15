@@ -126,8 +126,8 @@ def test_invalid_child_fails_closed_without_writes(environment, monkeypatch, tmp
                 value.update(root=str(environment["Global"]), workspace_root=str(environment["Global"]))
                 profile.write_text(json.dumps(value))
             else:
-                from cerebro.core.initialization import DEFAULT_MODULES
-                value = {"version": 2, "root": str(root), "profile_id": profiles.require_registration(root)["profile_id"],
+                from cerebro.core.initialization import CURRENT_VERSION, DEFAULT_MODULES
+                value = {"version": CURRENT_VERSION, "root": str(root), "profile_id": profiles.require_registration(root)["profile_id"],
                          "modules": list(DEFAULT_MODULES), "state": "initializing"}
                 state = root / ".cerebro/initialization.json"
                 state.write_text("{" if kind == "initialization" else json.dumps(value))
@@ -302,11 +302,11 @@ def test_administration_is_independent_of_invalid_local_candidate(environment, t
 
 
 def test_explicit_initialization_retry_remains_available(environment, monkeypatch):
-    from cerebro.core.initialization import DEFAULT_MODULES
+    from cerebro.core.initialization import CURRENT_VERSION, DEFAULT_MODULES
 
     root = environment["AgentA"]
     state = root / ".cerebro/initialization.json"
-    state.write_text(json.dumps({"version": 2, "root": str(root),
+    state.write_text(json.dumps({"version": CURRENT_VERSION, "root": str(root),
                                  "profile_id": profiles.require_registration(root)["profile_id"],
                                  "modules": list(DEFAULT_MODULES), "state": "initializing"}))
     state.chmod(0o600)

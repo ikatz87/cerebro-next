@@ -236,6 +236,22 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 searchers={"task": search_provider(list_tasks, preview="description_preview", status="all")},
             ),
         )
+        from cerebro.modules.forge import service as forge_service, storage as execution_storage
+        from cerebro.modules.workflows import service as workflow_service
+        for module, readers, searchers in (
+            ("forge", {"tool": forge_service.read_tool}, {"tool": forge_service.search_tools}),
+            ("workflows", {"workflow": workflow_service.read_workflow, "trigger": workflow_service.read_trigger},
+             {kind: partial(workflow_service.search_records, kind=kind) for kind in ("workflow", "trigger")}),
+        ):
+            register_module(ModuleRegistration(
+                ModuleDeclaration(module, "1.0.0", None, (), ()),
+                package / module / "service.py", package / "catalog" / module,
+                partial(execution_storage.install, module=module),
+                partial(execution_storage.seed_skill, module=module),
+                execution_storage.RecoveryHooks(module),
+                preflight_install=partial(execution_storage.preflight, module=module),
+                readers=readers, searchers=searchers,
+            ))
         for registration in registrations:
             register_module(registration)
         _BUILTINS_READY = True

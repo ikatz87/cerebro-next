@@ -109,3 +109,11 @@ confirmed IDs. For branch addresses, use `organizations branches COMPANY_ID` wit
 city. Return every matching address. For a complaint, use `complaint-contact` and ask for
 a branch selection whenever ambiguous. Use the selected branch's local channel and identify any
 central alternative explicitly. Keep personal channels and legacy organization fields separate.
+
+### Saved scripts and linear workflows
+
+Use `cerebro capabilities --module forge` or `--module workflows` to discover
+commands. Use the module's `skill` command for request fields. Create and probe
+a Forge draft, then present its definition and fingerprint to the local owner
+for approval. Save a reusable manual Trigger and map named ports to approved,
+exact Forge versions. A run can be started in a fresh process and inspected by ID.

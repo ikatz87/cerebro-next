@@ -1,0 +1,40 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Create and run approved local scripts.",
+  "details": "Use cerebro forge --help for the versioned tool contract.",
+  "cli": {
+    "entities": {
+      "tool": [
+        "create",
+        "validate",
+        "probe",
+        "approve",
+        "list",
+        "show",
+        "tool-help",
+        "versions",
+        "run"
+      ],
+      "execution": [
+        "execution",
+        "download"
+      ]
+    },
+    "preferred_parameters": {
+      "create": [
+        "--request"
+      ],
+      "run": [
+        "--request"
+      ]
+    },
+    "retrieval": {
+      "tool": {
+        "command": "show",
+        "argument": "target",
+        "type": "uuid"
+      }
+    }
+  }
+}

@@ -1,5 +1,10 @@
 # BTS-DIRECTORY-002 private VM candidate
 
+For a BTS-FORGE-002 task bundle, start with the matching section of
+`REAL_TEST.txt` and the [Forge and Workflows guide](docs/modules/FORGE_WORKFLOWS.md).
+Use only the x86_64 offline bundle with the independently supplied checksum.
+An installed VM trial requires separate owner authorization.
+
 Read the first entry in `REAL_TEST.txt` and the
 directory upgrade and retest procedure at `docs/testing/BTS_DIRECTORY_002.md`
 in the bundle. In the source tree the same guide is alongside this file.

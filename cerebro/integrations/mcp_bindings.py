@@ -149,7 +149,8 @@ def lookup(state, identity):
 
 
 def available_modules(root):
-    return {item["name"] for item in list_modules(root) if item["available"]}
+    return {item["name"] for item in list_modules(root)
+            if item["available"] and item["name"] not in {"forge", "workflows"}}
 
 
 def _grants(root, modules):
