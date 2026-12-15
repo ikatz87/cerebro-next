@@ -1,3 +1,21 @@
+# BTS-INBOX-002 — Linux x86_64 offline task candidate
+
+This pre-integration candidate preserves the reviewed local Inbox and its
+source CLI tests. Use candidate.json for the source commit and verify the
+transferred bundle against the owner-provided SHA-256 of SHA256SUMS. Hermes
+performs any installation on the VM in a separately authorized step.
+
+Use two new isolated synthetic workspaces. Add a message with Unicode and
+line breaks. Read it in an independent process and compare the ID, creation
+time and literal content. Confirm get leaves it unread. Mark it read twice,
+check that the result is unchanged on the second call, and confirm the full
+list still contains it. The second workspace must not see the ID. Unknown IDs
+and empty bodies must not create records.
+
+Check root and Inbox help, capabilities discovery and MCP administration
+help. Confirm Inbox is absent from the module and MCP tool catalogs and that
+the existing limited binding keeps its permitted reads and denied writes.
+
 # BTS-QA-FIX-001 — Linux x86_64 offline task candidate
 
 Hermes installs this candidate only on the VM after verifying the source pin

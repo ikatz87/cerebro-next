@@ -938,6 +938,8 @@ if __package__:
     from .workspace_cli import app as workspace_app, init
     app.command("init", cls=JsonCommand)(init)
     app.add_typer(workspace_app, name="workspace")
+    from .inbox_cli import app as inbox_app
+    app.add_typer(inbox_app, name="inbox")
     from .discovery import register_discovery
     from .entity import register_entity
     from .search import register_search

@@ -207,6 +207,25 @@ Use `--directory` for explicit path selection and `--json` for machine-readable
 operation results. See [workspace resolution](docs/WORKSPACES_A1.md) and
 [Graph relationships](docs/graph/RELATIONSHIPS.md).
 
+### Local Inbox
+
+Use the Inbox in a registered workspace to leave a message for a later CLI
+invocation. The title and body must each contain at least one non-whitespace
+character. Both are stored as literal text, including whitespace and line breaks.
+
+```sh
+cerebro inbox add --title "Follow up" --body "Review the synthetic example." --json
+cerebro inbox list --unread
+cerebro inbox get MESSAGE_ID
+cerebro inbox mark-read MESSAGE_ID
+```
+
+Each message has a UUID, a UTC creation time, and a status of `unread` or
+`read`. Listing shows the newest messages first. Reading a message leaves its
+status unchanged. Marking it read is idempotent, and the message remains in the
+unfiltered list. Use `cerebro inbox --help` for command discovery and pass
+`--json` to any of the four commands for structured output.
+
 ## AI Agent Integration
 
 Use `cerebro MODULE --help` for domain commands and `cerebro modules --help`

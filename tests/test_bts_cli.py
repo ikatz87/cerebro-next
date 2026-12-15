@@ -211,6 +211,9 @@ def test_retired_tools_help_explains_mcp():
 def test_production_mcp_preserves_read_only_binding(domain_databases, tmp_path, monkeypatch):
     from cerebro.core.profiles import register_profile
     from cerebro.integrations import mcp_bindings, mcp_server
+    from cerebro.native_tools import NativeToolEngine
+
+    assert all("inbox" not in tool.name for tool in NativeToolEngine(tmp_path).list_tools())
 
     # The modeled installation receipt supplies an identity only. No program or
     # modules are installed. The actual grant store and MCP registry remain active.
