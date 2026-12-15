@@ -301,24 +301,28 @@ def execute(prefix, options):
         if previous is None and not options.module:
             raise ProfileError("Specify --module for a new binding; use --module all to authorize the available set.",
                                "invalid_binding_grants")
-        modules = bindings._grants(root, options.module or ["all"])
-        effects = ["read", "write"] if options.allow_write else ["read"]
+        retain_scope = previous is not None and not options.module
+        modules = previous["modules"] if retain_scope else bindings._grants(root, options.module)
+        allow_write = options.allow_write or (retain_scope and "write" in previous["effects"])
+        share = options.share or (retain_scope and previous["sharing_authorized"])
+        effects = ["read", "write"] if allow_write else ["read"]
         if previous and (previous["workspace_uuid"] != profile["profile_id"] or previous["workspace_path"] != str(root)):
             reject("Workspace identity cannot be rebound; explicitly uninstall first, then install the selected workspace.")
         plan = {"profile_path": str(path), "workspace_path": str(root), "workspace_uuid": profile["profile_id"],
-                "modules": modules, "effects": effects, "sharing_authorized": options.share}
+                "modules": modules, "effects": effects, "sharing_authorized": share}
         print(json.dumps({"plan": plan}), file=sys.stderr)
         if not options.yes:
             raise ProfileError("Specify --yes to authorize the displayed complete grant and configuration plan.", "confirmation_required")
         same = (previous and previous["state"] == "enabled" and previous["modules"] == modules
-                and previous["effects"] == effects and previous["sharing_authorized"] == options.share)
+                and previous["effects"] == effects and previous["sharing_authorized"] == share)
         if same:
-            with bindings.validated(prefix, previous["id"]):
+            with bindings.validated(prefix, previous["id"], expected=previous):
                 binding = previous
         else:
-            binding = bindings.authorize(prefix, root, client, modules, allow_write=options.allow_write,
-                                         share=options.share, identity=previous["id"] if previous else None,
-                                         expected_workspace_uuid=profile["profile_id"])
+            binding = bindings.authorize(prefix, root, client, modules, allow_write=allow_write,
+                                         share=share, identity=previous["id"] if previous else None,
+                                         expected_workspace_uuid=profile["profile_id"],
+                                         expected_revision=previous["revision"] if previous else None)
         entry = entry_for(prefix, binding, server=server)
         backup = None
         if current != entry:

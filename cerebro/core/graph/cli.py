@@ -107,7 +107,8 @@ def nodes_list(
     status: Annotated[str, typer.Option("--status", help="active, soft_deleted, unavailable, or all")] = "active",
 ):
     """List active nodes by default; --status all includes retained identities."""
-    _report(lambda root: list_entities(root, module_key=module, entity_type=entity_type,
+    from cerebro.modules.names import module_owner, storage_entity_type
+    _report(lambda root: list_entities(root, module_key=module_owner(module), entity_type=storage_entity_type(entity_type),
                                       status=None if status == "all" else status,
                                       available_modules=available_modules(root)))
 

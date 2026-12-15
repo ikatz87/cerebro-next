@@ -170,17 +170,30 @@ a different description or symmetry returns `relationship_type_conflict`.
 Repeat `--symmetric` when registering an existing symmetric type. For example,
 use `types create KNOWS --symmetric`. Registered types are immutable.
 
-Future Companies examples show how directed types read. Companies is not
-currently available as an executable endpoint.
+### Directory relationships
 
-| Example | Meaning |
-| --- | --- |
-| Contact Marko → `OWNER_OF` → Company X | Marko owns Company X |
-| Contact Marko → `RECOMMENDED` → Company X | Marko recommended Company X |
-| Contact Marko → `EMPLOYEE_OF` → Company X | Marko works for Company X |
+An explicitly confirmed directory initialization adds two directed definitions.
+Their names and meanings are checked before any definition is inserted. A
+conflicting existing definition requires an owner decision. The Graph SQLite
+schema and Protocol 1.0.0 stay compatible.
 
-The description documents the user's intent. Graph checks type registration,
-endpoint availability and lifecycle uniformly across modules.
+| Type | Source | Target | Public writer |
+| --- | --- | --- | --- |
+| EMPLOYS | `companies:company:UUID` | `contacts:contact:ID` | `cerebro organizations employ` |
+| HAS_BRANCH_AT | `companies:company:UUID` | `places:place:UUID` | `cerebro organizations branch-link` |
+
+Both endpoints must belong to this workspace, be active and be authorized.
+The branch writer reserves a UID and a unique organization/Place pair before
+publishing the edge. A pending edge is absent from active queries and appears
+as unusable in authorized history. Resume the same pair after inspecting state.
+The organization owns local branch channels, working hours and label. Graph
+stores the endpoint identities. The Place owns the address and city.
+
+Use `organizations link-lifecycle COMPANY_ID UID TYPE end --yes` or
+`restore` with the same UID. A change of employer ends the chosen old link
+and links the existing person to the new employer. Other employments and
+native Contact relationships keep their identities. Other user-defined types
+follow the existing generic discovery and explicit linking rules.
 
 ## Create, inspect and paginate
 

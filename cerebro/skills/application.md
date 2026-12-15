@@ -40,7 +40,7 @@ and lifecycle.
 | Appointment or event on a date or time | **Calendar** |
 | Work to do or a confirmed general activity | **Tasks**. Finish the existing task when completion is confirmed. The default list is the active queue. For history, use `list --status finished` or get the known ID. |
 | Project registry, decision, milestone, or structured project memory | **Projects** |
-| Person or organization | **Contacts** for people, **Companies** for organizations |
+| People, organizations and physical places | **Contacts** for people, **Organizations** for organizations and branches, **Places** for locations |
 | Concepts, learning progress, sessions, or evidence | **Learning** |
 | Bookmark or saved web resource | **Links** |
 | Free-form information with no better structured home | **Notes** |
@@ -57,8 +57,8 @@ Use an alternative record only when the user asks for it.
    `cerebro` when working elsewhere.
 2. Run `cerebro capabilities` for the catalog, workspace status and available
    skills. Use it to distinguish a skipped module from an empty result.
-3. Run `cerebro init` in the intended directory to prepare all twelve built-in
-   modules, including Timeline. Confirm the displayed directory or use `--yes`
+3. Run `cerebro init` in the intended directory to prepare all thirteen built-in
+   modules, including Timeline and Places. Confirm the displayed directory or use `--yes`
    with owner authorization. Missing input returns `confirmation_required`
    without writing. Use `modules enable` and `modules disable` for availability.
 4. Read `cerebro MODULE skill` for specialized operations. Contacts and
@@ -99,3 +99,13 @@ records before creating them, and link records only for verified relationships.
   explanations first. Report a suspected defect when a documented invocation
   still misbehaves with prerequisites met. Include the version, command, exit
   code, and relevant output, with private values redacted.
+
+## Directory operations
+
+Use `cerebro organizations`, `cerebro places` and `cerebro contacts` in the selected workspace.
+Use `capabilities --module organizations` for command arguments. The stable grant/owner key
+is `companies`. Discover allowed types with `organizations link-types COMPANY_ID`. Link only
+confirmed IDs. For branch addresses, use `organizations branches COMPANY_ID` with an optional
+city. Return every matching address. For a complaint, use `complaint-contact` and ask for
+a branch selection whenever ambiguous. Use the selected branch's local channel and identify any
+central alternative explicitly. Keep personal channels and legacy organization fields separate.

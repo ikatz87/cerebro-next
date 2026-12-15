@@ -2,14 +2,30 @@
   "module_path": "module.py",
   "associated_skill": "SKILL.md",
   "description": "Save and find organizations and their contact details in a workspace.",
-  "details": "Manage organizations offline with user-defined types, roles, and Graph relationships. Use cerebro companies --help.",
+  "details": "Manage organizations with user-defined types, roles and explicit links to people and places. Use cerebro organizations --help.",
   "cli": {
     "entities": {
       "company": [
         "create",
         "get",
         "search",
-        "list"
+        "list",
+        "update",
+        "delete",
+        "restore",
+        "link-types",
+        "employ",
+        "employments",
+        "branch-link",
+        "branches",
+        "branch-get",
+        "branch-update",
+        "central-channels",
+        "channel",
+        "confirm-legacy",
+        "complaint-contact",
+        "link-get",
+        "link-lifecycle"
       ]
     },
     "retrieval": {
@@ -21,7 +37,19 @@
       }
     },
     "preferred_parameters": {
-      "search": ["--query"]
+      "search": [
+        "--query"
+      ],
+      "branches": [
+        "--city"
+      ],
+      "channel": [
+        "--relationship-uid"
+      ],
+      "complaint-contact": [
+        "--city",
+        "--relationship-uid"
+      ]
     }
   }
 }

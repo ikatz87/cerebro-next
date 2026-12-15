@@ -26,6 +26,9 @@ def search_entities(root, query, *, modules=(), entity_types=(), limit=10):
         raise ProfileError(f"Use a result limit from 1 to {MAX_LIMIT}.", "invalid_arguments")
 
     from .access import require_module, module_allowed
+    from cerebro.modules.names import module_owner, storage_entity_type
+    modules = tuple(map(module_owner, modules))
+    entity_types = tuple(map(storage_entity_type, entity_types))
     for module in modules:
         require_module(module)
     registrations = get_module_registrations()

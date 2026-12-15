@@ -1,3 +1,19 @@
+# BTS-DIRECTORY-002 — Organizations, Places and explicit directory links
+
+Use the one unselected Linux x86_64 offline DIST-1 candidate on
+feature/bts-dev-001. Read the full source commit in candidate.json. Check the
+independently supplied digest of SHA256SUMS before using the transferred copy.
+Ilija authorizes the specific VM trial separately. Hermes records installed
+results in disposable private workspaces. Start with
+docs/testing/BTS_DIRECTORY_002.md and retain the pre-upgrade data generation,
+previous program release and original binding records.
+
+Cover v1 and v2 init, disabled modules, unchanged Companies/Contacts IDs and
+old grants. Exercise exact-ID employment and branches in Požarevac and
+Kragujevac, including the branch with no local channel. Check interruption,
+same-UID restore, rejection after revoke, and separate data/program rollback.
+Repeat the Inbox regressions below. Keep current and transfer selectors intact.
+
 # BTS-INBOX-002 — Linux x86_64 offline task candidate
 
 This pre-integration candidate preserves the reviewed local Inbox and its

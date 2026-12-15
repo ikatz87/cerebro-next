@@ -154,14 +154,15 @@ def available_modules(root):
 
 def _grants(root, modules):
     available = available_modules(root)
-    selected = available if modules == ["all"] else set(modules)
+    from cerebro.modules.names import module_owner
+    selected = available if modules == ["all"] else set(map(module_owner, modules))
     if not selected or not selected <= available:
         raise ProfileError("Select explicit available MCP modules, or all alone.", "invalid_binding_grants")
     return sorted(selected)
 
 
 def authorize(prefix, root, client_profile, modules, *, allow_write=False, share=False, identity=None,
-              expected_workspace_uuid=None):
+              expected_workspace_uuid=None, expected_revision=None):
     installation = installation_identity(prefix)
     root = resolve_workspace(Path(root))
     with store(write=True) as state:
@@ -173,6 +174,8 @@ def authorize(prefix, root, client_profile, modules, *, allow_write=False, share
             previous = lookup(state, identity) if identity else None
             if previous and previous["state"] == "revoked":
                 raise ProfileError("MCP binding is permanently revoked; create a new binding.", "binding_revoked")
+            if expected_revision is not None and (previous is None or previous["revision"] != expected_revision):
+                raise ProfileError("MCP binding changed after the grant plan. Review its latest revision.", "binding_changed")
             if previous and (previous["installation"] != installation
                              or previous["workspace_uuid"] != profile["profile_id"]
                              or previous["workspace_path"] != str(root)

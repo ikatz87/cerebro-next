@@ -67,7 +67,10 @@ def _command_path(ctx):
     if (len(contexts) >= 2 and contexts[0].info_name == "modules"
             and isinstance(contexts[1].command, TyperGroup) and contexts[1].command.hidden):
         contexts = contexts[1:]
-    return [context.info_name for context in contexts]
+    names = [context.info_name for context in contexts]
+    if names and names[0] == "companies":
+        names[0] = "organizations"
+    return names
 
 
 def recovery_hint(code, ctx=None):

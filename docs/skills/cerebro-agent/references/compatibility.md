@@ -4,20 +4,17 @@ Maintainer/training-author reference; do not load for ordinary record retrieval.
 
 ## Contract baseline
 
-The exact application source commit, Graph Protocol version and registry digest
-are recorded in [contract.json](contract.json). This is a CT-01 documentation
-revision against A6-R2 source `921d1e1e46af3760f4782cd8e2d2d2db1b7042d1`.
-Graph Protocol is **1.0.0**. MCP has no separate application tool-contract semantic
-version; `CT-01/A6-R2` is this skill's compatibility label, not an invented server
-version. The SHA-256 pins all registered names, descriptions, schemas, groups,
-effects and required effects. It does not fingerprint every handler behavior.
+The directory handoff's base commit, Graph Protocol version and registry digest
+are recorded in [contract.json](contract.json). The sealed candidate manifest
+identifies the final source commit. Graph Protocol remains **1.0.0**.
+The registry digest covers names, descriptions, schemas, groups, effects,
+required effects and statically required endpoint modules. Domain handlers
+also check dynamic endpoints and lifecycle.
 
-The [128-tool inventory](tool-inventory.md) includes optional Timeline. Default
-fully granted discovery is 119 read/write or 53 read-only; with Timeline it is
-128 or 59. Partial grants and availability produce smaller sets. The live MCP
-registry is authoritative, not a historical Native count or installed CLI skill.
-No model-specific prompt, training framework, dataset system, session recording,
-Training Agent or Training Lab is part of this skill.
+The [145-tool inventory](tool-inventory.md) includes 67 read operations. Actual
+MCP discovery uses the active workspace, binding selection and effects. A branch
+requires both Companies and Places. A historical all grant retains its original
+module keys. The legacy native bridge keeps its 95 definitions and revisions.
 
 Repository sources for auditing (these paths are not required on an agent host):
 
@@ -57,7 +54,7 @@ Run from the source checkout with existing local dependencies:
 
 This maintainer helper requires the repository, Git and existing MCP dependencies;
 it does not install the skill. It creates temporary HOME/XDG/workspace/installation
-fixtures, exercises all twelve domains and removes those synthetic fixtures on
+fixtures, exercises the synthetic domain traces and removes those synthetic fixtures on
 exit. It reads no VM/profile paths. The deliberately forbidden probes and injected
 link fault belong only to the test harness. Output reports schema compatibility,
 trace assertions and approximate document sizes. UTF-8 bytes divided by four is a

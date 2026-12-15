@@ -41,16 +41,16 @@ def audit():
     operations = registry.list()
     contract = json.loads((SKILL / 'references/contract.json').read_text())
     payload = [dict(name=o.name, group=o.group, effect=str(o.effect),
-                    required_effects=sorted(map(str, o.required_effects)),
+                    required_effects=sorted(map(str, o.required_effects)), required_modules=sorted(o.required_modules),
                     description=o.description, schema=o.schema()) for o in operations]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
                                       separators=(',', ':')).encode()).hexdigest()
-    assert len(operations) == contract['registry_count'] == 128
-    default = [o for o in operations if o.group != 'timeline']
-    assert len(default) == 119
-    assert sum(o.effect == 'read' for o in default) == 53
+    assert len(operations) == contract['registry_count'] == 145
+    assert sum(o.effect == 'read' for o in operations) == 67
+    assert len([o for o in operations if o.group == 'places']) == 5
+    assert registry.get('cerebro_companies_branches').required_modules == {'places'}
     assert digest == contract['registry_sha256'], 'MCP contract drift: re-audit skill'
-    subprocess.run(['git', 'cat-file', '-e', contract['application_source_commit'] + '^{commit}'],
+    subprocess.run(['git', 'cat-file', '-e', contract['source_base_commit'] + '^{commit}'],
                    cwd=REPO, check=True)
     names = {o.name for o in operations}
     inventory = (SKILL / 'references/tool-inventory.md').read_text()
@@ -81,7 +81,7 @@ async def run_traces(registry, root, prefix):
     # A transport selection narrows the same binding, without changing persistent grants.
     notes_only = mcp_server.create_server(root, binding=binding, install_prefix=prefix, modules=['notes'])
     servers = dict(full=full, readonly=readonly, notes_only=notes_only)
-    for key, count in [('full', 128), ('readonly', 59), ('notes_only', 6)]:
+    for key, count in [('full', 145), ('readonly', 67), ('notes_only', 6)]:
         result = await servers[key].get_request_handler('tools/list').handler(None, None)
         assert len(result.tools) == count, (key, len(result.tools))
         for tool in result.tools:
@@ -130,13 +130,13 @@ async def run_traces(registry, root, prefix):
     assert contact[0]['entity_ref'] == saved['partial']['entity_ref']
     note = registry.get('cerebro_notes_get').handler(root, note_id=saved['note']['id'])
     assert 'Must not appear.' not in note['content']
-    return dict(results, total_calls=len(traces), discovered_full=128, discovered_readonly=59,
+    return dict(results, total_calls=len(traces), discovered_full=145, discovered_readonly=67,
                 discovered_notes_only=6)
 
 
 def main():
     registry, measurements = audit()
-    from cerebro.core import modules, workspaces
+    from cerebro.core.initialization import initialize_directory
 
     with tempfile.TemporaryDirectory(prefix='ct01-synthetic-') as temp:
         base = Path(temp)
@@ -153,9 +153,7 @@ def main():
             receipt = prefix / 'next-installation.json'
             receipt.write_text(json.dumps({'prefix': str(prefix)}))
             receipt.chmod(0o600)
-            workspaces.register('CT01 Synthetic', root)
-            for name in sorted({o.group for o in registry.list()} - {'capabilities', 'retrieval'}):
-                modules.install_new_workspace_module(root, name)
+            initialize_directory(root, install_prefix=prefix)
             result = asyncio.run(run_traces(registry, root, prefix))
     print(json.dumps({'contract': 'matched', 'traces': result, 'sizes': measurements}, indent=2))
 

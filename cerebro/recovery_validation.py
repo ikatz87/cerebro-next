@@ -174,7 +174,9 @@ def _compare_graph(connections, databases, lifecycle, issue):
         actual_version = databases[name]["schema_version"]
         if actual_version != adapter.schema_version:
             issue("HISTORICAL_SCHEMA_REQUIRES_EXPLICIT_UPGRADE", name)
-            continue
+            if name != "companies" or actual_version != 1:
+                continue
+            # Companies v2 adds directory tables. Its original entity and outbox projections are identical.
         stored_registration = registry.get(name)
         disabled = lifecycle[name]["disabled"]
         if stored_registration is None:
@@ -222,6 +224,63 @@ def _compare_graph(connections, databases, lifecycle, issue):
             issue("MISSING_AUTHORITATIVE_ENTITY", name, count=missing)
 
 
+def _check_branch_node(graph, node_uid, module, entity_type, entity_uid, relationship_uid, issue):
+    identity = (node_uid, module, entity_type, entity_uid)
+    rows = graph.execute("SELECT node_id,owner_module,entity_type,entity_uid FROM graph_nodes "
+                         "WHERE node_id=? OR (owner_module=? AND entity_type=? AND entity_uid=?)", identity).fetchall()
+    if not rows:
+        issue("MISSING_BRANCH_NODE", module, relationship_uid=relationship_uid, node_uid=node_uid)
+    elif len(rows) != 1 or tuple(rows[0]) != identity:
+        raise GraphIdentityConflict(f"Reserved directory node conflicts with the retained {module} identity.")
+
+
+def _check_directory_links(connections, databases, issue):
+    """Verify branch intents against captured identities, independent of availability."""
+    if databases.get("companies", {}).get("schema_version") != 2:
+        return
+    db = connections["companies"]
+    graph = connections.get("graph")
+    places = connections.get("places")
+    found = {}
+    if graph is not None and databases["graph"]["schema_version"] >= 3:
+        found = {edge["relationship_uid"]: edge for edge in graph.execute(
+            "SELECT r.relationship_uid, r.source_node_uid, r.target_node_uid, s.owner_module AS source_module, "
+            "s.entity_type AS source_type, s.entity_uid AS company_id, t.owner_module AS target_module, "
+            "t.entity_type AS target_type, t.entity_uid AS place_id FROM graph_relationships r "
+            "JOIN graph_relationship_types ty ON ty.name=r.relation_type "
+            "JOIN graph_nodes s ON s.node_id=r.source_node_uid JOIN graph_nodes t ON t.node_id=r.target_node_uid "
+            "WHERE r.relation_type='HAS_BRANCH_AT' AND ty.builtin=1")}
+    pairs = {(edge["source_node_uid"], edge["target_node_uid"]): uid for uid, edge in found.items()}
+    pending = 0
+    for row in db.execute("SELECT * FROM organization_branches ORDER BY relationship_uid"):
+        uid = row["relationship_uid"]
+        if graph is not None:
+            _check_branch_node(graph, row["source_node_uid"], "companies", "company", row["company_id"], uid, issue)
+            _check_branch_node(graph, row["target_node_uid"], "places", "place", row["place_id"], uid, issue)
+        edge = found.pop(uid, None)
+        logical_uid = pairs.get((row["source_node_uid"], row["target_node_uid"]))
+        if logical_uid is not None and logical_uid != uid:
+            raise GraphIdentityConflict("Directory branch and Graph reserve different UIDs for one endpoint pair.")
+        if graph is not None and databases["graph"]["schema_version"] >= 3 and edge is None:
+            if graph.execute("SELECT 1 FROM graph_relationships WHERE relationship_uid=?", (uid,)).fetchone():
+                raise GraphIdentityConflict("A reserved directory UID belongs to another Graph relationship.")
+        if places is None or not places.execute("SELECT 1 FROM places WHERE id=?", (row["place_id"],)).fetchone():
+            issue("MISSING_BRANCH_PLACE", "places", relationship_uid=uid)
+        if edge is not None and (
+                (edge["source_module"], edge["source_type"], edge["target_module"], edge["target_type"])
+                != ("companies", "company", "places", "place")
+                or any(row[key] != edge[key] for key in ("company_id", "place_id", "source_node_uid", "target_node_uid"))):
+            raise GraphIdentityConflict("A directory branch intent conflicts with its Graph identity.")
+        if row["state"] == "pending":
+            pending += 1
+        elif edge is None:
+            issue("MISSING_BRANCH_RELATIONSHIP", "companies", relationship_uid=uid)
+    if found:
+        issue("MISSING_BRANCH_DETAILS", "companies", count=len(found))
+    if pending:
+        issue("PENDING_DIRECTORY_LINK", "companies", count=pending)
+
+
 def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None) -> dict:
     """Validate extracted copies without migrations, delivery or source access.
 
@@ -259,7 +318,8 @@ def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None)
             if any(databases[name]["pending_outbox"].values()):
                 issue("PENDING_GRAPH_OUTBOX", name, count=sum(databases[name]["pending_outbox"].values()))
         _compare_graph(connections, databases, lifecycle, issue)
-    pending_codes = {"PENDING_GRAPH_OUTBOX", "GRAPH_SYNCHRONIZATION_PENDING"}
+        _check_directory_links(connections, databases, issue)
+    pending_codes = {"PENDING_GRAPH_OUTBOX", "GRAPH_SYNCHRONIZATION_PENDING", "PENDING_DIRECTORY_LINK"}
     state = ("recoverable_incomplete" if any(item["code"] not in pending_codes for item in issues)
              else "recoverable_pending" if issues else "synchronized")
     return {"workspace_id": registration["profile_id"], "state": state, "databases": databases,

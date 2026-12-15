@@ -74,7 +74,7 @@ def test_catalog_help_and_import_are_independent_of_initialization(root):
     assert root_help.exit_code == 0, root_help.output
     assert "│ learning " in root_help.stdout
     assert [entry["name"] for entry in list_modules(root)] == [
-        "assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks", "timeline",
+        "assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "places", "projects", "shopping", "tasks", "timeline",
     ]
     assert list(root.iterdir()) == []
 

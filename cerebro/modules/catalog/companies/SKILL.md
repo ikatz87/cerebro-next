@@ -3,23 +3,23 @@ name: cerebro-companies
 description: Find, record, update, and link workspace-local organizations in Cerebro.
 ---
 
-# Companies
+# Organizations
 
-Use `cerebro companies -d PATH COMMAND` with the exact workspace directory.
+Use `cerebro organizations -d PATH COMMAND` with the exact workspace directory.
 The default is the current directory. In a new workspace, run `cerebro init` there with owner authorization.
-Use `cerebro companies --help` and subcommand help for available options.
+Use `cerebro organizations --help` and subcommand help for available options.
 
-Companies stores organizations. Contacts stores people. Use Graph to record
+Organizations uses the existing Companies database. Contacts stores people. Use Graph to record
 relationships between them or with other installed entities. Organization type
 describes what an organization is. Roles describe its business relationship with
-the user. Both are user-defined. A company may have several roles.
+the user. Types such as business, institution and association coexist with existing user-defined types. A company may have several roles.
 
 ## Find and record organizations
 
 ```bash
-cerebro companies -d "$WORKSPACE" find --name Fenix
-cerebro companies -d "$WORKSPACE" find --type Bookstore --role supplier
-cerebro companies -d "$WORKSPACE" create --name Fenix --type Bookstore \
+cerebro organizations -d "$WORKSPACE" find --name Fenix
+cerebro organizations -d "$WORKSPACE" find --type Bookstore --role supplier
+cerebro organizations -d "$WORKSPACE" create --name Fenix --type Bookstore \
   --role supplier --role customer --phone 012-123-456 --phone '+381 12 123 457' \
   --email orders@example.com --email info@example.com --website https://example.com \
   --address 'Požarevac, Serbia' --working-hours 'Mon-Fri 08:00-19:00'
@@ -42,13 +42,13 @@ Setting and clearing the same field in one update is an error. All changes
 commit together.
 
 ```bash
-cerebro companies -d "$WORKSPACE" get "$COMPANY_ID"
-cerebro companies -d "$WORKSPACE" update "$COMPANY_ID" --phone '+381 12 123 457'
-cerebro companies -d "$WORKSPACE" update "$COMPANY_ID" --clear notes --clear emails
-cerebro companies -d "$WORKSPACE" delete "$COMPANY_ID" --yes
-cerebro companies -d "$WORKSPACE" list --status soft_deleted
-cerebro companies -d "$WORKSPACE" get "$COMPANY_ID" --include-deleted
-cerebro companies -d "$WORKSPACE" restore "$COMPANY_ID"
+cerebro organizations -d "$WORKSPACE" get "$COMPANY_ID"
+cerebro organizations -d "$WORKSPACE" update "$COMPANY_ID" --phone '+381 12 123 457'
+cerebro organizations -d "$WORKSPACE" update "$COMPANY_ID" --clear notes --clear emails
+cerebro organizations -d "$WORKSPACE" delete "$COMPANY_ID" --yes
+cerebro organizations -d "$WORKSPACE" list --status soft_deleted
+cerebro organizations -d "$WORKSPACE" get "$COMPANY_ID" --include-deleted
+cerebro organizations -d "$WORKSPACE" restore "$COMPANY_ID"
 ```
 
 Obtain confirmation before moving a record to Trash. Restore preserves the
@@ -58,6 +58,8 @@ hours as user-supplied.
 
 ## Use Graph for relationships
 
+The shared search and Graph node filters accept `--module organizations` and
+`--entity-type organization`. Use the returned stable Companies reference.
 Resolve the company with `graph nodes resolve companies:company:UUID` in the
 same workspace. Use existing Contact and Link IDs. Check
 `graph types get RECOMMENDED` for the intended type, and register it explicitly
@@ -79,3 +81,44 @@ write has already committed. Run `cerebro graph -d "$WORKSPACE" sync` and use th
 reported UUID to read the record or resolve the node. Repeating sync is safe.
 Graph relationships become usable again after restore when both endpoints and
 the relationship are active.
+
+## Branches, employment and channels
+
+Discover registered types for the selected organization with `link-types COMPANY_ID`.
+`EMPLOYS` points from an organization to a Contact. Use `employ COMPANY_ID contacts:contact:ID`
+for an explicitly selected person. Read `employments COMPANY_ID` to obtain the relationship UID.
+To change employer, end the chosen old employment and create the new employment using the
+same Contact reference. Other employment and personal Contact details remain independent.
+
+`HAS_BRANCH_AT` points from an organization to a Place. First select or create the
+Place by UUID through `cerebro places`. Branch identity is unique to the exact organization
+and Place pair. Two organizations can use the same Place, and multiple Places can share
+an address. Online organizations and independent Places need no link.
+
+```sh
+cerebro organizations -d "$WORKSPACE" branch-link "$COMPANY_ID" "$PLACE_ID"
+cerebro organizations -d "$WORKSPACE" branches "$COMPANY_ID" --city Požarevac
+cerebro organizations -d "$WORKSPACE" branch-update "$COMPANY_ID" "$EDGE_UID" --label Downtown
+cerebro organizations -d "$WORKSPACE" channel "$COMPANY_ID" --relationship-uid "$EDGE_UID"   --kind email --purpose complaint --value local@example.org
+cerebro organizations -d "$WORKSPACE" complaint-contact "$COMPANY_ID" --relationship-uid "$EDGE_UID"
+cerebro organizations -d "$WORKSPACE" link-lifecycle "$COMPANY_ID" "$EDGE_UID" HAS_BRANCH_AT end --yes
+cerebro organizations -d "$WORKSPACE" link-lifecycle "$COMPANY_ID" "$EDGE_UID" HAS_BRANCH_AT restore
+```
+
+For an address request, return all matching branches. For a complaint, ask the user to
+choose among all matching branches even when only one has an email. Report an absent
+local complaint channel explicitly. Show confirmed central channels separately.
+These operations only retrieve recipients. To record a central channel, omit
+`--relationship-uid` from `channel`; use `central-channels COMPANY_ID` to read it.
+
+Legacy address, working hours, phones and emails keep their original meaning. With
+owner confirmation, `branch-link --expected-legacy-address TEXT` checks the current
+legacy and Place addresses before reserving a branch. `channel --confirm-legacy` checks one exact current legacy value.
+`confirm-legacy COMPANY_ID EDGE_UID FIELD EXPECTED_VALUE` checks the existing Place
+address or copies unchanged legacy working hours to the selected branch. An address
+mismatch or conflicting local hours requires a new decision. Repeat the same confirmed
+input after inspecting state. Free-text addresses and matching names never create Places.
+
+A pending branch reserves its final relationship UID. Inspect the reported pair and
+resume with the same `branch-link` command. If Recovery reports a pending protected
+mutation, re-establish protection first. Restore a completed link with its original UID.

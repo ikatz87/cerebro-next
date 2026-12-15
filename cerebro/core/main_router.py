@@ -265,7 +265,8 @@ def uninstall_cli(
 
 def _require_extension(module):
     from cerebro.core.initialization import DEFAULT_MODULES
-    if module in DEFAULT_MODULES:
+    from cerebro.modules.names import module_owner
+    if module_owner(module) in DEFAULT_MODULES:
         module_error("Built-in modules are prepared by cerebro init. Use modules enable or disable.",
                      "builtin_module")
 
@@ -330,6 +331,8 @@ def disable_module(
 
 
 def _module_availability(module, directory, enabled):
+    from cerebro.modules.names import module_owner
+    module = module_owner(module)
     from .modules import set_module_enabled
     try:
         result = set_module_enabled(resolve_workspace(directory), module, enabled)
@@ -481,12 +484,15 @@ def modules_list(
         modules = list_modules(resolve_workspace(directory, allow_incomplete=True))
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    from cerebro.modules.names import public_name
     if json_output:
+        modules = [{**entry, "command": public_name(entry["name"])} if public_name(entry["name"]) != entry["name"]
+                   else entry for entry in modules]
         typer.echo(json.dumps({"status": "success", "modules": modules}, ensure_ascii=False))
         return
     typer.echo("AVAILABLE MODULES — selected workspace status\n")
     for entry in modules:
-        typer.echo(f"{entry['name']:<12} {entry.get('description', entry.get('error', ''))}  [{entry['status']}]")
+        typer.echo(f"{public_name(entry['name']):<14} {entry.get('description', entry.get('error', ''))}  [{entry['status']}]")
 
 
 @modules_app.command("info", cls=JsonCommand)
@@ -496,11 +502,13 @@ def modules_info(
 ) -> None:
     """Show module information and its status in the selected workspace."""
     try:
+        from cerebro.modules.names import module_owner, public_name
+        module = module_owner(module)
         information = module_info(module)
         entry = next(entry for entry in list_modules(resolve_workspace(directory, allow_incomplete=True)) if entry["name"] == module)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
-    typer.echo(f"{module} — {information['description']}\n\n{information['details']}\n\nStatus: {entry['status']}")
+    typer.echo(f"{public_name(module)} — {information['description']}\n\n{information['details']}\n\nStatus: {entry['status']}")
 
 
 @contacts_app.command("get", cls=ContactsCommand, help="Get a contact with current names for its Contacts relationships.")
@@ -783,13 +791,17 @@ if __package__:
     from ..modules.links.cli import app as links_app
     from ..modules.timeline.cli import app as timeline_app, context_app
     from ..modules.notes.cli import app as notes_app
+    from ..modules.places.cli import app as places_app
     from ..modules.projects.cli import app as projects_app
     from ..modules.shopping.cli import app as shopping_app
     from ..modules.tasks.cli import app as tasks_app
     _register_domain("assets", assets_app)
     _register_domain("bills", bills_app)
     _register_domain("calendar", calendar_app)
-    _register_domain("companies", companies_app)
+    _register_domain("organizations", companies_app, legacy_alias=False)
+    app.add_typer(companies_app, name="companies", hidden=True)
+    modules_app.add_typer(companies_app, name="companies", hidden=True)
+    _register_domain("places", places_app, legacy_alias=False)
     _register_domain("learning", learning_app)
     _register_domain("links", links_app)
     _register_domain("timeline", timeline_app)
@@ -831,7 +843,7 @@ def discover_modules(skills_dir: Path) -> None:
     """Load trusted local skills, each exposing a Typer app."""
     if not skills_dir.is_dir():
         return
-    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "workspace", "init", "install", "register", "uninstall"}
+    reserved = {"service", "ps", "graph", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "organizations", "places", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "workspace", "init", "install", "register", "uninstall"}
     for module_dir in sorted(skills_dir.iterdir()):
         if not module_dir.is_dir():
             continue
@@ -965,7 +977,7 @@ def main() -> None:
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
         len(sys.argv) > 1 and not sys.argv[1].startswith("-") and sys.argv[1] not in {
-            "service", "graph", "install", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "register", "uninstall"
+            "service", "graph", "install", "contacts", "learning", "bills", "calendar", "assets", "links", "companies", "organizations", "places", "notes", "projects", "shopping", "tasks", "timeline", "context", "modules", "register", "uninstall"
         }
     ):
         skills_dir = os.environ.get("CEREBRO_SKILLS_DIR")

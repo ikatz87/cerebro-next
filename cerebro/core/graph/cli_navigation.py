@@ -4,6 +4,7 @@ from functools import cache
 from urllib.parse import quote
 
 from cerebro.core.modules import module_cli_metadata
+from cerebro.modules.names import public_name
 from cerebro.core.profiles import ProfileError
 
 
@@ -25,7 +26,7 @@ def node_navigation():
         if retrieval is None:
             return node
         arguments = [{"name": retrieval["argument"], "type": retrieval["type"], "value": local_id}]
-        operation = {"command": [module, *retrieval["command"].split()], "arguments": arguments}
+        operation = {"command": [public_name(module), *retrieval["command"].split()], "arguments": arguments}
         if (status or node["status"]) == "soft_deleted" and retrieval.get("deleted_flag"):
             operation["flags"] = [retrieval["deleted_flag"]]
         node["retrieval"] = operation

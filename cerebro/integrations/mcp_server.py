@@ -25,7 +25,8 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         registry = production_registry()
     engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry,
                               authorization_first=True)
-    selected = frozenset(modules)
+    from cerebro.modules.names import module_owner
+    selected = frozenset(map(module_owner, modules))
     if binding is not None:
         authorized = frozenset(binding["modules"])
         if selected and selected != {"all"} and not selected <= authorized:
@@ -37,11 +38,15 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
         if selected != {"all"}:
             raise ValueError("Use --module all alone or select individual modules.")
         selected = frozenset()
+    if binding is None and not selected:
+        # An unbound startup configuration has no persisted revision to record
+        # consent to Places. Its historical default/all cannot gain that module.
+        selected = frozenset(group.name for group in engine.list_groups() if group.name != "places")
     if binding is None and selected - {group.name for group in engine.list_groups()}:
         raise ValueError("A selected module is not registered. Select an available Registry module.")
 
     engine = NativeToolEngine(resolve_workspace(workspace), allowed_effects=effects, registry=registry,
-                              allowed_modules=selected if binding is not None or selected else None,
+                              allowed_modules=selected,
                               authorization_first=True)
 
     import anyio
@@ -66,8 +71,8 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
     def permitted(tool, active):
         if tool.group in {"capabilities", "retrieval"}:
             return True
-        return ((not selected or tool.group in selected)
-                and (active is None or tool.group in active))
+        required = {tool.group} | registry.get(tool.name).required_modules
+        return required <= selected and (active is None or required <= active)
 
     def discover():
         with guarded():
@@ -93,7 +98,7 @@ def create_server(workspace: Path, *, modules=(), allow_write=False, registry: T
                         return _error("rejected", "invalid_arguments", "Capabilities accepts an empty object.", stage="validation")
                     from .mcp_bindings import available_modules
                     usable = available_modules(workspace)
-                    granted = sorted(selected) if selected else sorted(g.name for g in engine.list_groups() if g.name not in {"capabilities", "retrieval"})
+                    granted = sorted(selected - {"capabilities", "retrieval"})
                     return {"status": "ok", "data": {
                         "access_mode": "read_write" if allow_write else "read_only",
                         "effects": [str(effect) for effect in effects], "authorized_modules": granted,
@@ -142,7 +147,7 @@ def serve(workspace: Path, arguments, *, registry: ToolRegistry | None = None, i
         command = commands.add_parser("serve", help="Serve native tools over MCP stdio.", allow_abbrev=False)
         command.add_argument("--binding", help="Persistent authorized binding UUID; independent of CLI activation.")
         command.add_argument("--module", action="append", default=[], metavar="NAME",
-                             help="Select a Registry module; repeatable. Default: all modules.")
+                             help="Select a Registry module; repeatable. Unbound default/all excludes Places. Name places explicitly or use a new binding grant.")
         command.add_argument("--allow-write", action="store_true", help="Authorize write operations in this process.")
         from .mcp_admin import configure_parser, emit
         configure_parser(commands)

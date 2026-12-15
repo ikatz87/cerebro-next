@@ -48,7 +48,8 @@ def test_cli_create_groups_registration_and_initialization(tmp_path, monkeypatch
     assert not report["invalid"]
     assert len(report["valid"]) == 1
     assert report["valid"][0]["state"]["state"] == "synchronized"
-    assert len(report["valid"][0]["state"]["databases"]) == 12  # 11 default modules + Graph.
+    from cerebro.core.initialization import DEFAULT_MODULES
+    assert set(report["valid"][0]["state"]["databases"]) == {*DEFAULT_MODULES, "graph"}
 
 
 def test_malformed_completion_without_intent_rejects_before_domain_write(tmp_path):

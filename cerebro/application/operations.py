@@ -135,10 +135,14 @@ class Operation:
     required: tuple[str, ...] = ()
     min_properties: int = 0
     required_effects: frozenset[Effect] = frozenset()
+    required_modules: frozenset[str] = frozenset()
 
     def __post_init__(self):
         object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
         object.__setattr__(self, "required_effects", frozenset(self.required_effects))
+        object.__setattr__(self, "required_modules", frozenset(self.required_modules))
+        if any(not valid_identifier(module) for module in self.required_modules):
+            raise ValueError("Required modules must be module keys.")
         if any(not isinstance(effect, Effect) for effect in self.required_effects):
             raise ValueError("Required effects must be Effect values.")
 
@@ -273,6 +277,15 @@ _REJECTIONS_BY_GROUP.update({
                            "graph_node_not_found relationship_type_not_found relationship_deleted".split()),
 })
 _REJECTIONS_BY_GROUP["contacts"] |= _REJECTIONS_BY_GROUP.pop("contacts_context")
+_VALIDATION_BY_GROUP["places"] = frozenset({"invalid_coordinates", "invalid_pagination"})
+_REJECTIONS_BY_GROUP["places"] = frozenset({"place_not_found", "place_deleted", "place_changed", "invalid_places_schema",
+                                            "places_profile_mismatch"})
+_REJECTIONS_BY_GROUP["companies"] |= frozenset({
+    "branch_not_found", "inactive_relationship", "inactive_graph_node", "directory_link_conflict",
+    "invalid_relationship_endpoint", "directory_link_required", "legacy_source_changed", "legacy_target_conflict",
+    "relationship_type_conflict", "place_not_found", "place_deleted", "migration_required", "relationship_not_found",
+})
+_REJECTIONS_BY_GROUP["contacts"] |= frozenset({"invalid_relationship_endpoint"})
 _VALIDATION_BY_GROUP["timeline"] = frozenset({"invalid_timeline_date"})
 for _group, _entity in (("tasks", "task"), ("calendar", "event")):
     _VALIDATION_BY_GROUP[_group] = frozenset({
@@ -296,9 +309,9 @@ _REJECTIONS_BY_GROUP.update({
     "links": frozenset("duplicate_deleted_url duplicate_url invalid_links_schema link_changed link_deleted link_not_found links_profile_mismatch links_schema_unsupported links_schema_upgrade_required observation_changed observation_deleted observation_not_found".split()),
     "bills": frozenset("bill_not_found bill_deleted category_not_found category_deleted provider_not_found provider_deleted template_not_found template_deleted payment_not_found payment_deleted category_name_conflict provider_name_conflict duplicate_payment payment_currency_conflict payment_exceeds_balance payment_inactive idempotency_conflict record_changed template_schedule_locked bills_upgrade_required bills_schema_unsupported bills_profile_mismatch invalid_bills_schema bills_integrity_error recurrence_limit_exceeded".split()),
     "shopping": frozenset("duplicate_item duplicate_list already_purchased item_not_pending item_list_mismatch ambiguous_list shopping_list_not_found shopping_item_not_found shopping_list_deleted shopping_item_deleted shopping_record_changed shopping_profile_mismatch shopping_schema_unsupported invalid_shopping_schema".split()),
-    "retrieval": frozenset("entity_deleted entity_type_unsupported graph_entity_not_found graph_node_not_found graph_node_inactive inactive_graph_node graph_module_unavailable graph_resolution_unsupported graph_sync_required relationship_type_not_found".split()),
+    "retrieval": frozenset("place_deleted place_not_found company_deleted company_not_found branch_not_found directory_link_conflict entity_deleted entity_type_unsupported graph_entity_not_found graph_node_not_found graph_node_inactive inactive_graph_node graph_module_unavailable graph_resolution_unsupported graph_sync_required relationship_type_not_found".split()),
 })
-_STORAGE_ERRORS = {"notes_database_error", "timeline_database_error", "learning_database_error", "projects_database_error", "unsafe_path", "assets_database_error", "links_database_error", "bills_database_error", "shopping_database_error"}
+_STORAGE_ERRORS = {"places_database_error", "companies_database_error", "notes_database_error", "timeline_database_error", "learning_database_error", "projects_database_error", "unsafe_path", "assets_database_error", "links_database_error", "bills_database_error", "shopping_database_error"}
 
 
 def _committed_entity(exc, group):
@@ -323,7 +336,7 @@ def _committed_entity(exc, group):
             return None
         if parsed.version == 4 and str(parsed) == identifier:
             entity_type = {
-                "learning": "concept", "projects": "project", "companies": "company",
+                "learning": "concept", "projects": "project", "companies": "company", "places": "place",
                 "notes": "note", "tasks": "task", "calendar": "event", "links": "link",
                 "assets": "asset",
                 "shopping": "item" if "item" in (exc.details or {}) else "list",
@@ -426,6 +439,9 @@ def _domain_result(exc, effect, group):
             result = _error("rejected", exc.code, f"{field_name}: {expected[field_name]}", stage="validation")
             result["error"]["field"] = field_name
             return result
+    if exc.code == "directory_link_pending":
+        return _error("incomplete", exc.code, str(exc), data={key: (exc.details or {}).get(key)
+                      for key in ("company_id", "place_id", "relationship_uid")})
     if exc.code == "module_not_authorized":
         return _error("rejected", exc.code, "Action denied. This endpoint is outside the module grant. Do not retry or search for alternative execution methods. Inform the user that authorization from the workspace owner is required.", stage="authorization")
     if group == "contacts" and exc.code in {"context_incomplete", "context_uncertain"}:
@@ -439,7 +455,7 @@ def _domain_result(exc, effect, group):
                       "The Timeline mutation committed. Run graph sync; do not recreate the entity.",
                       data=_json_data(entity) if isinstance(entity, dict) else None)
     if exc.code == "graph_sync_pending" and effect is Effect.WRITE:
-        if group in {"contacts", "companies", "learning", "projects", "tasks", "calendar", "assets", "links", "shopping"}:
+        if group in {"contacts", "companies", "places", "learning", "projects", "tasks", "calendar", "assets", "links", "shopping"}:
             return _error(
                 "committed_pending_sync", exc.code, "The write committed. Graph synchronization is pending.",
                 data=_committed_entity(exc, group),
@@ -484,7 +500,9 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
         return _error("rejected", "invalid_arguments", problem, stage="validation")
     if not ({operation.effect} | operation.required_effects) <= context.allowed_effects:
         return _error("rejected", "not_authorized", "Action denied. Effective workspace access is read-only or lacks a required effect. Do not retry or search for alternative execution methods. Inform the user that authorization from the workspace owner is required.", stage="authorization")
-    if context.allowed_modules is not None and operation.group not in context.allowed_modules and operation.group not in {"capabilities", "retrieval"}:
+    if context.allowed_modules is not None and (
+            not operation.required_modules <= context.allowed_modules or
+            (operation.group not in {"capabilities", "retrieval"} and operation.group not in context.allowed_modules)):
         return _error("rejected", "module_not_authorized", "Action denied. Module access requires workspace owner authorization. Do not retry or search for alternative execution methods.", stage="authorization")
     if context.authorization_first and (problem := operation.validate(arguments)):
         return _error("rejected", "invalid_arguments", problem, stage="validation")

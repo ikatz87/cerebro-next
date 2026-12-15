@@ -41,7 +41,7 @@ to automate record keeping with an MCP-compatible client.
 
 ## Available Modules
 
-Run `cerebro init` in the intended workspace directory to initialize all 12
+Run `cerebro init` in the intended workspace directory to initialize all 13
 built-in modules and the shared Graph. Inspect their status with
 `cerebro modules list`. Use `cerebro modules disable timeline` or
 `cerebro modules enable timeline` to change Timeline availability.
@@ -51,11 +51,12 @@ built-in modules and the shared Graph. Inspect their status with
 | [Assets](docs/assets/CLI.md) | Default | Physical items, groups, item types and custom properties. Keep equipment or household inventories. |
 | [Bills](docs/bills/B5.2.md) | Default | Bills, providers, recurring templates and payment history. Track obligations and review totals by currency. |
 | [Calendar](docs/calendar/CLI.md) | Default | Scheduled events and date-range views. Review upcoming appointments and commitments. |
-| <a id="companies"></a>[Companies](docs/skills/cerebro-agent/references/modules/companies.md) | Default | Organizations, roles and contact details. Maintain a directory of vendors or collaborators. |
+| <a id="companies"></a>[Organizations](docs/skills/cerebro-agent/references/modules/companies.md) | Default | Organizations, roles, confirmed central and branch contacts, and employment. Use `cerebro organizations`. |
 | [Contacts](docs/skills/cerebro-agent/references/modules/contacts.md) | Default | People, contact details, groups and relationships. Maintain a personal or professional address book. |
 | [Learning](docs/learning/ARCHITECTURE.md) | Default | Concepts, knowledge areas, study sessions and evidence. Organize study and track review progress. |
 | <a id="links-bookmarks"></a>[Links](docs/skills/cerebro-agent/references/modules/links.md) | Default | Bookmarks and timestamped observations. Collect research sources and record findings about them. |
 | [Notes](docs/notes/CLI.md) | Default | Free-form notes, tags and pins. Capture ideas, drafts and reference material. |
+| [Places](docs/skills/cerebro-agent/references/modules/places.md) | Default | Physical places, searchable cities and optional coordinates. Use `cerebro places`. |
 | [Projects](docs/projects/RECORDS.md) | Default | Projects, structured records and revision history. Preserve decisions and project context. |
 | [Shopping](docs/shopping/CLI.md) | Default | Shopping lists, wishlists and purchase history. Plan purchases and track what was bought. |
 | [Tasks](docs/tasks/CLI.md) | Default | Tasks, priorities and activity timestamps. Track work from planning through completion. |

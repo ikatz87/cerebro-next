@@ -46,7 +46,7 @@ def test_home_with_private_application_resources_still_lists_the_catalog(home, m
     result = cli("modules", "list", "--json")
     assert result.exit_code == 0, result.output
     inventory = json.loads(result.stdout)["modules"]
-    assert len(inventory) == 12 and all(item["status"] == "available" for item in inventory)
+    assert len(inventory) == 13 and all(item["status"] == "available" for item in inventory)
     assert "workspace_not_registered" in cli("notes", "list").output
     assert cli("init", "--yes").exit_code != 0
     assert {path.relative_to(home) for path in home.rglob("*")} == contents
@@ -258,7 +258,7 @@ def test_all_builtin_modules_and_repeat_init_preserve_disabled_data(home, monkey
     result = cli("init", "--yes")
     assert result.exit_code == 0, result.output
     expected = {"assets", "bills", "calendar", "companies", "contacts", "learning", "links",
-                "notes", "projects", "shopping", "tasks", "timeline"}
+                "notes", "places", "projects", "shopping", "tasks", "timeline"}
     entries = json.loads(cli("modules", "list", "--json").stdout)["modules"]
     assert {entry["name"] for entry in entries if entry["initialized"]} == expected
     create_note(root, title="Local record", content="Synthetic data")
@@ -300,12 +300,12 @@ def test_ready_needs_timeline_and_respects_retained_alpha4_grants(home, monkeypa
     grant = mcp_bindings.authorize(prefix, root, "old-client", ["all"])
     before = mcp_bindings.config_path().read_bytes()
     state = initialization.initialization_status(root)
-    assert not state["ready"] and state["pending_modules"] == ["timeline"]
+    assert not state["ready"] and state["pending_modules"] == ["timeline", "places"]
     assert cli("notes", "list").exit_code == 0
     assert cli("init", "--yes").exit_code == 0
     assert initialization.initialization_status(root)["ready"]
     assert mcp_bindings.config_path().read_bytes() == before
-    assert "timeline" not in grant["modules"]
+    assert {"timeline", "places"}.isdisjoint(grant["modules"])
 
 
 @pytest.mark.parametrize("arguments", [

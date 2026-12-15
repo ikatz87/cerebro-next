@@ -83,6 +83,8 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.notes.storage import (
             install_notes, preflight_install as preflight_notes, seed_skill as notes_skill,
         )
+        from cerebro.modules.places import service as place_records, storage as place_storage
+        from cerebro.modules.places.graph_adapter import PlacesAdapter
         from cerebro.modules.projects import MODULE_VERSION as PROJECTS_VERSION
         from cerebro.modules.projects.sdk import ProjectsAdapter
         from cerebro.modules.projects.storage import (
@@ -120,6 +122,13 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
 
         package = Path(__file__).resolve().parent
         registrations = (
+            ModuleRegistration(
+                ModuleDeclaration("places", "1.0.0", GRAPH_PROTOCOL_VERSION, ("place",), REQUIRED_CAPABILITIES),
+                package / "places/service.py", package / "catalog/places",
+                place_storage.install_places, place_storage.seed_skill, PlacesAdapter(),
+                preflight_install=place_storage.preflight_install, readers={"place": place_records.get_place},
+                searchers={"place": search_provider(place_records.list_places, title="name", preview=("address", "city"))},
+            ),
             ModuleRegistration(
                 ModuleDeclaration("timeline", "0.1.0", GRAPH_PROTOCOL_VERSION,
                                   ("timeline", "branch", "event"), REQUIRED_CAPABILITIES),

@@ -12,7 +12,7 @@ from cerebro.modules.contacts import get_contact, install_contacts
 from cerebro.modules.registration import get_module_registrations
 
 
-AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "projects", "shopping", "tasks", "timeline")
+AVAILABLE_NAMES = ("assets", "bills", "calendar", "companies", "contacts", "learning", "links", "notes", "places", "projects", "shopping", "tasks", "timeline")
 
 
 @pytest.fixture
@@ -102,6 +102,7 @@ def test_legacy_database_is_available_not_claimed_manifest_installed(workspace):
         {**modules.module_info("learning"), "status": "available", "initialized": False, "enabled": False, "available": False},
         {**modules.module_info("links"), "status": "available", "initialized": False, "enabled": False, "available": False},
         {**modules.module_info("notes"), "status": "available", "initialized": False, "enabled": False, "available": False},
+        {**modules.module_info("places"), "status": "available", "initialized": False, "enabled": False, "available": False},
         {**modules.module_info("projects"), "status": "available", "initialized": False, "enabled": False, "available": False},
         {**modules.module_info("shopping"), "status": "available", "initialized": False, "enabled": False, "available": False},
         {**modules.module_info("tasks"), "status": "available", "initialized": False, "enabled": False, "available": False},

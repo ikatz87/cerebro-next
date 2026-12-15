@@ -8,18 +8,18 @@ import sqlite3
 from cerebro.mutation_sqlite import connect as protected_connect
 from uuid import uuid4
 
-from cerebro.mutation import before_change
+from cerebro.mutation import before_change, protect
 from cerebro.core.modules import _child, _package_file, _publish_file, _read_file, ensure_module_enabled
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "companies.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _OUTBOX_REVISION = (
     "INSERT INTO graph_outbox VALUES (NEW.id, lower(hex(randomblob(16)))) "
     "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision;"
 )
-SCHEMA = {
+SCHEMA_V1 = {
     "companies_metadata": "CREATE TABLE companies_metadata ("
                           "singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                           "profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, owner_uid INTEGER NOT NULL)",
@@ -44,6 +44,23 @@ SCHEMA = {
 }
 
 
+DIRECTORY_SCHEMA = {
+    "organization_branches": "CREATE TABLE organization_branches (relationship_uid TEXT PRIMARY KEY NOT NULL, "
+                             "company_id TEXT NOT NULL REFERENCES companies(id), place_id TEXT NOT NULL, "
+                             "source_node_uid TEXT NOT NULL, target_node_uid TEXT NOT NULL, "
+                             "state TEXT NOT NULL CHECK (state IN ('pending','linked')), label TEXT, working_hours TEXT, "
+                             "UNIQUE(company_id, place_id))",
+    "branch_channels": "CREATE TABLE branch_channels (relationship_uid TEXT NOT NULL REFERENCES "
+                       "organization_branches(relationship_uid), purpose TEXT NOT NULL, "
+                       "kind TEXT NOT NULL CHECK(kind IN ('phone','email')), value TEXT NOT NULL, "
+                       "PRIMARY KEY (relationship_uid, purpose, kind, value)) WITHOUT ROWID",
+    "organization_channels": "CREATE TABLE organization_channels (company_id TEXT NOT NULL REFERENCES companies(id), "
+                             "purpose TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('phone','email')), "
+                             "value TEXT NOT NULL, PRIMARY KEY (company_id, purpose, kind, value)) WITHOUT ROWID",
+}
+SCHEMA = SCHEMA_V1 | DIRECTORY_SCHEMA
+
+
 def _initialize(db, binding):
     for statement in SCHEMA.values():
         db.execute(statement)
@@ -59,13 +76,26 @@ def _validate(db, binding):
     if version > SCHEMA_VERSION:
         raise ModuleError("Companies database requires a newer Companies module.", "companies_schema_unsupported")
     objects = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"))
-    if version != SCHEMA_VERSION or objects != SCHEMA:
+    if version not in (1, 2) or objects != (SCHEMA_V1 if version == 1 else SCHEMA):
         raise ModuleError("Companies database schema is incompatible.", "invalid_companies_schema")
     stored_binding = db.execute(
         "SELECT profile_id, workspace_root, owner_uid FROM companies_metadata",
     ).fetchall()
-    if stored_binding != [binding]:
+    if list(map(tuple, stored_binding)) != [binding]:
         raise ModuleError("Companies database belongs to another workspace or owner.", "companies_profile_mismatch")
+    return version
+
+
+def migrate_schema(db, binding):
+    """Caller holds the transaction and the workspace mutation scope."""
+    if _validate(db, binding) == SCHEMA_VERSION:
+        return
+    if not db.in_transaction:
+        raise ModuleError("Companies upgrade requires a transaction.", "migration_required")
+    for statement in DIRECTORY_SCHEMA.values():
+        db.execute(statement)
+    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    _validate(db, binding)
 
 
 @contextmanager
@@ -79,7 +109,7 @@ def _database_file(directory_fd, install):
         yield FILENAME, False
         return
     if not install:
-        raise ModuleError("Run cerebro modules install companies to initialize the database.", "module_not_installed")
+        raise ModuleError("Run cerebro init to prepare the Organizations database.", "module_not_installed")
 
     staged = f".companies-init-{uuid4().hex}.sqlite3"
     before_change()
@@ -132,7 +162,7 @@ def _connect(directory_fd, filename, *, write, created):
 
 
 @contextmanager
-def transaction(root, *, write=False, install=False, preflight=False, graph_delivery=False):
+def transaction(root, *, write=False, install=False, preflight=False, graph_delivery=False, migrate=False):
     """Hold the workspace lock and commit each operation as a single transaction."""
     try:
         with _workspace_directory(root, write=write or install) as (canonical, workspace_fd):
@@ -148,7 +178,11 @@ def transaction(root, *, write=False, install=False, preflight=False, graph_deli
                         binding = (registration["profile_id"], str(canonical), os.getuid())
                         if created:
                             _initialize(db, binding)
-                        _validate(db, binding)
+                        if migrate:
+                            migrate_schema(db, binding)
+                        version = _validate(db, binding)
+                        if version != SCHEMA_VERSION and writable:
+                            raise ModuleError("Confirm cerebro init to upgrade Organizations.", "migration_required")
                         if (install or preflight) and (
                             db.execute("PRAGMA quick_check").fetchall() != [("ok",)]
                             or db.execute("PRAGMA foreign_key_check").fetchone() is not None
@@ -161,11 +195,18 @@ def transaction(root, *, write=False, install=False, preflight=False, graph_deli
                           "companies_database_error") from exc
 
 
+@protect
+def upgrade_schema(root):
+    """Upgrade validated historical storage under the Recovery mutation scope."""
+    with transaction(root, write=True, preflight=True, migrate=True):
+        pass
+
+
 def preflight_install(root):
     """Check preserved data before changing installation metadata."""
     try:
-        with transaction(root, preflight=True):
-            return True
+        with transaction(root, preflight=True) as db:
+            return db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     except ModuleError as exc:
         if exc.code == "module_not_installed":
             return True
@@ -192,7 +233,7 @@ def read_skill(root):
         with _child(workspace_fd, "companies") as module_fd, _child(module_fd, "skills", missing=True) as skill_fd:
             record = _read_file(skill_fd, "skill.md", missing=True) if skill_fd is not None else None
             if record is None:
-                raise ModuleError("Companies skill is missing. Run cerebro modules install companies.", "skill_not_found")
+                raise ModuleError("Organizations workspace skill is missing. Inspect the module receipt and restore the skill.", "skill_not_found")
             try:
                 return record[0].decode("utf-8")
             except UnicodeError as exc:

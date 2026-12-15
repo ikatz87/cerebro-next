@@ -1,7 +1,7 @@
 # MCP registry inventory
 
-Maintainer audit only; do not load during ordinary tasks. All 128 definitions,
-including optional Timeline. Live discovery is permission/availability filtered.
+Maintainer audit only; do not load during ordinary tasks. All 145 definitions,
+including Places and the explicit directory links. Live discovery is permission/availability filtered.
 Required columns list schema-required fields only; conditional requirements
 remain in live descriptions and domain validation.
 
@@ -31,9 +31,21 @@ remain in live descriptions and domain validation.
 | `cerebro_calendar_search` | read | — |
 | `cerebro_calendar_update` | write | `event_id` |
 | `cerebro_capabilities` | read | — |
+| `cerebro_companies_branch_get` | read | `company_id`, `relationship_uid` |
+| `cerebro_companies_branch_link` | write | `company_id`, `place_id` |
+| `cerebro_companies_branch_update` | write | `company_id`, `relationship_uid` |
+| `cerebro_companies_branches` | read | `company_id` |
+| `cerebro_companies_central_channels` | read | `company_id` |
+| `cerebro_companies_channel` | write | `company_id`, `purpose`, `kind`, `value` |
+| `cerebro_companies_complaint_contact` | read | `company_id` |
+| `cerebro_companies_confirm_legacy` | write | `company_id`, `relationship_uid`, `field`, `expected_value` |
 | `cerebro_companies_create` | write | `name` |
+| `cerebro_companies_employ` | write | `company_id`, `contact_ref` |
+| `cerebro_companies_employments` | read | `company_id` |
 | `cerebro_companies_get` | read | `company_id` |
 | `cerebro_companies_lifecycle` | write | `company_id`, `action` |
+| `cerebro_companies_link_get` | read | `company_id`, `relationship_uid`, `kind` |
+| `cerebro_companies_link_lifecycle` | write | `company_id`, `relationship_uid`, `kind`, `action` |
 | `cerebro_companies_relate` | write | `company_id`, `target`, `relation_type` |
 | `cerebro_companies_relationships` | read | `company_id` |
 | `cerebro_companies_search` | read | — |
@@ -93,6 +105,11 @@ remain in live descriptions and domain validation.
 | `cerebro_notes_lifecycle` | write | `note_id`, `action` |
 | `cerebro_notes_search` | read | — |
 | `cerebro_notes_update` | write | `note_id` |
+| `cerebro_places_create` | write | `name` |
+| `cerebro_places_get` | read | `place_id` |
+| `cerebro_places_lifecycle` | write | `place_id`, `action` |
+| `cerebro_places_search` | read | — |
+| `cerebro_places_update` | write | `place_id` |
 | `cerebro_projects_context` | read | `project_id` |
 | `cerebro_projects_create` | write | `name` |
 | `cerebro_projects_get` | read | `project_id` |

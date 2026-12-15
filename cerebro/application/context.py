@@ -34,8 +34,14 @@ def contextual_link(root, integration, *, context_ref, mode="link", entity_ref=N
         context = graph.resolve(context_ref)
         if context["status"] != "active":
             raise ModuleError("Context must be active.", "graph_node_inactive")
-        if relation_type not in {item["name"] for item in list_types(canonical)}:
+        definitions = {item["name"]: item for item in list_types(canonical)}
+        if relation_type not in definitions:
             raise ModuleError("Discover registered Graph types first.", "relationship_type_not_found")
+        definition = definitions[relation_type]
+        expected = definition.get("source_constraint")
+        if expected and (any(context[key] != value for key, value in expected.items())
+                         or definition["target_constraint"] != {"module_key": integration.module, "entity_type": integration.kind}):
+            raise ModuleError("This type does not allow the proposed context and target.", "invalid_relationship_endpoint")
         if mode in ("create", "find_or_create"):
             return contextual_create(canonical, integration, context_ref=context_ref, mode=mode,
                                      entity_ref=entity_ref, query=query, relation_type=relation_type,
@@ -135,7 +141,14 @@ def contextual_create(root, integration, *, context_ref, mode, entity_ref, query
                           details={"result": outcome}) from exc
 
 
-def register_context(registry):
+def _context_types(root):
+    types = list_types(root)
+    pairs = "See each registered type for constraints." if any("source_constraint" in t for t in types) else "unrestricted"
+    return {"types": types, "endpoint_constraints": {
+        "same_workspace": True, "active": True, "available_modules": True, "entity_type_pairs": pairs}}
+
+
+def register_context(registry, *, mcp=False):
     from cerebro.modules.contacts import prepare_contact_request
     from cerebro.modules.graph_adapters import sync_contacts
 
@@ -156,8 +169,9 @@ def register_context(registry):
                                        min_length=1, max_length=64),
         }, ("context_ref",), required_effects=frozenset({Effect.READ}),
     ))
+    constraints = ("Directory types declare directed source and target constraints." if mcp
+                   else "No entity-type pair restrictions in v1.")
     registry.register(Operation(
-        "cerebro_context_types", "Discover registered Graph types and directions; both endpoints must be active in available modules in this workspace. No entity-type pair restrictions in v1.",
-        "contacts", Effect.READ, lambda root: {"types": list_types(root), "endpoint_constraints": {
-            "same_workspace": True, "active": True, "available_modules": True, "entity_type_pairs": "unrestricted"}},
+        "cerebro_context_types", "Discover registered Graph types and directions; both endpoints must be active in available modules in this workspace. " + constraints,
+        "contacts", Effect.READ, _context_types,
     ))

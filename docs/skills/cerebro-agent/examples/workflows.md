@@ -13,7 +13,7 @@ Permission is established before the synthetic writes. Read only relevant cases.
 | List people | `cerebro_contacts_overview {"detail":"list","limit":5}`. | Search for `*`, invent empty-query universal listing. |
 | Retrieve project | Search with `query`, then returned UUID in `project_id` if details are needed. | Send `name` to project-get or fetch every record regardless of request. |
 | Reuse person | After selection, use returned `entity_ref` in contextual `mode:"link"`; omit query. | Create another Mira or silently choose among plausible people. |
-| Cross-module answer | Search once in unknown domain, exact-read relevant `reference`; use Graph only for explicit connections. | Search all twelve modules separately; claim search co-occurrence proves a link. |
+| Cross-module answer | Search once in unknown domain, exact-read relevant `reference`; use Graph only for explicit connections. | Search every module separately; claim search co-occurrence proves a link. |
 | Timeline hierarchy | Branch requires owning `timeline_id`; nested parent is a Branch; Event uses `branch_id`, historical `occurred_at`. | Use Timeline UUID as `parent_id`, omit owning Timeline, invent event time. |
 | Timeline summary | Overview with selected `entity_id`, `descendants:true`; answer and stop if sufficient. | Always add structure, events and Graph traversal after a sufficient overview. |
 | Explicit Graph link | Discover types, use selected canonical endpoints and `RELATED_TO` only if its registered meaning fits. Company writer direction is company → target. | Guess employment types or link merely similar search results. |

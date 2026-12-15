@@ -37,5 +37,11 @@ def require_module(module):
                            'authorization from the workspace owner is required.', 'module_not_authorized')
 
 
+def require_write():
+    scope = _scope.get()
+    if scope is not None and "write" not in scope.effects:
+        raise ProfileError("This operation requires a workspace write grant.", "not_authorized")
+
+
 def restrict_modules(modules):
     return {module for module in modules if module_allowed(module)}

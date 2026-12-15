@@ -24,7 +24,7 @@ def test_public_discovery_and_primary_operations(cli, tmp_path):
         assert result.stdout == files("cerebro").joinpath("skills", f"{skill}.md").read_text()
     catalog = cli("capabilities")
     assert catalog["workspace"] == {"directory": str(tmp_path), "registered": False}
-    assert len(catalog["modules"]) == 12
+    assert len(catalog["modules"]) == 13
     for module in catalog["modules"]:
         assert module["status"] == "available" and not module["skill"]["available"]
         details, = cli(*module["details_command"])["modules"]
@@ -36,7 +36,10 @@ def test_public_discovery_and_primary_operations(cli, tmp_path):
             operation = next(item for item in metadata["operations"] if item["command"] == spec["command"])
             assert operation["parameters"] == [{"name": spec["argument"], "required": True, "positional": True}]
     assert not list(tmp_path.iterdir())
-    cli("modules", "install", "projects", "--yes")
+
+
+def test_installed_project_discovery(cli, tmp_path):
+    cli("init", "--yes")
     projects, = cli("capabilities", "--module", "projects")["modules"]
     assert projects["status"] == "installed" and projects["skill"]["available"]
     skill = tmp_path / ".cerebro/projects/skills/skill.md"

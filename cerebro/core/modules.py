@@ -9,6 +9,7 @@ import stat
 from uuid import uuid4
 
 from .paths import get_skills_dir, validate_skills_path, workspace_skills_path
+from cerebro.modules.names import public_name
 from cerebro.mutation import protect
 
 from .profiles import ProfileError, _check_directory, _read_registration, _workspace_directory, _workspace_lock, register_profile, require_registration, resolve_workspace
@@ -291,7 +292,7 @@ def ensure_module_enabled(root, name, *, require_receipt=False):
     descriptor = _descriptor(name)
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile, suffix="inactive"):
-            _error(f"Module {name} is disabled; run cerebro modules enable {name}.", "module_disabled")
+            _error(f"Module {name} is disabled; run cerebro modules enable {public_name(name)}.", "module_disabled")
         if modules_fd is not None and _marker(modules_fd, name, canonical, profile):
             _error(f"Module {name} is uninstalled or incomplete. Inspect cerebro modules list.", "module_not_installed")
         if require_receipt:
@@ -818,6 +819,18 @@ def set_module_enabled(root, name, enabled):
                 "available": enabled, "root": str(canonical)}
 
 
+def module_preparation_pending(root, name):
+    """Only a validated installation receipt and its durable guard authorize resumption."""
+    with _storage(root, missing=True) as (canonical, profile, modules_fd):
+        if modules_fd is None or not _marker(modules_fd, name, canonical, profile):
+            return False
+        with _child(modules_fd, name, missing=True) as fd:
+            if fd is None:
+                return False
+            receipt = _receipt(fd, _descriptor(name), canonical, profile)
+            return receipt is not None and receipt[0]["state"] == "installing"
+
+
 def module_is_disabled(root, name):
     """Read the explicit availability toggle separately from uninstall markers."""
     with _storage(root, missing=True) as (canonical, profile, modules_fd):
@@ -827,4 +840,4 @@ def module_is_disabled(root, name):
 def ensure_module_active(root, name):
     """Enforce explicit availability while retaining legacy storage diagnostics."""
     if module_is_disabled(root, name):
-        _error(f"Module {name} is disabled; run cerebro modules enable {name}.", "module_disabled")
+        _error(f"Module {name} is disabled; run cerebro modules enable {public_name(name)}.", "module_disabled")

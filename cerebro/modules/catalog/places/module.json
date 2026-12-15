@@ -1,0 +1,11 @@
+{
+  "module_path": "module.py",
+  "associated_skill": "SKILL.md",
+  "description": "Manage physical places, cities and coordinates.",
+  "details": "Create a place independently and retrieve it by UUID. Use cerebro places --help.",
+  "cli": {
+    "entities": {"place": ["create", "search", "get", "list", "update", "delete", "restore"]},
+    "retrieval": {"place": {"command": "get", "argument": "place_id", "type": "uuid", "deleted_flag": "--include-deleted"}},
+    "preferred_parameters": {"search": ["--query", "--city"], "list": ["--offset", "--limit"]}
+  }
+}

@@ -311,7 +311,7 @@ def test_graph_resolves_directed_cross_module_relationships_and_retains_them(cli
         "entity_uid": company["id"], "local_id": company["id"], "status": "active",
         "created_at": company["created_at"], "updated_at": company["updated_at"], "deleted_at": None,
         "reference": company_ref,
-        "retrieval": {"command": ["companies", "get"],
+        "retrieval": {"command": ["organizations", "get"],
                       "arguments": [{"name": "company_id", "type": "uuid", "value": company["id"]}]},
     }
     graph("nodes", "resolve", "companies:company:bad-uuid", error="invalid_entity_reference")

@@ -8,12 +8,12 @@ import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
-from . import service, storage
+from . import directory_cli, service, storage
 
 
 app = typer.Typer(cls=JsonGroup, help="Manage organizations, their contact details, and roles offline.")
 
-CompanyID = Annotated[str, typer.Argument(help="Company UUID.")]
+CompanyID = Annotated[str, typer.Argument(help="Organization UUID.")]
 Name = Annotated[str, typer.Option(help="Organization name. Names may be shared by different companies.")]
 OrganizationType = Annotated[str | None, typer.Option("--type", help="User-defined organization type.")]
 Roles = Annotated[list[str] | None, typer.Option("--role", help="Role. Repeat to supply the full set of roles.")]
@@ -48,7 +48,7 @@ class ClearField(StrEnum):
 def companies_options(
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Exact workspace directory; defaults to CWD.")] = None,
 ):
-    """Select a workspace for Companies."""
+    """Select a workspace for Organizations."""
 
 
 @app.command("create", cls=JsonCommand)
@@ -144,5 +144,8 @@ def restore(company_id: CompanyID):
 
 @app.command("skill", cls=JsonCommand)
 def skill():
-    """Read the editable Companies instructions for the selected workspace."""
+    """Read the editable Organizations instructions for the selected workspace."""
     module_result("skill", lambda root: {"markdown": storage.read_skill(root)})
+
+
+directory_cli.register(app)

@@ -167,8 +167,12 @@ class ResultRenderer:
 
         data = payload.get("data")
         if command == "modules list" and "modules" in details:
-            data = [{key: entry[key] for key in _INVENTORY_FIELDS if key in entry}
-                    for entry in details.pop("modules")]
+            data = []
+            for entry in details.pop("modules"):
+                item = {key: entry[key] for key in _INVENTORY_FIELDS if key in entry}
+                if entry.get("command"):
+                    item["name"] = entry["command"]
+                data.append(item)
         if isinstance(data, dict) and "integrity" in data:
             self.line(f"Integrity: {_scalar(data['integrity'])}")
             data = {key: value for key, value in data.items() if key != "integrity"}

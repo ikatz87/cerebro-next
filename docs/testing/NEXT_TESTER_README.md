@@ -1,3 +1,12 @@
+# BTS-DIRECTORY-002 private VM candidate
+
+Read the first entry in `REAL_TEST.txt` and the
+directory upgrade and retest procedure at `docs/testing/BTS_DIRECTORY_002.md`
+in the bundle. In the source tree the same guide is alongside this file.
+Candidate identity and architecture are in `candidate.json` and `target.json`.
+Obtain the trusted SHA-256 of `SHA256SUMS` from the handoff. Hermes records
+independent results only after Ilija authorizes this candidate and VM trial.
+
 # Cerebro 1.0 Alpha
 
 For BTS-QA-FIX-001, use the unpacked `linux-x86_64` directory from the

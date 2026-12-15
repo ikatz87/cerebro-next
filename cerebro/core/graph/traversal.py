@@ -105,7 +105,7 @@ def traverse(root, node_uid, *, depth=1, direction="both", relation_type=None, l
                 edge_uid = row["relationship_uid"]
                 if edge_uid in edges:
                     continue
-                edge = _serialize(row, available, node_status)
+                edge = _serialize(row, available, node_status, root=root)
                 if not include_inactive and not edge["usable"]:
                     continue
                 other = row["target_node_uid"] if uid == row["source_node_uid"] else row["source_node_uid"]

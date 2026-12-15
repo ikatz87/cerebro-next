@@ -56,7 +56,7 @@ cerebro mcp serve --allow-write
 cerebro mcp serve --module notes --allow-write
 ```
 
-Omitting `--module` or selecting `all` includes all Registry modules dynamically.
+For an unbound server, omitting `--module` or selecting `all` retains access to the pre-Places module set. Name `places` explicitly to authorize it. A persistent binding always uses its saved selection.
 Repeat `--module NAME` to select several modules. `all` cannot be combined with
 individual modules; unknown modules fail startup. Names above are examples,
 not a fixed adapter inventory. New trusted Registry operations need no adapter

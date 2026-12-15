@@ -41,12 +41,17 @@ def _relationships(root, company_id, target=None, relation_type=None, include_in
     record = service.get_company(root, company_id, include_deleted=include_inactive)
     reference = f"companies:company:{record['id']}"
     if detail == "types":
+        types = list_types(root)
+        constraint = "Any active Graph entity in an available module in this workspace; canonical entity_ref or node UID."
+        constraint += (" Check each registered type for endpoint constraints." if any("source_constraint" in t for t in types)
+                       else " No per-type entity restrictions.")
         return {"source_ref": reference,
                 "source_constraint": "This company; active for creation.",
-                "target_constraint": "Any active Graph entity in an available module in this workspace; canonical entity_ref or node UID. No per-type entity restrictions.",
+                "target_constraint": constraint,
                 "direction": "Directed types: company source -> target. Symmetric types: either endpoint order; Graph normalizes storage.",
-                "types": [{key: item[key] for key in ("name", "symmetric", "directed", "description")}
-                          for item in list_types(root)]}
+                "types": [{key: item[key] for key in ("name", "symmetric", "directed", "description",
+                                                     "source_constraint", "target_constraint") if key in item}
+                          for item in types]}
     if target is not None:
         return Graph(root).relate(reference, target, relation_type)
     return Graph(root).relations(node=reference, include_inactive=include_inactive)
@@ -56,7 +61,7 @@ def _relate(root, company_id, target, relation_type):
     return _relationships(root, company_id, target=target, relation_type=relation_type)
 
 
-def register_companies(registry):
+def register_companies(registry, *, mcp=False):
     def add(name, description, effect, handler, parameters, required=(), minimum=0):
         if name in {"create", "get", "search", "update", "lifecycle"}:
             handler = entity_references(handler, "companies", "company")
@@ -82,7 +87,9 @@ def register_companies(registry):
         {"company_id": _ID, "include_inactive": Parameter("boolean", "Include inactive Graph relationships."),
          "detail": Parameter("string", "Defaults to relationships; types discovers workspace-registered names, symmetry and endpoint constraints.", choices=("relationships", "types"))},
         ("company_id",))
-    add("relate", "Create Graph link: this active company -> active target in this workspace. Directed types preserve this direction; symmetric types normalize order. Discover types via cerebro_companies_relationships detail=types. No built-in employment type.",
+    help_text = ("Use cerebro_companies_branch_link for branch metadata and identity." if mcp else
+                 "No built-in employment type.")
+    add("relate", "Create Graph link: this active company -> active target in this workspace. Directed types preserve this direction; symmetric types normalize order. Discover types via cerebro_companies_relationships detail=types. " + help_text,
         Effect.WRITE, _relate, {"company_id": _ID, "target": Parameter("string", "Reuse returned entity_ref (for example contacts:contact:1) or Graph node UID; never construct contact:1. Any active Graph entity in an available workspace module.", min_length=1),
             "relation_type": Parameter("string", "Exact registered uppercase name matching [A-Z][A-Z0-9_]{0,63}. Dynamic registry: discover via cerebro_companies_relationships detail=types. Do not guess employment labels.", min_length=1, max_length=64)},
         ("company_id", "target", "relation_type"))

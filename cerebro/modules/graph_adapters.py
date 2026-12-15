@@ -148,3 +148,17 @@ def module_adapters():
     """Compose maintenance adapters, including modules without domain entities."""
     from cerebro.modules.registration import get_module_registrations
     return {key: registration.adapter for key, registration in get_module_registrations().items()}
+
+
+def relationship_constraints(name):
+    """Compose directed endpoint contracts from built-in domain declarations."""
+    from .directory_types import DIRECTORY_TYPES
+    return DIRECTORY_TYPES.get(name)
+
+
+def relationship_owner_reader(name):
+    """Return the owner verifier for edges with jointly committed domain details."""
+    if name == "HAS_BRANCH_AT":
+        from .companies.directory import branch_owner_state
+        return branch_owner_state
+    return None

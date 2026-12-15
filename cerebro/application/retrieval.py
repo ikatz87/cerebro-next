@@ -31,7 +31,7 @@ def register_retrieval(registry):
     registry.register(Operation('cerebro_search', 'Search authorized modules for compact candidates and authoritative references; then use cerebro_entity_get and cerebro_graph_context.',
         'retrieval', Effect.READ, _search, {
             'query': Parameter('string', 'Search text.', min_length=1, max_length=200),
-            'modules': Parameter('array', 'Optional authorized module filter.', items=Parameter('string', 'Module key.', min_length=1), max_items=12),
+            'modules': Parameter('array', 'Optional authorized module filter.', items=Parameter('string', 'Module key.', min_length=1), max_items=13),
             'entity_types': Parameter('array', 'Optional entity kind filter.', items=Parameter('string', 'Kind.', min_length=1), max_items=30),
             'limit': Parameter('integer', 'Maximum candidates; default 10.', minimum=1, maximum=50)}, ('query',)))
     registry.register(Operation('cerebro_entity_get', 'Read an exact authoritative source record by canonical reference, including non-Graph records. Search matches are candidates, not identities.',

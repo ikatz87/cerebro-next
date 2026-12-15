@@ -309,6 +309,9 @@ only in tests.
    Compose a `ToolGroup` and call the operation registrar from
    `cerebro/native_tools.py::_production_registry`. Inspect compatibility
    manifests and exact inventory expectations for the affected surface.
+   BTS-DIRECTORY-002 freezes the existing 95-tool legacy bridge. Its new
+   directory and Places operations compose in the MCP registry, with the
+   legacy transport's endpoint ceiling enforced at invocation.
    Follow [Native Tool Standards](../NATIVE_TOOL_STANDARDS.md), including canonical
    references, published static enums and direction/endpoint constraints for
    dynamic relationship discovery. Review group-specific error classification
@@ -399,8 +402,8 @@ only in tests.
 | Area | Current assumption and author action |
 | --- | --- |
 | Static registration | Production module composition, CLI mounts/reserved names, Native groups/operations and MCP additions are explicit. Legacy `core/modules.py::MODULE_SOURCES` influences catalog overrides and skill-path compatibility. Keep new explicit registrations on the standard workspace-local skill path. Check acceptance fixtures, distribution inventories and group-specific operation errors before extending a public surface. |
-| Global search filtering | `cerebro/core/search.py` derives supported module/kind filters from registrations and intersects them with active inventory and invocation grants. There is no provider-module allowlist there. MCP's `application/retrieval.py` has fixed ceilings of 12 module filters and 30 kind filters per request. Verify omitted, explicit and denied filters when adding a module. |
-| Default initialization | `cerebro/core/initialization.py::DEFAULT_MODULES` is an explicit approved set. Version-1 `initialization.json` requires the exact list in order. Leave a new module opt-in unless default initialization compatibility for existing receipts is explicitly designed and tested. `_require_current_storage` retains special handling for Contacts, Learning and Assets. |
+| Global search filtering | `cerebro/core/search.py` derives supported module/kind filters from registrations and intersects them with active inventory and invocation grants. There is no provider-module allowlist there. MCP's `application/retrieval.py` has fixed ceilings of 13 module filters and 30 kind filters per request. Verify omitted, explicit and denied filters when adding a module. |
+| Default initialization | `cerebro/core/initialization.py::DEFAULT_MODULES` is an explicit approved set. Each version of `initialization.json` requires its ordered frozen list. Version 1 has eleven owners, version 2 adds Timeline, and version 3 adds Places. Leave a new module opt-in unless default initialization compatibility for existing receipts is explicitly designed and tested. `_require_current_storage` retains special handling for Contacts, Learning and Assets. |
 | Recovery compatibility | `recovery_validation.py` has hardcoded legacy validators/sessions for existing modules (including Bills without Graph entities), special Contacts paths and version metadata, and a fixed new-module database path and DELETE-journal format. Historical schema mismatches are reported as requiring explicit upgrade and skip current-schema Graph comparison. The older `workspace_recovery.py` validation paths retain legacy module/schema assumptions; exercise the generation API for newly registered modules and test any separately promised legacy archive path. |
 | Filesystem lifecycle | Registration rollback and managed paths use fixed receipt, database, sidecar and instruction layouts. Extra stores or custom locations are outside that standard lifecycle. Preserve existing paths during upgrades and test first-install failure and retry. |
 

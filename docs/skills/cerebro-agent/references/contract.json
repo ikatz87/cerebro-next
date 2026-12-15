@@ -1,8 +1,8 @@
 {
-  "skill_contract": "CT-01/A6-R2",
-  "application_source_commit": "921d1e1e46af3760f4782cd8e2d2d2db1b7042d1",
+  "skill_contract": "BTS-DIRECTORY-002",
+  "source_base_commit": "60316ff57b0b011000fd0b4bb373e8aa24d8aece",
   "graph_protocol": "1.0.0",
-  "registry_count": 128,
-  "registry_sha256": "e0381df186df04b9cb02bbb793c4af79c71cf99460bbd44c965b5f35044120de",
-  "fingerprint_format": "Sorted-name list of name/group/effect/required_effects/description/schema; JSON sort_keys=True, ensure_ascii=False, separators comma/colon; UTF-8 SHA-256."
+  "registry_count": 145,
+  "registry_sha256": "7fe52c0cb3d051bce14c74f50d8d7c6cfd74cf04b89468c528bd166defbbb30c",
+  "fingerprint_format": "Sorted-name list of name/group/effect/required_effects/required_modules/description/schema; JSON sort_keys=True, ensure_ascii=False, separators comma/colon; UTF-8 SHA-256."
 }

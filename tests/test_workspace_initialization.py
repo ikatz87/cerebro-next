@@ -44,12 +44,12 @@ def test_complete_default_set_cli_and_retry(isolated):
     identity = profiles.require_registration(root)
     entries = {entry["name"]: entry for entry in modules.list_modules(root)}
     assert {name for name, entry in entries.items() if entry["enabled"]} == set(initialization.DEFAULT_MODULES)
-    assert entries["timeline"]["status"] == "installed"
+    assert entries["timeline"]["status"] == entries["places"]["status"] == "installed"
     assert (root / ".cerebro/graph.sqlite3").is_file()
     assert initialization.initialization_status(root)["ready"]
     for command in (
         ["assets", "list"], ["bills", "list"], ["calendar", "list"],
-        ["companies", "list"], ["contacts", "list"], ["learning", "status", "--json"],
+        ["organizations", "list"], ["companies", "list"], ["places", "list"], ["contacts", "list"], ["learning", "status", "--json"],
         ["links", "list"], ["notes", "list"], ["projects", "list"],
         ["shopping", "list"], ["tasks", "list"], ["timeline", "list"],
     ):

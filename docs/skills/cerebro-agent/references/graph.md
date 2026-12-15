@@ -26,13 +26,17 @@ For a requested link, establish write/module permissions and resolve ambiguous
 endpoints first. Discover registered types and direction/endpoint constraints
 with `cerebro_context_types {}`, or company-specific
 `cerebro_companies_relationships` with `company_id` and `detail: "types"`.
-No built-in employment type exists. MCP has no general type-registration tool.
-Ask the owner if a necessary type is missing; do not substitute a misleading type.
+After directory initialization, `EMPLOYS` connects an organization to a Contact
+and `HAS_BRANCH_AT` connects an organization to a Place. Both require grants for
+the source and target. If a required type is missing, ask the workspace owner.
 
 Supported explicit routes include:
 
 - `cerebro_companies_relate`: `company_id`, `target` reference or node UID,
   `relation_type`. A directed edge goes from the company to the target.
+- `cerebro_companies_employ` takes `company_id` and a confirmed `contact_ref`.
+  `cerebro_companies_branch_link` takes `company_id` and `place_id`. Use
+  the returned relationship UID to read local channels or end/restore the link.
 - `cerebro_context_contacts`: `context_ref`, `mode: "link"`, selected Contact
   `entity_ref`, registered `relation_type`. Omit `query` and creation fields.
   A directed edge goes from context to Contact. This is not a general link writer.

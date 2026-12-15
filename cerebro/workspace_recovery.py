@@ -352,6 +352,10 @@ def _validate_workspace(path, canonical):
             _check_database(db_path, name, canonical, registration)
         elif name in installed:
             raise RecoveryError(f"Installed database is missing: {name}")
+    if any((private / name).exists() or (private / "modules" / name).exists() for name in ("companies", "places")):
+        from cerebro.recovery_validation import validate_snapshot
+        directory = validate_snapshot(path, canonical)
+        registration["directory_recovery"] = {"state": directory["state"], "issues": directory["issues"]}
     return registration
 
 
@@ -395,7 +399,7 @@ def backup(workspace, output, *, offline=False):
                 checksum.flush()
                 os.fsync(checksum.fileno())
             staged_workspace, _ = _stage_backup(package, stage)
-            _validate_workspace(staged_workspace, root)
+            registration = _validate_workspace(staged_workspace, root)
             _check_locked_path(root, workspace_fd)
             _sync_dir(package)
             _sync_dir(stage)
@@ -403,7 +407,10 @@ def backup(workspace, output, *, offline=False):
             _rename_new(package, parent / output.name)
             os.fsync(parent_fd)
             _check_locked_path(output.parent, parent_fd)
-    return {"status": "success", "backup": str(output), "workspace": str(root), "sha256": digest}
+    result = {"status": "success", "backup": str(output), "workspace": str(root), "sha256": digest}
+    if "directory_recovery" in registration:
+        result["directory_recovery"] = registration["directory_recovery"]
+    return result
 
 
 def restore(workspace, backup_dir, *, offline=False, replace=False, expected_identity=None):
@@ -478,8 +485,11 @@ def _restore(root, source, *, replace, generation=None, expected_identity=None):
         finally:
             if not original.exists():
                 temporary.cleanup()
-    return {"status": "success", "workspace": str(root), "sha256": digest,
-            "profile_id": registration["profile_id"], "original": str(recovery_path) if existing else None}
+    result = {"status": "success", "workspace": str(root), "sha256": digest,
+              "profile_id": registration["profile_id"], "original": str(recovery_path) if existing else None}
+    if "directory_recovery" in registration:
+        result["directory_recovery"] = registration["directory_recovery"]
+    return result
 
 
 def main(arguments=None, *, managed_workspace=None, expected_identity=None):

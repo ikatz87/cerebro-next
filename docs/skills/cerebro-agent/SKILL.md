@@ -28,7 +28,8 @@ Load only relevant module references:
 | Data | Domain |
 | --- | --- |
 | People | [Contacts](references/modules/contacts.md) |
-| Organizations | [Companies](references/modules/companies.md) |
+| Organizations, employment and branches | [Organizations](references/modules/companies.md) |
+| Physical places, addresses and cities | [Places](references/modules/places.md) |
 | Project management/memory | [Projects](references/modules/projects.md) |
 | Historical processes/events | [Timeline](references/modules/timeline.md) |
 | Actionable obligations | [Tasks](references/modules/tasks.md) |

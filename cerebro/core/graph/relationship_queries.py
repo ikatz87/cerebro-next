@@ -11,7 +11,7 @@ from .storage import database
 
 _TYPE_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 _SELECT = (
-    "SELECT r.*, ty.symmetric, "
+    "SELECT r.*, ty.symmetric, ty.builtin, "
     "s.owner_module AS source_module, s.entity_type AS source_type, s.entity_uid AS source_entity_uid, "
     "s.status AS source_status, sm.status AS source_module_status, "
     "t.owner_module AS target_module, t.entity_type AS target_type, t.entity_uid AS target_entity_uid, "
@@ -50,10 +50,9 @@ def _type(db, name):
     return row
 
 
-
 def _node(db, node_uid, available, *, require_active=False):
     row = db.execute(
-        "SELECT n.node_id, n.owner_module, n.status, m.status AS module_status "
+        "SELECT n.node_id, n.owner_module, n.entity_type, n.status, m.status AS module_status "
         "FROM graph_nodes n JOIN graph_modules m ON m.module_name=n.owner_module WHERE n.node_id=?",
         (node_uid,),
     ).fetchone()
@@ -72,7 +71,17 @@ def _node(db, node_uid, available, *, require_active=False):
     return row
 
 
-def _serialize(row, available, node_status=None):
+def endpoint_policy(definition):
+    from cerebro.modules.graph_adapters import relationship_constraints
+    return relationship_constraints(definition["name"]) if definition["builtin"] else None
+
+
+def validate_endpoint_pair(policy, left, right):
+    if (left, right) != policy[:2]:
+        raise ProfileError("Invalid source or target for this directed type.", "invalid_relationship_endpoint")
+
+
+def _serialize(row, available, node_status=None, *, root=None):
     result = {field: row[field] for field in (
         "relationship_uid", "source_node_uid", "target_node_uid", "relation_type", "status",
         "created_at", "updated_at", "deleted_at",
@@ -93,6 +102,15 @@ def _serialize(row, available, node_status=None):
             # Never reactivate a stale Graph registration without synchronization.
             if authoritative != "active":
                 result[prefix]["status"] = authoritative
+    policy = endpoint_policy({"builtin": row["builtin"], "name": row["relation_type"]})
+    if policy:
+        validate_endpoint_pair(policy, (row["source_module"], row["source_type"]), (row["target_module"], row["target_type"]))
     result["usable"] = (result["status"] == "active"
                         and result["source"]["status"] == result["target"]["status"] == "active")
+    if policy and root is not None:
+        from cerebro.modules.graph_adapters import relationship_owner_reader
+        read_owner = relationship_owner_reader(row["relation_type"])
+        if read_owner and all(result[side]["status"] != "unavailable" for side in ("source", "target")):
+            result["owner_state"] = read_owner(root, result)
+            result["usable"] &= result["owner_state"] == "linked"
     return result

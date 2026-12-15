@@ -176,7 +176,11 @@ when its saved revision changes. Omit `--allow-write` in an update to remove
 writes. Changing the workspace or client identity requires a new binding. Newly
 installed modules require an explicit grant update, including for bindings
 originally created with `--module all`. Verify the module is available first.
-For managed Hermes entries, use `mcp update` with the complete intended grant.
+For managed Hermes entries, an ordinary `mcp update` without scope options
+keeps the binding ID, revision, selected modules, effects and sharing decision.
+Supply an explicit module selection and intended effects/sharing to change scope.
+`organizations` selects the stable `companies` grant. Reading a branch also
+requires `places`; reading employment also requires `contacts`.
 
 To retire a manual entry, revoke its binding and remove only that entry from
 the client configuration. Revocation is permanent. Create a fresh binding for any later connection.

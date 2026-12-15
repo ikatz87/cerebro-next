@@ -62,25 +62,28 @@ Contacts relationships are symmetric, free-text Contact-to-Contact links stored
 by Contacts; self-links are rejected. They are separate from Graph relationship
 types. `get` and relationship replacement include `target_ref` for those targets.
 
-Companies `relate` fixes the source to the selected company. The target can be any
-active Graph entity from an available module in the same workspace, as a returned
-`entity_ref` or Graph node UID. Graph v1 imposes no per-type entity pair restriction.
-Directed edges preserve company -> target; symmetric edges normalize endpoint
-order. `cerebro_companies_relationships(company_id=ID, detail="types")` returns
-registered names, descriptions, `directed`, `symmetric` and endpoint constraints.
-The default remains the existing list of relationships.
+Organizations uses the `companies` grant and the `cerebro_companies_*` names.
+`cerebro_companies_relationships(company_id=ID, detail="types")` discovers the
+registered names, descriptions, directions and endpoint constraints visible to
+the caller. The ordinary result remains the existing list of relationships.
+Directed generic links preserve source and target. Symmetric links normalize
+endpoint order. Contacts keeps its own person-to-person relationship semantics.
 
-Graph v1.0.0 has ten built-ins: RELATED_TO, KNOWS, TEACHES, MENTORS, PART_OF,
-DEPENDS_ON, USES, OWNS, ASSIGNED_TO and PURCHASED_FOR. RELATED_TO and KNOWS are
-symmetric; the other eight are directed. There is **no built-in employment
-relationship** or employment-specific endpoint/direction rule. Lowercase
-`employs`, `employment` and `works_at` violate the uppercase type-name syntax;
-uppercase variants are still unavailable unless explicitly registered in that
-workspace. V1 already allows custom type registration through the existing CLI;
-this fix creates no types and does not add employment semantics. Do not use
-RELATED_TO, OWNS or another built-in as a substitute for employment.
+Graph Protocol 1.0.0 seeds RELATED_TO, KNOWS, TEACHES, MENTORS, PART_OF,
+DEPENDS_ON, USES, OWNS, ASSIGNED_TO and PURCHASED_FOR. Explicit directory
+initialization registers two additional directed definitions in the workspace.
+EMPLOYS accepts an organization source and a Contact target. HAS_BRANCH_AT
+accepts an organization source and a Place target. Use the organization branch
+writer so local details and the Graph edge share a recoverable identity. A
+user-owned type with either name stops preparation and requires an owner decision.
+Use the user's explicitly selected, discovered type for other relationships.
 
-Coverage: `tests/test_native_discoverability.py` checks the 67-tool inventory,
+The legacy native bridge retains its 95 function schemas and revisions.
+Nested Graph access through those tools retains the pre-Places module ceiling.
+Directory operations and Places are exposed through CLI and MCP. A persistent
+MCP grant records module keys, including those selected by `all` at authorization.
+
+Coverage: `tests/test_native_discoverability.py` checks the legacy 95-tool inventory,
 all finite argument locations and reusable Notes/Projects/Learning references;
 `tests/test_native_contacts_companies.py` checks canonical references, discovery,
 custom registration, both directions, invalid guesses and interoperability.

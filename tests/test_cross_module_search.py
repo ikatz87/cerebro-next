@@ -8,15 +8,14 @@ from test_projects import cli as cli
 
 @pytest.fixture
 def searchable_workspace(cli):
-    for module in ("assets", "bills", "calendar", "companies", "contacts", "learning",
-                   "links", "notes", "projects", "shopping", "tasks", "timeline"):
-        cli("modules", "install", module, "-y")
+    cli("init", "--yes")
 
     cli("assets", "types", "create", "Equipment")
     cli("assets", "create", "--name", "Router", "--type", "Equipment")
     cli("bills", "create", "--name", "Router")
     cli("calendar", "create", "--title", "Router", "--all-day", "--start-date", "2026-11-25", "--end-date", "2026-11-26")
-    cli("companies", "create", "--name", "Router")
+    cli("organizations", "create", "--name", "Router")
+    cli("places", "create", "--name", "Router Place")
     cli("contacts", "create", "--name", "Router", "--city", "Belgrade")
     cli("learning", "concepts", "create", "--name", "Router")
     cli("links", "create", "--title", "Router", "--url", "https://example.org")
@@ -47,7 +46,7 @@ def test_search_round_trip_and_legacy_syntax(cli, searchable_workspace):
         detail, = cli("capabilities", "--module", module)["modules"]
         assert detail["searchable_entity_types"]
         search = next(op for entity in detail["entities"].values() for op in entity["operations"]
-                      if op["command"] == [module, "search"])
+                      if op["command"] == [detail["command"], "search"])
         assert "--query" in {parameter["name"] for parameter in search["parameters"]}
     assert cli("projects", "records", "search", "--project-id", project["id"], "--query", "router") == cli(
         "projects", "records", "find", "--project-id", project["id"], "--query", "router",
@@ -55,9 +54,9 @@ def test_search_round_trip_and_legacy_syntax(cli, searchable_workspace):
 
     result = cli("search", "--query", "ROUTER", "--limit", 50)["data"]
     assert result == cli("search", "--query", "ROUTER", "--limit", 50)["data"]
-    assert len(result["items"]) == 14
+    assert len(result["items"]) == 15
     assert result["truncation"] == {"has_more": False, "omitted_at_least": 0}
-    assert {item["module"] for item in result["items"]} == set(expected) | {"timeline"}
+    assert {item["module"] for item in result["items"]} == set(expected) | {"timeline", "places"}
     assert set(outcome["status"] for outcome in result["modules"]) == {"searched"}
     for hit in result["items"]:
         item = cli("entity", "get", hit["reference"])["data"]

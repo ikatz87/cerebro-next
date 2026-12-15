@@ -98,7 +98,14 @@ def serve(workspace: Path, arguments, *, registry: ToolRegistry | None = None):
     parser.add_argument("--group", action="append", default=[])
     parser.add_argument("--allow-effect", action="append", choices=list(Effect), default=[])
     options = parser.parse_args(arguments)
-    engine = NativeToolEngine(workspace, allowed_effects=map(Effect, options.allow_effect), registry=registry)
+    from cerebro.core.initialization import TIMELINE_MODULES
+    # Legacy groups select top-level tools. Preserve their historical nested module
+    # access while excluding owners introduced after this bridge's frozen inventory.
+    ceiling = set(TIMELINE_MODULES)
+    if registry is not None:
+        ceiling.update(group.name for group in registry.list_groups() if group.name != "places")
+    engine = NativeToolEngine(workspace, allowed_effects=map(Effect, options.allow_effect),
+                              allowed_modules=ceiling, registry=registry)
     try:
         request = json.load(sys.stdin, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
     except (ValueError, RecursionError):

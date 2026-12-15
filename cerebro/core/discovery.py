@@ -9,6 +9,7 @@ import typer
 from .cli_common import JsonCommand, module_error, resolve_workspace
 from .modules import list_modules, module_cli_metadata, module_skill_present
 from .profiles import ProfileError, require_registration
+from cerebro.modules.names import module_owner, public_name
 from cerebro.modules.registration import get_module_registrations
 
 
@@ -49,6 +50,7 @@ def register_discovery(app):
         module: str | None = typer.Option(None, "--module", help="Show operations for one module."),
     ):
         """Discover bundled commands and workspace installation status as JSON."""
+        module = module_owner(module)
         registrations = get_module_registrations()
         if module is not None and module not in registrations:
             module_error("Unknown bundled module. Run cerebro capabilities to discover module names.", "unknown_module")
@@ -70,16 +72,17 @@ def register_discovery(app):
             workspace["error"] = {"code": exc.code, "message": str(exc)}
         entries = []
         for name in [module] if module else sorted(registrations):
+            command_name = public_name(name)
             graph = registrations[name].declaration
             metadata = module_cli_metadata(name)
             status = inventory.get(name, {})
-            skill = {"command": [name, "skill"], "requires_installation": True, "available": False}
+            skill = {"command": [command_name, "skill"], "requires_installation": True, "available": False}
             if status.get("status") == "installed" or status.get("legacy_database"):
                 try:
                     skill["available"] = module_skill_present(root, name)
                 except (ProfileError, OSError) as exc:
                     skill["error"] = getattr(exc, "code", "unsafe_path")
-            entry = {"name": name, "status": status.get("status", "unknown"), "skill": skill,
+            entry = {"name": name, "command": command_name, "status": status.get("status", "unknown"), "skill": skill,
                      "graph_entity_types": list(graph.entity_types)}
             entry["searchable_entity_types"] = sorted(registrations[name].searchers)
             if "code" in status:
@@ -90,7 +93,7 @@ def register_discovery(app):
                     operations = []
                     for command in commands:
                         preferred = metadata.get("preferred_parameters", {}).get(command, ())
-                        operation = _describe_command(context.parent, [name, *command.split()], preferred)
+                        operation = _describe_command(context.parent, [command_name, *command.split()], preferred)
                         prerequisites = metadata.get("prerequisites", {}).get(command)
                         if prerequisites:
                             operation["prerequisites"] = prerequisites
@@ -99,11 +102,11 @@ def register_discovery(app):
                     entry["entities"][kind] = {"operations": operations}
                     if retrieval:
                         entry["entities"][kind]["retrieval"] = {
-                            **retrieval, "command": [name, *retrieval["command"].split()],
+                            **retrieval, "command": [command_name, *retrieval["command"].split()],
                         }
             else:
                 entry["entity_types"] = list(metadata.get("entities", {}))
-                entry["details_command"] = ["capabilities", "--module", name]
+                entry["details_command"] = ["capabilities", "--module", command_name]
             entries.append(entry)
         typer.echo(json.dumps({"status": "success", "workspace": workspace,
                                "application_skill": ["skill"], "graph_skill": ["graph", "skill"],

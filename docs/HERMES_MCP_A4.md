@@ -27,8 +27,9 @@ path/UUID, concrete modules and effects. Without `--yes` they fail with
 default; `--allow-write --yes` explicitly authorizes writes. Repeat `--module` for
 explicit grants. New bindings require an explicit selection. Use `--module all`
 alone to snapshot the currently available set. For existing enabled bindings,
-omitting modules keeps the managed command’s default of snapshotting that set.
-Update is a complete grant replacement, so omitting `--allow-write` removes writes.
+an update without scope options retains the saved modules, effects, sharing and revision.
+An explicit module list defines a replacement scope. With that list, omit
+`--allow-write` to remove write access; include `--share` to authorize sharing.
 Adding modules or write permission requires the displayed grant and `--yes`.
 Cross-profile workspace access additionally requires `--share`. Existing bindings
 do not acquire newly installed modules until an explicit authorized update.
