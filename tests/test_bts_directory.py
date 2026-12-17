@@ -20,7 +20,13 @@ BINDING = ("synthetic-workspace", "/synthetic", 1000)
 
 def test_versioned_initialization_lists(tmp_path, monkeypatch):
     profile = {"profile_id": str(uuid4())}
-    for version, names in enumerate((OLD, (*OLD, "timeline"), (*OLD, "timeline", "places")), 1):
+    version_modules = {
+        1: OLD,
+        2: (*OLD, "timeline"),
+        3: (*OLD, "timeline", "places"),
+        4: (*OLD, "timeline", "places", "forge", "workflows"),
+    }
+    for version, names in version_modules.items():
         state = dict(version=version, modules=list(names), profile_id=profile["profile_id"],
                      root=str(tmp_path), state="ready")
         monkeypatch.setattr(init, "_read_file", lambda *a, **kw: (json.dumps(state), None))
@@ -28,7 +34,8 @@ def test_versioned_initialization_lists(tmp_path, monkeypatch):
         state["modules"].reverse()
         with pytest.raises(ModuleError, match="initialization"):
             init._read(None, tmp_path, profile)
-    assert init.DEFAULT_MODULES == (*OLD, "timeline", "places")
+    assert init.CURRENT_VERSION == 4
+    assert init.DEFAULT_MODULES == version_modules[4]
 
 
 def test_public_organization_cli_aliases():

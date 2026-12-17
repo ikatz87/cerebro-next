@@ -1,9 +1,9 @@
 """Bills and category operations over an explicitly installed workspace."""
 
 from contextlib import contextmanager
-import unicodedata
 from uuid import uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.mutation import protect
 from cerebro.core.modules import list_modules
 from cerebro.core.profiles import resolve_workspace
@@ -150,6 +150,20 @@ def _check_payment_capacity(bill, total):
         raise ModuleError("Active payments would exceed the confirmed bill amount.", "payment_exceeds_balance")
 
 
+def _payment_balance(db, bill):
+    currency, amount, kind = bill["currency"], bill["amount"], bill["amount_kind"]
+    total = _active_payment_total(db, bill["id"])
+    remaining, status = None, None
+    if kind == "confirmed":
+        _check_payment_capacity(bill, total)
+        remaining = validate.format_amount(amount - total, currency)
+        status = "unpaid" if total == 0 else "paid" if total == amount else "partially_paid"
+    return {
+        "total_paid": validate.format_amount(total, currency) if currency is not None else None,
+        "remaining_amount": remaining, "payment_status": status,
+    }
+
+
 @protect
 def update_bill(root, record_id, **changes):
     if not changes:
@@ -187,12 +201,8 @@ def _lifecycle_filter(status):
 
 
 
-def _fold(value):
-    return unicodedata.normalize("NFC", value).casefold()
-
-
 def list_bills(root, *, status="active", category_id=None, provider_id=None, due_date=None, due_from=None, due_to=None,
-               amount_kind=None, name=None, limit=-1):
+               amount_kind=None, name=None, limit=-1, include_balances=False):
     filters = _lifecycle_filter(status)
     if due_date is not None and (due_from is not None or due_to is not None):
         raise ModuleError("Choose an exact due date or a date range.", "invalid_filter")
@@ -214,13 +224,23 @@ def list_bills(root, *, status="active", category_id=None, provider_id=None, due
             if value is not None:
                 filters.append(clause)
                 params.append(value)
+        order = "due_date IS NULL, due_date, id"
         if name is not None:
-            db.create_function("fold", 1, _fold, deterministic=True)
-            filters.append("instr(fold(bills.name), ?) > 0")
-            params.append(_fold(validate.text_value(name, "name", 200)))
+            register_text_rank(db)
+            rank = bind_text_rank(params, validate.text_value(name, "name", 200), "bills.name")
+            filters.append(f"{rank} IS NOT NULL")
+            order = f"{rank}, {order}"
+            params.append(params[-1])  # Repeat the search term for ORDER BY.
         where = " WHERE " + " AND ".join(filters) if filters else ""
-        rows = db.execute(_BILL_SELECT + where + " ORDER BY due_date IS NULL, due_date, id LIMIT ?", (*params, limit))
-        return {"items": [_bill(dict(row)) for row in rows]}
+        rows = db.execute(_BILL_SELECT + where + f" ORDER BY {order} LIMIT ?", (*params, limit))
+        items = []
+        for row in rows:
+            bill = dict(row)
+            if include_balances:
+                balance = _payment_balance(db, bill)
+                bill.update(total_paid=balance["total_paid"], remaining_amount=balance["remaining_amount"])
+            items.append(_bill(bill))
+        return {"items": items}
 
 
 def get_category(root, record_id):

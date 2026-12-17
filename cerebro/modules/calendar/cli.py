@@ -164,7 +164,7 @@ def list_trash(
     )
 
 
-@app.command("today", cls=JsonCommand, help="List events overlapping the current local date.")
+@app.command("today", cls=JsonCommand, help="List events overlapping the current local date. Human output uses the view timezone.")
 @app.command("tomorrow", cls=JsonCommand, help="List events overlapping the next local date.")
 @app.command("week", cls=JsonCommand, help="List events overlapping the current ISO week (Monday through Sunday).")
 @app.command("month", cls=JsonCommand, help="List events overlapping the current local calendar month.")

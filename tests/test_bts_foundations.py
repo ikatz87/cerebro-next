@@ -46,7 +46,7 @@ def test_home_with_private_application_resources_still_lists_the_catalog(home, m
     result = cli("modules", "list", "--json")
     assert result.exit_code == 0, result.output
     inventory = json.loads(result.stdout)["modules"]
-    assert len(inventory) == 13 and all(item["status"] == "available" for item in inventory)
+    assert len(inventory) == 15 and all(item["status"] == "available" for item in inventory)
     assert "workspace_not_registered" in cli("notes", "list").output
     assert cli("init", "--yes").exit_code != 0
     assert {path.relative_to(home) for path in home.rglob("*")} == contents
@@ -257,8 +257,8 @@ def test_all_builtin_modules_and_repeat_init_preserve_disabled_data(home, monkey
     monkeypatch.chdir(root)
     result = cli("init", "--yes")
     assert result.exit_code == 0, result.output
-    expected = {"assets", "bills", "calendar", "companies", "contacts", "learning", "links",
-                "notes", "places", "projects", "shopping", "tasks", "timeline"}
+    expected = {"assets", "bills", "calendar", "companies", "contacts", "forge", "learning", "links",
+                "notes", "places", "projects", "shopping", "tasks", "timeline", "workflows"}
     entries = json.loads(cli("modules", "list", "--json").stdout)["modules"]
     assert {entry["name"] for entry in entries if entry["initialized"]} == expected
     create_note(root, title="Local record", content="Synthetic data")
@@ -300,12 +300,12 @@ def test_ready_needs_timeline_and_respects_retained_alpha4_grants(home, monkeypa
     grant = mcp_bindings.authorize(prefix, root, "old-client", ["all"])
     before = mcp_bindings.config_path().read_bytes()
     state = initialization.initialization_status(root)
-    assert not state["ready"] and state["pending_modules"] == ["timeline", "places"]
+    assert not state["ready"] and state["pending_modules"] == ["timeline", "places", "forge", "workflows"]
     assert cli("notes", "list").exit_code == 0
     assert cli("init", "--yes").exit_code == 0
     assert initialization.initialization_status(root)["ready"]
     assert mcp_bindings.config_path().read_bytes() == before
-    assert {"timeline", "places"}.isdisjoint(grant["modules"])
+    assert {"timeline", "places", "forge", "workflows"}.isdisjoint(grant["modules"])
 
 
 @pytest.mark.parametrize("arguments", [
@@ -385,32 +385,42 @@ def test_damaged_catalog_never_reports_ready(home, monkeypatch):
     assert result.exit_code != 0 and "tasks" in result.output
 
 
-def test_agent_setup_cannot_install_individual_modules(home, monkeypatch, capsys):
+def test_retired_agent_setup_leaves_workspace_and_project_untouched(home, monkeypatch, capsys):
+    import json
     from cerebro.next_cli import main
     root = home / "workspace"
     root.mkdir(mode=0o700)
     project = home / "agent"
     project.mkdir(mode=0o700)
+    before = set(home.rglob("*"))
     monkeypatch.chdir(root)
     with pytest.raises(SystemExit) as stopped:
         main(root, ["tools", "install", "hermes", "--directory", str(project), "--groups", "notes", "--yes"],
              install_prefix=home / "app")
     assert stopped.value.code != 0
     captured = capsys.readouterr()
-    assert "cerebro init" in (captured.out + captured.err)
-    assert not list(root.iterdir())
+    assert captured.out == ""
+    error = json.loads(captured.err)
+    assert error["status"] == "error" and error["code"] == "native_tools_retired"
+    assert "cerebro mcp --help" in error["message"]
+    assert error["recovery"]["command"] == ["mcp", "--help"]
+    assert set(home.rglob("*")) == before
 
 
-def test_fresh_install_lists_static_tool_groups_without_workspace(home, monkeypatch, capsys):
+def test_retired_tools_list_is_rejected_without_workspace(home, monkeypatch, capsys):
     import json
     from cerebro.next_cli import main
 
     monkeypatch.chdir(home)
     with pytest.raises(SystemExit) as stopped:
         main(None, ["tools", "list", "--json"], install_prefix=home / ".cerebro/app")
-    assert stopped.value.code == 0
-    result = json.loads(capsys.readouterr().out)
-    assert "notes" in {item["name"] for item in result["integrations"][0]["groups"]}
+    assert stopped.value.code != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    error = json.loads(captured.err)
+    assert error["status"] == "error" and error["code"] == "native_tools_retired"
+    assert "cerebro mcp --help" in error["message"]
+    assert error["recovery"]["command"] == ["mcp", "--help"]
     assert not list(home.iterdir())
 
 

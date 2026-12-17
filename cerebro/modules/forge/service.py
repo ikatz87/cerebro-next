@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
+from cerebro.modules.text_search import register_text_rank
 from cerebro.module_sdk import ModuleError
 from cerebro.mutation import protect
 from .executor import default_executor, executor_for
@@ -54,15 +55,22 @@ def lookup(db, kind, target, version=None):
     return json.loads(record["body"])
 
 
-def list_definitions(db, kind, query=""):
-    records = db.execute(
-        "SELECT d.body FROM definitions d WHERE d.kind=? AND d.version="
-        "(SELECT max(e.version) FROM definitions e WHERE e.id=d.id) ORDER BY d.name,d.id", (kind,),
-    ).fetchall()
-    definitions = [json.loads(row["body"]) for row in records]
-    return [{key: item[key] for key in ("id", "name", "version", "format")}
-            for item in definitions if query.casefold() in
-            (item["name"] + " " + item.get("description", "")).casefold()]
+def list_definitions(db, kind, query="", *, limit=-1):
+    register_text_rank(db)
+    return [dict(row) for row in db.execute(
+        """WITH latest AS (
+            SELECT d.id, d.name, d.version, json_extract(d.body, '$.format') AS format,
+                   CASE WHEN :query = '' THEN 0 ELSE human_text_rank(
+                       :query, d.name || ' ' || coalesce(json_extract(d.body, '$.description'), '')
+                   ) END AS rank
+            FROM definitions d WHERE d.kind=:kind AND d.version=(
+                SELECT max(e.version) FROM definitions e WHERE e.id=d.id
+            )
+        )
+        SELECT id, name, version, format FROM latest WHERE rank IS NOT NULL
+        ORDER BY rank, name, id LIMIT :limit""",
+        {"kind": kind, "query": query, "limit": limit},
+    )]
 
 
 def validate_fingerprint(tool):
@@ -103,8 +111,9 @@ def read_tool(root, tool_id):
 
 
 def search_tools(root, query, limit):
-    return [{"id": tool["id"], "title": tool["name"], "preview": f"Version {tool['version']}"}
-            for tool in list_tools(root, query=query)[:limit]]
+    with transaction(root, FORGE) as (db, _):
+        return [{"id": tool["id"], "title": tool["name"], "preview": f"Version {tool['version']}"}
+                for tool in list_definitions(db, "tool", query, limit=limit)]
 
 
 def versions(root, *, target):

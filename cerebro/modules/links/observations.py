@@ -4,10 +4,11 @@ from datetime import datetime
 import re
 from uuid import uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
-from .service import _fold, _format_timestamp, _get as _get_link, _text, _timestamp, _uuid
+from .service import _format_timestamp, _get as _get_link, _text, _timestamp, _uuid
 from .storage import transaction
 
 MAX_CONTENT_BYTES = 16 * 1024
@@ -83,11 +84,15 @@ def list_observations(root, *, link_id=None, text=None):
             link = _get_link(db, link_id, include_deleted=True)
             query += " AND o.link_id = ?"
             parameters.append(link["id"])
+        order = "o.observed_at DESC, o.id ASC"
         if text is not None:
-            db.create_function("fold", 1, _fold, deterministic=True)
-            query += " AND instr(fold(o.content), ?) > 0"
-            parameters.append(_fold(_text(text, "Search text")))
-        query += " ORDER BY o.observed_at DESC, o.id ASC"
+            register_text_rank(db)
+            term = _text(text, "Search text")
+            rank = bind_text_rank(parameters, term, "o.content")
+            parameters.append(term)
+            query += f" AND {rank} IS NOT NULL"
+            order = f"{rank}, {order}"
+        query += f" ORDER BY {order}"
         return [dict(row) for row in db.execute(query, parameters)]
 
 

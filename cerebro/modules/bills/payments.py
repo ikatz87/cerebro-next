@@ -115,17 +115,10 @@ def payment_summary(root, bill_id):
     with service._records(root) as db:
         bill = service._row(db, "bills", bill_id)
         currency, amount, kind = bill["currency"], bill["amount"], bill["amount_kind"]
-        total = service._active_payment_total(db, bill_id)
-        remaining, status = None, None
-        if kind == "confirmed":
-            service._check_payment_capacity(bill, total)
-            remaining = validate.format_amount(amount - total, currency)
-            status = "unpaid" if total == 0 else "paid" if total == amount else "partially_paid"
         return {
             "bill_id": bill_id, "currency": currency, "amount_kind": kind,
             "bill_amount": validate.format_amount(amount, currency) if amount is not None else None,
-            "total_paid": validate.format_amount(total, currency) if currency is not None else None,
-            "remaining_amount": remaining, "payment_status": status,
+            **service._payment_balance(db, bill),
         }
 
 

@@ -20,6 +20,8 @@ Bills, and bookmarks to Links. Save information once in the appropriate module.
   Optional `--category technology`, `--tags server,linux` and `--pinned` aid retrieval.
 - Start with `cerebro notes list --last 10`, `cerebro notes find --tags esp32`,
   or `cerebro notes find --query MQTT --category technology`.
+  Text queries search titles, content, categories and tags. Matches that
+  preserve Serbian Latin diacritics rank ahead of diacritic-tolerant matches.
   List, find and recent return IDs and titles by default. Inspect titles,
   choose relevant UUIDs and run `cerebro notes get UUID` for complete content.
   Use `--view standard` for metadata and previews. Reserve bulk

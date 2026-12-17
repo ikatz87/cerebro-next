@@ -6,6 +6,7 @@ import json
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
@@ -149,10 +150,18 @@ def list_links(root, *, url=None, title=None, description=None, category=None, t
     elif status != "all":
         raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_arguments")
 
+    order = "created_at DESC, id ASC"
     for column, value in (("url", url), ("title", title), ("description", description)):
-        if value is not None:
+        if value is None:
+            continue
+        term = _text(value, column.capitalize())
+        if column == "title":
+            rank = bind_text_rank(parameters, term, "title")
+            clauses.append(f"{rank} IS NOT NULL")
+            order = f"{rank}, {order}"
+        else:
             clauses.append(f"instr(fold({column}), ?) > 0")
-            parameters.append(_fold(_text(value, column.capitalize())))
+            parameters.append(_fold(term))
     if category is not None:
         clauses.append("fold(category) = ?")
         parameters.append(_fold(_text(category, "Category")))
@@ -166,8 +175,11 @@ def list_links(root, *, url=None, title=None, description=None, category=None, t
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with transaction(root) as db:
         db.create_function("fold", 1, lambda text: _fold(text) if text is not None else None, deterministic=True)
+        if title is not None:
+            register_text_rank(db)
+            parameters.append(_text(title, "Title"))
         return [_record(row) for row in db.execute(
-            _LINKS + where + " ORDER BY created_at DESC, id ASC LIMIT ?", (*parameters, limit),
+            _LINKS + where + f" ORDER BY {order} LIMIT ?", (*parameters, limit),
         )]
 
 

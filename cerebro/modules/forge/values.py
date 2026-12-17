@@ -31,9 +31,11 @@ def ports(value, *, trigger=False):
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name):
             reject("Invalid port name.")
         if (not isinstance(port, dict) or not set(port) <= {"type", "label", "required"}
-                or port.get("type") not in TYPES or type(port.get("required", False)) is not bool
+                or type(port.get("required", False)) is not bool
                 or (trigger and port.get("required", False))):
             reject(f"Invalid port definition: {name}.")
+        if port.get("type") not in TYPES:
+            reject(f"Invalid port type for {name}. Choose one of: {', '.join(TYPES)}.")
         label = port.get("label", name)
         if not isinstance(label, str) or not 0 < len(label) <= 128:
             reject(f"Invalid port label: {name}.")

@@ -118,7 +118,7 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
         from cerebro.modules.shopping import queries as shopping_queries
         from cerebro.modules.tasks.service import get_task, list_tasks
 
-        from cerebro.modules.search import name_search, search_provider
+        from cerebro.modules.search import SEARCH_PREVIEW_LENGTH, name_search, search_provider
 
         package = Path(__file__).resolve().parent
         registrations = (
@@ -147,8 +147,8 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "assets/service.py", package / "catalog/assets",
                 install_assets, _assets_skill, AssetsAdapter(), preflight_install=preflight_assets,
                 readers={"asset": asset_records.get_asset, "group": get_group_by_id, "asset_type": asset_records.get_type},
-                searchers={"asset": name_search(asset_records.list_assets,
-                                                preview=("description", "model", "type_name"), view="full")},
+                searchers={"asset": search_provider(asset_records.list_assets, title="name",
+                                                    preview=("description", "model", "type_name"), view="full")},
             ),
             ModuleRegistration(
                 ModuleDeclaration("bills", "1.6.0", None, (), ()),
@@ -205,7 +205,8 @@ def get_module_registrations() -> dict[str, ModuleRegistration]:
                 package / "notes/service.py", package / "catalog/notes",
                 install_notes, notes_skill, NotesAdapter(), preflight_install=preflight_notes,
                 readers={"note": get_note},
-                searchers={"note": search_provider(list_notes, preview="content_preview", view="standard")},
+                searchers={"note": search_provider(list_notes, preview="content_preview", view="standard",
+                                                   preview_length=SEARCH_PREVIEW_LENGTH)},
             ),
             ModuleRegistration(
                 ModuleDeclaration("projects", PROJECTS_VERSION, GRAPH_PROTOCOL_VERSION,

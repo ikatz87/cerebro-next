@@ -1,6 +1,7 @@
 """Render Next CLI results without changing the frozen CLI's output contract."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 import json
 from shutil import get_terminal_size
 
@@ -11,7 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 
-_STATUSES = {"success", "error", "cancelled", "confirmation_required", "preview"}
+_STATUSES = {"success", "error", "cancelled", "confirmation_required", "preview", "failed", "interrupted"}
 _SKILL_DOCUMENTS = {"skill", "contacts skill", "graph skill", "learning skill"}
 _INVENTORY_FIELDS = ("name", "status", "description", "error", "code")
 _PAGE_FIELDS = ("returned_count", "matching_count", "count", "total", "limit", "offset",
@@ -166,6 +167,25 @@ class ResultRenderer:
                 self.line(message)
 
         data = payload.get("data")
+        if command == "calendar today" and status == "success":
+            from cerebro.modules.calendar.temporal import parse_timezone
+
+            zone = parse_timezone(data["timezone"])
+            items = []
+            for event in data["items"]:
+                event = event.copy()
+                for key in ("start_at", "end_at"):
+                    if event.get(key) is not None:
+                        event[key] = datetime.fromisoformat(event[key]).astimezone(zone).isoformat()
+                items.append(event)
+            data = {**data, "items": items}
+        if command == "bills list" and status == "success":
+            items = []
+            for bill in data["items"]:
+                missing = {key: _scalar(None) for key in ("amount", "total_paid", "remaining_amount")
+                           if bill[key] is None}
+                items.append({**bill, **missing})
+            data = {**data, "items": items}
         if command == "modules list" and "modules" in details:
             data = []
             for entry in details.pop("modules"):

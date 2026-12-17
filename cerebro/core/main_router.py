@@ -539,9 +539,9 @@ def contacts_remove_relation(
 
 @contacts_app.command("search", cls=ContactsCommand, help="Search Contacts using the same inputs as find.")
 @contacts_app.command("find", cls=ContactsCommand, help=(
-    "Without filters, search names, email, tags, and directly related active contacts' names with fuzzy matching. "
+    "Without filters, search names, nicknames, email, tags, and directly related active contacts' names with fuzzy matching. "
     "With filters, use case-insensitive literal substrings and combine all filters with AND. "
-    "A positional query with filters adds a name/surname filter. "
+    "With filters, a positional query or --query adds a name/surname filter that also matches nicknames. "
     "Groups, categories, and favorite status use exact matching; phones match digits. "
     "Relation ID and relation type must match the same connection in either direction. "
     "Examples: cerebro contacts find --first-name Ilija --country Serbia; "
@@ -550,7 +550,7 @@ def contacts_remove_relation(
     "cerebro contacts find --relation 5 --relation-type friend."
 ))
 def contacts_find(
-    query: Annotated[str | None, typer.Argument(help="Default: name, email, tags, or related names; with filters: own name/surname text.")] = None,
+    query: Annotated[str | None, typer.Argument(help="Default: name, nickname, email, tags, or related names. With filters: own name or nickname.")] = None,
     limit: Annotated[int, typer.Option("--limit", "-l", min=1, max=1000)] = 50,
     name: Annotated[str | None, typer.Option("--name", "-n", help="Search first name or surname.")] = None,
     city: Annotated[str | None, typer.Option("--city", "-c", help="Search city.")] = None,

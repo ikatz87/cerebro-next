@@ -1,3 +1,11 @@
+# BTS-PILOT-001 internal CLI candidate
+
+For VM014, follow the BTS-PILOT-001 section of `REAL_TEST.txt`. Verify the
+supplied SHA-256 of `SHA256SUMS` and the source commit in `candidate.json`
+before and after transfer. Keep the prior installation available. To stop
+the trial, stop using the private VM014 launcher and return to the prior
+launcher. Preserve VM014 and its evidence for review.
+
 # BTS-DIRECTORY-002 private VM candidate
 
 For a BTS-FORGE-002 task bundle, start with the matching section of

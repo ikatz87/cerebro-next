@@ -4,6 +4,9 @@ from collections.abc import Callable
 from functools import partial
 
 
+SEARCH_PREVIEW_LENGTH = 160
+
+
 def search_provider(
     read: Callable, *, title="title", preview, query_parameter="query", **options,
 ):

@@ -121,9 +121,9 @@ def read_trigger(root, trigger_id):
 
 def search_records(root, query, limit, *, kind):
     with transaction(root, MODULE) as (db, _):
-        records = forge.list_definitions(db, kind, query)
+        records = forge.list_definitions(db, kind, query, limit=limit)
         return [{"id": row["id"], "title": row["name"], "preview": f"Version {row['version']}"}
-                for row in records[:limit]]
+                for row in records]
 
 
 def prepared(root, db, workflow):

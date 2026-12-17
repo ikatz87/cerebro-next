@@ -7,6 +7,7 @@ import typer
 
 from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.modules.registration import get_module_registrations
+from cerebro.modules.search import SEARCH_PREVIEW_LENGTH
 
 from .cli_common import JsonCommand, module_result
 from .entity import entity_reference, module_is_active
@@ -90,7 +91,7 @@ def _search_type(root, module, kind, provider, query, limit):
             "module": module,
             "entity_type": kind,
             "title": hit["title"][:120],
-            "preview": hit["preview"][:160],
+            "preview": hit["preview"][:SEARCH_PREVIEW_LENGTH],
             "reference": entity_reference(module, kind, hit["id"]),
         }
         for hit in provider(root, query, limit)

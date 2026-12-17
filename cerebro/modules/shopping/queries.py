@@ -1,5 +1,6 @@
 """Read bounded, deterministic Shopping projections."""
 
+from cerebro.modules.text_search import register_text_rank
 from cerebro.module_sdk import ModuleError
 from cerebro.modules.notes.queries import DEFAULT_LIMIT, MAX_LIMIT, MAX_OFFSET
 from cerebro.modules.notes.validation import text, utc_day
@@ -68,15 +69,18 @@ def lists(root, *, query=None, category=None, list_type=None, limit=None, offset
     }[view]
     if trash and view == "standard":
         columns += ", l.deleted_at"
+    order = "l.updated_at DESC, l.id"
     with database(root) as db:
         _metadata_filters(db, conditions, filters, parameters, category=category, category_column="l.category",
                           list_type=list_type)
         if query is not None:
             filters["query"] = text(query, "Query", 256, multiline=True).strip()
             parameters["term"] = valid.fold(filters["query"])
-            conditions.append("instr(l.name_key, :term)>0")
-        rows, count = _fetch_page(db, columns, "lists l", conditions, parameters, "l.updated_at DESC, l.id",
-                                  limit, offset)
+            register_text_rank(db)
+            rank = "human_text_rank(:term, l.name_key)"
+            conditions.append(f"{rank} IS NOT NULL")
+            order = f"{rank}, {order}"
+        rows, count = _fetch_page(db, columns, "lists l", conditions, parameters, order, limit, offset)
     return _summary([dict(row) for row in rows], count, limit, offset, filters)
 
 
@@ -149,9 +153,10 @@ def items(root, *, mode, selector=None, query=None, category=None, list_type=Non
         if query is not None:
             filters["query"] = text(query, "Query", 256, multiline=True).strip()
             parameters["term"] = valid.fold(filters["query"])
-            db.create_function("shopping_fold", 1, valid.fold, deterministic=True)
-            conditions.append("(instr(i.name_key, :term)>0 OR instr(i.brand_key, :term)>0 "
-                              "OR instr(shopping_fold(i.note), :term)>0)")
+            register_text_rank(db)
+            rank = "human_text_rank(:term, i.name_key, i.brand_key, i.note)"
+            conditions.append(f"{rank} IS NOT NULL")
+            order = f"{rank}, {order}"
         if selector is not None:
             shopping_list = resolve_list(db, selector)
             if mode != "get":

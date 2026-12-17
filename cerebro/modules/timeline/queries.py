@@ -2,6 +2,7 @@
 
 import json
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.module_sdk import Graph, ModuleError
 from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.modules.graph_adapters import entity_resolvers
@@ -104,7 +105,7 @@ def list_entities(root, *, kind="timeline", query=None, timeline_id=None, limit=
     if kind not in (*v.KINDS, "all"):
         v.invalid("Unsupported Timeline kind.")
     if query is not None:
-        query = v.text(query, 256).casefold()
+        query = v.text(query, 256)
     clauses, params = [], []
     if kind != "all":
         clauses.append("kind=?")
@@ -115,15 +116,19 @@ def list_entities(root, *, kind="timeline", query=None, timeline_id=None, limit=
         v.identifier(timeline_id)
         clauses.append("(timeline_id=? OR id=?)")
         params.extend((timeline_id, timeline_id))
+    order = "title, id"
     if query is not None:
-        clauses.append("instr(casefold(title), ?) > 0 OR instr(casefold(coalesce(description, '')), ?) > 0")
-        params.extend((query, query))
+        rank = bind_text_rank(params, query, "title", "description")
+        clauses.append(f"{rank} IS NOT NULL")
+        order = f"{rank}, {order}"
     where = " AND ".join(f"({clause})" for clause in clauses) or "1"
     with database(root) as db:
-        db.create_function("casefold", 1, str.casefold, deterministic=True)
+        if query is not None:
+            register_text_rank(db)
         total = db.execute(f"SELECT count(*) FROM entities WHERE {where}", params).fetchone()[0]
-        rows = db.execute(f"SELECT * FROM entities WHERE {where} ORDER BY title, id LIMIT ? OFFSET ?",
-                          (*params, limit, offset)).fetchall()
+        order_parameters = () if query is None else (query,)
+        rows = db.execute(f"SELECT * FROM entities WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                          (*params, *order_parameters, limit, offset)).fetchall()
         items, cache = [], {}
         for row in rows:
             item = record(row)

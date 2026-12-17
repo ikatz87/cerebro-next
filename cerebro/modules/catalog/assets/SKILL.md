@@ -100,8 +100,10 @@ dedicated secret store.
 Use `assets:asset:ASSET_UUID` and `assets:group:GROUP_UUID` as Graph references.
 Use `graph nodes resolve` to retrieve the Graph node UID and lifecycle metadata.
 For assets, follow its `retrieval.arguments` to read the current asset using
-`cerebro assets get UUID`. Prefer `assets search --query TEXT` for name
-search and `assets create --name NAME --type TYPE` for recording an item.
+`cerebro assets get UUID`. Use `assets search --query TEXT` to search asset
+names with or without Serbian Latin diacritics or to match a complete,
+case-sensitive serial number. Use `--name` for a name-only filter and
+`assets create --name NAME --type TYPE` to record an item.
 Use Assets commands to read records and manage group membership. Create Graph
 relationships only when requested, for example to link a group to a relevant
 Notes record.

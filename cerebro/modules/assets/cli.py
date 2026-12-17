@@ -176,7 +176,7 @@ def asset_list(
         "--property", metavar="NAME=VALUE", help="Match a custom property exactly. Repeated filters use AND.",
     )] = None,
     status: Annotated[Lifecycle, typer.Option(help="Select active items, Trash, or both.")] = Lifecycle.ACTIVE,
-    query: Annotated[str | None, typer.Option(help="Search text for the asset name.")] = None,
+    query: Annotated[str | None, typer.Option(help="Search the asset name or match a complete serial number.")] = None,
     group: GroupSelector = None,
     ungrouped: Ungrouped = False,
     limit: Limit = None,
@@ -184,8 +184,8 @@ def asset_list(
     last: Last = None,
     view: View = View.SHORT,
 ):
-    name = select_query(query, name, "--name")
-    _result(context.info_name, service.list_assets, name=name, asset_type=asset_type,
+    select_query(query, name, "--name")
+    _result(context.info_name, service.list_assets, query=query, name=name, asset_type=asset_type,
             manufacturer=manufacturer, model=model, location=location, status=status.value,
             property_options=property_filters or (), group=group, ungrouped=ungrouped,
             limit=limit, offset=offset, last=last, view=view.value)

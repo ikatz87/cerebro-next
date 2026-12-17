@@ -6,6 +6,7 @@ import re
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
@@ -193,10 +194,6 @@ def get_task(root, task_id, *, include_deleted=False, view="full"):
     return _view(record, view)
 
 
-def _fold(value):
-    return unicodedata.normalize("NFC", value.casefold()) if value is not None else None
-
-
 def list_tasks(root, *, status="active", priority=None, activity_key=None, query=None, due_before=None,
                due_after=None, deleted=False, limit=DEFAULT_LIMIT, offset=0, view="standard"):
     if status not in (*_ACTIVE_FINISHED, "all"):
@@ -222,16 +219,19 @@ def list_tasks(root, *, status="active", priority=None, activity_key=None, query
         if value is not None:
             clauses.append(clause)
             parameters.append(value)
+    order = "created_at DESC, id ASC"
     if query is not None:
-        term = _fold(_text(query, "Query", TITLE_LIMIT))
-        clauses.append("(instr(fold(title), ?) > 0 OR instr(fold(description), ?) > 0)")
-        parameters.extend((term, term))
+        term = _text(query, "Query", TITLE_LIMIT)
+        rank = bind_text_rank(parameters, term, "title", "description")
+        parameters.append(term)
+        clauses.append(f"{rank} IS NOT NULL")
+        order = f"{rank}, {order}"
     parameters.extend((limit + 1, offset))
     with database(root) as db:
         if query is not None:
-            db.create_function("fold", 1, _fold, deterministic=True)
+            register_text_rank(db)
         rows = db.execute("SELECT * FROM tasks WHERE " + " AND ".join(clauses)
-                          + " ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?", parameters).fetchall()
+                          + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters).fetchall()
     return {"items": [_view(_record(row), view) for row in rows[:limit]], "limit": limit, "offset": offset,
             "next_offset": offset + limit if len(rows) > limit and offset + limit <= MAX_OFFSET else None}
 

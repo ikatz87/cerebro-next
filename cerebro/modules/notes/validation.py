@@ -2,10 +2,10 @@
 
 from datetime import UTC, date, datetime, timedelta
 import re
-import unicodedata
 from uuid import UUID
 
 from cerebro.module_sdk import ModuleError
+from cerebro.modules.text_search import exact_text as fold
 
 TITLE_LIMIT = 200
 CONTENT_LIMIT = 262_144
@@ -25,14 +25,6 @@ def text(value, label, limit, *, multiline=False):
     if not value.strip():
         raise ModuleError(f"{label} must not be empty.", "invalid_arguments")
     return value if multiline else value.strip()
-
-
-def fold(value):
-    if value is None:
-        return None
-    if value.isascii():
-        return value.lower()
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", value).casefold())
 
 
 def title(value):

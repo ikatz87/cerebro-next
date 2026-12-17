@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
@@ -81,14 +82,17 @@ def _fold(value):
 
 def list_projects(root, *, name=None, trash=False, limit=-1):
     condition = "deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"
-    parameters = ()
+    parameters = []
+    order = "deleted_at DESC, id" if trash else "created_at DESC, id"
     if name is not None:
-        condition += " AND instr(fold(name), ?) > 0"
-        parameters = (_fold(text(name, "name")),)
+        term = text(name, "name")
+        rank = bind_text_rank(parameters, term, "name")
+        parameters.append(term)
+        condition += f" AND {rank} IS NOT NULL"
+        order = f"{rank}, {order}"
     with transaction(root) as db:
         if name is not None:
-            db.create_function("fold", 1, _fold, deterministic=True)
-        order = "deleted_at DESC, id" if trash else "created_at DESC, id"
+            register_text_rank(db)
         return [dict(row) for row in db.execute(f"SELECT * FROM projects WHERE {condition} ORDER BY {order} LIMIT ?", (*parameters, limit))]
 
 

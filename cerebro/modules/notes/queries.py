@@ -3,6 +3,7 @@
 import json
 
 from cerebro.module_sdk import ModuleError
+from cerebro.modules.text_search import tolerant_text
 
 from . import validation
 from .records import PREVIEW_LENGTH, SHORT_FIELDS, STANDARD_FIELDS, get_record, record, validate_view, view_record
@@ -13,12 +14,16 @@ MAX_LIMIT = 100
 MAX_OFFSET = 1_000_000
 
 _VISIBLE = "deleted_at IS NULL"
-_SEARCH_RANK = """CASE
-    WHEN instr(notes_fold(title), :term) > 0 THEN 1
-    WHEN instr(notes_fold(content), :term) > 0 THEN 2
-    WHEN instr(notes_fold(category), :term) > 0 THEN 3
-    WHEN EXISTS (SELECT 1 FROM json_each(notes.tags) WHERE instr(value, :term) > 0) THEN 4
+_MATCH_RANK = """CASE
+    WHEN instr({fold}(title), :{term}) > 0 THEN 1
+    WHEN instr({fold}(content), :{term}) > 0 THEN 2
+    WHEN instr({fold}(category), :{term}) > 0 THEN 3
+    WHEN EXISTS (SELECT 1 FROM json_each(notes.tags) WHERE instr({fold}(value), :{term}) > 0) THEN 4
 END"""
+_SEARCH_RANK = "coalesce({}, 4 + {})".format(
+    _MATCH_RANK.format(fold="notes_fold", term="term"),
+    _MATCH_RANK.format(fold="notes_tolerant", term="tolerant_term"),
+)
 
 
 def get_note(root, note_id, *, include_deleted=False, view="full"):
@@ -65,22 +70,22 @@ def _columns(view):
     if view == "full":
         return "notes.*"
     return ", ".join(STANDARD_FIELDS) + (
-        f", substr(content, 1, {PREVIEW_LENGTH}) AS content_preview, "
-        f"length(content) > {PREVIEW_LENGTH} AS content_truncated"
+        ", substr(content, 1, :preview_length) AS content_preview, "
+        "length(content) > :preview_length AS content_truncated"
     )
 
 
-def _page_item(row, view, term):
+def _page_item(row, view, term, preview_length):
     if view == "short":
         return row
     if view == "standard" and term is None:
         return {**record(row), "content_truncated": bool(row["content_truncated"])}
-    return view_record(record(row), view, term)
+    return view_record(record(row), view, term, preview_length=preview_length)
 
 
 def list_notes(root, *, query=None, category=None, tags=None, pinned=None, trash=False,
                created_from=None, created_to=None, updated_from=None, updated_to=None,
-               limit=DEFAULT_LIMIT, offset=0, view="short", require_filter=False):
+               limit=DEFAULT_LIMIT, offset=0, view="short", require_filter=False, preview_length=PREVIEW_LENGTH):
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT or type(offset) is not int or not 0 <= offset <= MAX_OFFSET:
         raise ModuleError(f"Limit must be 1–{MAX_LIMIT} and offset 0–{MAX_OFFSET}.", "invalid_pagination")
     validate_view(view)
@@ -88,10 +93,11 @@ def list_notes(root, *, query=None, category=None, tags=None, pinned=None, trash
              "updated_to": updated_to}
     where, filters, parameters = _filter_conditions(trash, category, tags, pinned, dates)
     term = None
-    parameters.update(limit=limit, offset=offset)
+    parameters.update(limit=limit, offset=offset, preview_length=preview_length)
     if query is not None:
         filters["query"] = validation.text(query, "Query", validation.QUERY_LIMIT, multiline=True).strip()
         parameters["term"] = term = validation.fold(filters["query"])
+        parameters["tolerant_term"] = tolerant_text(term)
     if require_filter and not filters:
         raise ModuleError("Provide --query or at least one metadata filter.", "invalid_arguments")
 
@@ -105,6 +111,7 @@ def list_notes(root, *, query=None, category=None, tags=None, pinned=None, trash
                 parameters,
             ).fetchall()
         else:
+            db.create_function("notes_tolerant", 1, tolerant_text, deterministic=True)
             # Keep the ranked snapshot narrow, then read only the requested page's records.
             rows = db.execute(
                 f"""WITH ranked AS MATERIALIZED (
@@ -124,7 +131,7 @@ def list_notes(root, *, query=None, category=None, tags=None, pinned=None, trash
         fields = dict(row)
         fields.pop("matching_count", None)
         if fields["id"] is not None:
-            items.append(_page_item(fields, view, term))
+            items.append(_page_item(fields, view, term, preview_length))
     following = offset + len(items)
     return {"items": items, "matching_count": count, "returned_count": len(items), "limit": limit,
             "offset": offset, "next_offset": following if items and following < count and following <= MAX_OFFSET

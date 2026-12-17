@@ -17,6 +17,7 @@ from cerebro.modules.directory_types import prepare_directory_types
 from cerebro.modules import contacts
 from cerebro.modules.timeline import storage as timeline_storage
 from cerebro.modules.companies import directory, service as organizations, storage as company_storage
+from cerebro.modules.forge import storage as execution_storage
 from cerebro.modules.places import service as places, storage as place_storage
 
 
@@ -25,7 +26,7 @@ def write_fixture(path, content):
         out.write(content)
 
 
-def make_workspace(tmp_path, *, company_version=2, include_places=True):
+def make_workspace(tmp_path, *, company_version=2, include_places=True, include_execution=False):
     """Only fixture DDL, inert receipt bytes and synthetic workspace metadata."""
     private = tmp_path / ".cerebro"
     private.mkdir(mode=0o700)
@@ -40,6 +41,8 @@ def make_workspace(tmp_path, *, company_version=2, include_places=True):
     if not include_places:
         modules.pop("places")
     modules["companies"] = company_version
+    if include_execution:
+        modules.update(forge=1, workflows=1)
     code = b"# Inert synthetic receipt fixture.\n"
     for name, version in modules.items():
         data = private / name
@@ -69,6 +72,11 @@ def make_workspace(tmp_path, *, company_version=2, include_places=True):
                     db.execute(sql)
                 db.execute("INSERT INTO companies_metadata VALUES(1,?,?,?)", binding)
                 db.execute("PRAGMA user_version=1")
+            elif name in {"forge", "workflows"}:
+                for sql in execution_storage.SCHEMA.values():
+                    db.execute(sql)
+                db.execute("INSERT INTO identity VALUES(?,?,?)", binding)
+                db.execute("PRAGMA user_version=1")
             else:
                 (company_storage if name == "companies" else place_storage)._initialize(db, binding)
     graph_path = private / "graph.sqlite3"
@@ -77,6 +85,8 @@ def make_workspace(tmp_path, *, company_version=2, include_places=True):
         migrations.migrate(db, initialize=lambda cx: cx.execute("INSERT INTO graph_meta VALUES(1,?,?,?,?,?)",
                            (str(uuid4()), *binding, migrations.utc_now())))
         for name, version in modules.items():
+            if name in {"forge", "workflows"}:
+                continue
             db.execute("INSERT INTO graph_modules VALUES(?,?,'installed','stable','stable')", (name, version))
     return tmp_path
 
@@ -457,7 +467,7 @@ def test_historic_init_plan_preserves_disabled_receipts_outbox_and_recovery(tmp_
     historic = validate_snapshot(root, root)
     assert historic["databases"]["companies"]["schema_version"] == 1
     assert init.initialization_status(root)["state"] == "upgrade_required"
-    assert init._module_plan(root, state, entries) == (True, ["places"])
+    assert init._module_plan(root, state, entries) == (True, ["places", "forge", "workflows"])
     assert entries["companies"]["disabled"]
     assert snapshot() == before
     with monkeypatch.context() as damaged:
@@ -495,7 +505,7 @@ def test_historic_init_plan_preserves_disabled_receipts_outbox_and_recovery(tmp_
     assert set(after) == set(before)
     company_storage.upgrade_schema(root)
     assert snapshot() == after and require_registration(root)["profile_id"] == identity
-    assert init._module_plan(root, state, entries) == (False, ["places"])
+    assert init._module_plan(root, state, entries) == (False, ["places", "forge", "workflows"])
     assert get_node(root, original_node["node_uid"])["entity_uid"] == org
     assert Graph(root).resolve(person_ref) == original_person
     retained = relationships.get_relationship(root, retained_link["relationship_uid"], include_inactive=True)
@@ -511,15 +521,16 @@ def test_confirmed_transition_and_repeat_keep_historic_identity(tmp_path, tmp_pa
     from cerebro.core.modules import list_modules, set_module_enabled
     from cerebro.core.profiles import require_registration
 
-    root = make_workspace(tmp_path, company_version=1)
+    root = make_workspace(tmp_path, company_version=1, include_execution=True)
     identity = require_registration(root)["profile_id"]
     person = contacts.create_contact(root, "Existing", email="private@example.org")
     set_module_enabled(root, "companies", False)
     private = root / ".cerebro"
     marker = private / "initialization.json"
     previous = init.VERSION_MODULES[version]
-    write_fixture(marker, json.dumps(dict(version=version, root=str(root), profile_id=identity,
-                                          modules=list(previous), state="ready")).encode())
+    historic_state = dict(version=version, root=str(root), profile_id=identity,
+                          modules=list(previous), state="ready")
+    write_fixture(marker, json.dumps(historic_state).encode())
     missing = [name for name in init.DEFAULT_MODULES if name not in previous]
     fixture_store = tmp_path_factory.mktemp("prepared-fixture")
     graph = private / "graph.sqlite3"
@@ -537,14 +548,18 @@ def test_confirmed_transition_and_repeat_keep_historic_identity(tmp_path, tmp_pa
                 entry.update(status="installed", initialized=True)
         return inventory
 
+    initializing_state = dict(version=4, root=str(root), profile_id=identity,
+                              modules=list(init.DEFAULT_MODULES), state="initializing")
+
     def seed_module(path, name, *, allow_migrations):
         assert path == root and name == missing[len(prepared)] and allow_migrations is False
-        assert json.loads(marker.read_text())["version"] == version
+        assert json.loads(marker.read_text()) == initializing_state
         (fixture_store / name).rename(private / name)
         (fixture_store / (name + "-receipt")).rename(private / "modules" / name)
-        schema = {"timeline": timeline_storage.SCHEMA_VERSION, "places": place_storage.SCHEMA_VERSION}[name]
-        with closing(sqlite3.connect(graph)) as db, db:
-            db.execute("INSERT INTO graph_modules VALUES(?,?,'installed','stable','stable')", (name, schema))
+        graph_schemas = {"timeline": timeline_storage.SCHEMA_VERSION, "places": place_storage.SCHEMA_VERSION}
+        if name in graph_schemas:
+            with closing(sqlite3.connect(graph)) as db, db:
+                db.execute("INSERT INTO graph_modules VALUES(?,?,'installed','stable','stable')", (name, graph_schemas[name]))
         prepared.append(name)
 
     prepared = []
@@ -553,9 +568,9 @@ def test_confirmed_transition_and_repeat_keep_historic_identity(tmp_path, tmp_pa
     monkeypatch.setattr(init, "_module_current", lambda path, name: None if name in other_owners else original_check(path, name))
     monkeypatch.setattr(init, "install_module", seed_module)
     assert init.initialization_status(root)["state"] == "upgrade_required" and prepared == []
+    assert json.loads(marker.read_text()) == historic_state
     assert init.initialize_workspace(root)["ready"] and prepared == missing
-    assert json.loads(marker.read_text()) == dict(version=3, root=str(root), profile_id=identity,
-                                                 modules=list(init.DEFAULT_MODULES), state="ready")
+    assert json.loads(marker.read_text()) == {**initializing_state, "state": "ready"}
     assert next(entry for entry in list_modules(root) if entry["name"] == "companies")["disabled"]
     assert contacts.get_contact(root, person["id"])["email"] == "private@example.org"
     def snapshot():

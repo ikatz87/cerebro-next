@@ -3,6 +3,7 @@
 from collections import Counter
 from contextlib import contextmanager
 from difflib import SequenceMatcher
+from heapq import nsmallest
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ from uuid import UUID, uuid4
 from cerebro.mutation import before_change, protect
 from cerebro.core import operation_requests as request_ledger
 from cerebro.core.profiles import ProfileError, RecoveryAnnotatedGraphError, contacts_database
+from cerebro.modules.text_search import exact_text, tolerant_text
 
 
 SCHEMA_VERSION = 9
@@ -764,7 +766,7 @@ def update_contact(root, contact_id, **fields):
 def _search_score(query, texts):
     if any(query in value for value in texts):
         return 2.0
-    if len(query) < 3:
+    if len(query) < 3 or "%" in query or "_" in query:
         return 0.0
     candidates = [candidate for value in texts for candidate in (value, *value.split())]
     similarity = max((SequenceMatcher(None, query, value).ratio() for value in candidates), default=0)
@@ -782,10 +784,9 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
     ))
     if query is None and not filtered:
         raise ProfileError("Provide a query or at least one search filter.", "invalid_contact")
-    query = _text(query, "Query", 200).casefold() if query is not None else None
-    name_filters = [_text(name, "Name", 200).casefold()] if name is not None else []
-    if filtered and query is not None:
-        name_filters.append(query)
+    query = exact_text(_text(query, "Query", 200)) if query is not None else None
+    tolerant_query = tolerant_text(query)
+    name = _text(name, "Name", 200).casefold() if name is not None else None
     city = _text(city, "City", 200).casefold() if city is not None else None
     tag = _text(tag, "Tag", 200).casefold() if tag is not None else None
     text_filters = {
@@ -810,50 +811,71 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
         phone = re.sub(r"[^0-9]", "", phone)
     _limit(limit)
     with _read_database(root, migrate=not readonly) as connection:
-        related_names = {row["id"]: " ".join(part for part in (row["name"], row["surname"]) if part).casefold()
-                         for row in connection.execute(
-                             "SELECT id, name, surname FROM contacts WHERE deleted_at IS NULL")}
-        matches = []
-        for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id"):
-            contact = _contact(row, connection)
-            full_name = " ".join(part for part in (contact["name"], contact["surname"]) if part)
-            connections = [item for item in contact["relations"] if item["target_id"] in related_names]
-            if filtered:
-                if (relation is not None or relation_type is not None) and not any(
-                    (relation is None or item["target_id"] == relation)
-                    and (relation_type is None or item["type"].casefold() == relation_type)
-                    for item in connections
-                ):
+        def matches():
+            for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id"):
+                contact = _contact(row, connection)
+                full_name = " ".join(part for part in (contact["name"], contact["surname"]) if part)
+                related = {}
+                if not filtered or relation is not None or relation_type is not None:
+                    for item in contact["relations"]:
+                        target = connection.execute(
+                            "SELECT name, surname FROM contacts WHERE id = ? AND deleted_at IS NULL",
+                            (item["target_id"],),
+                        ).fetchone()
+                        if target is not None:
+                            related[item["target_id"]] = " ".join(part for part in target if part)
+                if filtered:
+                    if (relation is not None or relation_type is not None) and not any(
+                        (relation is None or item["target_id"] == relation)
+                        and (relation_type is None or item["type"].casefold() == relation_type)
+                        for item in contact["relations"] if item["target_id"] in related
+                    ):
+                        continue
+                    if not all(value in (contact[field] or "").casefold() for field, value in text_filters.items()):
+                        continue
+                    if group is not None and not any(group == _group_key(value) for value in contact["groups"]):
+                        continue
+                    if category is not None and category != (contact["category"] or "").casefold():
+                        continue
+                    if favorite is not None and contact["is_favorite"] != favorite:
+                        continue
+                    if phone is not None and phone not in re.sub(r"[^0-9]", "", contact["phone"] or ""):
+                        continue
+                    names = [contact["name"].casefold(), (contact["surname"] or "").casefold(), full_name.casefold()]
+                    if name is not None and not any(name in part for part in names):
+                        continue
+                    if city is not None and city not in (contact["city"] or "").casefold():
+                        continue
+                    if tag is not None and not any(tag in value.casefold() for value in contact["tags"]):
+                        continue
+                    score = 2.0
+                    if query is not None:
+                        texts = [full_name, contact["nickname"] or ""]
+                        if any(query in exact_text(value) for value in texts):
+                            score = 2.0
+                        elif any(tolerant_query in tolerant_text(value) for value in texts):
+                            score = 1.0
+                        else:
+                            continue
+                    yield (-score, contact["id"], contact)
                     continue
-                if not all(value in (contact[field] or "").casefold() for field, value in text_filters.items()):
-                    continue
-                if group is not None and not any(group == _group_key(value) for value in contact["groups"]):
-                    continue
-                if category is not None and category != (contact["category"] or "").casefold():
-                    continue
-                if favorite is not None and contact["is_favorite"] != favorite:
-                    continue
-                if phone is not None and phone not in re.sub(r"[^0-9]", "", contact["phone"] or ""):
-                    continue
-                names = [contact["name"].casefold(), (contact["surname"] or "").casefold(), full_name.casefold()]
-                if not all(any(value in part for part in names) for value in name_filters):
-                    continue
-                if city is not None and city not in (contact["city"] or "").casefold():
-                    continue
-                if tag is not None and not any(tag in value.casefold() for value in contact["tags"]):
-                    continue
-                matches.append((2.0, contact["id"], contact))
-                continue
-            texts = [full_name.casefold(), (contact["email"] or "").casefold(),
-                     *(tag.casefold() for tag in contact["tags"])]
-            direct_score = _search_score(query, texts)
-            score = direct_score + 2.0 if direct_score else _search_score(
-                query, [related_names[item["target_id"]] for item in connections],
-            )
-            if score:
-                matches.append((score, contact["id"], contact))
-        matches.sort(key=lambda item: (-item[0], item[1]))
-        return [item[2] for item in matches[:limit]]
+                human_texts = [full_name, contact["nickname"] or "", *contact["tags"]]
+                direct = _search_score(query, [exact_text(value) for value in human_texts]
+                                       + [(contact["email"] or "").casefold()])
+                if direct == 2.0:
+                    score = 5.0
+                elif any(tolerant_query in tolerant_text(value) for value in human_texts):
+                    score = 4.0
+                elif direct:
+                    score = direct + 2.0
+                else:
+                    score = _search_score(query, [exact_text(value) for value in related.values()])
+                    if score < 2.0 and any(tolerant_query in tolerant_text(value) for value in related.values()):
+                        score = 1.5
+                if score:
+                    yield (-score, contact["id"], contact)
+
+        return [item[2] for item in nsmallest(limit, matches(), key=lambda item: item[:2])]
 
 
 def contacts_stats(root):

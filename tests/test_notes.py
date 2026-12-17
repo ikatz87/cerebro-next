@@ -289,7 +289,9 @@ def test_search_literal_unicode_ranking_and_relevant_preview(workspace):
     assert found["filters"] == {"query": "ČAJ"}
     assert "C\u030caj for two" in found["items"][1]["content_preview"]
     assert found["items"][1]["content_truncated"]
-    assert items(workspace, "find", "--query", "caj") == []
+    without_diacritics = notes(workspace, "find", "--query", "caj", "--view", "standard")
+    assert ids(without_diacritics["items"]) == [by_title["id"], by_content["id"], by_category["id"], by_tag["id"]]
+    assert "C\u030caj for two" in without_diacritics["items"][1]["content_preview"]
     canonically_equivalent = create(workspace, "α\u0345\u0301", "Greek combining marks")
     assert ids(items(workspace, "find", "--query", "α\u0301\u0345")) == [canonically_equivalent["id"]]
     assert ids(items(workspace, "find", "--query", '"OR" * + !', "--view", "short")) == [by_content["id"]]

@@ -5,6 +5,7 @@ from enum import StrEnum
 import re
 from uuid import uuid4
 
+from cerebro.modules.text_search import register_text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
 
@@ -171,17 +172,21 @@ def _selection(db, project_id, filters, *, include_deleted=False, trash=False):
         placeholders = ", ".join("?" for _ in types)
         conditions.append(f"record_type IN ({placeholders})")
         parameters.extend(types)
+    rank, rank_parameters = None, ()
     if filters["query"] is not None:
+        register_text_rank(db)
         db.create_function("fold", 1, _fold, deterministic=True)
-        conditions.append("(instr(fold(title), ?) > 0 OR instr(fold(content), ?) > 0 "
-                          "OR instr(fold(COALESCE(source, '')), ?) > 0)")
-        parameters.extend([_fold(filters["query"])] * 3)
+        rank_parameters = (_fold(filters["query"]), filters["query"])
+        rank = "CASE WHEN instr(fold(COALESCE(source, '')), ?) > 0 THEN 0 "
+        rank += "ELSE human_text_rank(?, title, content) END"
+        conditions.append(f"({rank}) IS NOT NULL")
+        parameters.extend(rank_parameters)
     column = DateField(filters["date_field"]).column
     for boundary, operator in (("from", ">="), ("to", "<=")):
         if filters[boundary] is not None:
             conditions.append(f"{column} {operator} ?")
             parameters.append(filters[boundary])
-    return " AND ".join(conditions), parameters
+    return " AND ".join(conditions), parameters, rank, rank_parameters
 
 
 def _projection(view):
@@ -204,15 +209,17 @@ def _project_row(row, view):
 
 
 def _select_records(db, selection, *, limit, offset=0, sort=DateField.CREATED, view=View.FULL):
-    where, parameters = selection
+    where, parameters, rank, rank_parameters = selection
     column = DateField(sort).column
-    # Select the ordered page using timestamps and IDs before projecting record text.
+    relevance = f", ({rank}) AS relevance" if rank is not None else ""
+    rank_order = "relevance, " if rank is not None else ""
+    # Select the ordered page before projecting record text.
     rows = db.execute(
-        f"WITH page AS (SELECT id, {column} AS stamp FROM project_records WHERE {where} "
-        f"ORDER BY {column} DESC, id ASC LIMIT ? OFFSET ?) "
+        f"WITH page AS (SELECT id, {column} AS stamp{relevance} FROM project_records WHERE {where} "
+        f"ORDER BY {rank_order}{column} DESC, id ASC LIMIT ? OFFSET ?) "
         f"SELECT {_projection(view)} FROM page JOIN project_records ON project_records.id = page.id "
-        f"ORDER BY page.stamp DESC, page.id ASC",
-        (*parameters, limit, offset),
+        f"ORDER BY {rank_order}page.stamp DESC, page.id ASC",
+        (*rank_parameters, *parameters, limit, offset),
     )
     return (_project_row(row, view) for row in rows)
 

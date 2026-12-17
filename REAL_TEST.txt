@@ -1,3 +1,18 @@
+# BTS-PILOT-001 — internal Linux x86_64 CLI candidate
+
+Hermes verifies the package on both sides of the transfer to VM014. Use only
+the new private /home/ilija/cerebro-bts-lab/VM014 tree, with separate HOME, XDG,
+Recovery, installation prefix and synthetic workspaces. Confirm ownership,
+private permissions and the absence of databases before initialization.
+
+Check startup, init v4, readiness of all 15 modules, help, local and global
+search, CLI presentation, wrong-workspace handling and access from a new
+process. Use only reviewed synthetic Forge and Workflows examples with
+individual digest approvals and no external delivery or payments. Check that
+the previous installation is intact and verify backup and recovery in a
+separate synthetic workspace. Record any failed or unavailable critical check
+before recommending a pilot.
+
 # BTS-FORGE-002 r3 — Forge and Workflows
 
 Use the unselected x86_64 offline task candidate. Verify the supplied SHA-256

@@ -7,6 +7,7 @@ import re
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
@@ -175,10 +176,18 @@ def list_companies(root, *, status="active", name=None, organization_type=None, 
     elif status != "all":
         raise ModuleError("Status must be active, soft_deleted, or all.", "invalid_arguments")
     filters = dict(name=name, organization_type=organization_type, website=website, address=address)
+    order = "c.created_at DESC, c.id"
     for field in _SEARCH_TEXT:
-        if filters[field] is not None:
+        if filters[field] is None:
+            continue
+        term = _text(filters[field], field)
+        if field == "name":
+            rank = bind_text_rank(parameters, term, "c.name")
+            conditions.append(f"{rank} IS NOT NULL")
+            order = f"{rank}, {order}"
+        else:
             conditions.append(f"instr(fold(c.{field}), ?) > 0")
-            parameters.append(_fold(_text(filters[field], field)))
+            parameters.append(_fold(term))
     role_keys = [_fold(role) for role in _collection("roles", roles)]
     if role_keys:
         conditions.append(
@@ -197,7 +206,10 @@ def list_companies(root, *, status="active", name=None, organization_type=None, 
         query += " WHERE " + " AND ".join(conditions)
     with transaction(root) as db:
         db.create_function("fold", 1, lambda value: None if value is None else _fold(value), deterministic=True)
-        return [_record(row) for row in db.execute(query + " ORDER BY c.created_at DESC, c.id LIMIT ?", (*parameters, limit))]
+        if name is not None:
+            register_text_rank(db)
+            parameters.append(_text(name, "name"))
+        return [_record(row) for row in db.execute(query + f" ORDER BY {order} LIMIT ?", (*parameters, limit))]
 
 
 @protect

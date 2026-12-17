@@ -216,10 +216,10 @@ def bills_list(
     name: Annotated[str | None, typer.Option(help="Case-insensitive bill name substring.")] = None,
     query: Annotated[str | None, typer.Option(help="Search text for the record name.")] = None,
 ):
-    """List bills by due date, with undated bills last."""
+    """List bills with active payment totals and confirmed balances, with undated bills last."""
     name = select_query(query, name, "--name")
     _result("list", service.list_bills, category_id=category, provider_id=provider, due_date=due_date, due_from=due_from,
-            due_to=due_to, amount_kind=amount_kind, status=status, name=name)
+            due_to=due_to, amount_kind=amount_kind, status=status, name=name, include_balances=True)
 
 
 def _delete(root, record_id, yes, get_record, change_lifecycle, *, record_fields=("id", "name")):

@@ -17,6 +17,9 @@ run `cerebro init` in the intended directory only with explicit authorization. R
 - `update UUID --amount-kind unknown --clear amount` explicitly clears the amount.
 - `list --category UUID --due-from 2026-11-01 --due-to 2026-11-30 --amount-kind confirmed`
 - `list --due-date 2026-11-25` selects an exact date.
+- `list` shows each bill's amount, active payment total (`total_paid`) and
+  `remaining_amount` using the same rules as `payments summary`. The remaining
+  amount is null for estimated and unknown bills.
 - `list --status soft_deleted` lists Trash. Use `--status all` for both states.
 - `delete UUID --yes` moves the bill to Trash. `restore UUID` restores it.
 - `categories create "Utilities"`, `categories list`, and `categories update UUID --name "Household utilities"`

@@ -12,6 +12,7 @@ import pytest
 
 from cerebro import mutation, next_cli
 from cerebro.modules.calendar import service as calendar, storage as calendar_storage
+from cerebro.modules.names import public_name
 from cerebro.modules.notes import queries, service as notes, storage as notes_storage
 from cerebro.modules.registration import get_module_registrations
 
@@ -125,9 +126,17 @@ def test_alias_recovery_uses_canonical_path(domain_databases, tmp_path):
 def test_public_help():
     root = invoke("--help")[1]
     modules = invoke("modules", "--help")[1]
-    for module in get_module_registrations():
+    for owner in get_module_registrations():
+        module = public_name(owner)
         assert f"│ {module} " in root
         assert f"│ {module} " not in modules
+    assert "│ organizations " in root
+    assert "│ companies " not in root
+    assert "│ companies " not in modules
+    public = invoke("organizations", "search", "--help")
+    alias = invoke("companies", "search", "--help")
+    assert public[0] == alias[0] == 0
+    assert "--name" in public[1] and "--name" in alias[1]
     assert "│ tools " not in root
     assert invoke("modules", "calendar", "get", "--help")[0] == 0
 

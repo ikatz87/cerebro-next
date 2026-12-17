@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from cerebro.mutation import protect
 from cerebro.module_sdk import ModuleError
+from cerebro.modules.text_search import exact_text, tolerant_text
 
 from . import groups, properties, storage
 from .queries import checked_page, fetch_page, page_result
@@ -139,7 +140,7 @@ def get_asset(root, asset_id, include_deleted=False):
         return _asset(db, asset_id, include_deleted)
 
 
-def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=None, location=None,
+def list_assets(root, *, query=None, name=None, asset_type=None, manufacturer=None, model=None, location=None,
                 status="active", property_options=(), group=None, ungrouped=False,
                 limit=None, offset=None, last=None, view="short"):
     limit, offset = checked_page(limit, offset, last, view)
@@ -160,6 +161,24 @@ def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=No
             filters[field] = value
             clauses.append(f"instr(assets_fold(a.{field}), ?) > 0")
             params.append(value.casefold())
+    order = "a.updated_at DESC, a.id"
+    if query is not None:
+        if not isinstance(query, str) or not query.strip() or any(0xD800 <= ord(char) <= 0xDFFF for char in query):
+            raise ModuleError("Search query must be non-empty valid text.", "invalid_arguments")
+        term = exact_text(query)
+        tolerant_term = tolerant_text(query)
+
+        def search_rank(asset_name, serial):
+            if serial == query or term in exact_text(asset_name):
+                return 0
+            if tolerant_term in tolerant_text(asset_name):
+                return 1
+            return None
+
+        # Preserve the existing response key for the CLI query alias.
+        filters.setdefault("name", query)
+        clauses.append("assets_search_rank(a.name, a.serial_number) IS NOT NULL")
+        order = "assets_search_rank(a.name, a.serial_number), " + order
     columns = {
         "short": "a.id, a.name",
         "standard": (
@@ -171,6 +190,8 @@ def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=No
     with storage.database(root) as db:
         db.execute("BEGIN")
         db.create_function("assets_fold", 1, lambda value: (value or "").casefold(), deterministic=True)
+        if query is not None:
+            db.create_function("assets_search_rank", 2, search_rank, deterministic=True)
         type_id = _type(db, asset_type)["id"] if asset_type is not None else None
         if type_id is not None:
             clauses.append("a.type_id=?")
@@ -192,7 +213,7 @@ def list_assets(root, *, name=None, asset_type=None, manufacturer=None, model=No
         if property_options:
             filters["properties"] = list(property_options)
         source = _ASSET_SOURCE if view != "short" else "assets a"
-        rows, count = fetch_page(db, columns, source, clauses, params, "a.updated_at DESC, a.id", limit, offset)
+        rows, count = fetch_page(db, columns, source, clauses, params, order, limit, offset)
         records = [dict(row) for row in rows]
         if view == "full":
             for record in records:

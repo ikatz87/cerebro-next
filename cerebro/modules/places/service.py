@@ -6,6 +6,7 @@ import math
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.modules.text_search import bind_text_rank, register_text_rank
 from cerebro.core.access import require_module, require_write
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError
@@ -14,10 +15,6 @@ from .storage import transaction
 
 TEXT_FIELDS = ("name", "address", "city", "description", "notes")
 COORDINATES = ("latitude", "longitude")
-
-
-def _fold(text):
-    return unicodedata.normalize("NFC", text.casefold()) if text is not None else None
 
 
 def _text(value):
@@ -141,18 +138,19 @@ def list_places(root, *, query=None, name=None, address=None, city=None, include
     if type(limit) is not int or not 1 <= limit <= 500 or type(offset) is not int or not 0 <= offset < 2**63:
         raise ModuleError("Limit must be 1..500; offset must be a nonnegative SQLite integer.", "invalid_pagination")
     clauses = [] if include_deleted else ["deleted_at IS NULL"]
-    values = []
+    values, ranks = [], []
     for key, value in (("name", name), ("address", address), ("city", city)):
         if value is not None:
-            clauses.append(f"instr(fold({key}), ?) > 0")
-            values.append(_fold(_text(value)))
+            ranks.append(bind_text_rank(values, _text(value), key))
     if query is not None:
-        clauses.append("(" + " OR ".join(f"instr(fold({key}), ?) > 0" for key in ("name", "city", "address")) + ")")
-        values.extend([_fold(_text(query))] * 3)
+        ranks.append(bind_text_rank(values, _text(query), "name", "city", "address"))
+    clauses.extend(f"{rank} IS NOT NULL" for rank in ranks)
+    order = ", ".join([*ranks, "name", "id"])
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with transaction(root) as db:
-        db.create_function("fold", 1, _fold, deterministic=True)
+        if ranks:
+            register_text_rank(db)
         total = db.execute("SELECT count(*) FROM places" + where, values).fetchone()[0]
-        rows = db.execute("SELECT * FROM places" + where + " ORDER BY name, id LIMIT ? OFFSET ?", (*values, limit, offset))
+        rows = db.execute("SELECT * FROM places" + where + f" ORDER BY {order} LIMIT ? OFFSET ?", (*values, *values, limit, offset))
         items = [_record(row) for row in rows]
     return {"items": items, "total": total, "offset": offset, "limit": limit, "truncated": offset + len(items) < total}

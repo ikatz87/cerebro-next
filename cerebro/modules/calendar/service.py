@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import unicodedata
 from uuid import UUID, uuid4
 
+from cerebro.modules.text_search import text_rank
 from cerebro.mutation import protect
 from cerebro.module_sdk import Graph, ModuleError, workspace
 
@@ -267,7 +268,7 @@ def _period_filter(period):
     return f"all_day=0 AND ({timed_conditions})", timed_params, " AND ".join(allday), date_params
 
 
-def _select_events(db, clauses, parameters, period, *, all_day, zone, kind, limit, offset, view):
+def _select_events(db, clauses, parameters, period, *, all_day, zone, kind, limit, offset, view, term):
     where = " AND ".join(clauses)
     if period.start_date is not None or period.end_date is not None:
         timed, timed_params, allday, date_params = _period_filter(period)
@@ -277,11 +278,19 @@ def _select_events(db, clauses, parameters, period, *, all_day, zone, kind, limi
             branches.append((allday, date_params))
     else:
         branches = [("1", [])]
+    rank = "human_text_rank(title, description, location)"
+    order = ""
+    if term is not None:
+        db.create_function("human_text_rank", 3, lambda *fields: text_rank(term, *fields), deterministic=True)
+        where += f" AND {rank} IS NOT NULL"
+        order = "search_rank, "
     count = sum(
         db.execute(f"SELECT count(*) FROM events WHERE {where} AND {condition}", (*parameters, *bounds)).fetchone()[0]
         for condition, bounds in branches
     )
     projection = ", ".join(_SHORT_FIELDS) if view == "short" else "*"
+    if term is not None:
+        projection += f", {rank} AS search_rank"
     queries = [f"SELECT {projection} FROM events WHERE {where} AND {condition}" for condition, _ in branches]
     arguments = [value for _, bounds in branches for value in (*parameters, *bounds)]
     direction = "DESC" if kind == "past" else "ASC"
@@ -290,11 +299,14 @@ def _select_events(db, clauses, parameters, period, *, all_day, zone, kind, limi
                        deterministic=True)
     rows = db.execute(
         f"SELECT * FROM ({' UNION ALL '.join(queries)}) "
-        f"ORDER BY CASE WHEN all_day=1 THEN start_date ELSE calendar_local_date(start_at) END {direction}, "
+        f"ORDER BY {order}CASE WHEN all_day=1 THEN start_date ELSE calendar_local_date(start_at) END {direction}, "
         f"all_day {day_mode}, start_at {direction}, id ASC LIMIT ? OFFSET ?",
         (*arguments, limit, offset),
     ).fetchall()
-    return count, [_view(_record(row), view) for row in rows]
+    items = [_record(row) for row in rows]
+    for item in items:
+        item.pop("search_rank", None)
+    return count, [_view(item, view) for item in items]
 
 
 def list_events(root, *, kind="list", query=None, event_type=None, all_day=None, from_date=None, to_date=None,
@@ -321,15 +333,11 @@ def list_events(root, *, kind="list", query=None, event_type=None, all_day=None,
     if all_day is not None:
         clauses.append("all_day=?")
         parameters.append(all_day)
-    if query is not None:
-        term = unicodedata.normalize("NFC", _text(query, "Query", MAX_TITLE).casefold())
-        clauses.append("(instr(calendar_casefold(title), ?) > 0 OR instr(calendar_casefold(description), ?) > 0 "
-                       "OR instr(calendar_casefold(location), ?) > 0)")
-        parameters.extend((term, term, term))
+    term = _text(query, "Query", MAX_TITLE) if query is not None else None
     with database(root) as db:
         count, items = _select_events(
             db, clauses, parameters, period, all_day=all_day, zone=zone, kind=kind,
-            limit=limit, offset=offset, view=view,
+            limit=limit, offset=offset, view=view, term=term,
         )
     next_offset = offset + limit
     response = {

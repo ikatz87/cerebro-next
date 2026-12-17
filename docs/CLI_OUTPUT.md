@@ -28,6 +28,14 @@ plain in human mode. Their JSON objects contain `status` and `workspace` or
 mode. For text-only output without a preexisting schema, JSON returns
 `{"status":"success","data":{"text":"..."}}`.
 
+Forge and Workflows execution failures keep the original `failed` or
+`interrupted` envelope on stdout and exit nonzero. The execution ID and
+structured error are available in `data`.
+
+The human `calendar today` view shows timed events in its effective timezone
+with explicit offsets. JSON retains the stored UTC timestamps, and all-day
+events retain their dates.
+
 The default applies to Contacts, Companies, Bills, Calendar, Tasks, Shopping,
 Assets, Projects, Learning, Notes, Links, Graph, global search, entity
 retrieval, module management, and workspace management. The Next launcher

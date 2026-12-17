@@ -1,5 +1,6 @@
 """Bounded, read-only projections over authoritative Learning records."""
 
+from cerebro.modules.text_search import register_text_rank
 from cerebro.module_sdk import ModuleError
 
 from .areas import read_area_record
@@ -25,7 +26,10 @@ DECLARED_STATUS = "coalesce(p.status, 'not_started')"
 MATCH_RANK = """
 CASE WHEN c.name_key = :query THEN 0 ELSE
     CASE instr(c.name_key, :query)
-        WHEN 0 THEN CASE WHEN instr(learning_text_key(c.description), :query) > 0 THEN 3 END
+        WHEN 0 THEN CASE
+            WHEN instr(learning_text_key(c.description), :query) > 0 THEN 3
+            WHEN human_text_rank(:query, c.name_key, learning_text_key(c.description)) IS NOT NULL THEN 4
+        END
         WHEN 1 THEN 1
         ELSE 2
     END
@@ -67,6 +71,7 @@ def search_concepts(root, query, *, area=None, status=None, limit=50, offset=0):
         if area is not None:
             _require_active(read_area_record(connection, area), "area")
         if key:
+            register_text_rank(connection)
             connection.create_function("learning_text_key", 1, normalized_text_key, deterministic=True)
         rows = connection.execute(statement, {
             "query": key, "area": area, "status": status, "fetch": limit + 1, "offset": offset,

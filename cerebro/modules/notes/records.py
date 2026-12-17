@@ -4,6 +4,7 @@ from bisect import bisect_left
 import json
 
 from cerebro.module_sdk import ModuleError
+from cerebro.modules.text_search import tolerant_text
 
 from . import validation
 
@@ -40,25 +41,29 @@ def validate_view(view):
         raise ModuleError("View must be short, standard, or full.", "invalid_arguments")
 
 
-def _preview(content, term):
+def _preview(content, term, length):
     start = 0
-    if term is not None and len(content) > PREVIEW_LENGTH:
-        position = validation.fold(content).find(term)
-        if position >= PREVIEW_LENGTH // 2:
+    if term is not None and len(content) > length:
+        fold = validation.fold
+        position = fold(content).find(term)
+        if position < 0:
+            fold = tolerant_text
+            position = fold(content).find(tolerant_text(term))
+        if position >= length // 2:
             # Locate the corresponding original text even when Unicode folding
             # expands characters or composes combining marks.
             original = position if content.isascii() else bisect_left(
-                range(len(content) + 1), position, key=lambda end: len(validation.fold(content[:end])),
+                range(len(content) + 1), position, key=lambda end: len(fold(content[:end])),
             )
-            start = min(max(0, original - PREVIEW_LENGTH // 4), len(content) - PREVIEW_LENGTH)
-    return content[start:start + PREVIEW_LENGTH], len(content) > PREVIEW_LENGTH
+            start = min(max(0, original - length // 4), len(content) - length)
+    return content[start:start + length], len(content) > length
 
 
-def view_record(note, view, term=None):
+def view_record(note, view, term=None, *, preview_length=PREVIEW_LENGTH):
     if view == "short":
         return {field: note[field] for field in SHORT_FIELDS}
     if view == "standard":
-        preview, truncated = _preview(note["content"], term)
+        preview, truncated = _preview(note["content"], term, preview_length)
         return {**{field: note[field] for field in STANDARD_FIELDS},
                 "content_preview": preview, "content_truncated": truncated}
     return note
