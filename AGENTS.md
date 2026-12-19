@@ -20,6 +20,10 @@
   uncertain material. Keep tool calls, output, plans, and reports focused.
 
 ## Implementation and verification
+- Update the [user guide](docs/user-guide/README.sr.md) in the same task as
+  every change to user-facing behavior. State the supported version or status,
+  give an example and its expected result, and document limitations and required
+  approvals. The future Web UI tutorial page will reuse the same guide content.
 - Native tools must follow `docs/NATIVE_TOOL_STANDARDS.md`: return canonical
   Graph references, publish static enums, and discover dynamic relationship types
   with explicit direction and endpoint constraints.

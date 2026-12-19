@@ -1,5 +1,7 @@
 # Documentation map
 
+The [Cerebro user guide in Serbian](user-guide/README.sr.md) is the entry point for user tutorials.
+
 Native tool authors: [discoverability standard and 67-tool audit](NATIVE_TOOL_STANDARDS.md).
 
 Read only the subsystem needed for the current task. Start with the root
