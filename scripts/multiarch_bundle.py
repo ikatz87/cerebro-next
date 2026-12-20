@@ -1,6 +1,8 @@
 """Build immutable offline CPython 3.12 Linux bundles without changing Next selection."""
 
 import argparse
+import ast
+from email.parser import BytesHeaderParser
 import hashlib
 import io
 import json
@@ -11,9 +13,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from urllib.parse import urlparse
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 sys.dont_write_bytecode = True
 
@@ -27,6 +30,7 @@ import private_runtime as private  # noqa: E402
 ARCHITECTURES = ("x86_64", "aarch64")
 PROJECT = Path(__file__).resolve().parents[1]
 LOCKS = Path("scripts/locks")
+BTS_VERSION = "1.0.0a5.dev1"
 
 
 def write_json(path, value):
@@ -117,7 +121,7 @@ def seal(bundle):
     return candidate._sha(bundle / "SHA256SUMS")
 
 
-def verify(bundle, digest):
+def verify(bundle, digest, *, internal_bts=False):
     data = installer.verify_bundle(bundle, digest)
     if data["format"] not in {3, 4}:
         raise ValueError("Expected a multi-architecture release bundle.")
@@ -131,6 +135,21 @@ def verify(bundle, digest):
               if path.name != data["wheel"]}
     if actual != {entry["filename"]: entry["sha256"] for entry in lock["wheels"]}:
         raise ValueError("Dependency provenance does not match wheel inventory.")
+    if internal_bts:
+        if data["format"] != 4 or platform != target("x86_64"):
+            raise ValueError("Expected an internal BTS Linux x86_64 private-runtime bundle.")
+        source = json.loads((bundle / "source.json").read_text())
+        if source != {"source_branch": candidate.BTS_BRANCH, "source_commit": data["source_commit"]}:
+            raise ValueError("Internal BTS bundle source identity mismatch.")
+        if data["version"] != BTS_VERSION:
+            raise ValueError(f"Internal BTS manifest and installation pin must use {BTS_VERSION}.")
+        with ZipFile(bundle / "wheels" / data["wheel"]) as wheel:
+            metadata_files = [name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")]
+            if metadata_files != [f"cerebro_next-{BTS_VERSION}.dist-info/METADATA"]:
+                raise ValueError("Invalid internal BTS wheel metadata path.")
+            metadata = BytesHeaderParser().parsebytes(wheel.read(metadata_files[0]))
+            if metadata.get_all("Version") != [BTS_VERSION]:
+                raise ValueError(f"Internal BTS wheel metadata must use version {BTS_VERSION}.")
     return {**data, "target": platform, "path": str(bundle), "sha256": digest}
 
 
@@ -169,11 +188,33 @@ def source_commit(project, source_branch):
     return commit
 
 
-def build(project, artifacts, cache, runtime_source=None, *, source_branch=None, architecture=None):
+def check_bts_source_version(source):
+    project = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    module = ast.parse((source / "cerebro/__init__.py").read_text(encoding="utf-8"))
+    versions = [node.value.value for node in module.body
+                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                and any(isinstance(name, ast.Name) and name.id == "__version__" for name in node.targets)]
+    if project["version"] != BTS_VERSION or versions != [BTS_VERSION]:
+        raise ValueError(f"Both internal BTS source version declarations must use {BTS_VERSION}.")
+
+
+def build(project, artifacts, cache, runtime_source=None, *, source_branch=None, architecture=None,
+          internal_bts=False, expected_source_commit=None):
     if architecture is not None and architecture not in ARCHITECTURES:
         raise ValueError(f"Unsupported build architecture: {architecture}")
+    if internal_bts:
+        if source_branch not in {None, candidate.BTS_BRANCH}:
+            raise ValueError(f"Internal BTS builds require {candidate.BTS_BRANCH}.")
+        if architecture not in {None, "x86_64"} or runtime_source is None:
+            raise ValueError("Internal BTS builds require Linux x86_64 and --runtime-source.")
+        architecture = "x86_64"
+        source_branch = candidate.BTS_BRANCH
+        commit = candidate._source_commit(project, source_branch, expected_commit=expected_source_commit)
+    else:
+        if expected_source_commit is not None:
+            raise ValueError("--expected-source-commit requires --internal-bts.")
+        commit = source_commit(project, source_branch or candidate.BRANCH)
     architectures = ARCHITECTURES if architecture is None else (architecture,)
-    commit = source_commit(project, source_branch or candidate.BRANCH)
     artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination = artifacts / f"ng-{commit}"
     if os.path.lexists(destination):
@@ -189,6 +230,8 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None,
             source.mkdir()
             with tarfile.open(fileobj=io.BytesIO(candidate._git(project, "archive", commit)), mode="r:") as archive:
                 archive.extractall(source, filter="data")
+            if internal_bts:
+                check_bts_source_version(source)
             lock = read_lock(source, architecture)
             for entry in lock["wheels"]:
                 if candidate._sha(cache / entry["filename"]) != entry["sha256"]:
@@ -239,12 +282,14 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None,
                 "source_branch": source_branch or candidate.BRANCH, "source_commit": commit,
             })
             digest = seal(bundle)
-            records.append(verify(bundle, digest))
+            records.append(verify(bundle, digest, internal_bts=internal_bts))
         if len({record["wheel_sha256"] for record in records}) != 1:
             raise ValueError("Application wheel differs across architectures.")
         # Publish the requested bundles together after verification.
         write_json(release / "release.json", [{**record, "path": f"linux-{record['target']['architecture']}"}
                                               for record in records])
+        if internal_bts:
+            candidate._source_commit(project, source_branch, expected_commit=expected_source_commit)
         release.rename(destination)
     return [{**record, "path": str(destination / f"linux-{record['target']['architecture']}")} for record in records]
 
@@ -261,23 +306,30 @@ def main():
                                  help="Build only this Linux architecture (default: build both).")
             command.add_argument("--source-branch", help="Explicit authorized pre-integration task branch.")
             command.add_argument("--runtime-source", type=Path, help="Include pinned standalone runtimes for DIST-1.")
+            command.add_argument("--internal-bts", action="store_true", help="Build the reviewed internal BTS x86_64 bundle.")
+            command.add_argument("--expected-source-commit", help="Full SHA of the independently reviewed internal BTS commit.")
     command = commands.add_parser("verify")
     command.add_argument("--bundle", required=True, type=Path)
     command.add_argument("--sha256", required=True)
+    command.add_argument("--internal-bts", action="store_true", help="Verify the internal BTS bundle contract.")
     args = parser.parse_args()
     try:
         if args.action == "verify":
-            result = verify(args.bundle.resolve(), args.sha256)
+            result = verify(args.bundle.resolve(), args.sha256, internal_bts=args.internal_bts)
         elif args.action == "build":
-            artifacts = args.artifacts or PROJECT / (".artifacts/dist1/candidates" if args.runtime_source else ".artifacts/port4/releases")
+            default_artifacts = ".artifacts/dist1/candidates" if args.runtime_source else ".artifacts/port4/releases"
+            if args.internal_bts:
+                default_artifacts = ".artifacts/bts-schema/candidates"
+            artifacts = args.artifacts or PROJECT / default_artifacts
             result = build(PROJECT, artifacts.resolve(), args.wheel_source.resolve(),
                            args.runtime_source.resolve() if args.runtime_source else None,
-                           source_branch=args.source_branch, architecture=args.architecture)
+                           source_branch=args.source_branch, architecture=args.architecture,
+                           internal_bts=args.internal_bts, expected_source_commit=args.expected_source_commit)
         else:
             result = fetch(PROJECT, args.wheel_source.resolve(), audit=args.action == "audit-provenance")
         print(json.dumps(result, sort_keys=True, indent=2))
         return 0
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, SyntaxError, BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Multi-architecture bundle failed: {error}", file=sys.stderr)
         return 1
 

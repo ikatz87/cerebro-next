@@ -1,3 +1,34 @@
+# BTS-SCHEMA-002 internal clean-install candidate
+
+For the first source handoff, compare the reviewed file hashes and run the
+focused source tests in an isolated project directory. Record the exact hashes
+and results for Ilija. Bundle and VM installation checks belong to the later,
+separately authorized phase.
+
+After approval, supply the full reviewed commit SHA and existing locked offline
+inputs. The internal build produces a Linux x86_64 bundle with a private runtime.
+
+```sh
+python3.12 -I scripts/multiarch_bundle.py build --internal-bts \
+  --expected-source-commit REVIEWED_FULL_COMMIT_SHA \
+  --wheel-source /path/to/locked-wheelhouse --runtime-source /path/to/locked-runtime
+```
+
+Obtain the expected SHA-256 of `SHA256SUMS` separately through a trusted
+channel. Verify the bundle and compare the reported source commit to the
+reviewed commit before the authorized trial on a clean Linux x86_64 target.
+
+```sh
+python3.12 -I scripts/multiarch_bundle.py verify --internal-bts \
+  --bundle /path/to/linux-x86_64 --sha256 TRUSTED_BUNDLE_SHA256
+/path/to/linux-x86_64/cerebro-install --sha256 TRUSTED_BUNDLE_SHA256 --human
+```
+
+Check that `cerebro --version` reports `1.0.0a5.dev1` and
+`cerebro-manage status --human` reports the installation. Run as the
+installing user and record any existing administrator prompt for system
+launchers. Workspace initialization requires a separate user action.
+
 # BTS-PILOT-001 internal CLI candidate
 
 For VM014, follow the BTS-PILOT-001 section of `REAL_TEST.txt`. Verify the

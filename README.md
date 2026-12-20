@@ -153,6 +153,9 @@ use the absolute private command printed by the installer. Check the
 [public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
 status and offline options.
 
+For the pending internal BTS `1.0.0a5.dev1` Linux x86_64 clean-install
+candidate, follow the [Serbian user guide](docs/user-guide/README.sr.md#čista-instalacija-internog-bts-paketa).
+
 For offline installation, obtain an approved bundle for your architecture and the expected SHA-256
 of its `SHA256SUMS` file through a trusted channel. Substitute that digest before
 running these commands from the extracted bundle directory.

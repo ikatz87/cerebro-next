@@ -4,8 +4,10 @@ import json
 import platform
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tarfile
+from zipfile import ZipFile
 
 import pytest
 
@@ -81,7 +83,7 @@ def test_platform_rejection_before_filesystem_writes(tmp_path, monkeypatch):
 
 def test_build_never_overwrites_existing_artifacts(tmp_path, monkeypatch):
     commit = "a" * 40
-    monkeypatch.setattr(release.candidate, "_source_commit", lambda project: commit)
+    monkeypatch.setattr(release.candidate, "_source_commit", lambda project, branch: commit)
     artifact = tmp_path / f"ng-{commit}"
     artifact.mkdir()
     marker = artifact / "marker"
@@ -102,21 +104,26 @@ def test_lock_rejects_untrusted_provenance(tmp_path):
         release.read_lock(tmp_path, "aarch64")
 
 
-def make_bundle(tmp_path, architecture="aarch64"):
+def make_bundle(tmp_path, architecture="aarch64", *, version="0.4.28", wheel_metadata=None):
     bundle = tmp_path / f"linux-{architecture}"
     bundle.mkdir()
     wheels = bundle / "wheels"
     wheels.mkdir()
-    wheel = wheels / "cerebro_next-0.4.28-py3-none-any.whl"
-    wheel.write_bytes(b"shared application wheel fixture")
+    wheel = wheels / f"cerebro_next-{version}-py3-none-any.whl"
+    if wheel_metadata is None:
+        wheel.write_bytes(b"shared application wheel fixture")
+    else:
+        with ZipFile(wheel, "w") as archive:
+            for name, value in wheel_metadata.items():
+                archive.writestr(name, value)
     digest = release.candidate._sha(wheel)
     requirements = bundle / "requirements.txt"
-    requirements.write_text(f"cerebro-next==0.4.28 --hash=sha256:{digest}\n")
+    requirements.write_text(f"cerebro-next=={version} --hash=sha256:{digest}\n")
     release.write_json(bundle / "target.json", release.target(architecture))
     release.write_json(bundle / "dependency-lock.json", {"format": 1, "target": release.target(architecture), "wheels": []})
     release.write_json(bundle / "candidate.json", {
         "format": 3, "channel": next_install.CHANNEL, "candidate": "ng-" + "a" * 40,
-        "source_commit": "a" * 40, "distribution": "cerebro-next", "version": "0.4.28",
+        "source_commit": "a" * 40, "distribution": "cerebro-next", "version": version,
         "wheel": wheel.name, "wheel_sha256": digest,
         "requirements_sha256": release.candidate._sha(requirements),
         "target_sha256": release.candidate._sha(bundle / "target.json"),
@@ -125,8 +132,15 @@ def make_bundle(tmp_path, architecture="aarch64"):
     return bundle
 
 
-def test_build_only_selected_architecture(tmp_path, monkeypatch, capsys):
-    fixture = make_bundle(tmp_path, "x86_64")
+@pytest.mark.parametrize("mode", ["ordinary", "internal", "changed_checkout"])
+def test_build_only_selected_architecture(tmp_path, monkeypatch, capsys, mode):
+    internal = mode != "ordinary"
+    resources = [f"cerebro/modules/forge/{name}" for name in
+                 ("worker.py", "DejaVuSans.ttf", "DejaVu-LICENSE.txt", "pillow-files.json")]
+    wheel_files = dict.fromkeys(resources, "")
+    version = "1.0.0a5.dev1" if internal else "0.4.28"
+    wheel_files[f"cerebro_next-{version}.dist-info/METADATA"] = f"Version: {version}\n"
+    fixture = make_bundle(tmp_path, "x86_64", version=version, wheel_metadata=wheel_files)
     lock_path = fixture / "dependency-lock.json"
     lock = json.loads(lock_path.read_text())
     pillow, = (
@@ -147,26 +161,62 @@ def test_build_only_selected_architecture(tmp_path, monkeypatch, capsys):
     metadata = json.loads(metadata_path.read_text())
     metadata["requirements_sha256"] = release.candidate._sha(requirements)
     release.write_json(metadata_path, metadata)
+    if internal:
+        runtime = json.loads((release.PROJECT / "scripts/locks/runtime-linux-x86_64.json").read_text())
+        runtime_path = tmp_path / runtime["archive"]
+        runtime_path.write_bytes(b"Synthetic private runtime")
+        runtime["sha256"] = release.candidate._sha(runtime_path)
+        release.write_json(tmp_path / "runtime.json", runtime)
+        for name in ("cerebro-install", "cerebro-next-install"):
+            shutil.copyfile(release.PROJECT / "scripts/cerebro-install", fixture / name)
     snapshot = tmp_path / "source.tar"
     with tarfile.open(snapshot, "w") as archive:
         archive.add(fixture / "dependency-lock.json", arcname="scripts/locks/linux-x86_64.json")
         archive.addfile(tarfile.TarInfo("scripts/requirements-runtime.txt"))
+        for resource in resources:
+            archive.addfile(tarfile.TarInfo(resource))
         for name in ("multiarch_bundle.py", "next_candidate.py", "port4_acceptance.py", "private_runtime.py"):
             archive.add(release.PROJECT / "scripts" / name, arcname=f"scripts/{name}")
+        if internal:
+            archive.add(tmp_path / "runtime.json", arcname="scripts/locks/runtime-linux-x86_64.json")
+            for name in ("pyproject.toml", "cerebro/__init__.py", "scripts/dist_install.py",
+                         "scripts/dist_acceptance.py", "scripts/check_a5_installation.py",
+                         "scripts/check_mcp_bindings.py", "scripts/check_hermes_mcp.py"):
+                archive.add(release.PROJECT / name, arcname=name)
 
     def package(source, bundle, cache, commit, **kwargs):
         shutil.copytree(fixture, bundle, dirs_exist_ok=True)
         return json.loads((bundle / "candidate.json").read_text()), None
 
     commit = "a" * 40
-    monkeypatch.setattr(release.candidate, "_source_commit", lambda project: commit)
+    source_checks = []
+
+    def source_commit(project, branch, *, expected_commit=None):
+        assert branch == ("feature/bts-schema-core" if internal else "develop")
+        assert expected_commit == (commit if internal else None)
+        source_checks.append(branch)
+        if mode == "changed_checkout" and len(source_checks) == 2:
+            raise ValueError("Synthetic checkout changed during build.")
+        return commit
+
+    monkeypatch.setattr(release.candidate, "_source_commit", source_commit)
     monkeypatch.setattr(release.candidate, "_git", lambda *args: snapshot.read_bytes())
     monkeypatch.setattr(release.candidate, "_package", package)
     artifacts = tmp_path / "candidates"
-    monkeypatch.setattr(sys, "argv", ["multiarch_bundle.py", "build", "--architecture", "x86_64",
-                                      "--wheel-source", str(tmp_path), "--artifacts", str(artifacts)])
-    assert release.main() == 0
+    args = ["multiarch_bundle.py", "build", "--wheel-source", str(tmp_path), "--artifacts", str(artifacts)]
+    if internal:
+        args.extend(["--internal-bts", "--expected-source-commit", commit, "--runtime-source", str(tmp_path)])
+    else:
+        args.extend(["--architecture", "x86_64"])
+    monkeypatch.setattr(sys, "argv", args)
     destination = artifacts / f"ng-{commit}"
+    result = release.main()
+    assert len(source_checks) == (2 if internal else 1)
+    if mode == "changed_checkout":
+        assert result == 1 and not destination.exists() and not list(artifacts.iterdir())
+        assert "checkout changed" in capsys.readouterr().err
+        return
+    assert result == 0
     assert {path.name for path in destination.iterdir()} == {"linux-x86_64", "release.json"}
     record, = json.loads((destination / "release.json").read_text())
     assert record["path"] == "linux-x86_64" and record["target"] == release.target("x86_64")
@@ -193,6 +243,121 @@ def test_deterministic_integrity_and_transferred_corruption(tmp_path):
         release.verify(bundle, digest)
     with pytest.raises(ValueError, match="metadata digest"):
         release.verify(bundle, release.seal(bundle))
+
+
+@pytest.mark.parametrize("case", ["accepted", "wrong_branch", "missing_sha", "short_sha", "other_sha",
+                                 "base_only", "dirty", "staged", "untracked",
+                                 "no_bts_ancestor", "no_develop", "no_ng1"])
+def test_internal_bts_source_gate(tmp_path, monkeypatch, case):
+    commit = release.candidate.BTS_BASE if case == "base_only" else "a" * 40
+    expected = {"missing_sha": None, "short_sha": "a" * 12, "other_sha": "b" * 40}.get(case, commit)
+    branch = "develop" if case == "wrong_branch" else "feature/bts-schema-core"
+    ancestors = {"c36255b49de988e6421df13a3d9a733ae84a8372", "develop", *release.candidate.NG1}
+    missing = {"no_bts_ancestor": release.candidate.BTS_BASE,
+               "no_develop": "develop", "no_ng1": release.candidate.NG1[0]}.get(case)
+    status = {"dirty": b" M pyproject.toml\n", "staged": b"M  pyproject.toml\n",
+              "untracked": b"?? unexpected.txt\n"}.get(case, b"")
+    proven = set()
+
+    def git(project, *args):
+        assert project == tmp_path
+        if args[:2] == ("merge-base", "--is-ancestor"):
+            assert args[3] == commit and args[2] in ancestors
+            if args[2] == missing:
+                raise subprocess.CalledProcessError(1, args)
+            proven.add(args[2])
+            return b""
+        return {
+            ("rev-parse", "--show-toplevel"): str(project).encode(),
+            ("check-ref-format", "--branch", "feature/bts-schema-core"): b"",
+            ("symbolic-ref", "HEAD"): f"refs/heads/{branch}".encode(),
+            ("status", "--porcelain", "--untracked-files=all"): status,
+            ("rev-parse", "HEAD"): commit.encode(),
+        }[args]
+
+    monkeypatch.setattr(release.candidate, "_git", git)
+    artifacts = tmp_path / "artifacts"
+    if case == "accepted":
+        assert release.candidate._source_commit(tmp_path, branch, expected_commit=expected) == commit
+        assert proven == ancestors
+    else:
+        with pytest.raises((ValueError, subprocess.CalledProcessError)):
+            release.build(tmp_path, artifacts, tmp_path, tmp_path, internal_bts=True,
+                          expected_source_commit=expected)
+        assert not artifacts.exists()
+
+
+def test_internal_bts_options_do_not_fall_back(tmp_path):
+    artifacts = tmp_path / "artifacts"
+    for options in (
+        {"internal_bts": True, "source_branch": "develop"},
+        {"internal_bts": True, "architecture": "aarch64"},
+        {"expected_source_commit": "a" * 40},
+        {"source_branch": "feature/bts-schema-core"},
+    ):
+        with pytest.raises(ValueError):
+            release.build(tmp_path, artifacts, tmp_path, tmp_path, **options)
+        assert not artifacts.exists()
+    with pytest.raises(ValueError, match="runtime-source"):
+        release.build(tmp_path, artifacts, tmp_path, internal_bts=True)
+    assert not artifacts.exists()
+
+
+@pytest.mark.parametrize("declaration", [None, "pyproject.toml", "cerebro/__init__.py"])
+def test_internal_bts_source_versions(tmp_path, declaration):
+    (tmp_path / "cerebro").mkdir()
+    for name, prefix in (("pyproject.toml", "[project]\nversion"), ("cerebro/__init__.py", "__version__")):
+        version = "1.0.0a4" if name == declaration else "1.0.0a5.dev1"
+        (tmp_path / name).write_text(f'{prefix} = "{version}"\n')
+    if declaration is None:
+        release.check_bts_source_version(tmp_path)
+    else:
+        with pytest.raises(ValueError, match="source version declarations"):
+            release.check_bts_source_version(tmp_path)
+
+
+@pytest.mark.parametrize("case", ["accepted", "metadata_version", "pin_version", "manifest_version",
+                                 "changed_content", "changed_digest"])
+def test_internal_bts_sealed_version_and_integrity(tmp_path, case):
+    version = "1.0.0a4" if case == "manifest_version" else "1.0.0a5.dev1"
+    metadata_version = "1.0.0a4" if case == "metadata_version" else version
+    bundle = make_bundle(tmp_path, "x86_64", version=version, wheel_metadata={
+        f"cerebro_next-{version}.dist-info/METADATA": f"Name: cerebro-next\nVersion: {metadata_version}\n",
+    })
+    runtime = json.loads((release.PROJECT / "scripts/locks/runtime-linux-x86_64.json").read_text())
+    (bundle / "runtime").mkdir()
+    archive = bundle / "runtime" / runtime["archive"]
+    archive.write_bytes(b"Synthetic private runtime")
+    runtime["sha256"] = release.candidate._sha(archive)
+    release.write_json(bundle / "runtime.json", runtime)
+    for name in ("dist_install.py", "private_runtime.py"):
+        (bundle / name).write_text("# Synthetic script")
+    manifest_path = bundle / "candidate.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest.update(format=4, runtime_sha256=release.candidate._sha(bundle / "runtime.json"))
+    if case == "pin_version":
+        requirements = bundle / "requirements.txt"
+        requirements.write_text(requirements.read_text().replace(version, "1.0.0a4"))
+        manifest["requirements_sha256"] = release.candidate._sha(requirements)
+    release.write_json(manifest_path, manifest)
+    release.write_json(bundle / "source.json", {
+        "source_branch": "feature/bts-schema-core", "source_commit": manifest["source_commit"],
+    })
+    digest = release.seal(bundle)
+    if case == "changed_content":
+        (bundle / "source.json").write_text("{}")
+    elif case == "changed_digest":
+        (bundle / "source.json").write_text("{}")
+        release.seal(bundle)
+
+    errors = {"metadata_version": "wheel metadata", "pin_version": "Requirements do not match",
+              "manifest_version": "manifest and installation pin", "changed_content": "corrupted",
+              "changed_digest": "SHA-256"}
+    if case == "accepted":
+        assert release.verify(bundle, digest, internal_bts=True)["version"] == "1.0.0a5.dev1"
+    else:
+        with pytest.raises(ValueError, match=errors[case]):
+            release.verify(bundle, digest, internal_bts=True)
 
 
 def test_provenance_lock_must_match_payload(tmp_path):

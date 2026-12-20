@@ -9,6 +9,28 @@ referencu komandi pogledajte [glavni README](../../README.md).
 - [Kontekstualni saveti](CONTEXTUAL_HINTS.sr.md) opisuju predlog za buduća
   uputstva koja se pojavljuju tokom korišćenja.
 
+## Čista instalacija internog BTS paketa
+
+Interni kandidat `1.0.0a5.dev1` čeka pregled i proveru. Posle odobrenja
+koristite raspakovani paket za Linux x86_64 sa glibc 2.34 ili novijim,
+na čistom cilju bez postojeće Cerebro instalacije. Preuzmite očekivani
+SHA-256 fajla `SHA256SUMS` odvojeno, pouzdanim kanalom. Pokrenite kao
+običan korisnik, iz bilo kog direktorijuma.
+
+```sh
+/putanja/do/linux-x86_64/cerebro-install --sha256 OCEKIVANI_SHA256 --human
+```
+
+Skripta proverava paket i instalira ga bez mreže. Posle uspešne aktivacije
+`cerebro --version` prikazuje `1.0.0a5.dev1`, a
+`cerebro-manage status --human` prikazuje stanje instalacije. Ručno
+podešavanje PATH-a nije potrebno. Ako korisničke prečice nisu dostupne,
+postojeći postupak može da zatraži potvrdu administratora kroz `sudo`
+za sistemske prečice. Ako postoji konflikt komandi ili odobrenje izostane,
+aktivacija može da se završi greškom i privatna instalacija može ostati.
+Inicijalizacija prostora je zaseban korisnički korak.
+[Uputstvo za inicijalizaciju](../WORKSPACE_INIT.md)
+
 ## Instalacija kandidata iz Git repozitorijuma
 
 BTS kandidat čeka nezavisnu proveru. Potrebni su Linux x86_64 sa glibc 2.34

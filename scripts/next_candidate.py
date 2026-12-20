@@ -21,6 +21,8 @@ from zipfile import ZipFile
 
 PROJECT = Path(__file__).resolve().parents[1]
 BRANCH = "develop"
+BTS_BRANCH = "feature/bts-schema-core"
+BTS_BASE = "c36255b49de988e6421df13a3d9a733ae84a8372"
 NG1 = ("6f5a8b3f0896f6337f6a6960f4964b3923cf2df4", "a5c10e11d33ec3689d9330ad1a1c35ad11eed142")
 CHANNEL = "cerebro-next-development"
 DIST = "cerebro-next"
@@ -39,19 +41,31 @@ def _git(project, *args):
     return subprocess.check_output(["git", "-C", str(project), *args], env=environment)
 
 
-def _source_commit(project, source_branch=BRANCH):
+def _source_commit(project, source_branch=BRANCH, *, expected_commit=None):
+    if source_branch == BTS_BRANCH:
+        if not isinstance(expected_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_commit):
+            raise ValueError("The internal BTS build requires the full reviewed --expected-source-commit.")
+    elif expected_commit is not None:
+        raise ValueError("The reviewed source commit is only supported on the internal BTS branch.")
     if Path(_git(project, "rev-parse", "--show-toplevel").decode().strip()) != project:
         raise ValueError("Build from the root of the Next checkout.")
     if source_branch in {"main", "master"}:
         raise ValueError("Build development candidates from develop or an explicit task branch.")
     _git(project, "check-ref-format", "--branch", source_branch)
-    if _git(project, "symbolic-ref", "--short", "HEAD").decode().strip() != source_branch:
+    branch_args = ("HEAD",) if source_branch == BTS_BRANCH else ("--short", "HEAD")
+    expected_ref = f"refs/heads/{source_branch}" if source_branch == BTS_BRANCH else source_branch
+    if _git(project, "symbolic-ref", *branch_args).decode().strip() != expected_ref:
         raise ValueError(f"Build candidates on {source_branch}.")
-    if source_branch != BRANCH:
+    if source_branch not in {BRANCH, BTS_BRANCH}:
         _git(project, "merge-base", "--is-ancestor", BRANCH, "HEAD")
     if _git(project, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Commit all source changes before building a candidate.")
     commit = _git(project, "rev-parse", "HEAD").decode().strip()
+    if source_branch == BTS_BRANCH:
+        if commit != expected_commit or commit == BTS_BASE:
+            raise ValueError("HEAD must match the reviewed source commit after the BTS base.")
+        _git(project, "merge-base", "--is-ancestor", BTS_BASE, commit)
+        _git(project, "merge-base", "--is-ancestor", BRANCH, commit)
     for ancestor in NG1:
         _git(project, "merge-base", "--is-ancestor", ancestor, commit)
     return commit
