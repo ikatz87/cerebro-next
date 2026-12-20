@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 from urllib.parse import urlparse
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
 
@@ -76,12 +77,13 @@ def read_lock(project, architecture):
     return lock
 
 
-def fetch(project, cache, *, audit=False):
+def fetch(project, cache, *, audit=False, architecture=None):
     """Verify PyPI index provenance and retrieve only exact, reviewed locked wheels."""
     cache.mkdir(parents=True, exist_ok=True)
     checked = set()
-    for architecture in ARCHITECTURES:
-        lock = read_lock(project, architecture)
+    architectures = ARCHITECTURES if architecture is None else (architecture,)
+    for selected in architectures:
+        lock = read_lock(project, selected)
         for entry in lock["wheels"]:
             if entry["filename"] in checked:
                 continue
@@ -146,11 +148,32 @@ def pin_bootstrap_runtime(bundle, runtime):
         entry.write_text(script)
 
 
+def source_commit(project, source_branch):
+    """Validate BTS provenance even when develop exists only as a tracking ref."""
+    if source_branch != "delivery/bts-installer-001":
+        return candidate._source_commit(project, source_branch)
+    git = candidate._git
+    if Path(git(project, "rev-parse", "--show-toplevel").decode().strip()) != project:
+        raise ValueError("Build from the root of the Next checkout.")
+    if git(project, "symbolic-ref", "--short", "HEAD").decode().strip() != source_branch:
+        raise ValueError(f"Build candidates on {source_branch}.")
+    if git(project, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("Commit all source changes before building a candidate.")
+    commit = git(project, "rev-parse", "HEAD").decode().strip()
+    try:
+        develop = git(project, "rev-parse", "--verify", "refs/heads/develop^{commit}").decode().strip()
+    except subprocess.CalledProcessError:
+        develop = git(project, "rev-parse", "--verify", "refs/remotes/origin/develop^{commit}").decode().strip()
+    for ancestor in (develop, *candidate.NG1):
+        git(project, "merge-base", "--is-ancestor", ancestor, commit)
+    return commit
+
+
 def build(project, artifacts, cache, runtime_source=None, *, source_branch=None, architecture=None):
     if architecture is not None and architecture not in ARCHITECTURES:
         raise ValueError(f"Unsupported build architecture: {architecture}")
     architectures = ARCHITECTURES if architecture is None else (architecture,)
-    commit = candidate._source_commit(project, source_branch) if source_branch else candidate._source_commit(project)
+    commit = source_commit(project, source_branch or candidate.BRANCH)
     artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination = artifacts / f"ng-{commit}"
     if os.path.lexists(destination):
@@ -184,6 +207,12 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None,
             application_wheel = application_wheel or bundle / "wheels" / data["wheel"]
             if not data["wheel"].endswith("-py3-none-any.whl"):
                 raise ValueError("Cerebro application wheel must be architecture independent.")
+            if architecture == "x86_64":
+                with ZipFile(bundle / "wheels" / data["wheel"]) as wheel:
+                    for name in ("worker.py", "DejaVuSans.ttf", "DejaVu-LICENSE.txt", "pillow-files.json"):
+                        resource = f"cerebro/modules/forge/{name}"
+                        if wheel.read(resource) != (source / resource).read_bytes():
+                            raise ValueError(f"Forge resource differs from source: {resource}")
             write_json(bundle / "target.json", lock["target"])
             shutil.copyfile(source / LOCKS / f"linux-{architecture}.json", bundle / "dependency-lock.json")
             shutil.copyfile(source / "scripts/multiarch_bundle.py", bundle / "multiarch_bundle.py")
@@ -206,6 +235,9 @@ def build(project, artifacts, cache, runtime_source=None, *, source_branch=None,
                 write_json(bundle / "runtime.json", runtime)
                 data.update(format=4, runtime_sha256=candidate._sha(bundle / "runtime.json"))
             write_json(bundle / "candidate.json", data)
+            write_json(bundle / "source.json", {
+                "source_branch": source_branch or candidate.BRANCH, "source_commit": commit,
+            })
             digest = seal(bundle)
             records.append(verify(bundle, digest))
         if len({record["wheel_sha256"] for record in records}) != 1:

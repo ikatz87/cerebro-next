@@ -9,6 +9,28 @@ referencu komandi pogledajte [glavni README](../../README.md).
 - [Kontekstualni saveti](CONTEXTUAL_HINTS.sr.md) opisuju predlog za buduća
   uputstva koja se pojavljuju tokom korišćenja.
 
+## Instalacija kandidata iz Git repozitorijuma
+
+BTS kandidat čeka nezavisnu proveru. Potrebni su Linux x86_64 sa glibc 2.34
+ili novijim, Git, Python 3.12 sa venv podrškom, internet i čist checkout
+grane `delivery/bts-installer-001`. Koristite običan `git clone -b
+delivery/bts-installer-001` bez ograničavanja istorije ili grana.
+Proverite da novi terminali imaju `~/.local/bin` u PATH
+pre instalacije. Iz direktorijuma repozitorijuma pokrenite:
+
+```sh
+sh ./install.sh --from-git --human
+```
+
+Skripta prvo preuzima i proverava tačno određene pakete i privatni Python.
+Zatim instalira bez mreže u `~/.cerebro/app`. U novom terminalu sa istim
+PATH, `cerebro --version` treba da prikaže instaliranu verziju. Instalacija
+ne menja podešavanja terminala ili sistemski Python. Za privatnu instalaciju
+koristite navedeni korisnički PATH. Objavljivanje komandnih prečica na nivou
+sistema zaseban je korak i zahteva odobrenje administratora. Ako ste već
+dobili provereni paket, pogledajte
+[uputstvo za instalaciju bez mreže](../INSTALLATION_A5.md).
+
 ## Moduli
 
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.

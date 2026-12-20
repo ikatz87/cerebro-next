@@ -101,6 +101,32 @@ framework. [Architecture documentation](docs/AI_NATIVE_ARCHITECTURE.md)
 
 ## Installation
 
+### BTS Linux x86_64 candidate from Git
+
+From a clean, full checkout on `delivery/bts-installer-001` (ordinary
+`git clone -b delivery/bts-installer-001`, with all remote branches), run:
+
+```sh
+sh ./install.sh --from-git --human
+```
+
+Use a regular user on Linux x86_64 with glibc 2.34 or later, Git, Python 3.12
+with venv and ensurepip, and standard shell utilities. Put `$HOME/.local/bin`
+on the PATH inherited by new processes before installing. The script first
+fetches locked wheels from PyPI and the locked private Python archive from
+GitHub. It builds and verifies a bundle in a temporary private directory,
+then installs from that bundle offline and removes the temporary files.
+The application and dependencies live under `~/.cerebro/app`. The installer
+publishes `cerebro` and `cerebro-manage` in `~/.local/bin` on the supported
+user PATH. A new process with that PATH can run `cerebro --version`.
+
+Use the user PATH above for a private installation. System launcher
+publication is a separate privileged operation documented in the
+[A5 installation guide](docs/INSTALLATION_A5.md). No global pip, system Python
+changes or shell profile edits are needed. This candidate awaits independent
+acceptance. For a separately delivered verified bundle, use the A5 offline
+command with its trusted checksum manifest digest.
+
 The managed distribution supports **64-bit Linux on x86_64 and aarch64
 (ARM64)** with glibc 2.34 or newer. Bootstrap verification requires system
 Python 3.11 or newer. Online installation also needs `curl`, `openssl` and
