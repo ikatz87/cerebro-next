@@ -1,6 +1,7 @@
 """Read-only validation of staged, path-bound recovery workspace contents."""
 
 from contextlib import ExitStack, closing
+from dataclasses import replace
 from importlib import import_module
 import json
 import os
@@ -10,7 +11,8 @@ import sqlite3
 from cerebro.core import modules, profiles
 from cerebro.core.graph.protocol import validate_entities
 from cerebro.workspace_recovery import (
-    RecoveryError, _check_database, _check_skills_path, _open_dir, _registration,
+    RecoveryError, _absolute, _check_database, _check_skills_path, _open_dir,
+    _registration, _reject_unbound_record_storage,
 )
 
 
@@ -31,6 +33,29 @@ _SESSIONS = {
 
 class GraphIdentityConflict(RecoveryError):
     """Graph and its authoritative database disagree on creation identity."""
+
+
+def _validate_staged_record_members(stage: Path, canonical: Path, inventory) -> None:
+    """Validate a private, quiescent copy against independently trusted D2a pins.
+
+    The caller owns the staging directory and the provenance of the inventory.
+    This checks the member set and bytes only; it cannot admit a generation.
+    """
+    from cerebro.application.definitions.record_inventory import open_record_inventory
+    from cerebro.application.operations import OperationRegistry
+    from cerebro.module_sdk import ModuleError
+
+    stage = _absolute(stage)
+    if stage == canonical or inventory.workspace != canonical:
+        raise RecoveryError("Declarative inventory belongs to another workspace binding.")
+    registration = _registration(stage, canonical)
+    if inventory.profile_id != registration["profile_id"]:
+        raise RecoveryError("Declarative inventory belongs to another profile.")
+    try:
+        with open_record_inventory(replace(inventory, workspace=stage), OperationRegistry()):
+            pass
+    except ModuleError as exc:
+        raise RecoveryError("Staged declarative record members failed validation.") from exc
 
 
 def require_module_support(name, registration):
@@ -290,6 +315,8 @@ def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None)
     incompatible schemas and identity bindings fail closed.
     """
     registration = _registration(path, canonical)
+    with _open_dir(path / ".cerebro") as private_fd:
+        _reject_unbound_record_storage(private_fd)
     paths = database_paths(path)
     issues = []
 

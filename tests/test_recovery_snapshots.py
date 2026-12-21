@@ -43,7 +43,11 @@ def extract(result, target):
 
 
 def test_all_modules_disabled_data_relationships_and_source_preservation(workspace, tmp_path):
-    for name in modules._registrations():
+    registered_modules = tuple(modules._registrations())
+    expected_databases = {*registered_modules, "graph"}
+    expected_paths = {Path(".cerebro") / name / f"{name}.sqlite3" for name in registered_modules}
+    expected_paths.add(Path(".cerebro/graph.sqlite3"))
+    for name in registered_modules:
         modules.install_module(workspace, name)
     note = notes.create_note(workspace, title="Retained", content="Сачувано")
     from cerebro.modules.assets import service as assets, groups
@@ -75,13 +79,14 @@ def test_all_modules_disabled_data_relationships_and_source_preservation(workspa
     with sqlite3.connect(workspace / ".cerebro/graph.sqlite3") as db:
         nodes = dict(db.execute("SELECT owner_module,node_id FROM graph_nodes"))
     relationship = create_relationship(workspace, nodes["contacts"], nodes["notes"], "RELATED_TO")
-    for name in modules._registrations():
+    for name in registered_modules:
         modules.set_module_enabled(workspace, name, False)
     before = source_bytes(workspace)
     result = recovery.snapshot(workspace)
     assert result["state"] == "synchronized"
     assert source_bytes(workspace) == before
     restored = extract(result, tmp_path / "verification")
+    assert {path.relative_to(restored) for path in restored.rglob("*.sqlite3")} == expected_paths
     for name, path in database_paths(restored).items():
         assert path.exists(), name
         with sqlite3.connect(path) as copied, sqlite3.connect(database_paths(workspace)[name]) as original:
@@ -92,7 +97,7 @@ def test_all_modules_disabled_data_relationships_and_source_preservation(workspa
         assert db.execute("SELECT relationship_uid FROM graph_relationships").fetchone()[0] == relationship["relationship_uid"]
     generation = recovery.generations(result["workspace_id"])["valid"][0]
     assert generation["state"]["modules"]["notes"]["disabled"]
-    assert len(generation["state"]["databases"]) == 13
+    assert set(generation["state"]["databases"]) == expected_databases
 
 
 def test_pending_outbox_preserved_without_synchronizing(workspace, tmp_path, monkeypatch):

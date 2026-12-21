@@ -137,13 +137,19 @@ def before_change(*, deactivating_payment=None):
     from cerebro.core.profiles import ProfileError
     from cerebro.recovery_snapshots import _snapshot_locked
     from cerebro.recovery_storage import PendingOperation, RecoveryStorageError
-    from cerebro.workspace_recovery import RecoveryError
+    from cerebro.workspace_recovery import RecoveryError, _open_dir, _reject_unbound_record_storage
     from sqlite3 import Error as SQLiteError
 
     with recovery_internal():
         if scope.catalog.pending() is not None:
             raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
                                "recovery_pending", details={"domain_changes_may_be_committed": True})
+        if not scope.new:
+            try:
+                with _open_dir(scope.root / ".cerebro") as private_fd:
+                    _reject_unbound_record_storage(private_fd)
+            except (OSError, RecoveryError) as exc:
+                raise RecoveryStorageError(f"Workspace is incompatible with recovery: {exc}") from exc
         if not scope.automatic_backup:
             return
         if scope.inspection_error is not None:

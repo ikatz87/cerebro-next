@@ -146,6 +146,7 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             registration = profiles._read_registration(private_fd, canonical)
             if str(UUID(registration["profile_id"])) != identity:
                 raise RecoveryStorageError("Workspace identity changed before snapshot capture.")
+            backup._reject_unbound_record_storage(private_fd)
             with backup._open_dir(canonical, noatime=True) as source_fd:
                 info = os.fstat(source_fd)
                 if (info.st_dev, info.st_ino) not in profiles._ACTIVE_WORKSPACE_LOCKS.get():

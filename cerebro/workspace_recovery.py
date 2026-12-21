@@ -228,6 +228,17 @@ def _registration(path, canonical):
         return profiles._read_registration(fd, canonical, noatime=True)
 
 
+def _reject_unbound_record_storage(private_fd):
+    """Refuse the reserved layout until Recovery can establish its provenance."""
+    from cerebro.application.definitions.record_inventory import _DATABASES
+
+    try:
+        os.stat(_DATABASES, dir_fd=private_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    raise RecoveryError("Declarative record storage requires trusted Recovery inventory support.")
+
+
 def _check_skills_path(root, relative):
     """Validate the stored relative location entirely inside the staged copy."""
     for part in reversed((relative, *relative.parents)):
@@ -327,6 +338,8 @@ def _validate_workspace(path, canonical):
         profiles._check_directory(os.fstat(fd), private=False)
     registration = _registration(path, canonical)
     private = path / ".cerebro"
+    with _open_dir(private) as private_fd:
+        _reject_unbound_record_storage(private_fd)
     installed = _validate_receipts(private, canonical, registration)
     databases = {
         "graph": private / "graph.sqlite3",
@@ -381,6 +394,7 @@ def backup(workspace, output, *, offline=False):
             if _mount_id(private_fd) != mount_id:
                 raise RecoveryError("Workspace private storage crosses a mount boundary.")
             profiles._read_registration(private_fd, root, noatime=True)
+            _reject_unbound_record_storage(private_fd)
         with tempfile.TemporaryDirectory(prefix=".cerebro-backup-", dir=parent) as temporary:
             stage = Path(temporary)
             package = stage / "backup"
@@ -436,6 +450,8 @@ def _restore(root, source, *, replace, generation=None, expected_identity=None):
             original_fd = locks.enter_context(_lock_workspace(target))
             _check_locked_path(root, original_fd)
             previous = _registration(target, root)
+            with _open_dir(".cerebro", dir_fd=original_fd) as private_fd:
+                _reject_unbound_record_storage(private_fd)
         temporary = tempfile.TemporaryDirectory(prefix=".cerebro-restore-", dir=parent, delete=False)
         stage = Path(temporary.name)
         original = stage / "original"

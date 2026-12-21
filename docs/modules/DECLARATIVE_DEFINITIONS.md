@@ -449,5 +449,34 @@ Process-exit tests exercise real filesystem operations and fresh instances.
 Power-loss behavior also depends on Linux filesystem and device sync guarantees.
 
 D2b2 owns lock acquisition, the durable checkpoint handoff and the REC-3 guard.
-D2b3 owns snapshot and restore acceptance. Public management, production grants
-and Graph delivery are outside D2b1.
+D2b3 owns historical restoration and independent restore acceptance. Public
+management, production grants and Graph delivery are outside D2b1.
+
+### D2b2 internal Recovery validation boundary
+
+The internal staged-member validator takes a private, quiescent extracted tree,
+the original canonical workspace path and a trusted D2a inventory supplied
+by its caller. It checks the staged profile against the original path and
+inventory identity, then applies D2a's exhaustive membership, mount, privacy,
+image, schema, revision and semantic checks to the extracted members. An exact
+copy of approved Cars r1/r2 and Apiary storage can pass this check after the
+drafts have disappeared. A missing member, an extra member, a foreign profile
+or image, a changed image or an unapproved revision fails it. Inspection is
+read-only and leaves the outbox bytes intact.
+
+This is an internal verification phase. The current snapshot, backup, restore
+and protected write paths refuse the reserved `.cerebro/declarative-records`
+entry. Nothing in this phase persists an inventory or exposes module creation,
+activation, deactivation, reactivation or D1 operations on registered data.
+The validator relies on its caller to provide independently established pins.
+
+The remaining gate is a complete generation verified against a durable
+checkpoint and exact D2b1 transition authorization under the REC-3 UUID lock
+followed by the workspace lock. The generation must cover all declared and
+built-in members and retain the pins needed to verify the previous generation
+and reconcile a pending operation without replay. Before enabling writes,
+verify the mount constraint between the journal and canonical workspace using
+pinned directories, refuse unsupported layouts before any managed effect,
+and recheck the current authority before any effect or confidential response,
+including receipt replay. No generation or protection acknowledgment follows
+from the staged-member check alone.

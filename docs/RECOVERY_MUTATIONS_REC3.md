@@ -76,5 +76,28 @@ exclusion before admitting another write.
 D2b1's generation identifies a declarative image transition. REC-3 retains
 ownership of protection generations and completion. The D2b1 result establishes
 the verified canonical image and inventory for capture. It does not clear
-pending intent or report REC-3 success. D2b2 and D2b3 must establish the snapshot
-and restore checks before production use.
+pending intent or report REC-3 success.
+
+The D2b2 staged-member check validates an extracted copy against separately
+trusted inventory pins and the original profile binding. It performs no capture
+or publication. Ordinary capture refuses the reserved declarative storage entry
+before writing an archive. The same entry is refused during staged validation
+and before preparing managed writes, including with automatic backup disabled.
+Reprotection that encounters it preserves any existing pending intent. Existing
+generation evidence and ordinary workspaces without the reserved entry keep
+their existing handling.
+
+To admit an integrated declarative write, capture must preserve the exact
+settled declarative images and attest their inventory and provenance alongside
+the complete built-in state. Before REC-3 completion, verify that the published
+and durably synced generation covers the exact pending operation and checkpoint.
+After an interruption, evidence must distinguish the preceding protected
+generation, an authorized incomplete publication and a verified completed
+generation. If evidence is absent or inconsistent, subsequent writes remain
+blocked. Historical restore and destination verification remain D2b3 work.
+
+The staged-member check writes no files. A refused REC-2 capture can leave its
+empty staging directories. Future integrated publication adds the D2b1 retained
+module images and transition evidence to REC-3's full generation and staging
+space. This phase introduces no retention policy or cleanup of generations,
+journal copies or intent evidence.
