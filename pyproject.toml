@@ -32,6 +32,6 @@ select = ["E4", "E7", "E9", "F"]
 "cerebro.modules" = ["catalog/*/module.json", "catalog/*/SKILL.md", "catalog/*/skillInit.md"]
 "cerebro" = ["skills/*.md"]
 "cerebro.integrations.hermes_plugin" = ["plugin.yaml"]
-"cerebro.application.definitions" = ["schemas/*.json"]
+"cerebro.application.definitions" = ["schemas/*.json", "contacts/*.json"]
 
 "cerebro.modules.forge" = ["DejaVuSans.ttf", "DejaVu-LICENSE.txt", "pillow-files.json"]

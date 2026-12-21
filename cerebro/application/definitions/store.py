@@ -8,7 +8,7 @@ from threading import Lock
 
 from cerebro.application.definitions.format import DefinitionError, load_definition
 from cerebro.application.definitions.types import ports_from_schema
-from cerebro.application.operations import ContractAccess, OperationRegistry
+from cerebro.application.operations import ContractAccess, OperationRegistry, declarative_read_denied
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,17 @@ class DefinitionStore:
         except DefinitionError:
             return None
         return deepcopy(document)
+
+    def execute_read_node(self, definition_id, revision, inputs, *, access: ContractAccess, context):
+        """Run a pinned operation node through the registry's read-only path."""
+        document = self.describe("node", definition_id, revision, access=access)
+        if document is None or document["mode"] != "operation":
+            return declarative_read_denied()
+        operation = document["operation"]
+        return self._registry.execute_read_contract(
+            operation["id"], operation["contract_version"], module=_identity(document["module"]),
+            access=access, context=context, inputs=inputs,
+        )
 
     @staticmethod
     def _visible(document, access):

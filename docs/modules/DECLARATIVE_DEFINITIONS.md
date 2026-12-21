@@ -77,8 +77,7 @@ implicit value conversions.
 
 `OperationRegistry.register_contract` binds immutable contract metadata to a
 trusted Python callable. Legacy operation names, aliases, and execution
-contracts retain their existing API. The declarative catalog has no production
-entries supplied by this phase. The operation proposal catalog is outside
+contracts retain their existing API. The operation proposal catalog is outside
 registration and discovery.
 
 The internal `list_contracts` returns summaries and an optional next offset,
@@ -106,7 +105,66 @@ input is compatible. Existing outputs must remain available and retain
 compatible types and presence guarantees. Changes that break these constraints
 require a different contract ID. Previously pinned versions remain addressable.
 The host decides actual execution permissions and owns the correctness of its
-executor. No new execution entry point is part of this API.
+executor.
+
+## Internal Contacts read pilot
+
+BTS-SCHEMA-004-C supplies an internal composition through
+`cerebro.application.contacts.compose_declarative_contacts(access=...)`. It
+registers trusted bindings in one `OperationRegistry` and loads four packaged
+JSON declarations into a `DefinitionStore`. The module `builtin.contacts`
+and its three operation nodes are pinned at revision 1. Their contracts are
+pinned at version 1. The packaged module declaration describes the projected
+record and is separate from the Contacts installation receipt.
+
+| Node ID | Contract ID | Named inputs | Existing application operation and output |
+| --- | --- | --- | --- |
+| `builtin.contacts_read` | `record.read` | Required integer `contact_id` | `cerebro_contacts_get` with fixed `include_deleted=false`, returning `contact` |
+| `builtin.contacts_search` | `record.search` | String `name`, string `query`, optional integer `limit`. At least one search string is required. | `cerebro_contacts_search`, returning candidate `items` in service order |
+| `builtin.contacts_list` | `record.list` | Optional integer `limit` and `offset` | `cerebro_contacts_overview` with fixed `detail=list`, returning `items`, `has_more` and nullable `next_offset` |
+
+For example, a trusted host calls
+`store.execute_read_node("builtin.contacts_search", 1, {"name": "Marko"}, access=access, context=context)`.
+The named string port becomes the existing operation's `name` argument, which
+`find_contacts` uses for literal name matching. `query` retains the service's
+existing search semantics. Two matching records produce two independently
+selectable items. To read one, the host passes its explicit integer ID to the
+read node. Contacts uses positive signed 64-bit SQLite integer IDs. Each
+projected item contains only `id`, `name` (the stored given name) and the
+existing operation's canonical `entity_ref`, such as `contacts:contact:7`.
+The binding verifies that the reference agrees with the ID. A malformed ID
+returns `invalid_arguments` and a missing or deleted contact returns
+`contact_not_found` in an authorized workspace.
+
+Search and list accept limits from 1 through 1,000 and default to 50. Listing
+accepts offsets from 0 through 1,000,000 and defaults to 0. It preserves the
+service's ascending ID order and continuation fields. Follow `next_offset`
+while `has_more` is true. Each page reads current storage. A sequence of
+separate calls does not pin a snapshot across updates. The pilot exposes no
+total, Trash, statistics, audit, write operation, user interface or transport.
+
+The host supplies current `ContractAccess` and `WorkspaceContext` on each
+invocation. The dedicated channel is `internal`. Each contract requires its
+named `record.*` right and `effect.read` in both its area and module scope,
+and the store checks definition visibility again. The workspace context must
+include an explicit Contacts module grant, read effect and expected profile ID.
+The registry validates named inputs and narrows workspace grants before routing
+through application `execute`. That path checks the selected workspace,
+profile identity and module activation before invoking the existing operation.
+The underlying reader retains its storage checks. No grant is created by
+composing, discovering or invoking a definition. Only the trusted bindings
+choose the existing operation and any fixed arguments. Both projection and
+output ports must validate before a result is returned.
+
+The source tests use two synthetic states in one in-memory SQLite connection
+with the actual Contacts queries. The fixture replaces the read-storage context
+because the production context requires a registered on-disk database, its exact
+schema and DELETE journal mode. The fixture uses a minimal schema, forces
+`query_only` during reads and checks that migration was never requested.
+Registration and the disabled marker are synthetic files in a temporary
+workspace. The real identity and module-activation checks evaluate those files.
+The tests do not exercise physical database opening, schema integrity validation,
+migration or installation.
 
 ## Limits and diagnostics
 

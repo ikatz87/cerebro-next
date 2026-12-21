@@ -1,7 +1,7 @@
 """Operation registration, argument validation, authorization and execution."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 import math
@@ -12,7 +12,7 @@ from threading import Lock
 from types import MappingProxyType
 from uuid import UUID
 
-from cerebro.application.definitions.types import Port, QUALIFIED_ID, freeze_ports, ports_flow
+from cerebro.application.definitions.types import Port, QUALIFIED_ID, ValueType, freeze_ports, ports_flow
 from cerebro.core.profiles import resolve_workspace
 from cerebro.module_sdk import ModuleError
 
@@ -229,6 +229,41 @@ class ContractSummary:
     description: str
 
 
+@dataclass(frozen=True)
+class ReadOperationBinding:
+    """Trusted adapter to one existing application read and one module revision."""
+
+    module: tuple[str, int]
+    operation: Operation
+    arguments: Callable
+    project: Callable
+
+    def __post_init__(self):
+        if self.operation.effect is not Effect.READ or self.operation.required_effects - {Effect.READ}:
+            raise ValueError("A read binding requires a read-only operation.")
+
+    def __call__(self, context, inputs):
+        try:
+            arguments = self.arguments(inputs)
+        except ArgumentError as exc:
+            return _domain_result(exc, Effect.READ, self.operation.group)
+        result = execute(context, self.operation, arguments, require_active_module=True)
+        if result["status"] != "ok":
+            return {key: result[key] for key in ("status", "error")}
+        try:
+            return {"status": "ok", "data": self.project(result["data"], arguments)}
+        except (KeyError, TypeError, ValueError):
+            return _invalid_contract_output()
+
+
+def _invalid_contract_output():
+    return _failure(Effect.READ, "invalid_operation_output")
+
+
+def declarative_read_denied():
+    return _error("rejected", "operation_unavailable", "The read is unavailable.", stage="authorization")
+
+
 class OperationRegistry:
     """Register trusted Python operations and discover them in name order."""
 
@@ -290,6 +325,26 @@ class OperationRegistry:
         if entry is not None and access.can_describe(entry[0], module_id=module_id):
             return entry[0]
         return None
+
+    def execute_read_contract(self, contract_id, contract_version, *, module, access, context, inputs):
+        """Dispatch only explicitly bound reads after checking current host authority."""
+        contract = self.describe_contract(contract_id, contract_version, access=access, module_id=module[0])
+        if contract is None or contract.effect is not Effect.READ:
+            return declarative_read_denied()
+        _, binding = self._operations[(contract.id, contract.contract_version)]
+        if (not isinstance(binding, ReadOperationBinding) or binding.module != module
+                or binding.operation.group != contract.area or not context.expected_profile_id
+                or Effect.READ not in context.allowed_effects or context.allowed_modules is None
+                or not ({contract.area} | binding.operation.required_modules) <= context.allowed_modules):
+            return declarative_read_denied()
+        if not ValueType("object", fields=contract.inputs).accepts(inputs):
+            return _error("rejected", "invalid_arguments", "Inputs do not match the contract.", stage="validation")
+        scoped = replace(context, allowed_modules=frozenset({contract.area}) | binding.operation.required_modules,
+                         allowed_effects=frozenset({Effect.READ}), authorization_first=True)
+        result = binding(scoped, inputs)
+        if result["status"] == "ok" and not ValueType("object", fields=contract.outputs).accepts(result["data"]):
+            return _invalid_contract_output()
+        return result
 
     def list_contracts(self, *, access: ContractAccess, area=None, offset=0, limit=25):
         """Return summaries and the next offset, counting only visible contracts."""
@@ -606,7 +661,7 @@ def _domain_result(exc, effect, group):
     return _failure(effect)
 
 
-def execute(context: WorkspaceContext, operation: Operation, arguments):
+def execute(context: WorkspaceContext, operation: Operation, arguments, *, require_active_module=False):
     """Validate and authorize before accessing workspace state."""
     if not context.authorization_first and (problem := operation.validate(arguments)):
         return _error("rejected", "invalid_arguments", problem, stage="validation")
@@ -639,6 +694,9 @@ def execute(context: WorkspaceContext, operation: Operation, arguments):
                 if require_registration(root)["profile_id"] != context.expected_profile_id:
                     return _error("rejected", "binding_invalid", "The bound workspace identity changed.",
                                   stage="authorization")
+            if require_active_module:
+                from cerebro.core.modules import ensure_module_enabled
+                ensure_module_enabled(root, operation.group)
             return {"status": "ok", "data": _json_data(operation.handler(root, **fields))}
     except ModuleError as exc:
         result = _domain_result(exc, operation.effect, operation.group)

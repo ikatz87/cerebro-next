@@ -1,10 +1,16 @@
-"""Native Contacts operations over the existing workspace domain services."""
+"""Contacts operations over the existing workspace domain services."""
+
+from importlib.resources import files
+
+from cerebro.application.definitions.types import Port, ValueType
 
 from cerebro.module_sdk import ModuleError
 from cerebro.modules import contacts as service, contacts_groups as groups
 
 from .references import entity_references
-from .operations import ArgumentError, Effect, Operation, Parameter
+from .operations import (
+    ArgumentError, Effect, Operation, OperationContract, OperationRegistry, Parameter, ReadOperationBinding,
+)
 
 
 _ID = Parameter("integer", "Workspace-local Contact ID; never a name.", minimum=1, maximum=9223372036854775807)
@@ -112,20 +118,32 @@ def _group_write(root, action, name, contact_id=None, confirm=False):
     return groups.delete_group(root, name, expected=groups.group_deletion_preview(root, name))
 
 
-def register_contacts(registry, *, mcp=False):
-    def add(name, description, effect, handler, parameters, required=(), minimum=0):
-        registry.register(Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
-                                    handler, parameters, required, minimum))
+def _read_operations(*, mcp):
+    def operation(name, description, effect, handler, parameters, required=(), minimum=0):
+        return Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
+                         handler, parameters, required, minimum)
 
-    add("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name." if not mcp else "Search people: query alone uses existing fuzzy ranking; with other filters it matches literal full names. name accepts first/surname/full name; first_name/surname are separate. phone/email filter primary fields. Use overview detail=list to list without a query; use universal retrieval for explicit cross-module links.",
+    yield operation("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name." if not mcp else "Search people: query alone uses existing fuzzy ranking; with other filters it matches literal full names. name accepts first/surname/full name; first_name/surname are separate. phone/email filter primary fields. Use overview detail=list to list without a query; use universal retrieval for explicit cross-module links.",
         Effect.READ, _search, {
             **{key: Parameter("string", "Search filter.", min_length=1, max_length=200) for key in
                ("query", "name", "first_name", "surname", "email", "phone", "city", "country", "company",
                 "category", "tag", "group", "relation_type")},
             "favorite": Parameter("boolean", "Filter favorite status."), "relation": _ID, "limit": _LIMIT,
         }, minimum=1)
-    add("get", "Read a contact and resolved relationships by ID.", Effect.READ, _get,
+    yield operation("get", "Read a contact and resolved relationships by ID.", Effect.READ, _get,
         {"contact_id": _ID, "include_deleted": Parameter("boolean", "Include Trash.")}, ("contact_id",))
+    yield operation("overview", "Contact statistics, recent edits, Trash or audit history." if not mcp else "List all contacts without a query: detail=list, limit/offset; stable ID order and explicit pagination. Also statistics/recent/trash/audit.", Effect.READ, _overview,
+        {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit", "list") if mcp else ("statistics", "recent", "trash", "audit")),
+         "limit": _LIMIT, **({"offset": Parameter("integer", "Listing page offset; default 0.", minimum=0, maximum=1000000)} if mcp else {})})
+
+
+def register_contacts(registry, *, mcp=False):
+    def add(name, description, effect, handler, parameters, required=(), minimum=0):
+        registry.register(Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
+                                    handler, parameters, required, minimum))
+
+    for operation in _read_operations(mcp=mcp):
+        registry.register(operation)
     add("create", "Create a contact; return its local ID and canonical entity_ref.", Effect.WRITE, _create, _FIELDS, ("name",))
     add("update", "Change supplied fields by ID; omitted fields stay unchanged.", Effect.WRITE, _update,
         {"contact_id": _ID, **_FIELDS}, ("contact_id",), 2)
@@ -140,11 +158,86 @@ def register_contacts(registry, *, mcp=False):
         Effect.WRITE, _lifecycle, {"contact_id": _ID,
             "action": Parameter("string", "Lifecycle action.", choices=("delete", "restore")),
             "expected_updated_at": _TEXT}, ("contact_id", "action"))
-    add("overview", "Contact statistics, recent edits, Trash or audit history." if not mcp else "List all contacts without a query: detail=list, limit/offset; stable ID order and explicit pagination. Also statistics/recent/trash/audit.", Effect.READ, _overview,
-        {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit", "list") if mcp else ("statistics", "recent", "trash", "audit")),
-         "limit": _LIMIT, **({"offset": Parameter("integer", "Listing page offset; default 0.", minimum=0, maximum=1000000)} if mcp else {})})
     add("groups", "List registered groups, or members of one named group.", Effect.READ, entity_references(_group_read, "contacts", "contact", paths=(("members",),)), {"name": _NAME})
     add("group_update", "Create/delete a group or add/remove membership. Delete requires confirm=true.",
         Effect.WRITE, _group_write, {"name": _NAME, "contact_id": _ID,
             "action": Parameter("string", "Group action.", choices=("create", "delete", "add", "remove")),
             "confirm": Parameter("boolean", "Explicit approval to delete the group and its memberships.")}, ("name", "action"))
+
+
+def _search_inputs(inputs):
+    if not {"name", "query"} & inputs.keys():
+        raise ArgumentError("name", "Provide name or query.")
+    return {"limit": 50, **inputs}
+
+
+def _contact_projection(record):
+    contact_id = record["id"]
+    reference = record["entity_ref"]
+    if (type(contact_id) is not int or not _ID.accepts(contact_id)
+            or reference != f"contacts:contact:{contact_id}" or record.get("deleted_at") is not None):
+        raise ValueError("Invalid active contact identity.")
+    return {"id": contact_id, "name": record["name"], "entity_ref": reference}
+
+
+def _read_projection(record, arguments):
+    contact = _contact_projection(record)
+    if contact["id"] != arguments["contact_id"]:
+        raise ValueError("Unexpected contact identity.")
+    return {"contact": contact}
+
+
+def _project_items(items, limit):
+    if type(items) is not list or len(items) > limit:
+        raise ValueError("Invalid Contacts result list.")
+    return [_contact_projection(item) for item in items]
+
+
+def _search_projection(items, arguments):
+    return {"items": _project_items(items, arguments["limit"])}
+
+
+def _list_projection(page, arguments):
+    items = _project_items(page["items"], arguments["limit"])
+    next_offset, has_more = page["next_offset"], page["has_more"]
+    ids = [item["id"] for item in items]
+    if (ids != sorted(set(ids)) or type(has_more) is not bool
+            or (has_more and (len(items) != arguments["limit"] or type(next_offset) is not int
+                              or next_offset != arguments["offset"] + len(items)))
+            or (not has_more and next_offset is not None)):
+        raise ValueError("Invalid Contacts page.")
+    return {"items": items, "next_offset": next_offset, "has_more": has_more}
+
+
+def compose_declarative_contacts(*, access):
+    """Load the packaged pilot definitions with authority supplied by the host."""
+    from cerebro.application.definitions.store import DefinitionStore
+
+    registry = OperationRegistry()
+    operations = {operation.name: operation for operation in _read_operations(mcp=True)}
+    module = ("builtin.contacts", 1)
+    integer = ValueType("integer")
+    string = ValueType("string")
+    contact = ValueType("object", fields={"id": Port(integer), "name": Port(string), "entity_ref": Port(string)})
+    items = Port(ValueType("array", items=contact))
+    limit = Port(integer, required=False)
+    bindings = (
+        ("record.read", "get", {"contact_id": Port(integer)}, {"contact": Port(contact)},
+         lambda inputs: {**inputs, "include_deleted": False}, _read_projection),
+        ("record.search", "search", {"name": Port(string, required=False), "query": Port(string, required=False),
+                                     "limit": limit}, {"items": items}, _search_inputs, _search_projection),
+        ("record.list", "overview", {"limit": limit, "offset": Port(integer, required=False)},
+         {"items": items, "next_offset": Port(ValueType("integer", nullable=True)),
+          "has_more": Port(ValueType("boolean"))},
+         lambda inputs: {"limit": 50, "offset": 0, **inputs, "detail": "list"}, _list_projection),
+    )
+    for contract_id, tool, inputs, outputs, arguments, project in bindings:
+        operation = operations[f"cerebro_contacts_{tool}"]
+        contract = OperationContract(contract_id, 1, "contacts", Effect.READ, inputs, outputs,
+                                     frozenset({contract_id}), frozenset({"internal"}))
+        registry.register_contract(contract, ReadOperationBinding(module, operation, arguments, project))
+    store = DefinitionStore(registry)
+    resources = files("cerebro.application.definitions").joinpath("contacts")
+    for resource in ("module.json", "read.json", "search.json", "list.json"):
+        store.register(resources.joinpath(resource).read_bytes(), access=access)
+    return store

@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "kind": "node",
+  "id": "builtin.contacts_list",
+  "revision": 1,
+  "name": "Contacts list",
+  "mode": "operation",
+  "module": {
+    "id": "builtin.contacts",
+    "revision": 1
+  },
+  "operation": {
+    "id": "record.list",
+    "contract_version": 1
+  }
+}
