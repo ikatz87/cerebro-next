@@ -186,12 +186,14 @@ class RecordPublication:
     Restart returns inventory evidence, never a cached business response.
     """
 
-    def __init__(self, journal: Path, workspace_id: str, checkpoint: RecordCheckpoint, *, guard, prepare=None):
+    def __init__(self, journal: Path, workspace_id: str, checkpoint: RecordCheckpoint, *, guard, prepare=None,
+                 request_fence=None):
         self.journal = journal
         self.workspace_id = _uuid(workspace_id)
         self.checkpoint = checkpoint
         self.guard = guard
         self.prepare = prepare
+        self.request_fence = request_fence
 
     @contextmanager
     def _journal(self):
@@ -253,7 +255,8 @@ class RecordPublication:
             head.entries()
             self._images(directory, mount, head)
 
-    def _images(self, directory, mount, head):
+    @staticmethod
+    def _images(directory, mount, head):
         if head.changes_availability():
             require(all(_archive_name(head, role) not in os.listdir(directory) for role in ("old", "new")))
             return None
@@ -507,7 +510,7 @@ class RecordPublication:
                 else:
                     operation, inputs, revision, request_id = call
                     response = pilot.call(operation, inputs, revision=revision, request_id=request_id,
-                                          authority=authority)
+                                          authority=authority, request_fence=self.request_fence)
                 if db.total_changes == changes:
                     return PublicationResult(self.checkpoint, response)
                 require(not db.in_transaction)

@@ -164,7 +164,7 @@ def _read_proof(catalog, name, pending):
     return proof
 
 
-def _verify_parent(catalog, head, publication, encode_checkpoint, registration):
+def _verify_parent(catalog, head, publication, encode_checkpoint, registration, restored=None):
     digest = head.before.transition_digest
     if digest is None:
         if head.before.inventory.databases:
@@ -187,7 +187,11 @@ def _verify_parent(catalog, head, publication, encode_checkpoint, registration):
     proof = _read_proof(catalog, name, parent)
     publication.verify_predecessor(parent.generation_id)
     parent_bytes = encode_checkpoint(head.before, proof_digest=sha256(_json(proof)).hexdigest())
-    if (_read_bytes(catalog._fd, _parent_name(digest)) != parent_bytes
+    parent_name = _parent_name(digest)
+    if restored is not None and digest == restored.pending.transition_digest:
+        parent_bytes = restored.checkpoint
+        parent_name = restored.parent_name
+    if (_read_bytes(catalog._fd, parent_name) != parent_bytes
             or _read_bytes(catalog._fd, _completed_name(digest)) != _json(asdict(parent))):
         _invalid()
     recovery_snapshots._publish_or_verify_record_generation(
@@ -200,6 +204,8 @@ def _verify_parent(catalog, head, publication, encode_checkpoint, registration):
 
 @contextmanager
 def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry=None):
+    from cerebro.application.definitions.record_restore import _load_restore
+
     lock = _locked_host(storage, workspace_id) if locked_host is None else nullcontext(locked_host)
     with lock as host:
         catalog, initial, catalog_path, root, private_fd, registration, mount = host
@@ -208,6 +214,7 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
             if journal_fd is None or _mount_id(journal_fd) != mount:
                 _invalid()
             workspace = initial.inventory.workspace
+            restored = _load_restore(host, journal_fd)
 
             def read_checkpoint():
                 _check_locked_path(workspace, root)
@@ -221,8 +228,11 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                 return saved
 
             def encode_checkpoint(value, *, proof_digest=None):
-                return _checkpoint_bytes(value, catalog, root, private_fd, registration, journal_fd,
-                                         proof_digest=proof_digest)
+                content = _checkpoint_bytes(value, catalog, root, private_fd, registration, journal_fd,
+                                            proof_digest=proof_digest)
+                if restored is not None:
+                    content = _json({**json.loads(content), "restore_digest": restored.digest})
+                return content
 
             saved = read_checkpoint()
             pending, completed = catalog._operation_records()
@@ -243,37 +253,53 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                 with prior._journal() as (directory, journal_mount):
                     if prior._head(directory, journal_mount) != head:
                         _invalid()
-                parent_bytes, parent = _verify_parent(catalog, head, prior, encode_checkpoint, registration)
-                if pending != _binding(head.intent(), parent_bytes):
-                    _invalid()
-                if completed != pending and (isinstance(completed, _RecordPendingOperation) or parent is not None):
-                    if completed != parent:
+                if restored is not None and head.intent().transition_digest == restored.pending.transition_digest:
+                    if mode == "resume" or pending != completed or pending != restored.pending or saved != restored.checkpoint:
                         _invalid()
-                if mode in {"read", "write"} and completed != pending:
-                    _invalid()
-
-                def resume_guard(intent):
-                    if read_checkpoint() != parent_bytes or catalog.pending() != _binding(intent, parent_bytes):
+                    current = head.checkpoint()
+                    settled = RecordPublication(journal, workspace_id, current, guard=None)
+                    if settled.recover() != current:
                         _invalid()
-                    os.fsync(catalog._fd)
-                    return True
+                    if mode == "complete":
+                        yield current
+                        return
+                else:
+                    parent_bytes, parent = _verify_parent(
+                        catalog, head, prior, encode_checkpoint, registration, restored,
+                    )
+                    if pending != _binding(head.intent(), parent_bytes):
+                        _invalid()
+                    if completed != pending and (isinstance(completed, _RecordPendingOperation) or parent is not None):
+                        if completed != parent:
+                            _invalid()
+                    if mode in {"read", "write"} and completed != pending:
+                        _invalid()
 
-                prior.guard = resume_guard
-                current = _finish_generation(
-                    storage, catalog, prior, head, pending, completed, read_checkpoint, saved,
-                    parent_bytes, encode_checkpoint, registration, mode,
-                )
-                if mode in {"complete", "resume"}:
-                    yield current
-                    return
+                    def resume_guard(intent):
+                        if read_checkpoint() != parent_bytes or catalog.pending() != _binding(intent, parent_bytes):
+                            _invalid()
+                        os.fsync(catalog._fd)
+                        return True
+
+                    prior.guard = resume_guard
+                    current = _finish_generation(
+                        storage, catalog, prior, head, pending, completed, read_checkpoint, saved,
+                        parent_bytes, encode_checkpoint, registration, mode,
+                    )
+                    if mode in {"complete", "resume"}:
+                        yield current
+                        return
 
             def prepare(intent):
                 bound = _binding(intent, saved)
                 if read_checkpoint() != saved or catalog._operation_records() != (pending, completed):
                     _invalid()
                 if current.transition_digest is not None:
+                    parent_name = _parent_name(current.transition_digest)
+                    if restored is not None and current.transition_digest == restored.pending.transition_digest:
+                        parent_name = restored.parent_name
                     for name, evidence in (
-                        (_parent_name(current.transition_digest), saved),
+                        (parent_name, saved),
                         (_completed_name(current.transition_digest), _json(asdict(completed))),
                     ):
                         archived = _read_bytes(catalog._fd, name)
@@ -296,7 +322,10 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                 os.fsync(catalog._fd)
                 return True
 
-            publication = RecordPublication(journal, workspace_id, current, guard=guard, prepare=prepare)
+            publication = RecordPublication(
+                journal, workspace_id, current, guard=guard, prepare=prepare,
+                request_fence=None if restored is None else restored.requests,
+            )
             if mode == "read":
                 if registry is None:
                     registry = OperationRegistry()

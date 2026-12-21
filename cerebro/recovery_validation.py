@@ -35,7 +35,7 @@ class GraphIdentityConflict(RecoveryError):
     """Graph and its authoritative database disagree on creation identity."""
 
 
-def _validate_staged_record_members(stage: Path, canonical: Path, inventory) -> None:
+def _validate_staged_record_members(stage: Path, canonical: Path, inventory, *, published=False) -> None:
     """Validate a private, quiescent copy against independently trusted D2a pins.
 
     The caller owns the staging directory and the provenance of the inventory.
@@ -46,7 +46,7 @@ def _validate_staged_record_members(stage: Path, canonical: Path, inventory) -> 
     from cerebro.module_sdk import ModuleError
 
     stage = _absolute(stage)
-    if stage == canonical or inventory.workspace != canonical:
+    if (stage == canonical) != published or inventory.workspace != canonical:
         raise RecoveryError("Declarative inventory belongs to another workspace binding.")
     registration = _registration(stage, canonical)
     if inventory.profile_id != registration["profile_id"]:
@@ -320,11 +320,11 @@ def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None)
     return _validate_builtin_snapshot(path, canonical, registration, deactivating_payment=deactivating_payment)
 
 
-def _validate_record_snapshot(path, canonical, inventory, registration):
+def _validate_record_snapshot(path, canonical, inventory, registration, *, published=False):
     """Validate a complete private REC-3 capture using the bound D2b1 inventory."""
     if _registration(path, canonical) != registration:
         raise RecoveryError("Staged registration differs from the locked workspace.")
-    _validate_staged_record_members(path, canonical, inventory)
+    _validate_staged_record_members(path, canonical, inventory, published=published)
     state = _validate_builtin_snapshot(path, canonical, registration)
     if state["state"] == "recoverable_incomplete":
         raise RecoveryError("Declarative protection requires complete built-in Recovery state.")

@@ -262,7 +262,7 @@ def _generation_pin(manifest, state):
     return sha256(_json({"manifest": manifest, "state": state})).hexdigest()
 
 
-def _verify_record_package(package, work, pending, inventory, registration, pin):
+def _verify_record_package(package, work, pending, inventory, registration, pin, *, registration_digest=None):
     from cerebro.application.definitions.record_inventory import _database_pins
     from cerebro.recovery_validation import _validate_record_snapshot
 
@@ -282,10 +282,15 @@ def _verify_record_package(package, work, pending, inventory, registration, pin)
         staged, digest = backup._stage_backup(package, work)
         if digest != manifest["archive_sha256"]:
             raise RecoveryStorageError("Declarative generation archive changed during extraction.")
+        if registration_digest is not None:
+            registration = backup._registration(staged, inventory.workspace)
+            if sha256(_json(registration)).hexdigest() != registration_digest:
+                raise RecoveryStorageError("Declarative generation registration differs from its checkpoint.")
         actual = _validate_record_snapshot(staged.resolve(strict=True), inventory.workspace, inventory, registration)
         if any(state.get(key) != value for key, value in actual.items()):
             raise RecoveryStorageError("Declarative generation state differs from the extracted archive.")
         os.fsync(fd)
+        return staged
 
 
 def _publish_or_verify_record_generation(catalog, pending, inventory, registration, *, stage_name, pin,

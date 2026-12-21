@@ -232,3 +232,53 @@ then verifies and acknowledges one full generation. Missing heads after intent
 binding, foreign seals and stale completions fail closed. Until completion, the
 regular host cannot expose either state. Evidence retention and the ordinary
 Recovery gates are the same as for data writes.
+
+### D2b3 offline historical restore
+
+The internal restore host requires the ordinary owner, an explicit offline
+assertion and owner approval, and a confirmation containing a restore UUID,
+workspace UUID, canonical destination, selected generation UUID and expected
+current generation UUID. The catalog must already exist. The destination must
+be absent, as required by the existing non-replacing restore. The source can
+be preserved separately by the owner. Recovery acquires the UUID lock before
+the staged or published workspace lock and uses the existing no-replace
+rename. The catalog, destination parent, stage and workspace must share a mount.
+
+The host verifies the complete confirmed chain against retained checkpoint
+bytes, completion, transition manifests and images, independent seals and
+published packages. Every extraction checks exhaustive declarative membership,
+registration, built-in databases, Graph and outbox state. A selection that
+would lose a current disable restriction is refused. Current and supported
+dormant workspace-local MCP storage block restore. Current external grants
+are consulted by the same operation authorization paths after restore.
+
+The durable restore intent pins the prior and selected checkpoint digests,
+the full staged tree, its workspace and profile directory identities and
+the request fence. After syncing the stage and intent, the host publishes
+the selected tree without replacement, syncs both rename parents and checks
+the physical binding and full tree again. Only then does it install the
+selected journal head, matching pending and completion records and the new
+checkpoint in a fixed order. Historical checkpoints, manifests, generations
+and completion records are retained. The new checkpoint and its descendants
+carry the restore digest. A separate completion acknowledges the exact
+restore intent after all those steps.
+
+A fresh process can resume the same approved intent before or after the
+rename. It requires either the pinned stage or the pinned destination and
+an exact prefix of the metadata publication sequence. An application host
+refuses an unfinished restore. An exact retry after completion verifies the
+binding and reports the existing restore without publishing another tree.
+This internal path supports one restore lineage per workspace. A different
+restore intent in that catalog is refused. Public Recovery remains closed
+for enrolled declarative workspaces.
+
+For each restored workspace, the host reconstructs the request fence from
+independently verified confirmed generations on reload. It uses module IDs,
+request IDs and fingerprints, with no business responses. A key used after
+the selected generation is rejected even if its inputs match. Receipts
+already present in the restored databases use the ordinary authorized replay
+contract. This adds no SQLite migration. Fence derivation, full-chain
+verification and extraction cost grow with the number and size of retained
+generations. Restore adds a full workspace copy and retains its staging
+container and evidence. Verification needs additional temporary space.
+No automatic removal of restore or historical evidence is performed.

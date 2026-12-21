@@ -555,3 +555,28 @@ outside the availability contract.
 describe restart and storage costs. D2b3 owns historical restore, D2c owns
 production rights and Graph delivery, and D2d owns public CLI composition.
 Process interruption and whole-generation checks require independent VM acceptance.
+
+### D2b3 offline restore of a confirmed generation
+
+In 1.0.0a5.dev1 the internal restore host can select a confirmed generation of
+a known registered workspace. For example, an owner can preserve the current
+tree separately and restore the generation containing Cars r2 and Apiary r1
+to the now-absent original path. The restored tree contains the exact sealed
+definitions, records, schemas, history, outbox and built-in state including
+Notes and Graph. A new host can reopen the registered inventory and publish
+a new protected record operation without the original definition proposals.
+
+The owner must confirm the exact canonical destination, workspace, restore
+ID, selected generation and expected current generation, and stop other
+workspace processes. A current disable restriction must still hold in the
+selected generation. After a restore with Cars disabled, Apiary is available
+under its current grants and Cars offers neither discovery nor receipt access.
+A key confirmed only in discarded newer history cannot execute again under
+either the original or different inputs. A key in the restored database keeps
+its ordinary authorized replay behavior.
+
+The internal path admits one restore lineage per workspace and permits exact
+retries of that restore. It retains existing evidence and requires the verified
+historical chain on reload. See [D2b3 offline historical restore](../RECOVERY_MUTATIONS_REC3.md#d2b3-offline-historical-restore)
+for interruption behavior and storage costs. Independent VM acceptance is
+required for the restore and for a subsequent protected write.

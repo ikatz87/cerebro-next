@@ -295,7 +295,7 @@ class RecordPilot:
             reject("operation_unavailable")
         return effect
 
-    def call(self, operation, inputs, *, revision, authority, request_id=None):
+    def call(self, operation, inputs, *, revision, authority, request_id=None, request_fence=None):
         effect = self._authorize_operation(operation, revision, authority)
         if effect is Effect.WRITE and (type(request_id) is not str or not _REQUEST_ID.fullmatch(request_id)):
             reject("invalid_arguments")
@@ -305,14 +305,14 @@ class RecordPilot:
             module = self._bind(revision, operation)
 
             def invoke(handler, arguments):
-                return self._invoke(handler, operation, revision, arguments, authority, request_id)
+                return self._invoke(handler, operation, revision, arguments, authority, request_id, request_fence)
 
             return self._registry.execute_module_contract(
                 operation, 1, profile_id=self.profile_id, module=module,
                 access=authority.access, invoke=invoke, inputs=inputs,
             )
 
-    def _invoke(self, handler, operation, revision, arguments, authority, request_id):
+    def _invoke(self, handler, operation, revision, arguments, authority, request_id, request_fence):
         _check_storage_values(arguments)
         reference = arguments.get("ref")
         if reference is not None and reference["module_id"] != self.module_id:
@@ -330,6 +330,8 @@ class RecordPilot:
         if len(encoded) > 65_536:
             reject("invalid_arguments")
         fingerprint = sha256(encoded.encode("ascii")).hexdigest()
+        if request_fence is not None and (self.module_id, request_id) in request_fence:
+            reject("request_conflict")
         connection = self._storage.connection
         previous = connection.execute(
             "SELECT fingerprint, response FROM requests WHERE request_id = ?", (request_id,)

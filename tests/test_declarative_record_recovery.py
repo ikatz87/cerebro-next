@@ -7,13 +7,14 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 from uuid import uuid4
 
 import pytest
 
 from cerebro import recovery_retention, recovery_snapshots, recovery_storage, workspace_recovery
-from cerebro.application.definitions import record_publication, record_recovery
+from cerebro.application.definitions import record_publication, record_recovery, record_restore
 from cerebro.application.definitions.record_inventory import open_record_inventory
 from cerebro.application.definitions.record_pilot import Confirmation, ModuleAvailabilityConfirmation, PilotAuthority
 from cerebro.application.operations import ContractAccess, OperationRegistry
@@ -23,7 +24,7 @@ from cerebro.core.graph.relationships import create_relationship
 from cerebro.module_sdk import ModuleError
 from cerebro.modules.notes import storage as notes_storage
 from cerebro.modules.notes.queries import get_note
-from cerebro.mutation import before_change, mutation_scope, reestablish_protection
+from cerebro.mutation import _fingerprint, before_change, mutation_scope, reestablish_protection
 from cerebro.recovery_storage import RecoveryStorage, RecoveryStorageError, WorkspaceRecovery
 from cerebro.workspace_recovery import RecoveryError
 
@@ -1297,3 +1298,358 @@ def test_lifecycle_process_exit_and_recovery(registered, monkeypatch, enabled, b
     assert settled.inventory.databases[0].enabled is enabled
     assert not list(journal.glob(f"{intent['generation_id']}.*.sqlite3"))
     assert (image.stat().st_ino, image.read_bytes()) == disk
+
+
+def _restore_selection(registered, generation, current=None):
+    workspace, identity, _ = registered
+    return record_restore.RecordRestoreConfirmation(str(uuid4()), identity, workspace, generation, current or generation)
+
+
+def _settled_generation(registered):
+    catalog, _, _ = _paths(registered)
+    return json.loads((catalog / "completion.json").read_bytes())["generation_id"]
+
+
+def _restore(registered, selection, **options):
+    _, identity, _ = registered
+    return record_restore._restore_record_generation(
+        RecoveryStorage(), identity, confirmation=selection, **{"approved": True, "offline": True, **options},
+    )
+
+
+def _restore_fixture(registered, *, disabled=False):
+    workspace, identity, storage = registered
+    note = _seed_notes(workspace, identity, linked=True)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    car_fields = {"fields": {"model": "Roadster"}}
+    car = _write_record(identity, CARS, "record.create", car_fields, "car")["record"]
+    _protect_definition(identity, CARS, "cars-r2.json", expected=1)
+    _protect_definition(identity, APIARY, "apiary.json")
+    hive = _write_record(identity, APIARY, "record.create", {
+        "fields": {"label": "Hive One", "inspection": "2026-12-21", "occupied": True},
+    }, "hive")["record"]
+    second_hive = _write_record(identity, APIARY, "record.create", {
+        "fields": {"label": "Hive Two", "inspection": "2026-12-22", "occupied": False},
+    }, "second-hive")["record"]
+    enabled_generation = _settled_generation(registered)
+    if disabled:
+        _lifecycle_change(identity, True, False, _complete(identity))
+    generation = _settled_generation(registered)
+    catalog, _, _ = _paths(registered)
+    package = catalog / "generations" / generation
+    expected = workspace.parent / "expected-generation"
+    expected.mkdir(mode=0o700)
+    extracted, _ = workspace_recovery._stage_backup(package, expected)
+    fingerprint = _fingerprint(extracted)
+    state = json.loads((package / "state.json").read_bytes())
+    assert state["databases"]["notes"]["pending_outbox"] == {"graph_outbox": 1}
+    discarded_module = APIARY if disabled else CARS
+    fields = ({"fields": {"label": "Discarded", "inspection": "2026-12-23", "occupied": False}}
+              if disabled else {"fields": {"model": "Discarded", "mileage": 3}})
+    revision = 1 if disabled else 2
+    _write_record(identity, discarded_module, "record.create", fields, "discarded", revision=revision)
+    selection = _restore_selection(registered, generation, _settled_generation(registered))
+    return selection, enabled_generation, note, car, (hive, second_hive), fingerprint, discarded_module, fields, revision
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_restore_record_generation_and_fence(registered, tmp_path, disabled):
+    workspace, identity, storage = registered
+    selection, enabled_generation, note, car, hives, fingerprint, module, fields, revision = _restore_fixture(
+        registered, disabled=disabled,
+    )
+    hive, _ = hives
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    profiles.register_profile(other)
+    other_fingerprint = _fingerprint(other)
+    preserved = tmp_path / "preserved"
+    original = _fingerprint(workspace)
+    workspace.rename(preserved)
+    if disabled:
+        with pytest.raises(RecoveryStorageError) as denied:
+            _restore(registered, replace(selection, generation_id=enabled_generation))
+        assert denied.value.code == "restore_availability_conflict"
+        assert not workspace.exists()
+
+    catalog, journal, _ = _paths(registered)
+    evidence = {path: path.read_bytes() for path in catalog.glob("record-*.json")
+                if path.name != "record-checkpoint.json"}
+    assert _restore(registered, selection)["status"] == "restored"
+    assert _fingerprint(workspace) == fingerprint
+    assert _fingerprint(preserved) == original
+    assert profiles.require_registration(workspace)["profile_id"] == identity
+    assert all(path.read_bytes() == content for path, content in evidence.items())
+    graph = workspace / ".cerebro/graph.sqlite3"
+    with closing(sqlite3.connect(f"{graph.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM graph_relationships").fetchone() == (1,)
+        assert db.execute("SELECT entity_uid FROM graph_nodes WHERE entity_uid=?", (note,)).fetchone() == (note,)
+
+    # Fresh process, no draft inputs. Whole-tree equality above includes exact
+    # SQLite schemas, definitions, record history, outbox and request bytes.
+    fresh_record = tmp_path / "fresh-record.json"
+    for restart in range(2):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                authority = _internal_authority(identity)
+                counts = recovery_snapshots.generations(identity)
+                current_fingerprint = _fingerprint(workspace)
+                registry = OperationRegistry()
+                with record_recovery._read_record_publication(RecoveryStorage(), identity, registry=registry) as view:
+                    assert view.call(APIARY, "record.read", {"ref": hive["ref"]},
+                                     revision=1, authority=authority)["record"] == hive
+                    assert view.call(APIARY, "record.search", {"query": {"text": "Hive One"}},
+                                     revision=1, authority=authority)["items"] == [hive]
+                    expected_hives = list(hives)
+                    if disabled and restart == 1:
+                        expected_hives.append(json.loads(fresh_record.read_bytes()))
+                    expected_hives.sort(key=lambda item: item["ref"]["record_id"])
+                    offset = 0
+                    for index, expected in enumerate(expected_hives):
+                        page = view.call(APIARY, "record.list", {"limit": 1, "offset": offset},
+                                         revision=1, authority=authority)
+                        assert page["items"] == [expected]
+                        assert page["next_offset"] == (index + 1 if index + 1 < len(expected_hives) else None)
+                        offset = page["next_offset"]
+                    if disabled:
+                        _assert_disabled(lambda: view.active_revision(CARS, authority=authority))
+                        assert registry.describe_contract("record.read", 1, access=authority.access,
+                                                          profile_id=identity, module_id=CARS,
+                                                          module_revision=2) is None
+                    else:
+                        assert view.active_revision(CARS, authority=authority) == 2
+                        assert view.call(CARS, "record.read", {"ref": car["ref"]},
+                                         revision=2, authority=authority)["record"] == car
+                if disabled:
+                    _assert_disabled(lambda: _write_record(
+                        identity, CARS, "record.create", {"fields": {"model": "Roadster"}}, "car", revision=2,
+                    ))
+                replay = {"fields": {"label": "Hive One", "inspection": "2026-12-21", "occupied": True}}
+                assert _write_record(identity, APIARY, "record.create", replay, "hive")["record"] == hive
+                with pytest.raises(ModuleError) as denied:
+                    _write_record(identity, APIARY, "record.create", replay, "hive",
+                                  authority=_internal_authority(identity, revoked={"record.create"}))
+                assert denied.value.code == "operation_unavailable"
+                changed = {**fields, "fields": {
+                    **fields["fields"], "label" if disabled else "model": "Other value",
+                }}
+                for payload in (fields, changed):
+                    with pytest.raises(ModuleError) as conflict:
+                        _write_record(identity, module, "record.create", payload, "discarded", revision=revision)
+                    assert conflict.value.code == "request_conflict"
+                    assert "Discarded" not in str(conflict.value)
+                assert _fingerprint(workspace) == current_fingerprint
+                assert recovery_snapshots.generations(identity) == counts
+                assert _restore(registered, selection)["status"] == "already_restored"
+                if restart == 0:
+                    result = _write_record(identity, module, "record.create", fields, "fresh", revision=revision)
+                    assert "record" in result
+                    pending = json.loads((catalog / "pending.json").read_bytes())
+                    restore_parent = catalog / f"record-restore-parent-{selection.restore_id}.json"
+                    assert pending["checkpoint_digest"] == sha256(restore_parent.read_bytes()).hexdigest()
+                    assert len(recovery_snapshots.generations(identity)["valid"]) == len(counts["valid"]) + 1
+                    fresh_record.write_bytes(recovery_storage._json(result["record"]))
+                os._exit(0)
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                os._exit(1)
+        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+
+    assert len(list(journal.glob("*.transition.json"))) >= 2
+    assert _fingerprint(preserved) == original
+    assert _fingerprint(other) == other_fingerprint
+    _assert_ordinary_blocked(registered)
+
+
+@pytest.mark.parametrize("boundary", ["before_intent", "intent", "rename", "transition.json", "pending.json",
+                                      "completion.json", "record-checkpoint.json", "final"])
+def test_restore_record_generation_process_exit(registered, tmp_path, monkeypatch, boundary):
+    workspace, _, _ = registered
+    selection, _, _, _, _, fingerprint, _, _, _ = _restore_fixture(registered)
+    workspace.rename(tmp_path / "preserved")
+    real_publish = modules._publish_file
+    real_rename = workspace_recovery._rename_new
+    pid = os.fork()
+    if pid == 0:
+        def publish(fd, name, content, **kwargs):
+            if boundary == "before_intent" and name == record_restore._INTENT:
+                os._exit(71)
+            real_publish(fd, name, content, **kwargs)
+            fault_name = {"intent": record_restore._INTENT, "final": record_restore._COMPLETE}.get(boundary, boundary)
+            if name == fault_name:
+                os._exit(71)
+
+        def rename(source, destination):
+            real_rename(source, destination)
+            if boundary == "rename":
+                os._exit(71)
+
+        monkeypatch.setattr(modules, "_publish_file", publish)
+        monkeypatch.setattr(workspace_recovery, "_rename_new", rename)
+        _restore(registered, selection)
+        os._exit(72)
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 71
+    if boundary != "final" and workspace.exists():
+        with pytest.raises(RecoveryStorageError):
+            _complete(registered[1])
+    assert _restore(registered, selection)["status"] == ("already_restored" if boundary == "final" else "restored")
+    assert _restore(registered, selection)["status"] == "already_restored"
+    assert _fingerprint(workspace) == fingerprint
+
+
+@pytest.mark.parametrize("damage", ["authorization", "confirmation", "offline", "nonempty", "stale", "pending",
+                                    "seal", "archive", "rehashed", "symlink", "foreign", "foreign_package"])
+def test_restore_record_generation_refuses_invalid_evidence(registered, tmp_path, damage):
+    workspace, identity, _ = registered
+    selection, _, _, _, _, _, _, _, _ = _restore_fixture(registered)
+    catalog, _, _ = _paths(registered)
+    preserved = tmp_path / "preserved"
+    workspace.rename(preserved)
+    original = _fingerprint(preserved)
+    options = {}
+    if damage == "authorization":
+        options["approved"] = False
+    elif damage == "confirmation":
+        selection = None
+    elif damage == "offline":
+        options["offline"] = False
+    elif damage == "nonempty":
+        workspace.mkdir(mode=0o700)
+        (workspace / "foreign").write_text("do not move")
+    elif damage == "stale":
+        selection = replace(selection, expected_current_generation=selection.generation_id)
+    elif damage == "pending":
+        pending = catalog / "pending.json"
+        pending.write_bytes(recovery_storage._json({**json.loads(pending.read_bytes()), "operation_id": str(uuid4())}))
+    elif damage == "seal":
+        state = json.loads((catalog / "generations" / selection.generation_id / "state.json").read_bytes())
+        seal = catalog / f"record-generation-{state['covered_intent']['transition_digest']}.json"
+        seal.rename(catalog / "preserved-test-seal.json")
+    elif damage in {"archive", "rehashed"}:
+        archive = catalog / "generations" / selection.generation_id / workspace_recovery.ARCHIVE
+        with archive.open("ab") as stream:
+            stream.write(b"\0" * 512 if damage == "rehashed" else b"unsealed")
+        if damage == "rehashed":
+            package = archive.parent
+            digest = sha256(archive.read_bytes()).hexdigest()
+            (package / workspace_recovery.CHECKSUM).write_text(f"{digest}  {archive.name}\n")
+            manifest = package / recovery_snapshots.MANIFEST
+            manifest.write_bytes(recovery_storage._json({
+                **json.loads(manifest.read_bytes()), "archive_sha256": digest, "archive_size": archive.stat().st_size,
+            }))
+            sums = package / recovery_snapshots.METADATA_SUMS
+            sums.write_bytes(recovery_storage._json({
+                **json.loads(sums.read_bytes()), manifest.name: sha256(manifest.read_bytes()).hexdigest(),
+            }))
+            assert any(item["manifest"]["generation_id"] == selection.generation_id
+                       for item in recovery_snapshots.generations(identity)["valid"])
+    elif damage == "symlink":
+        workspace.symlink_to(preserved, target_is_directory=True)
+    elif damage == "foreign":
+        selection = replace(selection, workspace_id=str(uuid4()))
+    elif damage == "foreign_package":
+        other = tmp_path / "other"
+        other.mkdir(mode=0o700)
+        other_id = profiles.register_profile(other)["profile_id"]
+        _seed_notes(other, other_id, linked=True)
+        foreign = recovery_snapshots.snapshot(other)["path"]
+        package = catalog / "generations" / selection.generation_id
+        package.rename(catalog / "preserved-test-package")
+        shutil.copytree(foreign, package)
+
+    with pytest.raises((RecoveryStorageError, RecoveryError, ModuleError)):
+        _restore(registered, selection, **options)
+    assert not (catalog / record_restore._INTENT).exists()
+    assert not (catalog / record_restore._COMPLETE).exists()
+    assert _fingerprint(preserved) == original
+    if damage == "nonempty":
+        assert (workspace / "foreign").read_text() == "do not move"
+    elif damage == "symlink":
+        assert workspace.is_symlink()
+    else:
+        assert not workspace.exists()
+
+
+def test_restore_record_generation_excludes_competing_process(registered, tmp_path, monkeypatch):
+    workspace, _, _ = registered
+    selection, _, _, _, _, fingerprint, _, _, _ = _restore_fixture(registered)
+    workspace.rename(tmp_path / "preserved")
+    reader, writer = os.pipe()
+    # Fork before the restoring process opens either lock.
+    pid = os.fork()
+    if pid == 0:
+        os.close(writer)
+        if os.read(reader, 1) != b"1":
+            os._exit(72)
+        monkeypatch.setattr(recovery_storage, "_LOCK_TIMEOUT", 0)
+        try:
+            _restore(registered, selection)
+        except RecoveryStorageError as error:
+            os._exit(0 if error.code == "recovery_busy" else 73)
+        os._exit(74)
+    os.close(reader)
+    original = workspace_recovery._rename_new
+
+    def publish(source, destination):
+        os.write(writer, b"1")
+        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+        original(source, destination)
+
+    try:
+        monkeypatch.setattr(workspace_recovery, "_rename_new", publish)
+        assert _restore(registered, selection)["status"] == "restored"
+    finally:
+        os.close(writer)
+    assert _fingerprint(workspace) == fingerprint
+
+
+@pytest.mark.parametrize("damage", ["foreign_completion", "missing_history", "copied_tree"])
+def test_restore_record_generation_restart_rejects_unbound_evidence(registered, tmp_path, damage):
+    workspace, identity, _ = registered
+    selection, _, _, _, _, _, _, _, _ = _restore_fixture(registered)
+    workspace.rename(tmp_path / "preserved")
+    assert _restore(registered, selection)["status"] == "restored"
+    catalog, _, _ = _paths(registered)
+    if damage == "foreign_completion":
+        path = catalog / record_restore._COMPLETE
+        path.write_bytes(recovery_storage._json({"format": 1, "restore_digest": "0" * 64}))
+    elif damage == "missing_history":
+        newer = catalog / "generations" / selection.expected_current_generation
+        newer.rename(catalog / "preserved-test-generation")
+    else:
+        workspace.rename(tmp_path / "actual-restored-tree")
+        package = catalog / "generations" / selection.generation_id
+        moved = tmp_path / "copied-test-stage"
+        moved.mkdir(mode=0o700)
+        extracted, _ = workspace_recovery._stage_backup(package, moved)
+        extracted.rename(workspace)
+    with pytest.raises((RecoveryStorageError, RecoveryError, profiles.ProfileError, ModuleError)) as load_failure:
+        _complete(identity)
+    with pytest.raises((RecoveryStorageError, RecoveryError, profiles.ProfileError, ModuleError)) as retry_failure:
+        _restore(registered, selection)
+    if damage == "missing_history":
+        for failure in (load_failure, retry_failure):
+            assert isinstance(failure.value, RecoveryStorageError)
+            assert failure.value.code == "restore_history_unavailable"
+            assert "/proc/self/fd" not in str(failure.value)
+
+
+def test_restore_builtin_generation_without_install_or_replace(registered, tmp_path):
+    workspace, identity, storage = registered
+    _seed_notes(workspace, identity, linked=True)
+    result = recovery_snapshots.snapshot(workspace, storage=storage)
+    expected = tmp_path / "expected"
+    expected.mkdir(mode=0o700)
+    extracted, _ = workspace_recovery._stage_backup(Path(result["path"]), expected)
+    original = _fingerprint(workspace)
+    preserved = tmp_path / "preserved"
+    workspace.rename(preserved)
+    restored = recovery_snapshots.restore(identity, generation_id=result["generation_id"],
+                                          offline=True, yes=True, storage=storage)
+    assert restored["status"] == "success"
+    assert profiles.require_registration(workspace)["profile_id"] == identity
+    assert _fingerprint(workspace) == _fingerprint(extracted)
+    assert _fingerprint(preserved) == original

@@ -27,7 +27,9 @@ _RECORD_CHECKPOINT = "record-checkpoint.json"
 _RECORD_JOURNAL = "record-journal"
 _RECORD_GENERATION = "record-generation.json"
 _RECORD_PUBLICATION = "record_publication"
-_RECORD_EVIDENCE_PREFIXES = ("record-parent-", "record-completed-", "record-open-", "record-generation-")
+_RECORD_EVIDENCE_PREFIXES = (
+    "record-parent-", "record-completed-", "record-open-", "record-generation-", "record-restore-",
+)
 
 
 def _has_record_evidence(fd):
