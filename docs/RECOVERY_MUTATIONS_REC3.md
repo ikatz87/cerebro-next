@@ -121,10 +121,49 @@ head and approved image permit restart without the proposal, with the same
 operation and generation UUIDs. A second restart verifies the already
 published image without another replacement.
 
-The internal result is `awaiting_verified_generation`. The parent remains the
-trusted checkpoint until a full generation can protect the successor. Ordinary
+The preparation result is `awaiting_verified_generation`. The parent remains
+the trusted checkpoint until a full generation can protect the successor. Ordinary
 mutation, snapshot, reprotection, restore and history deletion paths refuse
 enrolled workspaces, including when there is no canonical database yet or the
 pending file is damaged. This phase leaves pending state, prior generations and
 the journal intact. The catalog and journal are trusted private storage. An
 unrestricted process under the same UID can erase or roll back all evidence.
+
+### D2b2c first-generation completion
+
+An internal completion call takes the registered workspace UUID and runs under
+the same ordered locks. The exact parent checkpoint, pending operation and D2b1
+head bind the approved revision and closed successor image. The call resumes
+that transition if necessary. The capture preserves declarative bytes exactly,
+uses REC-2 SQLite copies for the built-in databases, and retains Graph and
+undelivered events. D2b2a checks exhaustive declarative membership and approved
+digests in the extracted tree. Built-in validation checks registration, schema,
+database membership, integrity and Graph identity. Incomplete built-in state
+blocks this path. A valid outbox can remain pending.
+
+Before rename, the catalog durably seals the validated archive and generation
+metadata digest, capture directory and exact covered intent. The generation
+uses the UUID reserved by pending and the existing non-overwriting Recovery
+rename. Once the rename and both parents are synced, the caller reopens the
+published package, compares it to the independent seal, extracts it again and
+rechecks the complete state. Only then does the caller atomically persist the
+nonempty checkpoint with its seal digest and write completion for the exact
+pending intent. This returns inventory evidence for internal use. The checkpoint,
+seal, journal and pending remain durable records.
+
+An interruption before the seal can leave an isolated capture attempt. Any
+retry builds a separate attempt for the same reserved UUID. With a seal, only
+its pinned staged or published package can continue. With the new checkpoint,
+the published package and seal must still verify. A matching completion can be
+reloaded by a fresh instance after those checks and a catalog sync. A missing
+or inconsistent journal, pin, checkpoint, exact intent or required package
+blocks completion. The catalog's ordinary restore, snapshot, retention deletion
+and mutation gates remain closed for enrolled workspaces.
+
+The implementation retains the sealed stage and its first extraction alongside
+the generation. Each verification also needs temporary extraction space and
+reads the full generation under the ordered locks. Interrupted attempts may
+consume additional space. There is no automatic cleanup of evidence or storage
+budget estimate for D2b2c. VM interruption tests exercise process exits and
+visible publication boundaries. Device-level power-loss behavior and historical
+restore are separate acceptance work.

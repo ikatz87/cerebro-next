@@ -10,13 +10,14 @@ from pathlib import Path
 import shutil
 import sqlite3
 import tarfile
+import tempfile
 import time
 import sys
 from uuid import UUID, uuid4
 
 from cerebro.core import modules, profiles
 from cerebro.recovery_storage import (
-    GenerationManifest, RecoveryStorage, RecoveryStorageError, _json, _read, _uuid,
+    GenerationManifest, RecoveryStorage, RecoveryStorageError, _json, _read, _RecordPendingOperation, _uuid,
 )
 from cerebro import workspace_recovery as backup
 
@@ -106,18 +107,27 @@ def snapshot(workspace, *, storage=None, generation_id=None):
 
 
 def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started=None,
-                     include_pending=True):
+                     include_pending=True, _record_capture=None):
     """Publish using the caller's existing UUID lock; workspace lock is nestable.
 
     Mutation callers retain their outer workspace lock through validation and
     durable publication. Public explicit snapshots preserve REC-2 lock duration.
     """
-    from cerebro.recovery_validation import database_paths, validate_snapshot
+    from cerebro.recovery_validation import _validate_record_snapshot, database_paths, validate_snapshot
 
     started = time.monotonic() if started is None else started
     identity = catalog.entry["workspace_id"]
     generation = str(uuid4()) if generation_id is None else _uuid(generation_id)
-    observed_pending = catalog._ordinary_pending()
+    if _record_capture is None:
+        observed_pending = catalog._ordinary_pending()
+        stage_name = generation
+    else:
+        observed_pending, inventory, expected_registration, seal = _record_capture
+        if (not isinstance(observed_pending, _RecordPendingOperation) or include_pending
+                or catalog.pending() != observed_pending or observed_pending.generation_id != generation
+                or not profiles._ACTIVE_WORKSPACE_LOCKS.get()):
+            raise RecoveryStorageError("Declarative capture requires the exact locked pending intent.")
+        stage_name = str(uuid4())
     central_pending = observed_pending if include_pending else None
     uuid_fd = catalog._fd
     uuid_path = storage.root / identity
@@ -130,10 +140,10 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             pass
         else:
             raise FileExistsError("Recovery generation already exists.")
-        os.mkdir(generation, mode=0o700, dir_fd=staging_fd)
+        os.mkdir(stage_name, mode=0o700, dir_fd=staging_fd)
         os.fsync(staging_fd)
         # Paths under pinned descriptors cannot be redirected by ancestor moves.
-        stage = Path(f"/proc/self/fd/{staging_fd}") / generation
+        stage = Path(f"/proc/self/fd/{staging_fd}") / stage_name
         package = stage / "package"
         package.mkdir(mode=0o700)
         work = stage / "work"
@@ -146,13 +156,17 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             registration = profiles._read_registration(private_fd, canonical)
             if str(UUID(registration["profile_id"])) != identity:
                 raise RecoveryStorageError("Workspace identity changed before snapshot capture.")
-            backup._reject_unbound_record_storage(private_fd)
+            if _record_capture is None:
+                backup._reject_unbound_record_storage(private_fd)
+            elif registration != expected_registration or canonical != inventory.workspace:
+                raise RecoveryStorageError("Declarative capture workspace binding changed.")
             with backup._open_dir(canonical, noatime=True) as source_fd:
                 info = os.fstat(source_fd)
                 if (info.st_dev, info.st_ino) not in profiles._ACTIVE_WORKSPACE_LOCKS.get():
                     raise RecoveryStorageError("Workspace directory changed after acquiring its lock.")
                 databases = database_paths(canonical)
                 _check_sidecars(canonical, databases)
+                present_databases = {name for name, path in databases.items() if path.exists()}
                 archive_names = {"workspace/" + path.relative_to(canonical).as_posix()
                                  for path in databases.values()}
 
@@ -186,7 +200,13 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             if checked_digest != digest:
                 raise RecoveryStorageError("Snapshot changed during staging.")
             staging_bytes = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file())
-            state = validate_snapshot(staged_workspace, canonical)
+            if _record_capture is None:
+                state = validate_snapshot(staged_workspace, canonical)
+            else:
+                state = _validate_record_snapshot(staged_workspace.resolve(strict=True), canonical,
+                                                  inventory, expected_registration)
+                if set(state["databases"]) != present_databases:
+                    raise RecoveryStorageError("Declarative capture omitted a built-in database.")
             state["central_pending"] = None if central_pending is None else asdict(central_pending)
             state["covered_intent"] = (asdict(observed_pending)
                                        if observed_pending is not None and not include_pending else None)
@@ -201,6 +221,8 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             os.fsync(package_fd)
         backup._sync_dir(stage)
         backup._check_locked_path(uuid_path, uuid_fd)
+        if _record_capture is not None:
+            return seal(stage_name, _generation_pin(asdict(manifest), state))
         destination = Path(f"/proc/self/fd/{generations_fd}") / generation
         backup._rename_new(package, destination)
         # The generation is acknowledged only after the destination and source
@@ -231,6 +253,66 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
         except OSError as exc:
             result["staging_cleanup_error"] = str(exc)
         return result
+
+
+def _generation_pin(manifest, state):
+    return sha256(_json({"manifest": manifest, "state": state})).hexdigest()
+
+
+def _verify_record_package(package, work, pending, inventory, registration, pin):
+    from cerebro.recovery_validation import _validate_record_snapshot
+
+    with backup._open_dir(package) as fd:
+        profiles._check_directory(os.fstat(fd), private=True)
+        with backup._open_dir(work) as work_fd:
+            if backup._mount_id(fd) != backup._mount_id(work_fd):
+                raise RecoveryStorageError("Declarative generation package crossed a mount boundary.")
+        record = _verify_generation(fd, pending.workspace_id, pending.generation_id)
+        manifest, state = record["manifest"], record["state"]
+        if (_generation_pin(manifest, state) != pin or manifest["workspace_path"] != str(inventory.workspace)
+                or _json(state.get("covered_intent")) != _json(asdict(pending)) or state.get("central_pending") is not None):
+            raise RecoveryStorageError("Declarative generation does not match its sealed intent and digest.")
+        staged, digest = backup._stage_backup(package, work)
+        if digest != manifest["archive_sha256"]:
+            raise RecoveryStorageError("Declarative generation archive changed during extraction.")
+        actual = _validate_record_snapshot(staged.resolve(strict=True), inventory.workspace, inventory, registration)
+        if any(state.get(key) != value for key, value in actual.items()):
+            raise RecoveryStorageError("Declarative generation state differs from the extracted archive.")
+        os.fsync(fd)
+
+
+def _publish_or_verify_record_generation(catalog, pending, inventory, registration, *, stage_name, pin,
+                                         require_published):
+    """Use the prepublication pin to reconcile the one no-replace generation."""
+    _uuid(stage_name)
+    if (not isinstance(pending, _RecordPendingOperation) or catalog._operation_records()[0] != pending
+            or not profiles._ACTIVE_WORKSPACE_LOCKS.get()):
+        raise RecoveryStorageError("Declarative generation requires the exact locked intent.")
+    with modules._child(catalog._fd, "staging") as staging_fd, \
+            modules._child(catalog._fd, "generations") as generations_fd, \
+            modules._child(staging_fd, stage_name) as stage_fd:
+        stage = Path(f"/proc/self/fd/{stage_fd}")
+        destination = Path(f"/proc/self/fd/{generations_fd}") / pending.generation_id
+        package = stage / "package"
+        mount = backup._mount_id(catalog._fd)
+        if any(backup._mount_id(fd) != mount for fd in (staging_fd, generations_fd, stage_fd)):
+            raise RecoveryStorageError("Declarative generation paths must share the catalog mount.")
+        with tempfile.TemporaryDirectory(prefix="record-verification-", dir=stage) as temporary:
+            work = Path(temporary)
+            if not os.path.lexists(destination):
+                if require_published:
+                    raise RecoveryStorageError("The durably checkpointed declarative generation is missing.")
+                _verify_record_package(package, work, pending, inventory, registration, pin)
+                backup._rename_new(package, destination)
+                work = work / "published"
+                work.mkdir(mode=0o700)
+            elif os.path.lexists(package):
+                raise RecoveryStorageError("Declarative generation exists both in staging and in history.")
+            os.fsync(generations_fd)
+            os.fsync(stage_fd)
+            os.fsync(staging_fd)
+            os.fsync(catalog._fd)
+            _verify_record_package(destination, work, pending, inventory, registration, pin)
 
 
 def _verify_generation(fd, identity, generation):

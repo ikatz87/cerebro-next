@@ -317,6 +317,21 @@ def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None)
     registration = _registration(path, canonical)
     with _open_dir(path / ".cerebro") as private_fd:
         _reject_unbound_record_storage(private_fd)
+    return _validate_builtin_snapshot(path, canonical, registration, deactivating_payment=deactivating_payment)
+
+
+def _validate_record_snapshot(path, canonical, inventory, registration):
+    """Validate a complete private REC-3 capture using the bound D2b1 inventory."""
+    if _registration(path, canonical) != registration:
+        raise RecoveryError("Staged registration differs from the locked workspace.")
+    _validate_staged_record_members(path, canonical, inventory)
+    state = _validate_builtin_snapshot(path, canonical, registration)
+    if state["state"] == "recoverable_incomplete":
+        raise RecoveryError("Declarative protection requires complete built-in Recovery state.")
+    return state
+
+
+def _validate_builtin_snapshot(path, canonical, registration, *, deactivating_payment=None):
     paths = database_paths(path)
     issues = []
 

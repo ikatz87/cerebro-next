@@ -25,6 +25,7 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _ACTIVE = ContextVar("recovery_locks", default=())
 _RECORD_CHECKPOINT = "record-checkpoint.json"
 _RECORD_JOURNAL = "record-journal"
+_RECORD_GENERATION = "record-generation.json"
 _RECORD_PUBLICATION = "record_publication"
 
 
@@ -411,44 +412,48 @@ class WorkspaceRecovery:
         _publish_file(self._fd, "retention.json", content, replace=True)
 
     def pending(self):
+        return self._unresolved(*self._operation_records())
+
+    def _unresolved(self, pending, resolved):
+        if pending is not None and resolved == pending:
+            # A previous completion rename may have returned an fsync error.
+            os.fsync(self._fd)
+            return None
+        return pending
+
+    def _operation_records(self):
         if self._fd is None:
             raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
         record = _read(self._fd, "pending.json")
         completed = _read(self._fd, "completion.json")
-        if completed is not None:
-            try:
-                resolved = PendingOperation(**completed)
-            except (TypeError, ValueError) as exc:
-                raise RecoveryStorageError("Invalid recovery completion metadata.") from exc
-        if record is None:
-            if completed is not None:
-                raise RecoveryStorageError("Recovery completion has no corresponding intent.")
-            return None
-        try:
-            intent_type = _RecordPendingOperation if record.get("kind") == _RECORD_PUBLICATION else PendingOperation
-            pending = intent_type(**record)
-        except (TypeError, ValueError) as exc:
-            raise RecoveryStorageError("Invalid pending operation.") from exc
-        if pending.workspace_id != self.entry["workspace_id"]:
-            raise RecoveryStorageError("Pending operation belongs to another workspace.")
-        if completed is not None:
-            if resolved == pending:
-                # A previous completion rename may have returned an fsync error.
-                # Never accept its visible state without establishing durability.
-                os.fsync(self._fd)
+
+        def parse(value, label):
+            if value is None:
                 return None
-        return pending
+            try:
+                intent_type = _RecordPendingOperation if value.get("kind") == _RECORD_PUBLICATION else PendingOperation
+                operation = intent_type(**value)
+            except (TypeError, ValueError) as exc:
+                raise RecoveryStorageError(f"Invalid Recovery {label} metadata.") from exc
+            if operation.workspace_id != self.entry["workspace_id"]:
+                raise RecoveryStorageError(f"Recovery {label} belongs to another workspace.")
+            return operation
+
+        pending = parse(record, "pending operation")
+        resolved = parse(completed, "completion")
+        if pending is None and resolved is not None:
+            raise RecoveryStorageError("Recovery completion has no corresponding intent.")
+        return pending, resolved
 
     def _ordinary_pending(self):
         if self._fd is None:
             raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
-        names = os.listdir(self._fd)
-        enrolled = _RECORD_CHECKPOINT in names or _RECORD_JOURNAL in names
-        pending = None if enrolled else self.pending()
-        if enrolled or pending is not None and pending.kind == _RECORD_PUBLICATION:
+        enrolled = {_RECORD_CHECKPOINT, _RECORD_JOURNAL, _RECORD_GENERATION}.intersection(os.listdir(self._fd))
+        pending, resolved = (None, None) if enrolled else self._operation_records()
+        if enrolled or any(isinstance(item, _RecordPendingOperation) for item in (pending, resolved)):
             raise RecoveryStorageError("Declarative publication requires a verified Recovery generation.",
                                        "declarative_publication_pending", domain_changes_may_be_committed=True)
-        return pending
+        return self._unresolved(pending, resolved)
 
     def begin(self, pending):
         if not isinstance(pending, PendingOperation) or pending.phase != "prepared":

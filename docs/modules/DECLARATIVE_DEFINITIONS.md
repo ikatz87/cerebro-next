@@ -481,9 +481,25 @@ Restart needs the registered workspace and intact bound evidence. It returns
 only the internal state awaiting a verified generation. A bound request
 without a complete head stays blocked and keeps its pending intent.
 
-The remaining D2b2 gate is a complete generation covering all declarative and
-built-in members, durable checkpoint advancement, and REC-3 completion. A
-production service must check current rights before activation, deactivation,
-record effects and confidential responses, including receipt replay. Historical
-restore, production grants, Graph delivery and CLI composition remain later
-phases.
+### D2b2c confirmed first activation
+
+The internal host can complete the reserved Recovery generation for the first
+confirmed activation, such as Cars r1 alongside existing Notes and Graph state.
+It requires the original approved D2b1 bytes and the exact durable pending
+binding. An extracted copy must match the independently pinned declarative
+membership, image and definition revisions. The complete generation also keeps
+built-in databases, Graph state and undelivered events. See the
+[REC-3 completion contract](../RECOVERY_MUTATIONS_REC3.md#d2b2c-first-generation-completion)
+for publication ordering, retry evidence and extraction costs.
+
+A fresh internal host can reconstruct the checkpoint and verify the settled
+generation without a proposal. Subsequent inventory reads still require the
+caller's current authority. During completion the host neither replays the
+activation nor issues a grant or business response. The pending operation
+stays blocked if required evidence or a complete member fails verification.
+
+This path covers one first activation. Integrated capture for multiple
+declarative members, record writes and lifecycle operations require further
+D2b2 work. D2b3 owns historical restore, D2c owns production rights and Graph
+composition, and D2d owns public CLI composition. Process interruption and
+whole-generation checks require independent VM acceptance.
