@@ -307,4 +307,165 @@ naziv polja, ponavljanje filtera i granice. Posle
 `definition_revision_conflict` proverite aktivnu definiciju i ponovite upit
 od prve stranice.
 
+### Unos, izmena i premeštanje u korpu
+
+**D2d.4, razvojni izvorni kod, čeka proveru na VM-u.** Proverite da li
+`cerebro definitions records --help` prikazuje `create`, `update` i `delete`.
+Primer pratite kao lokalni vlasnik u istom registrovanom prostoru sa već
+pripremljenom Recovery zaštitom deklarativnih modula. Po potrebi stavite
+`--workspace IME` ili `-d /putanja/do/prostora` ispred `definitions` u svakoj
+komandi. Upis ne uključuje isključen modul i ne dodeljuje prava.
+
+#### Pripremite novi primer
+
+Izaberite slobodan ID. Primer pretpostavlja da za `user.garaza` nema
+definicije ni ranijih odobrenja i da još ne postoji fajl `garaza.json`.
+
+```sh
+cerebro definitions rights show user.garaza --json
+cerebro definitions draft user.garaza garaza.json
+```
+
+Očekujte `rights_revision` 0 i prazan skup prava. Početni nacrt deklariše
+`record.create`, `record.read` i `record.list`. U uređivaču teksta zamenite
+samo vrednosti ključeva `fields` i `operations` u nacrtu kao u ovom odlomku.
+Sačuvajte ostale ključeve i reviziju 1.
+
+```json
+{
+  "fields": {
+    "label": {"type": "string"},
+    "boja": {"type": "string", "required": false, "nullable": true}
+  },
+  "operations": [
+    {"id": "record.create", "contract_version": 1},
+    {"id": "record.read", "contract_version": 1},
+    {"id": "record.list", "contract_version": 1},
+    {"id": "record.update", "contract_version": 1},
+    {"id": "record.delete", "contract_version": 1}
+  ]
+}
+```
+
+Proverite nacrt, odobrite prava za aktivaciju i posebno potvrdite definiciju
+posle pregleda. Zatim zamenite prava za aktivaciju pravima za unos, čitanje
+i izmenu. Svaki `replace` zamenjuje ceo skup i traži novu potvrdu. Broj iza
+ID-a modula je trenutna revizija prava iz `rights show`.
+
+```sh
+cerebro definitions validate garaza.json
+cerebro definitions rights replace user.garaza 0 definition.read definition.edit definition.activate effect.read effect.write
+cerebro definitions activate garaza.json
+cerebro definitions rights replace user.garaza 1 definition.read definition.use effect.read effect.write record.read record.create record.update
+```
+
+Sada je revizija prava 2, a aktivna revizija definicije 1. Svaki upis zahteva
+da je odgovarajuća operacija deklarisana u aktivnoj definiciji i da su za
+taj modul odobrena sva prava iz njenog reda.
+
+| Komanda | Operacija | Najmanji skup prava |
+| --- | --- | --- |
+| `create` | `record.create` | `definition.read`, `definition.use`, `effect.write`, `record.create`, `effect.read`, `record.read` |
+| `update` | `record.update` | `definition.read`, `definition.use`, `effect.write`, `record.update`, `effect.read`, `record.read` |
+| `delete` | `record.delete` | `definition.read`, `definition.use`, `effect.write`, `record.delete` i posebna potvrda vlasnika |
+
+Unos i izmena vraćaju sadržaj zapisa i zato zahtevaju i prava čitanja.
+Za samostalnu komandu `read` potrebna je i deklaracija `record.read`.
+
+#### Sačuvajte zahtev i napravite zapis
+
+**Pre slanja** odaberite nov `--request-id` za svaku nameravanu promenu.
+Koristite 1–128 znakova iz skupa `A-Z`, `a-z`, `0-9`, `_` i `-`. Sačuvajte
+ID, izabrani prostor i tačnu komandu na privatnom mestu. Ako se odgovor
+izgubi, isti ID omogućava bezbedno ponavljanje. Ne unosite tajne u argumente
+komande jer mogu ostati u istoriji terminala.
+
+```sh
+cerebro definitions records create user.garaza --revision 1 --request-id garaza-01 --fields '{"label":"Kombi","boja":"bela"}'
+```
+
+Očekujte `Reference` oblika `user.garaza:ID_ZAPISA`, verziju 1 i oba polja.
+Uz `--json` koristite `data.record.reference`, `data.record.version` i
+`data.request_id`. Pokrenite `read -r ref` u ljusci, nalepite celu vrednost
+`Reference` bez naziva polja i pritisnite Enter. Zatim proverite zapis.
+
+```sh
+cerebro definitions records read "$ref" --json
+```
+
+Za `--revision` uzmite aktivnu reviziju iz `data.revision`. Za `--version`
+uzmite verziju zapisa iz `data.record.version`. Polje
+`data.record.definition_revision` označava reviziju pri poslednjem upisu
+i može biti starije od aktivne revizije.
+
+#### Izmenite samo boju
+
+```sh
+cerebro definitions records update "$ref" --revision 1 --version 1 --request-id garaza-02 --fields '{"boja":null}' --json
+cerebro definitions records read "$ref"
+```
+
+Očekujte istu referencu, verziju 2, `label` i dalje „Kombi“ i `boja` sa
+vrednošću `null`. Uz `--fields` navedite jedan JSON objekat bez ponovljenih
+ključeva. Za unos navedite sva obavezna polja. Za izmenu navedite bar jedno
+polje. Izostavljena polja ostaju kakva su bila. Ako menjate ugnježdeni
+objekat, šaljete celu novu vrednost tog polja. Opciono polje može da se
+izostavi, a eksplicitni `null` je dozvoljen samo ako ga tip prihvata.
+Poštujte tipove iz definicije. Na primer, `5`, `"5"` i `true` su različite
+vrednosti. Celi brojevi moraju da stanu u 64 bita sa znakom. Decimalni
+broj mora da zadrži istu vrednost kada se ponovo ispiše kao JSON.
+Datum unesite kao `"2026-12-21"`. Nepoznata polja, pogrešni
+tipovi i ponovljene opcije upisa daju `invalid_arguments`.
+
+#### Premestite verziju 2 u korpu
+
+Najpre proverite sadržaj i verziju. U ovom primeru sledećom promenom prava
+ostavljate samo prava za premeštanje u korpu, bez čitanja sadržaja.
+
+```sh
+cerebro definitions rights replace user.garaza 2 definition.read definition.use effect.write record.delete
+cerebro definitions records delete "$ref" --revision 1 --version 2 --request-id garaza-03 --json
+```
+
+Komanda za korpu zasebno traži potvrdu. Proverite prostor i njegov ID,
+radnju `record.delete`, odredište `Trash`, modul, referencu, reviziju,
+verziju i ID zahteva. Pregled ne prikazuje sadržaj zapisa. Ako se slažete,
+unesite tačan odgovor iz trenutnog pregleda dok komanda čeka. Uz `--json`
+pregled stiže na standardni izlaz za greške, a rezultat na standardni izlaz.
+Prazan, pogrešan ili raniji odgovor i prekid tokom potvrde otkazuju zahtev.
+Nema opcije `--yes`. Promena prava ili zaštićenog stanja tokom pregleda
+zahteva novu odluku.
+
+Pri uspehu očekujte `data.deleted` jednako `true`, `data.destination`
+jednako `Trash` i `data.expected_version` 2. Zapis se više ne prikazuje u
+listi ni pretrazi. Komanda ga ne briše trajno i ne služi za vraćanje iz
+korpe. Da biste proverili ishod, zamenite prava za korpu pravima za čitanje.
+
+```sh
+cerebro definitions rights replace user.garaza 3 definition.read definition.use effect.read record.read
+cerebro definitions records read "$ref"
+```
+
+Očekujte `record_not_found`. Ako ste završili sa primerom, možete zasebno
+potvrditi `cerebro definitions rights revoke user.garaza 4`.
+
+#### Ako odgovor izostane ili se stanje promeni
+
+- Ako se veza prekine posle slanja, ponovite **istu komandu u istom prostoru**
+  sa istim ID-em, modulom, revizijom, poljima i prvobitnom verzijom. Uspešno
+  ponavljanje vraća ishod bez drugog upisa. Za korpu ponovo potvrdite cilj.
+  Ne menjajte ID samo zato što odgovor nije stigao.
+- Ako Recovery ne potvrdi završetak zaštite, ishod je neizvestan. Sačekajte
+  proveru i završetak oporavka pre ponavljanja. Ne menjajte interne fajlove.
+  Posle vraćanja starije generacije, ID-evi zahteva iz odbačenih promena
+  ostaju blokirani. Za `request_conflict` proverite raniji zahtev i sadašnje
+  stanje. Isti ID se ne može koristiti za drugi sadržaj u istom modulu.
+- Za `definition_revision_conflict` proverite novu aktivnu definiciju. Za
+  `record_revision_conflict` ponovo pročitajte zapis. Tek posle pregleda
+  odlučite o novoj promeni sa novim ID-em. Stari zahtev ne vraća zastareli
+  sadržaj. Ako je zapis već u korpi, čitanje daje `record_not_found`.
+- Posle opoziva potrebnih prava ili isključenja modula ni ponavljanje
+  ne otkriva raniji sadržaj. Za `operation_unavailable` proverite prostor,
+  tačan ID, dostupnost, deklaraciju i trenutna prava.
+
 [Nazad na priručnik](README.sr.md)

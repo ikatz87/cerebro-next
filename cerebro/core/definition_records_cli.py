@@ -1,4 +1,4 @@
-"""Read-only local-owner CLI for records in an active module definition."""
+"""Local-owner CLI for records in an active module definition."""
 
 import json
 import sys
@@ -13,13 +13,29 @@ from .profiles import ProfileError, require_registration
 
 app = typer.Typer(
     cls=JsonGroup,
-    help="Read existing records as the local owner of a registered workspace. Each operation requires "
-         "an enabled module, a matching declaration and current rights. Copy the Reference from list or "
-         "search into read. The default draft does not declare search.",
+    help="Manage records as the local owner of a registered workspace. Each operation requires "
+         "an enabled module, a matching declaration and current rights. Copy Reference from list, search "
+         "or create into read, update or delete. The default draft omits search, update and delete. "
+         "Choose and save a request ID before each write. Delete moves one version to Trash after review.",
 )
 Module = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID.")]
+Reference = Annotated[str, typer.Argument(help="Full MODULE:RECORD_ID from Reference in this workspace.")]
 Revision = Annotated[int | None, typer.Option(
     "--revision", min=1, max=2147483647, help="Require this active definition revision. Defaults to the current one.",
+)]
+# Collect occurrences so a repeated option cannot silently replace an earlier write constraint.
+WriteRevision = Annotated[list[int], typer.Option(
+    "--revision", min=1, max=2147483647, help="Exact active definition revision (data.revision).",
+)]
+Version = Annotated[list[int], typer.Option(
+    "--version", min=1, max=2**63 - 1, help="Expected record version from the last read (data.record.version).",
+)]
+RequestId = Annotated[list[str], typer.Option(
+    "--request-id", help="Choose and save a new ID before submission (1-128 ASCII letters, digits, _ or -). "
+                         "If the reply is lost, repeat the exact request with the same ID.",
+)]
+Fields = Annotated[list[str], typer.Option(
+    "--fields", metavar="JSON", help='One typed JSON object, e.g. \'{"label":"Hive"}\'. Use null only where allowed.',
 )]
 Filter = Annotated[list[str] | None, typer.Option(
     "--filter", metavar="FIELD:OP:JSON",
@@ -30,10 +46,10 @@ Offset = Annotated[int, typer.Option("--offset", min=0, max=1_000_000, help="Use
 JsonOption = Annotated[bool, typer.Option("--json", help="Emit the structured JSON result.")]
 
 
-def _error(code):
+def _error(code, *, write=False):
     # Never echo a storage exception, a rejected value or another workspace's details.
     messages = {
-        "not_authorized": "Only the local workspace owner can read these records.",
+        "not_authorized": "Only the local workspace owner can access these records.",
         "workspace_not_registered": "Select a registered workspace.",
         "workspace_not_found": "Select an existing workspace by exact name or UUID.",
         "profile_mismatch": "The workspace does not match its registered identity.",
@@ -42,7 +58,17 @@ def _error(code):
         "record_not_found": "Record not found in the selected module and workspace.",
         "invalid_arguments": "Check the record reference, search text, page or single FIELD:OP:JSON condition.",
     }
-    module_error(messages.get(code, "Cannot read records safely. Check the workspace and Recovery catalog."), code)
+    if write:
+        messages.update({
+            "invalid_arguments": "Check the full reference, request ID, revision, version and typed JSON fields. "
+                                 "Supply each option once.",
+            "record_revision_conflict": "The record changed. Read it again before making a new decision.",
+            "request_conflict": "This request ID conflicts with an earlier request or a restore. Check current state.",
+            "confirmation_required": "The proposal changed. Review the target again and give a fresh response.",
+        })
+    fallback = ("Write outcome unconfirmed. Check Recovery before retrying the exact request with the same ID."
+                if write else "Cannot read records safely. Check the workspace and Recovery catalog.")
+    module_error(messages.get(code, fallback), code)
 
 
 def _page(text, filters, limit, offset):
@@ -76,17 +102,28 @@ def _emit(operation, data, json_output):
     if wrapped:
         json_output = sys.stdout.mode.json
     payload = {"status": "success", "operation": f"definitions.records.{operation}"}
+    if data is None:
+        payload.update(status="cancelled", data=None)
+        if wrapped or json_output:
+            typer.echo(json.dumps(payload))
+        else:
+            ResultRenderer(sys.stdout).render(payload, f"definitions records {operation}")
+        raise typer.Exit(1)
     if json_output:
         typer.echo(json.dumps({**payload, "data": data}))
         return
 
     renderer = ResultRenderer(sys.stdout)
-    payload["data"] = {"module_id": data["module_id"], "revision": data["revision"]}
+    payload["data"] = {key: data[key] for key in ("module_id", "revision", "request_id") if key in data}
     if wrapped:
         typer.echo(json.dumps(payload))
     else:
         renderer.render(payload, f"definitions records {operation}")
 
+    if operation == "delete":
+        typer.echo(f'Reference: {data["reference"]}')
+        typer.echo(f'Moved version {data["expected_version"]} to Trash.')
+        return
     records = data["items"] if "items" in data else [data["record"]]
     for record in records:
         # Do not fold copyable references to the terminal width. Render user
@@ -104,35 +141,46 @@ def _emit(operation, data, json_output):
         typer.echo("End of results." if offset is None else f"Next offset: {offset}")
 
 
-def _run(operation, module, revision, json_output, *, record_id=None, **page):
+def _read(host, operation, module, revision, record_id, **page):
+    if record_id is not None:
+        inputs = {"ref": {"module_id": module, "record_id": record_id}}
+    else:
+        inputs = _page(**page)
+    if revision is None:
+        revision = host.active_revision(module)
+    response = host.call(module, f"record.{operation}", inputs, revision=revision)
+    data = {"module_id": module, "revision": revision}
+    if record_id is not None:
+        return {**data, "record": response["record"]}
+    return {**data, "items": response["items"], "next_offset": response["next_offset"]}
+
+
+def _run(operation, module, revision, json_output, *, record_id=None, **options):
     from cerebro.application.definitions.format import DefinitionError
     from cerebro.workspace_recovery import RecoveryError
     from .definition_cli_actions import _host
 
+    write = operation in {"create", "update", "delete"}
     try:
         require_local_owner()
         root = resolve_workspace()
         identity = require_registration(root)["profile_id"]
         host = _host(root, identity, module)
-        if record_id is not None:
-            inputs = {"ref": {"module_id": module, "record_id": record_id}}
-        else:
-            inputs = _page(**page)
-        if revision is None:
-            revision = host.active_revision(module)
-        # RecordHost checks the revision and current authority together at dispatch.
-        response = host.call(module, f"record.{operation}", inputs, revision=revision)
-    except (ProfileError, DefinitionError) as exc:
-        _error(exc.code)
-    except (OSError, RecoveryError):
-        _error("operation_failed")
+        if write:
+            from .definition_record_writes_cli import write_record
 
-    data = {"module_id": module, "revision": revision}
-    if "record" in response:
-        data["record"] = _with_reference(response["record"])
-    else:
-        data["items"] = [_with_reference(item) for item in response["items"]]
-        data["next_offset"] = response["next_offset"]
+            data = write_record(host, root, identity, operation, module, revision, record_id, **options)
+        else:
+            data = _read(host, operation, module, revision, record_id, **options)
+    except (ProfileError, DefinitionError) as exc:
+        _error(exc.code, write=write)
+    except (OSError, RecoveryError):
+        _error("operation_failed", write=write)
+
+    if data and "record" in data:
+        data["record"] = _with_reference(data["record"])
+    elif data and "items" in data:
+        data["items"] = [_with_reference(item) for item in data["items"]]
 
     _emit(operation, data, json_output)
 
@@ -160,3 +208,27 @@ def search_records(module: Module, text: Annotated[str, typer.Argument(help="Lit
                    revision: Revision = None, json_output: JsonOption = False):
     """Search only if record.search is declared. Text and the optional filter must both match."""
     _run("search", module, revision, json_output, text=text, filters=filters, limit=limit, offset=offset)
+
+
+@app.command("create", cls=JsonCommand)
+def create_record(module: Module, fields: Fields, revision: WriteRevision, request_id: RequestId,
+                  json_output: JsonOption = False):
+    """Create a record with all required fields. Save the returned Reference and version."""
+    _run("create", module, revision, json_output, fields=fields, request_id=request_id)
+
+
+@app.command("update", cls=JsonCommand)
+def update_record(reference: Reference, fields: Fields, revision: WriteRevision, version: Version,
+                  request_id: RequestId, json_output: JsonOption = False):
+    """Replace only the supplied fields on this version. Omitted fields stay unchanged."""
+    module, _, record_id = reference.partition(":")
+    _run("update", module, revision, json_output, record_id=record_id, version=version,
+         fields=fields, request_id=request_id)
+
+
+@app.command("delete", cls=JsonCommand)
+def delete_record(reference: Reference, revision: WriteRevision, version: Version, request_id: RequestId,
+                  json_output: JsonOption = False):
+    """Move this exact record version to Trash. Review and confirm each attempt. No permanent deletion."""
+    module, _, record_id = reference.partition(":")
+    _run("delete", module, revision, json_output, record_id=record_id, version=version, request_id=request_id)

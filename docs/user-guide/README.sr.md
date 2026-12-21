@@ -79,6 +79,15 @@ Kopirajte vrednost `Reference` iza `cerebro definitions records read` u istom
 prostoru. Pretraga zahteva da modul deklariše `record.search`. Podrazumevani
 nacrt je ne sadrži. Pogledajte [prava, filtere i rad sa stranicama](TUTORIAL.sr.md#čitanje-i-pretraga-zapisa).
 
+**D2d.4 je u razvojnom izvornom kodu i čeka proveru na VM-u.** Lokalni vlasnik
+može da napravi zapis, izmeni odabrana polja i premesti tačnu verziju u
+korpu (Trash). Na primer, u pripremljenom modulu iz vodiča pokrenite
+`cerebro definitions records create user.garaza --revision 1 --request-id garaza-01 --fields '{"label":"Kombi","boja":"bela"}'`.
+Očekujte `Reference` i verziju 1. Pre slanja sačuvajte ID zahteva za slučaj
+prekida. Izmena i premeštanje zahtevaju i verziju zapisa. Za korpu posebno
+odobrite pravo i potvrdite cilj u terminalu. Pogledajte
+[deklaracije, prava i primer od unosa do korpe](TUTORIAL.sr.md#unos-izmena-i-premeštanje-u-korpu).
+
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.
 Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
 
