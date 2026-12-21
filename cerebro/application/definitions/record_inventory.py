@@ -74,7 +74,7 @@ def _unchanged(entries):
             require(_stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == initial)
 
 
-def _open_private(stack, workspace, expected, pinned):
+def _open_private(stack, workspace, expected, pinned, *, allow_extra=()):
     root = stack.enter_context(_open_dir(workspace, noatime=True))
     profiles._check_directory(os.fstat(root), private=False)
     _check_locked_path(workspace, root)
@@ -92,12 +92,12 @@ def _open_private(stack, workspace, expected, pinned):
         require(_mount_id(fd) == mount and not info.st_mode & 0o7000)
         pinned.append((parent, name, fd, _stamp(info)))
         parent = fd
-    require(set(os.listdir(parent)) == expected.keys())
+    members = set(os.listdir(parent))
+    require(expected.keys() <= members <= expected.keys() | set(allow_extra))
     return root, parent, mount
 
 
-def _read_database(stack, directory, entry, mount, pinned):
-    filename = entry.filename
+def _read_private_file(stack, directory, filename, mount, pinned):
     fd = os.open(filename, os.O_PATH | os.O_NOFOLLOW, dir_fd=directory)
     stack.callback(os.close, fd)
     info = os.fstat(fd)
@@ -109,7 +109,13 @@ def _read_database(stack, directory, entry, mount, pinned):
     with os.fdopen(reader, "rb") as stream:
         require(_stamp(os.fstat(reader)) == _stamp(info))
         content = stream.read(info.st_size + 1)
-    require(len(content) == info.st_size and len(content) >= 100
+    require(len(content) == info.st_size)
+    _unchanged(pinned)
+    return content
+
+
+def _open_image(stack, content, entry, *, writable=False):
+    require(len(content) >= 100
             and content.startswith(b"SQLite format 3\x00") and content[18:20] == b"\x01\x01")
     require(sha256(content).hexdigest() == entry.database_digest)
     page_size = int.from_bytes(content[16:18], "big")
@@ -117,14 +123,19 @@ def _read_database(stack, directory, entry, mount, pinned):
         page_size = 65_536
     require(512 <= page_size <= 65_536 and page_size & (page_size - 1) == 0
             and len(content) % page_size == 0)
-    _unchanged(pinned)
     db = stack.enter_context(closing(sqlite3.connect(":memory:", isolation_level=None)))
     db.execute("PRAGMA temp_store=MEMORY")
     db.deserialize(content)
     db.execute("PRAGMA trusted_schema=OFF")
-    db.execute("PRAGMA query_only=ON")
+    if not writable:
+        db.execute("PRAGMA query_only=ON")
     require(db.execute("PRAGMA main.page_count").fetchone() == (len(content) // page_size,))
     return db
+
+
+def _read_database(stack, directory, entry, mount, pinned):
+    content = _read_private_file(stack, directory, entry.filename, mount, pinned)
+    return _open_image(stack, content, entry)
 
 
 def _deny_write(*args):

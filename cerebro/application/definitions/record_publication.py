@@ -1,0 +1,414 @@
+"""Internal D2b1 publication, under a trusted host's exclusive access."""
+
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import sqlite3
+from uuid import UUID, uuid4
+
+from cerebro.application.definitions.record_inventory import (
+    _DATABASES, _PRIVATE, ExpectedRecordDatabase, RecordInventory,
+    _expected, _open_image, _open_private, _read_private_file, _stamp, _unchanged,
+)
+from cerebro.application.definitions.record_pilot import RecordPilot, _WRITES
+from cerebro.application.definitions.record_storage import encode, reject
+from cerebro.application.definitions.record_validation import _DIGEST, require, validate_record_storage
+from cerebro.application.operations import OperationRegistry
+from cerebro.core import modules, profiles
+from cerebro.workspace_recovery import (
+    _absolute, _check_locked_path, _mount_id, _open_dir, _rename_new,
+)
+
+
+_HEAD = "transition.json"
+
+
+def _digest(content):
+    return sha256(content).hexdigest()
+
+
+def _uuid(value):
+    require(type(value) is str and str(UUID(value)) == value)
+    return value
+
+
+@dataclass(frozen=True)
+class RecordCheckpoint:
+    """Inventory and trusted transition pin carried forward by the host."""
+
+    inventory: RecordInventory
+    transition_digest: str | None = None
+
+
+@dataclass(frozen=True)
+class PublicationIntent:
+    """Exact identity and byte pin for the host's REC-3 integration hook."""
+
+    workspace_id: str
+    operation_id: str
+    generation_id: str
+    transition_digest: str
+
+
+@dataclass(frozen=True)
+class PublicationResult:
+    checkpoint: RecordCheckpoint
+    response: object
+
+
+@dataclass(frozen=True)
+class _Transition:
+    workspace_id: str
+    operation_id: str
+    generation_id: str
+    before: RecordCheckpoint
+    after: RecordInventory
+    module_id: str
+
+    def payload(self):
+        def inventory(value):
+            return {**asdict(value), "workspace": str(value.workspace)}
+
+        return encode({
+            "format": 1, "workspace_id": self.workspace_id,
+            "operation_id": self.operation_id, "generation_id": self.generation_id,
+            "before": inventory(self.before.inventory), "parent": self.before.transition_digest,
+            "after": inventory(self.after), "module_id": self.module_id,
+        }).encode("ascii")
+
+    def intent(self):
+        return PublicationIntent(self.workspace_id, self.operation_id, self.generation_id, _digest(self.payload()))
+
+    def checkpoint(self):
+        return RecordCheckpoint(self.after, self.intent().transition_digest)
+
+    def entries(self):
+        previous = _expected(self.before.inventory)
+        current = _expected(self.after)
+        changed = [key for key in current if current[key].module_id == self.module_id]
+        require(len(changed) == 1)
+        filename = changed[0]
+        new = current.pop(filename)
+        old = previous.pop(filename, None)
+        require(previous == current and new != old)
+        revisions = old.revision_digests if old else ()
+        require(new.revision_digests[:len(revisions)] == revisions
+                and len(revisions) <= len(new.revision_digests) <= len(revisions) + 1)
+        require(old is None or old.database_digest != new.database_digest)
+        return old, new
+
+
+def _inventory(raw):
+    return RecordInventory(Path(raw["workspace"]), raw["profile_id"], tuple(
+        ExpectedRecordDatabase(item["module_id"], tuple(item["revision_digests"]),
+                               item["database_digest"], item["storage_version"])
+        for item in raw["databases"]
+    ))
+
+
+def _parse(content):
+    try:
+        raw = json.loads(content)
+        transition = _Transition(
+            _uuid(raw["workspace_id"]), _uuid(raw["operation_id"]), _uuid(raw["generation_id"]),
+            RecordCheckpoint(_inventory(raw["before"]), raw["parent"]), _inventory(raw["after"]), raw["module_id"],
+        )
+        require(content == transition.payload())
+    except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
+        reject("invalid_declarative_inventory")
+    return transition
+
+
+def _archive_name(transition, role):
+    return f"{transition.generation_id}.{role}.sqlite3"
+
+
+def _manifest_name(transition):
+    return f"{transition.generation_id}.transition.json"
+
+
+@contextmanager
+def _active(inventory):
+    """Pin and verify the exact D2a inventory; retain only the selected image."""
+    with ExitStack() as files:
+        pinned = []
+        expected = _expected(inventory)
+        workspace = _absolute(inventory.workspace)
+        root, directory, mount = _open_private(files, workspace, expected, pinned)
+        yield files, pinned, root, directory, mount, expected
+        _check_locked_path(workspace, root)
+        _unchanged(pinned)
+
+
+def _validate_image(stack, image, entry, profile_id, *, writable=False):
+    db = _open_image(stack, image, entry, writable=writable)
+    pilot = RecordPilot(OperationRegistry(), db, profile_id=profile_id, module_id=entry.module_id)
+    validate_record_storage(pilot, entry.revision_digests)
+    return pilot
+
+
+def _inspect(inventory, selected=None):
+    image = None
+    with _active(inventory) as (files, pinned, _, directory, mount, expected):
+        for entry in expected.values():
+            content = _read_private_file(files, directory, entry.filename, mount, pinned)
+            with ExitStack() as database:
+                _validate_image(database, content, entry, inventory.profile_id)
+            if entry.module_id == selected:
+                image = content
+    return image
+
+
+class RecordPublication:
+    """Host-only coordinator for one workspace and a private sibling journal.
+
+    The host exclusively controls both trees throughout each call, including
+    callbacks. It supplies a trusted checkpoint and a publication guard. The
+    guard must return True only once the exact intent is durably authorized.
+    Restart returns inventory evidence, never a cached business response.
+    """
+
+    def __init__(self, journal: Path, workspace_id: str, checkpoint: RecordCheckpoint, *, guard):
+        self.journal = journal
+        self.workspace_id = _uuid(workspace_id)
+        self.checkpoint = checkpoint
+        self.guard = guard
+
+    @contextmanager
+    def _journal(self):
+        _expected(self.checkpoint.inventory)
+        require(isinstance(self.journal, Path) and self.journal.is_absolute())
+        workspace = _absolute(self.checkpoint.inventory.workspace)
+        location = _absolute(self.journal)
+        require(location != workspace and not location.is_relative_to(workspace)
+                and not workspace.is_relative_to(location))
+        pin = self.checkpoint.transition_digest
+        require(pin is None or type(pin) is str and _DIGEST.fullmatch(pin))
+        with _open_dir(location, noatime=True) as directory, _open_dir(workspace, noatime=True) as root:
+            info = os.fstat(directory)
+            profiles._check_directory(info, private=True)
+            profiles._check_directory(os.fstat(root), private=False)
+            _check_locked_path(location, directory)
+            _check_locked_path(workspace, root)
+            mount = _mount_id(directory)
+            require(mount == _mount_id(root) and not info.st_mode & 0o7000)
+            try:
+                yield directory, mount
+            finally:
+                _check_locked_path(location, directory)
+                _check_locked_path(workspace, root)
+
+    def _head(self, directory, mount):
+        with ExitStack() as files:
+            try:
+                content = _read_private_file(files, directory, _HEAD, mount, [])
+            except FileNotFoundError:
+                require(self.checkpoint.transition_digest is None)
+                return None
+        head = _parse(content)
+        inventory = self.checkpoint.inventory
+        require(head.workspace_id == self.workspace_id and all(
+            item.workspace == inventory.workspace and item.profile_id == inventory.profile_id
+            for item in (head.before.inventory, head.after)
+        ))
+        head.entries()
+        require(self.checkpoint in (head.before, head.checkpoint()))
+        with ExitStack() as files:
+            try:
+                manifest = _read_private_file(files, directory, _manifest_name(head), mount, [])
+            except FileNotFoundError:
+                reject("invalid_declarative_inventory")
+            require(manifest == content)
+        return head
+
+    def _images(self, directory, mount, head):
+        old, new = head.entries()
+        with ExitStack() as files:
+            pinned = []
+            def read(role, entry):
+                try:
+                    content = _read_private_file(files, directory, _archive_name(head, role), mount, pinned)
+                except FileNotFoundError:
+                    reject("invalid_declarative_inventory")
+                with ExitStack() as database:
+                    _validate_image(database, content, entry, head.after.profile_id)
+                return content
+
+            if old is not None:
+                read("old", old)
+            return read("new", new)
+
+    def _published(self, head, mount):
+        """Distinguish old and new by the exact changed image and complete inventory."""
+        old, new = head.entries()
+        workspace = head.after.workspace
+        with ExitStack() as files:
+            pinned = []
+            # Compare only the member set first. Updates share the same set.
+            expected = _expected(head.after)
+            if old is None:
+                expected.pop(new.filename)
+            root, directory, actual_mount = _open_private(
+                files, workspace, expected, pinned, allow_extra=(new.filename,) if old is None else (),
+            )
+            require(actual_mount == mount)
+            try:
+                image = None if directory is None else _read_private_file(
+                    files, directory, new.filename, mount, pinned,
+                )
+            except FileNotFoundError:
+                require(old is None and new.filename not in os.listdir(directory))
+                image = None
+            _check_locked_path(workspace, root)
+            _unchanged(pinned)
+
+        if image is not None and _digest(image) == new.database_digest:
+            _inspect(head.after)
+            return True
+        require(self.checkpoint == head.before)
+        _inspect(head.before.inventory)
+        return False
+
+    def _publication_directory(self, workspace, mount):
+        """Create only absent D2a parents after intent and durably link each."""
+        with ExitStack() as files:
+            root = parent = files.enter_context(_open_dir(workspace, noatime=True))
+            profiles._check_directory(os.fstat(root), private=False)
+            _check_locked_path(workspace, root)
+            require(_mount_id(root) == mount)
+            for name in (_PRIVATE, _DATABASES):
+                try:
+                    os.mkdir(name, 0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+                child = files.enter_context(_open_dir(name, noatime=True, dir_fd=parent))
+                info = os.fstat(child)
+                profiles._check_directory(info, private=True)
+                require(_mount_id(child) == mount and not info.st_mode & 0o7000)
+                os.fsync(parent)
+                parent = child
+
+    def _finish(self, directory, mount, head):
+        image = self._images(directory, mount, head)
+        published = self._published(head, mount)
+        # A previous head rename may have been visible despite a failed sync.
+        os.fsync(directory)
+        require(self._head(directory, mount) == head)
+        if self.guard(head.intent()) is not True:
+            reject("declarative_publication_pending")
+        if not published:
+            new = head.entries()[1]
+            workspace = head.after.workspace
+            self._publication_directory(workspace, mount)
+            temporary = f"{head.generation_id}.{uuid4()}.publish"
+            modules._write_file(directory, temporary, image)
+            with _active(head.before.inventory) as (files, pinned, root, target, actual_mount, expected):
+                require(actual_mount == mount and target is not None)
+                entry = expected.get(new.filename)
+                if entry is not None:
+                    previous = _read_private_file(files, target, new.filename, mount, pinned)
+                    require(_digest(previous) == entry.database_digest)
+                candidate = _read_private_file(files, directory, temporary, mount, pinned)
+                require(candidate == image)
+                _check_locked_path(self.journal, directory)
+                _check_locked_path(workspace, root)
+                _unchanged(pinned)
+                if entry is None:
+                    _rename_new(Path(f"/proc/self/fd/{directory}/{temporary}"),
+                                Path(f"/proc/self/fd/{target}/{new.filename}"))
+                else:
+                    os.replace(temporary, new.filename, src_dir_fd=directory, dst_dir_fd=target)
+                os.fsync(target)
+                os.fsync(directory)
+                # Our rename invalidated the old directory and file stamps.
+                del pinned[3:]
+                parent, name, fd, _ = pinned[2]
+                pinned[2] = (parent, name, fd, _stamp(os.fstat(fd)))
+        with _active(head.after) as (_, _, _, target, _, _):
+            os.fsync(target)
+        os.fsync(directory)
+        _inspect(head.after)
+        return head.checkpoint()
+
+    def recover(self):
+        """Resolve an interrupted publication without replaying a D1 request."""
+        with self._journal() as (directory, mount):
+            head = self._head(directory, mount)
+            if head is None:
+                _inspect(self.checkpoint.inventory)
+                return self.checkpoint
+            if self.checkpoint == head.checkpoint():
+                self._images(directory, mount, head)
+                _inspect(head.after)
+                return self.checkpoint
+            return self._finish(directory, mount, head)
+
+    def activate(self, module_id, payload, *, expected, authority):
+        require(type(payload) is bytes)
+        return self._apply(module_id, authority, activation=(payload, expected))
+
+    def call(self, module_id, operation, inputs, *, revision, request_id, authority):
+        if type(operation) is not str or operation not in _WRITES:
+            reject("operation_unavailable")
+        return self._apply(module_id, authority, call=(operation, inputs, revision, request_id))
+
+    def _apply(self, module_id, authority, *, activation=None, call=None):
+        inventory = self.checkpoint.inventory
+        with self._journal() as (directory, mount):
+            head = self._head(directory, mount)
+            if head is not None:
+                if self.checkpoint != head.checkpoint():
+                    reject("declarative_publication_pending")
+                self._images(directory, mount, head)
+            before = _inspect(inventory, module_id)
+            old = next((entry for entry in inventory.databases if entry.module_id == module_id), None)
+            with ExitStack() as databases:
+                if old is None:
+                    if activation is None:
+                        reject("operation_unavailable")
+                    db = databases.enter_context(closing(sqlite3.connect(":memory:", isolation_level=None)))
+                    db.execute("PRAGMA temp_store=MEMORY")
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    pilot = RecordPilot(OperationRegistry(), db, profile_id=inventory.profile_id,
+                                        module_id=module_id, initialize=True)
+                    revisions = ()
+                else:
+                    pilot = _validate_image(databases, before, old, inventory.profile_id, writable=True)
+                    db = pilot._storage.connection
+                    revisions = old.revision_digests
+
+                changes = db.total_changes
+                if activation is not None:
+                    payload, expected = activation
+                    response = pilot.activate(payload, expected=expected, authority=authority)
+                    if response > len(revisions):
+                        revisions += (_digest(payload),)
+                else:
+                    operation, inputs, revision, request_id = call
+                    response = pilot.call(operation, inputs, revision=revision, request_id=request_id,
+                                          authority=authority)
+                if db.total_changes == changes:
+                    return PublicationResult(self.checkpoint, response)
+                require(not db.in_transaction)
+                image = db.serialize()
+            new = ExpectedRecordDatabase(module_id, revisions, _digest(image))
+            with ExitStack() as database:
+                _validate_image(database, image, new, inventory.profile_id)
+            entries = tuple(entry for entry in inventory.databases if entry.module_id != module_id) + (new,)
+            after = RecordInventory(inventory.workspace, inventory.profile_id, entries)
+            transition = _Transition(self.workspace_id, str(uuid4()), str(uuid4()), self.checkpoint, after, module_id)
+            transition.entries()
+            if before is not None:
+                modules._write_file(directory, _archive_name(transition, "old"), before)
+            modules._write_file(directory, _archive_name(transition, "new"), image)
+            payload = transition.payload()
+            modules._write_file(directory, _manifest_name(transition), payload)
+            os.fsync(directory)
+            _check_locked_path(self.journal, directory)
+            require(self._head(directory, mount) == head)
+            modules._publish_file(directory, _HEAD, payload, replace=head is not None)
+            checkpoint = self._finish(directory, mount, transition)
+            return PublicationResult(checkpoint, response)

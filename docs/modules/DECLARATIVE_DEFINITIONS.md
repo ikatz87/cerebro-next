@@ -387,3 +387,67 @@ authority for each call.
 D2a is internal restart-read evidence for synthetic storage. Backup, restore,
 production registration, REC-3 mutation protection for declarative modules
 and user-facing composition remain future work.
+
+### D2b1 internal preparation and publication
+
+`RecordPublication` accepts a trusted workspace UUID, a `RecordCheckpoint`
+and a pre-existing private journal directory outside the canonical workspace
+on the same Linux mount. The host provisions and durably links both roots.
+It holds exclusive access to both trees and the checkpoint across each call
+and across the handoff of the returned checkpoint. All processes capable of
+changing those trees must respect that exclusion. Filesystem ownership and
+descriptor checks do not isolate another unrestricted process under the same
+OS identity. The journal and the checkpoint are host-controlled provenance.
+An attacker who can rewrite or roll back all trusted evidence can defeat it.
+
+The caller supplies its durable checkpoint after restart, with an independently
+established initial D2a inventory. It persists the returned checkpoint before
+allowing another mutation. `activate` and `call` run exactly one D1 activation
+or record write in an isolated memory database, with the current caller's
+exact authority and D1 confirmations. First activation requires the inventory
+and its verified on-disk membership to show the module as absent. Definition
+pins come from approved bytes and previously approved digests. New image pins
+come from the serialized result of that transaction. The final image is
+reopened in memory for D2a validation after the working connection closes.
+There is no input for SQL or a replacement SQLite image. D2a remains the read
+entry point. An authorized request receipt hit or repeated identical activation
+does not prepare a generation or publish evidence.
+
+The journal retains private, exclusively created predecessor and successor
+images for the changed module only and one immutable manifest per generation.
+It syncs their bytes and directory entries before atomically publishing
+`transition.json` with the same manifest bytes. The transition binds the two
+inventories, parent checkpoint, exact definition and image pins, workspace
+path and UUID, profile, module, operation UUID and generation UUID. Only after
+syncing this proof and receiving the host guard's durable authorization for its
+exact digest can publication create canonical directories or write a canonical
+member. Publication copies the pinned successor to a separate private temporary
+file on the same mount. A descriptor-relative atomic rename replaces the pinned
+old member under the host's exclusion, or uses Linux no-replace for an absent
+member. In both cases the canonical directory and journal are synced and the
+resulting D2a inventory is verified before returning a checkpoint.
+
+On a fresh instance, an absent transition at the initial checkpoint or the
+matching settled checkpoint requires an exact D2a inventory. For a transition
+based on the caller's checkpoint, the old active image (or expected absence)
+with intact prepared artifacts permits finishing the exact rename after the
+guard. A visible successor with the expected inventory is verified and synced
+again. Missing, altered or inconsistent required evidence stops publication and
+new mutations. Recovery uses the transition and stored image bytes without
+replaying D1 or returning any previous record response. A host guard refusal
+leaves evidence intact and can be retried when durable authorization is
+available. Interrupted staging before a head becomes visible can leave
+unreferenced private artifacts. They confer no publication authority.
+
+Space increases by the predecessor and successor sizes for each changed module
+(successor only for first activation), plus one successor-sized publication
+copy while pending. Interrupted copies can remain in the journal. D2b1 adds no
+copies of unaffected modules. It reads and validates every inventory member,
+one image at a time for inspection, and needs memory for the changed module's
+working and verification images. It defines no retention or cleanup policy.
+Process-exit tests exercise real filesystem operations and fresh instances.
+Power-loss behavior also depends on Linux filesystem and device sync guarantees.
+
+D2b2 owns lock acquisition, the durable checkpoint handoff and the REC-3 guard.
+D2b3 owns snapshot and restore acceptance. Public management, production grants
+and Graph delivery are outside D2b1.

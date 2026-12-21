@@ -34,13 +34,16 @@ def test_every_module_service_acknowledgment_has_one_generation(workspace):
     from cerebro.modules.calendar import service as calendar
     from cerebro.modules.companies import service as companies
     from cerebro.modules import contacts
+    from cerebro.modules.forge import service as forge
     from cerebro.modules.learning.concepts import create_concept
     from cerebro.modules.links import service as links
     from cerebro.modules.notes import service as notes
+    from cerebro.modules.places import service as places
     from cerebro.modules.projects import service as projects
     from cerebro.modules.shopping import service as shopping
     from cerebro.modules.tasks import service as tasks
     from cerebro.modules.timeline import service as timeline
+    from cerebro.modules.workflows import service as workflows
 
     operations = {
         "assets": lambda: assets.create_type(workspace, "Device"),
@@ -49,22 +52,28 @@ def test_every_module_service_acknowledgment_has_one_generation(workspace):
                                                    end_at="2026-12-04T13:00:00Z"),
         "companies": lambda: companies.create_company(workspace, name="Synthetic company"),
         "contacts": lambda: contacts.create_contact(workspace, "Synthetic contact"),
+        "forge": lambda: forge.create(workspace, name="Recovery draft", description="Unapproved test draft",
+                                      source="def run(inputs):\n    return {}\n", inputs={}, outputs={}),
         "learning": lambda: create_concept(workspace, "Recovery"),
         "links": lambda: links.create_link(workspace, url="https://example.test/", title="Example"),
         "notes": lambda: notes.create_note(workspace, title="Protected", content="Content"),
+        "places": lambda: places.create_place(workspace, name="Synthetic place"),
         "projects": lambda: projects.create_project(workspace, name="Protected project"),
         "shopping": lambda: shopping.create_list(workspace, name="Groceries"),
         "tasks": lambda: tasks.create_task(workspace, title="Verify recovery"),
         "timeline": lambda: timeline.create(workspace, kind="timeline", title="Recovery history"),
+        "workflows": lambda: workflows.create_trigger(workspace, name="Recovery trigger", fields={}),
     }
     assert operations.keys() == modules._registrations().keys()
-    previous = len(reports(workspace))
+    previous = {entry["manifest"]["generation_id"] for entry in reports(workspace)}
     for name, operation in operations.items():
         operation()
         current = reports(workspace)
-        assert len(current) == previous + 1, name
+        current_ids = {entry["manifest"]["generation_id"] for entry in current}
+        # Retention can remove earlier generations without changing this write's acknowledgment.
+        assert len(current_ids - previous) == 1, name
         assert all(entry["state"]["state"] == "synchronized" for entry in current), name
-        previous += 1
+        previous = current_ids
 
 
 def test_nested_direct_services_and_read_noop(workspace):
@@ -292,22 +301,22 @@ def test_concurrent_cli_and_real_mcp_stdio_clients(workspace):
     server_code = ("from pathlib import Path; import sys; "
                    "from cerebro.integrations.mcp_server import serve; "
                    "serve(Path(sys.argv[1]), ['serve', '--module', 'notes', '--allow-write'])")
-    cli_code = ("from pathlib import Path; import sys; from cerebro.next_cli import main; "
-                "main(Path(sys.argv[1]), ['notes', 'create', '--title', 'CLI concurrent', "
-                "'--content', 'Concurrent content', '--json'])")
     before = len(reports(workspace))
-    state_home = os.environ["XDG_STATE_HOME"]
+    # Both children must resolve the same Recovery catalog as the test process.
+    env = {key: os.environ[key] for key in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME")}
+    env.update(PYTHONPATH=str(project), PYTHONDONTWRITEBYTECODE="1")
 
     async def exercise():
         parameters = StdioServerParameters(
-            command=sys.executable, args=["-c", server_code, str(workspace)], cwd=str(project),
-            env={"XDG_STATE_HOME": state_home, "PYTHONDONTWRITEBYTECODE": "1"})
+            command=sys.executable, args=["-c", server_code, str(workspace)], cwd=str(workspace), env=env)
         async with asyncio.timeout(30):
             async with Client(parameters, mode="legacy", read_timeout_seconds=20) as client:
                 mcp_call = asyncio.create_task(client.call_tool("cerebro_notes_create", {
                     "title": "MCP concurrent", "content": "Concurrent content"}))
                 process = await asyncio.create_subprocess_exec(
-                    sys.executable, "-c", cli_code, str(workspace), cwd=project,
+                    sys.executable, "-m", "cerebro", "notes", "--directory", str(workspace),
+                    "create", "--title", "CLI concurrent", "--content", "Concurrent content",
+                    cwd=workspace, env=env,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                 mcp_response, (stdout, stderr) = await asyncio.gather(mcp_call, process.communicate())
                 mcp_result = mcp_response.structured_content
@@ -319,7 +328,11 @@ def test_concurrent_cli_and_real_mcp_stdio_clients(workspace):
                     assert mcp_result["error"]["code"] in {"workspace_busy", "recovery_busy"}, mcp_result
                 if process.returncode:
                     assert cli_result["code"] in {"workspace_busy", "recovery_busy"}, cli_result
+                else:
+                    assert cli_result["status"] == "success", cli_result
+                    assert cli_result["data"]["title"] == "CLI concurrent", cli_result
                 if mcp_result["status"] == "ok":
+                    assert mcp_result["data"]["title"] == "MCP concurrent", mcp_result
                     read = await client.call_tool("cerebro_notes_get", {"note_id": mcp_result["data"]["id"]})
                     assert read.structured_content["status"] == "ok"
                 return successful

@@ -60,3 +60,21 @@ backups and deduplication are deferred for owner review.
 
 Local fault injection and specialist review do not replace independent VM and
 power-loss acceptance. Preserve candidate selectors during pre-integration tests.
+
+## Declarative publication integration contract
+
+D2b1 supplies an internal publication guard invoked with the workspace UUID,
+operation UUID, declarative generation UUID and digest of the synced transition.
+The synthetic host supplies the guard and protected journal. D2b2 must bind
+the exact transition digest to existing durable REC-3 intent under the recovery
+UUID lock followed by the workspace lock. A generic pending flag is insufficient.
+The guard must confirm that binding before a canonical write or restart
+publication, and must preserve pending evidence if the binding cannot be proved.
+The host must durably carry forward the verified checkpoint under the same
+exclusion before admitting another write.
+
+D2b1's generation identifies a declarative image transition. REC-3 retains
+ownership of protection generations and completion. The D2b1 result establishes
+the verified canonical image and inventory for capture. It does not clear
+pending intent or report REC-3 success. D2b2 and D2b3 must establish the snapshot
+and restore checks before production use.
