@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "kind": "workflow",
+  "id": "demo.garden_summary",
+  "revision": 1,
+  "name": "Garden summary",
+  "trigger": {
+    "kind": "manual",
+    "fields": {
+      "selected": {
+        "type": "record"
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "read",
+      "node": {
+        "id": "demo.garden_read",
+        "revision": 1
+      }
+    },
+    {
+      "id": "summarize",
+      "node": {
+        "id": "demo.forge_summary",
+        "revision": 1
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "source": "trigger",
+        "port": "selected"
+      },
+      "to": {
+        "step": "read",
+        "port": "record"
+      }
+    },
+    {
+      "from": {
+        "source": "read",
+        "port": "record"
+      },
+      "to": {
+        "step": "summarize",
+        "port": "record"
+      }
+    }
+  ],
+  "outputs": {
+    "summary": {
+      "source": "summarize",
+      "port": "summary"
+    }
+  }
+}

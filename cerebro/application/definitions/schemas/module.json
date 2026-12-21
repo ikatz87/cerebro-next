@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cerebro:definitions:1.0:module",
+  "$ref": "urn:cerebro:definitions:1.0:base",
+  "properties": {
+    "kind": {
+      "const": "module"
+    },
+    "fields": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/ports"
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:cerebro:definitions:1.0:base#/$defs/contract_ref"
+      },
+      "minItems": 1,
+      "maxItems": 64
+    }
+  },
+  "required": [
+    "fields",
+    "operations"
+  ],
+  "unevaluatedProperties": false
+}

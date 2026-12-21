@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cerebro:definitions:1.0:node",
+  "$ref": "urn:cerebro:definitions:1.0:base",
+  "properties": {
+    "kind": {
+      "const": "node"
+    },
+    "mode": {
+      "enum": [
+        "operation",
+        "forge"
+      ]
+    },
+    "module": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/definition_ref"
+    },
+    "operation": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/contract_ref"
+    },
+    "inputs": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/ports"
+    },
+    "outputs": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/ports"
+    },
+    "script": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/qualified_id"
+        },
+        "version": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/version"
+        }
+      },
+      "required": [
+        "resource_id",
+        "version"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "unevaluatedProperties": false,
+  "if": {
+    "properties": {
+      "mode": {
+        "const": "operation"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "module",
+      "operation"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "inputs"
+          ]
+        },
+        {
+          "required": [
+            "outputs"
+          ]
+        },
+        {
+          "required": [
+            "script"
+          ]
+        }
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "inputs",
+      "outputs",
+      "script"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "module"
+          ]
+        },
+        {
+          "required": [
+            "operation"
+          ]
+        }
+      ]
+    }
+  }
+}

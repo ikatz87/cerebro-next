@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "kind": "node",
+  "id": "demo.garden_read",
+  "revision": 1,
+  "name": "Read observation",
+  "mode": "operation",
+  "module": {
+    "id": "demo.garden",
+    "revision": 1
+  },
+  "operation": {
+    "id": "record.read",
+    "contract_version": 1
+  }
+}

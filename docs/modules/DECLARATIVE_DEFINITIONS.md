@@ -1,0 +1,144 @@
+# Declarative definitions 1.0
+
+BTS-SCHEMA-004-B provides an internal source-format validator and in-memory catalog.
+A trusted host passes UTF-8 bytes to `load_definition` or `DefinitionStore.register`.
+The format is explicit. Legacy installation receipts, catalogs, Forge definitions,
+and Workflow Engine plans use their existing formats. Registration has no execution,
+installation, grant, migration, or persistence effects.
+
+The storage pilot for 004-D uses a private SQLite database per user module, with
+a shared storage mechanism, stable system fields, and variable record data in JSON.
+Definitions do not describe physical storage, system fields, SQL, or migrations.
+
+## Versions and identity
+
+All documents have `schema_version: "1.0"`, `kind`, `id`, `revision`, and `name`.
+Optional `description` and `annotations` carry metadata only. Annotations are
+flat JSON scalars under `x_` keys and have no interpretation by the catalog.
+Unknown schema versions are errors. The application version is independent and
+is absent from the format.
+
+A definition ID contains two to four dot-separated identifiers. An identifier
+starts with a lowercase ASCII letter and contains at most 64 lowercase ASCII
+letters, digits, or underscores. The catalog reserves one identity per ID and
+revision across the three kinds. A pinned definition uses `{id, revision}`.
+Re-registering the same bytes is idempotent while authorized. Different bytes
+under the same identity are rejected, including whitespace or ordering changes.
+Supply a new revision for an edited document. There is no implicit selection of
+an earlier or later revision. A contract pin uses `{id, contract_version}`.
+A managed script pin uses `{resource_id, version}`. All three numeric version
+fields are integer JSON tokens from 1 through 2,147,483,647.
+
+## Modules, nodes and workflows
+
+| Kind | Shape and validation |
+| --- | --- |
+| `module` | `fields` is a map of typed record fields. `operations` contains 1–64 exact registry contract pins, one per contract ID. |
+| `node`, operation mode | `mode: "operation"`, `module` and `operation` pin a registered module revision and one contract exposed by it. Ports come from the contract. |
+| `node`, Forge mode | `mode: "forge"`, `inputs`, `outputs`, and `script` are required. The host must confirm the exact managed script resource and version through a trusted metadata resolver. Script bytes, commands, paths, and execution options have no structural fields. |
+| `workflow` | `trigger: {kind: "manual", fields: {...}}` provides named source fields. Each entry in `steps` has a unique local `id` and a pinned `node`. The reserved source `trigger` cannot be a step ID. A link connects `from: {source, port}` to `to: {step, port}`. The `outputs` map exposes named source endpoints as `{source, port}`. |
+
+Dependencies must already be registered. A workflow has 1–32 steps and 1–128
+links. Each step has exactly one distinct predecessor, and each source has at most
+one distinct successor. Multiple links from a predecessor may feed different inputs.
+Together with cycle detection, this requires a single chain rooted at the manual
+trigger. This subset has no dependency-only edges for steps with zero linked inputs.
+Links determine order independently of the order of entries in `steps`.
+
+Each consumer input has at most one link. A required input needs a linked source
+that guarantees presence and a compatible value type. An optional input can be
+unlinked. Workflow outputs retain the presence and type of their referenced ports.
+
+## Value types
+
+A field or port has `type`, optional `required` (default true), and optional
+`nullable` (default false). Required describes whether a value must be present.
+Nullable describes whether a present value can be JSON null. An absent field,
+null, false, zero, and empty text are distinct. There are no defaults or
+implicit value conversions.
+
+- Scalars are `null`, `string`, `boolean`, `integer`, and `number`. Integer
+  values can flow into number ports without conversion.
+- `array` requires an `items` type descriptor. `object` requires a `fields`
+  port map and rejects undeclared properties. Links between objects check
+  their named fields and presence guarantees recursively. Nullability must be
+  safe for the consumer, including within arrays and objects.
+- `date` is a calendar date in `YYYY-MM-DD` form.
+- `record` is `{module_id, record_id}`. The module ID follows definition ID
+  syntax. `artifact`, `file`, and `image` values are `{artifact_id, kind}`.
+  `kind` is `artifact`, `file`, or `image`. File and image values can flow
+  into generic artifact ports. Record and artifact IDs are opaque ASCII tokens
+  of up to 128 characters, using letters, digits, underscores, and hyphens,
+  beginning with a letter or digit. Validation of a value checks its shape.
+  Ownership, reference existence, and media verification belong to the host
+  when a value is used.
+
+## Registry and authorization
+
+`OperationRegistry.register_contract` binds immutable contract metadata to a
+trusted Python callable. Legacy operation names, aliases, and execution
+contracts retain their existing API. The declarative catalog has no production
+entries supplied by this phase. The operation proposal catalog is outside
+registration and discovery.
+
+The internal `list_contracts` returns summaries and an optional next offset,
+ordered by ID and version. Its area filter and offsets apply to the visible
+result set, and its limit is 1–100 (default 25). Request details with
+`describe_contract` and an exact version. Details include named ports, effect,
+area, rights, and channels. Neither response includes the callable. Offsets
+are relative to the currently visible set and can shift after revocation or
+registration.
+
+The trusted host supplies `ContractAccess` with a channel and a callback
+`allows(scope, right)` that reads current grants. Discovery checks the contract's
+channel and the `effect.read` or `effect.write` right plus all named rights in
+the contract's area. Definition binding also checks those rights in the target
+module's scope. The host must grant `definition.read` on each referenced
+definition and `script.use` on a Forge script resource. JSON contains no
+authorization decisions. Unknown and unauthorized dependencies use the same
+failure. Reading back definitions rechecks the full pinned dependency chain
+and returns no document when any dependency becomes unavailable. A module
+revision is visible only when all of its listed contracts are visible.
+
+An operation ID can add a higher version while preserving area, effect, rights,
+channels, accepted inputs, and existing output guarantees. Adding an optional
+input is compatible. Existing outputs must remain available and retain
+compatible types and presence guarantees. Changes that break these constraints
+require a different contract ID. Previously pinned versions remain addressable.
+The host decides actual execution permissions and owns the correctness of its
+executor. No new execution entry point is part of this API.
+
+## Limits and diagnostics
+
+The parser caps input at 65,536 bytes and scans structural nesting before JSON
+decoding, with a depth limit of 32. Before schema and dependency validation, it
+checks up to 4,096 value nodes, 128 members per container, and 4,096 Unicode
+characters per string or key. Numeric tokens are limited to 64 characters.
+Fractional or exponent tokens are parsed as decimals with a stored exponent
+between -324 and 324, including in annotations. Duplicate keys, nonstandard
+numbers, and invalid UTF-8 or Unicode surrogates are rejected. Each port map
+allows up to 64 names. Names, descriptions, and annotation strings are capped
+at 120, 1,024, and 256 characters respectively, and annotations allow at most
+16 entries.
+
+The Draft 2020-12 schemas load through package resources. Schema references
+resolve from the four local schemas with a registry that has no remote
+retriever. Unknown structural properties, remote or physical resource paths,
+embedded script bodies, and fields requesting grants or migrations are outside
+the grammar. Error objects expose a stable code and location. Object member
+ordinals and array indices are zero-based. Syntax errors use a byte offset or
+one-based line and column. Parser errors without an available position use
+`$`. Schema diagnostics, raw values, private keys, and underlying parser
+exception messages are omitted.
+
+## Synthetic examples
+
+The fixtures in `tests/fixtures/definitions/` show two revisions of
+`demo.cars` (Automobili). Revision 1 binds `record.create`, `record.read`, and
+`record.update`. Revision 2 adds `record.delete` and optional integer
+`mileage`. Existing write rights do not imply the explicit delete right.
+`demo.garden` uses dates and booleans with `record.read`, `record.list`, and
+`record.search`. The latter two accept optional `query.filter` as data under
+their own contract. The garden workflow links a manual trigger to the garden
+read node and feeds its record reference into a Forge node. These examples
+validate registration and compatibility in memory.

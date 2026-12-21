@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cerebro:definitions:1.0:base",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "kind": {
+      "enum": [
+        "module",
+        "node",
+        "workflow"
+      ]
+    },
+    "id": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/qualified_id"
+    },
+    "revision": {
+      "$ref": "urn:cerebro:definitions:1.0:base#/$defs/version"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "annotations": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {
+        "pattern": "^x_[a-z][a-z0-9_]{0,60}(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ],
+        "maxLength": 256
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "kind",
+    "id",
+    "revision",
+    "name"
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(?![\\s\\S])"
+    },
+    "qualified_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(\\.[a-z][a-z0-9_]{0,63}){1,3}(?![\\s\\S])"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "definition_ref": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/qualified_id"
+        },
+        "revision": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/version"
+        }
+      },
+      "required": [
+        "id",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "contract_ref": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/qualified_id"
+        },
+        "contract_version": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/version"
+        }
+      },
+      "required": [
+        "id",
+        "contract_version"
+      ],
+      "additionalProperties": false
+    },
+    "ports": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "null",
+              "string",
+              "boolean",
+              "integer",
+              "number",
+              "array",
+              "object",
+              "date",
+              "record",
+              "artifact",
+              "file",
+              "image"
+            ]
+          },
+          "nullable": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "items": {
+            "$ref": "urn:cerebro:definitions:1.0:base#/$defs/value_type"
+          },
+          "fields": {
+            "$ref": "urn:cerebro:definitions:1.0:base#/$defs/ports"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "array"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "items"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "object"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "fields"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "fields"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "value_type": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "null",
+            "string",
+            "boolean",
+            "integer",
+            "number",
+            "array",
+            "object",
+            "date",
+            "record",
+            "artifact",
+            "file",
+            "image"
+          ]
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "items": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/value_type"
+        },
+        "fields": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/ports"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fields"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "fields"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "endpoint": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+        },
+        "port": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+        }
+      },
+      "required": [
+        "source",
+        "port"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

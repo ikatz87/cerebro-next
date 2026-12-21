@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "kind": "node",
+  "id": "demo.forge_summary",
+  "revision": 1,
+  "name": "Summarize observation",
+  "mode": "forge",
+  "script": {
+    "resource_id": "scripts.observation_summary",
+    "version": 2
+  },
+  "inputs": {
+    "record": {
+      "type": "record"
+    }
+  },
+  "outputs": {
+    "summary": {
+      "type": "string"
+    }
+  }
+}

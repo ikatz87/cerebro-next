@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cerebro:definitions:1.0:workflow",
+  "$ref": "urn:cerebro:definitions:1.0:base",
+  "properties": {
+    "kind": {
+      "const": "workflow"
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "manual"
+        },
+        "fields": {
+          "$ref": "urn:cerebro:definitions:1.0:base#/$defs/ports"
+        }
+      },
+      "required": [
+        "kind",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+          },
+          "node": {
+            "$ref": "urn:cerebro:definitions:1.0:base#/$defs/definition_ref"
+          }
+        },
+        "required": [
+          "id",
+          "node"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 32
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "$ref": "urn:cerebro:definitions:1.0:base#/$defs/endpoint"
+          },
+          "to": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+              },
+              "port": {
+                "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+              }
+            },
+            "required": [
+              "step",
+              "port"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 128
+    },
+    "outputs": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "$ref": "urn:cerebro:definitions:1.0:base#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "urn:cerebro:definitions:1.0:base#/$defs/endpoint"
+      }
+    }
+  },
+  "required": [
+    "trigger",
+    "steps",
+    "links",
+    "outputs"
+  ],
+  "unevaluatedProperties": false
+}

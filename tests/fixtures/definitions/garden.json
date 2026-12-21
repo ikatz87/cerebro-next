@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "kind": "module",
+  "id": "demo.garden",
+  "revision": 1,
+  "name": "Garden observations",
+  "fields": {
+    "observed_on": {
+      "type": "date"
+    },
+    "blooming": {
+      "type": "boolean",
+      "required": false
+    }
+  },
+  "operations": [
+    {
+      "id": "record.read",
+      "contract_version": 1
+    },
+    {
+      "id": "record.list",
+      "contract_version": 1
+    },
+    {
+      "id": "record.search",
+      "contract_version": 1
+    }
+  ]
+}

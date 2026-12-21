@@ -8,9 +8,11 @@ import math
 import json
 from pathlib import Path
 import re
+from threading import Lock
 from types import MappingProxyType
 from uuid import UUID
 
+from cerebro.application.definitions.types import Port, QUALIFIED_ID, freeze_ports, ports_flow
 from cerebro.core.profiles import resolve_workspace
 from cerebro.module_sdk import ModuleError
 
@@ -175,29 +177,132 @@ def valid_identifier(name):
     return isinstance(name, str) and _IDENTIFIER.fullmatch(name) is not None
 
 
+@dataclass(frozen=True)
+class OperationContract:
+    """Trusted, versioned metadata for declarative definitions."""
+
+    id: str
+    contract_version: int
+    area: str
+    effect: Effect
+    inputs: Mapping[str, Port]
+    outputs: Mapping[str, Port]
+    required_rights: frozenset[str]
+    channels: frozenset[str]
+    description: str = ""
+
+    def __post_init__(self):
+        if (not QUALIFIED_ID.fullmatch(self.id) or not valid_identifier(self.area)
+                or type(self.contract_version) is not int or not 1 <= self.contract_version <= 2**31 - 1
+                or not isinstance(self.effect, Effect)):
+            raise ValueError("Invalid operation contract identity or effect.")
+        object.__setattr__(self, "inputs", freeze_ports(self.inputs))
+        object.__setattr__(self, "outputs", freeze_ports(self.outputs))
+        object.__setattr__(self, "required_rights", frozenset(self.required_rights))
+        object.__setattr__(self, "channels", frozenset(self.channels))
+        if (not self.channels or any(not valid_identifier(channel) for channel in self.channels)
+                or any(not QUALIFIED_ID.fullmatch(right) for right in self.required_rights)):
+            raise ValueError("Invalid operation contract rights or channels.")
+
+
+@dataclass(frozen=True)
+class ContractAccess:
+    """Host-supplied function that evaluates current rights in a named scope."""
+
+    channel: str
+    allows: Callable[[str, str], bool]
+
+    def can_describe(self, contract, *, module_id=None):
+        if self.channel not in contract.channels:
+            return False
+        scopes = (contract.area,) if module_id is None else (contract.area, module_id)
+        rights = {f"effect.{contract.effect.value}"} | contract.required_rights
+        return all(self.allows(scope, right) is True for scope in scopes for right in sorted(rights))
+
+
+@dataclass(frozen=True)
+class ContractSummary:
+    id: str
+    contract_version: int
+    area: str
+    effect: Effect
+    description: str
+
+
 class OperationRegistry:
     """Register trusted Python operations and discover them in name order."""
 
     def __init__(self):
-        self._operations: dict[str, Operation] = {}
+        self._operations: dict[str | tuple[str, int], Operation | tuple[OperationContract, Callable]] = {}
+        self._lock = Lock()
 
     def register(self, operation: Operation):
         if not valid_identifier(operation.name) or not valid_identifier(operation.group):
             raise ValueError("Operation names and groups must be lowercase identifiers.")
-        if operation.name in self._operations:
-            raise ValueError(f"Duplicate operation: {operation.name}")
         if not isinstance(operation.effect, Effect) or not callable(operation.handler):
             raise ValueError("Operations require an effect and a callable handler.")
         if not set(operation.required) <= operation.parameters.keys():
             raise ValueError("Required arguments must have parameter definitions.")
-        self._operations[operation.name] = operation
+        with self._lock:
+            if operation.name in self._operations:
+                raise ValueError(f"Duplicate operation: {operation.name}")
+            self._operations[operation.name] = operation
 
     def get(self, name):
         return self._operations.get(name) if type(name) is str else None
 
     def list(self, *, group=None):
-        return tuple(operation for _, operation in sorted(self._operations.items())
+        with self._lock:
+            legacy = [(key, entry) for key, entry in self._operations.items() if isinstance(key, str)]
+        return tuple(operation for _, operation in sorted(legacy)
                      if group is None or operation.group == group)
+
+    def register_contract(self, contract: OperationContract, handler: Callable):
+        """Bind trusted metadata to a host executor without publishing a legacy tool."""
+        if not isinstance(contract, OperationContract) or not callable(handler):
+            raise ValueError("A contract requires a trusted callable.")
+        with self._lock:
+            self._register_contract(contract, handler)
+
+    def _register_contract(self, contract, handler):
+        key = (contract.id, contract.contract_version)
+        previous = max((entry[0] for identity, entry in self._operations.items()
+                        if isinstance(identity, tuple) and identity[0] == contract.id),
+                       key=lambda item: item.contract_version, default=None)
+        if previous is not None:
+            # Existing callers must still be able to supply their original inputs
+            # and receive their original outputs.
+            preserved_outputs = {name: contract.outputs[name] for name in previous.outputs
+                                 if name in contract.outputs}
+            if (contract.contract_version <= previous.contract_version
+                    or (contract.area, contract.effect, contract.required_rights, contract.channels)
+                    != (previous.area, previous.effect, previous.required_rights, previous.channels)
+                    or not ports_flow(previous.inputs, contract.inputs)
+                    or preserved_outputs.keys() != previous.outputs.keys()
+                    or not ports_flow(preserved_outputs, previous.outputs)):
+                raise ValueError("Incompatible operation contract.")
+        self._operations[key] = (contract, handler)
+
+    def describe_contract(self, contract_id, contract_version, *, access: ContractAccess, module_id=None):
+        if type(contract_id) is not str or type(contract_version) is not int:
+            return None
+        entry = self._operations.get((contract_id, contract_version))
+        if entry is not None and access.can_describe(entry[0], module_id=module_id):
+            return entry[0]
+        return None
+
+    def list_contracts(self, *, access: ContractAccess, area=None, offset=0, limit=25):
+        """Return summaries and the next offset, counting only visible contracts."""
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Invalid catalog page.")
+        with self._lock:
+            candidates = tuple(entry[0] for key, entry in self._operations.items() if isinstance(key, tuple)
+                               and (area is None or entry[0].area == area))
+        visible = (item for item in candidates if access.can_describe(item))
+        page = sorted(visible, key=lambda item: (item.id, item.contract_version))[offset:offset + limit + 1]
+        summaries = tuple(ContractSummary(item.id, item.contract_version, item.area, item.effect, item.description)
+                          for item in page[:limit])
+        return summaries, offset + limit if len(page) > limit else None
 
 
 # Translate only known domain codes. Exception text and details may contain local paths.

@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "kind": "module",
+  "id": "demo.cars",
+  "revision": 1,
+  "name": "Automobili",
+  "fields": {
+    "model": {
+      "type": "string"
+    }
+  },
+  "operations": [
+    {
+      "id": "record.create",
+      "contract_version": 1
+    },
+    {
+      "id": "record.read",
+      "contract_version": 1
+    },
+    {
+      "id": "record.update",
+      "contract_version": 1
+    }
+  ]
+}
