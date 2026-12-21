@@ -70,11 +70,14 @@ def test_help_no_grant_or_initialization_and_nonlocal_denial(workspace, tmp_path
     help_result = _run(tmp_path, "definitions", "records", "--help", human=True)
     assert help_result.returncode == 0
     assert all(word in help_result.stdout for word in ("read", "list", "search", "draft"))
+    assert "Recovery" in help_result.stdout
     for args in (("read", "user.vozila:abc"), ("list", "user.vozila"), ("search", "user.vozila", "X")):
         help_result = _run(tmp_path, "definitions", "records", args[0], "--help", human=True)
         assert help_result.returncode == 0 and "--revision" in help_result.stdout
         if args[0] != "read":
             assert all(option in help_result.stdout for option in ("--filter", "--limit", "--offset"))
+        else:
+            assert "data.record.reference" in help_result.stdout and "data.items[].reference" in help_result.stdout
         _deny(tmp_path, "workspace_not_registered", "records", *args)
         _unavailable(root, *args)
         result = _run(root, "definitions", "records", *args, entry=TRANSPORT)

@@ -13,10 +13,11 @@ from .profiles import ProfileError, require_registration
 
 app = typer.Typer(
     cls=JsonGroup,
-    help="Manage records as the local owner of a registered workspace. Each operation requires "
-         "an enabled module, a matching declaration and current rights. Copy Reference from list, search "
-         "or create into read, update or delete. The default draft omits search, update and delete. "
-         "Choose and save a request ID before each write. Delete moves one version to Trash after review.",
+    help="Manage records as the local owner of a registered workspace with declarative Recovery protection. "
+         "Each operation requires an enabled module, a matching declaration and current rights. "
+         "The default draft omits search, update and delete. Copy Reference from create, list or search. "
+         "Save a request ID before each write. Use the active definition revision and, for update or delete, "
+         "the current record version. Delete requires fresh confirmation to move the record to Trash.",
 )
 Module = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID.")]
 Reference = Annotated[str, typer.Argument(help="Full MODULE:RECORD_ID from Reference in this workspace.")]
@@ -32,14 +33,14 @@ Version = Annotated[list[int], typer.Option(
 )]
 RequestId = Annotated[list[str], typer.Option(
     "--request-id", help="Choose and save a new ID before submission (1-128 ASCII letters, digits, _ or -). "
-                         "If the reply is lost, repeat the exact request with the same ID.",
+                         "If the reply is lost, check Recovery and retry the exact request with the same ID.",
 )]
 Fields = Annotated[list[str], typer.Option(
     "--fields", metavar="JSON", help='One typed JSON object, e.g. \'{"label":"Hive"}\'. Use null only where allowed.',
 )]
 Filter = Annotated[list[str] | None, typer.Option(
     "--filter", metavar="FIELD:OP:JSON",
-    help="""One condition. Use eq or numeric lt, lte, gt, gte. Quote JSON strings, e.g. 'label:eq:"Hive"'.""",
+    help="""One top-level field. Use eq or numeric lt, lte, gt, gte. Quote JSON strings, e.g. 'label:eq:"Hive"'.""",
 )]
 Limit = Annotated[int, typer.Option("--limit", min=1, max=100, help="Maximum records per page.")]
 Offset = Annotated[int, typer.Option("--offset", min=0, max=1_000_000, help="Use next_offset from the previous page.")]
@@ -187,10 +188,12 @@ def _run(operation, module, revision, json_output, *, record_id=None, **options)
 
 @app.command("read", cls=JsonCommand)
 def read_record(
-    reference: Annotated[str, typer.Argument(help="MODULE:RECORD_ID from Reference or data.items[].reference.")],
+    reference: Annotated[str, typer.Argument(
+        help="MODULE:RECORD_ID from Reference, data.record.reference or data.items[].reference.",
+    )],
     revision: Revision = None, json_output: JsonOption = False,
 ):
-    """Open the current record by its list or search reference in the same workspace."""
+    """Open the current record using its create, list or search reference in the same workspace."""
     module, _, record_id = reference.partition(":")
     _run("read", module, revision, json_output, record_id=record_id)
 
@@ -206,21 +209,21 @@ def list_records(module: Module, filters: Filter = None, limit: Limit = 25, offs
 def search_records(module: Module, text: Annotated[str, typer.Argument(help="Literal search text, 1–256 characters.")],
                    filters: Filter = None, limit: Limit = 25, offset: Offset = 0,
                    revision: Revision = None, json_output: JsonOption = False):
-    """Search only if record.search is declared. Text and the optional filter must both match."""
+    """Requires record.search. Match case-sensitive text in a top-level string value and any supplied filter."""
     _run("search", module, revision, json_output, text=text, filters=filters, limit=limit, offset=offset)
 
 
 @app.command("create", cls=JsonCommand)
 def create_record(module: Module, fields: Fields, revision: WriteRevision, request_id: RequestId,
                   json_output: JsonOption = False):
-    """Create a record with all required fields. Save the returned Reference and version."""
+    """Supply all required fields. Save the returned Reference and version. Also requires record.read and effect.read."""
     _run("create", module, revision, json_output, fields=fields, request_id=request_id)
 
 
 @app.command("update", cls=JsonCommand)
 def update_record(reference: Reference, fields: Fields, revision: WriteRevision, version: Version,
                   request_id: RequestId, json_output: JsonOption = False):
-    """Replace only the supplied fields on this version. Omitted fields stay unchanged."""
+    """Replace one or more fields. Omitted fields stay unchanged. Also requires record.read and effect.read rights."""
     module, _, record_id = reference.partition(":")
     _run("update", module, revision, json_output, record_id=record_id, version=version,
          fields=fields, request_id=request_id)

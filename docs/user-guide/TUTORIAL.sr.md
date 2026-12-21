@@ -66,10 +66,15 @@ uključujući pravljenje aplikacija.
 
 ## Korisnički moduli iz terminala
 
-**D2d.2 je razvojna verzija koja čeka proveru na VM-u.** Proverite da li
-verzija koju koristite ima `cerebro definitions rights --help`. Primer pratite
-bez AI asistenta, kao lokalni vlasnik u registrovanom prostoru. Za izbor drugog
-prostora stavite `-d /putanja/do/prostora` ili `--workspace IME` ispred
+**Razvojni izvorni kod na grani `feature/bts-schema-core`.** U ovom odeljku
+`cerebro` označava CLI iz tog izvora. Primeri ne podrazumevaju instalirano
+izdanje. U pripremljenom razvojnom okruženju iz korena izvora možete proveriti
+dostupnost komandom `python -m cerebro definitions records --help`. Očekujte
+`create`, `read`, `update`, `delete`, `list` i `search`.
+
+Pratite primere samostalno, kao lokalni vlasnik u registrovanom probnom prostoru
+sa izmišljenim podacima. Za izbor drugog prostora stavite
+`-d /putanja/do/prostora` ili `--workspace IME` ispred
 `definitions`. Relativna imena fajlova odnose se na direktorijum terminala.
 Dodajte `--json` na kraj komande za strukturisan odgovor. Zahtev za potvrdu
 i greške tada stižu na standardni izlaz za greške, a rezultat na standardni izlaz.
@@ -79,6 +84,16 @@ Recovery katalog prostora. Za `diff`, aktivaciju i rad sa aktivnim definicijama
 prostor mora već imati i pripremljenu zaštitu deklarativnih modula u sistemu
 Recovery. Komande za prava ne pripremaju tu zaštitu. Ako nedostaje, za nastavak
 izaberite prethodno pripremljen prostor. Ne menjajte interne fajlove.
+
+Primeri su nezavisni. Pratite `user.vozila` za životni ciklus definicije,
+[`demo.apiary`](#čitanje-i-pretraga-zapisa) za upite nad postojećim zapisima ili
+[`user.garaza`](#unos-izmena-i-premeštanje-u-korpu) za rad od nacrta do korpe.
+
+| Šta proveravate | Gde vidite broj uz `--json` | Kada ga koristite |
+| --- | --- | --- |
+| Reviziju prava | `rights show` → `data.rights_revision` | Iza ID-a u `rights replace` i `rights revoke` |
+| Aktivnu reviziju definicije | `activate` ili `records read` → `data.revision` | `--revision` pri upisu zapisa i broj iza ID-a u `disable` i `enable` |
+| Verziju zapisa | `records read` → `data.record.version` | `--version` pri izmeni i premeštanju u korpu |
 
 ### Pripremite nacrt
 
@@ -103,7 +118,11 @@ cerebro definitions rights list
 cerebro definitions rights show user.vozila --json
 ```
 
-Prva komanda prikazuje podržana imena prava. Druga čita prava samo za tačan
+Komanda `rights list` prikazuje podržana imena prava. U spisku su i
+`record.history`, `graph.sync` i `graph.link` za interne operacije. Dostupne
+komande proverite pomoću `cerebro definitions --help`.
+
+Komanda `rights show` čita prava samo za tačan
 ID u izabranom prostoru. Na primer, `user.voz` i `user.vozila` su različiti
 ID-evi. Za novi ID očekujte `0` u `data.rights_revision` i `[]` u
 `data.rights`. Čitanje ne upisuje prava. Revizija prava je
@@ -190,7 +209,8 @@ Opcija `--next` uvećava broj revizije za jedan. Pregled poredi predlog sa
 aktivnom revizijom. Zadržite postojeća polja i operacije. Novo polje mora
 imati `"required": false`. Ako je revizija zastarela, izvezite aktivnu
 definiciju u novi fajl i ponovite izmenu. Posle potvrde istorija prikazuje
-`[1, 2]`, a stari zapisi i veze ostaju sačuvani. Istorija i izvoz sa
+`[1, 2]` u `data.revisions`, a stari zapisi i veze ostaju sačuvani.
+`definitions history` prikazuje samo revizije definicije. Istorija i izvoz sa
 `--revision` dodatno zahtevaju `definition.history`. Fajl `prva.json`
 sadrži samo prvu definiciju, bez zapisa, prava i internih potvrda.
 U definiciju i njene napomene nemojte unositi tajne jer se izvoze u celini.
@@ -216,13 +236,9 @@ uključivanje čuvaju podatke, veze i prava. Posle poslednjeg opoziva
 
 ### Čitanje i pretraga zapisa
 
-**D2d.3, razvojni izvorni kod, čeka proveru na VM-u.** Proverite dostupnost
-komandom `cerebro definitions records --help`. Ovaj primer je nezavisan od
-prethodnog nacrta. Kao lokalni vlasnik izaberite registrovan prostor sa
-pripremljenom Recovery zaštitom za deklarativne module. Modul mora već biti
-aktivan i uključen. Za sve pozive koristite isti prostor i pun ID modula.
-Po potrebi dodajte `-d /putanja/do/prostora` ili `--workspace IME` ispred
-`definitions`.
+Izaberite registrovan prostor sa pripremljenom Recovery zaštitom za
+deklarativne module. Modul mora već biti aktivan i uključen. Za sve pozive
+koristite isti prostor i pun ID modula.
 
 Svaka komanda zahteva da aktivna definicija deklariše odgovarajuću operaciju
 i da za taj modul imate sva prava iz njenog reda.
@@ -241,9 +257,9 @@ Promene prava zahtevaju posebnu potvrdu vlasnika. Samo odobrenje prava
 `definitions draft` deklariše listanje i čitanje, ali izostavlja pretragu.
 
 U primeru modul `demo.apiary` na reviziji 1 deklariše sve tri operacije.
-Već ima zapise sa tekstualnim poljem `label`, brojem `honey_kg` i logičkim
-poljem `occupied`. „Košnica A“ ima 0 kg, „Košnica B“ 2,5 kg, „Košnica C“ 5 kg,
-a „Rezerva“ 5 kg.
+Zapisi imaju naziv `label`, datum pregleda `inspection`, logičko polje
+`occupied` i opcioni broj `honey_kg` koji dopušta `null`. „Košnica A“ ima
+0 kg, „Košnica B“ 2,5 kg, „Košnica C“ 5 kg, a „Rezerva“ 5 kg.
 
 ```sh
 cerebro definitions records list demo.apiary --limit 1
@@ -253,8 +269,9 @@ cerebro definitions records search demo.apiary 'Košnica'
 cerebro definitions records search demo.apiary 'Košnica' --filter 'honey_kg:gte:2.5' --limit 1 --json
 ```
 
-Pretraga traži doslovan tekst dužine 1–256 znakova i razlikuje velika i mala
-slova. Poslednja komanda primenjuje oba uslova pre podele na stranice.
+Pretraga traži doslovan tekst dužine 1–256 znakova u tekstualnim vrednostima
+polja na prvom nivou i razlikuje velika i mala slova. Poslednja komanda
+primenjuje oba uslova pre podele na stranice.
 Prikazuje jednu od košnica B i C, a vrednost `data.next_offset` je 1.
 „Rezerva“ nema traženi tekst, a A ima premalo meda. Redosled zavisi od
 ID-eva zapisa. Za drugu stranicu zadržite iste uslove i prenesite pomak.
@@ -290,9 +307,11 @@ U `data.record` dobijate trenutni zapis sa istom referencom i poljima.
 Bez `--revision` važi trenutno aktivna definicija. Revizija definicije pod
 kojom je zapis sačuvan (`definition_revision`) može biti starija.
 
-Za `list` i `search` možete zadati samo jedan `--filter 'POLJE:OP:JSON'`.
+Za `list` i `search` možete zadati samo jedan `--filter 'POLJE:OP:JSON'`
+za polje na prvom nivou.
 `eq` prihvata tekst, datum, ceo ili drugi broj, logičku vrednost i `null`
-gde ga definicija dozvoljava. Za datum koristite npr.
+gde ga definicija dozvoljava. Uslov `'honey_kg:eq:null'` pronalazi samo
+izričito upisan `null`. Zapisi bez tog polja se izostavljaju. Za datum koristite npr.
 `'inspection:eq:"2026-01-02"'`. Poređenja `lt`, `lte`, `gt` i `gte` znače
 manje, manje ili jednako, veće i veće ili jednako i važe samo za brojeve.
 JSON vrednosti `"5"`, `5` i `true` imaju različite tipove. Spoljašnji
@@ -309,8 +328,6 @@ od prve stranice.
 
 ### Unos, izmena i premeštanje u korpu
 
-**D2d.4, razvojni izvorni kod, čeka proveru na VM-u.** Proverite da li
-`cerebro definitions records --help` prikazuje `create`, `update` i `delete`.
 Primer pratite kao lokalni vlasnik u istom registrovanom prostoru sa već
 pripremljenom Recovery zaštitom deklarativnih modula. Po potrebi stavite
 `--workspace IME` ili `-d /putanja/do/prostora` ispred `definitions` u svakoj
@@ -433,8 +450,11 @@ verziju i ID zahteva. Pregled ne prikazuje sadržaj zapisa. Ako se slažete,
 unesite tačan odgovor iz trenutnog pregleda dok komanda čeka. Uz `--json`
 pregled stiže na standardni izlaz za greške, a rezultat na standardni izlaz.
 Prazan, pogrešan ili raniji odgovor i prekid tokom potvrde otkazuju zahtev.
-Nema opcije `--yes`. Promena prava ili zaštićenog stanja tokom pregleda
-zahteva novu odluku.
+Nema opcije `--yes`. Promena prava ovog modula ili zaštićenog stanja prostora
+tokom pregleda zahteva novu odluku. Na primer, ako neko uspešno izmeni zapis
+u drugom korisničkom modulu istog prostora dok čekate, odgovor na otvoreni
+zahtev daje `confirmation_required`. Vaš zapis ostaje na verziji 2. Ponovo
+proverite cilj, pokrenite komandu i odgovorite na novi zahtev za potvrdu.
 
 Pri uspehu očekujte `data.deleted` jednako `true`, `data.destination`
 jednako `Trash` i `data.expected_version` 2. Zapis se više ne prikazuje u
@@ -467,5 +487,18 @@ potvrditi `cerebro definitions rights revoke user.garaza 4`.
 - Posle opoziva potrebnih prava ili isključenja modula ni ponavljanje
   ne otkriva raniji sadržaj. Za `operation_unavailable` proverite prostor,
   tačan ID, dostupnost, deklaraciju i trenutna prava.
+
+#### Granice komandne linije
+
+`definitions export` čuva samo definiciju. Recovery štiti zapise u sklopu
+celog prostora. Provera potpunosti generacija, vraćanje deklarativnih
+podataka, pregled verzija pojedinačnog zapisa i provera njegovih veza u
+Graph sistemu obavljaju se interno. Grupa `definitions` nema komande za te
+postupke.
+
+Interno vraćanje zahteva zasebno odobrenje vlasnika i zaustavljene procese
+prostora. Moguće je samo na izvornoj putanji ako prostor tamo više ne postoji.
+Podržana je jedna linija oporavka. Može se ponoviti samo isti potvrđeni
+zahtev za vraćanje. Ne uklanjajte postojeći prostor radi vraćanja.
 
 [Nazad na priručnik](README.sr.md)

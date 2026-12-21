@@ -14,9 +14,10 @@ from .profiles import ProfileError, require_registration
 
 app = typer.Typer(
     cls=JsonGroup,
-    help="Manage user-defined modules in the selected workspace. Drafts are ordinary JSON files. "
-         "Use rights to review access before activation. Changes to rights, activation, disable and enable "
-         "require a fresh owner response.",
+    help="Manage user-defined modules as the local owner of a registered workspace. "
+         "Drafts are JSON files. Review access with rights show. Comparing or activating a definition "
+         "and working with records require prior Recovery setup for declarative modules. "
+         "Each rights change, activation, disable or enable needs a fresh owner response.",
 )
 rights_app = typer.Typer(
     cls=JsonGroup,
@@ -93,7 +94,7 @@ def _run(action, *args, **options):
 
 @rights_app.command("list", cls=JsonCommand)
 def list_rights(json_output: JsonOption = False):
-    """List supported right names without listing modules."""
+    """List supported rights, including those for internal operations. Use --help to find commands."""
     _run("rights.list")
 
 
@@ -121,7 +122,7 @@ def revoke_rights(module: Module, rights_revision: RightsRevision, json_output: 
 def draft(module: Module, destination: Destination,
           name: Annotated[str | None, typer.Option("--name", help="Display name. Defaults to the ID.")] = None,
           json_output: JsonOption = False):
-    """Create a revision 1 template without activating it or granting rights."""
+    """Create a revision 1 file for record.create, record.read and record.list without activation or rights changes."""
     _run("draft", module, destination, name)
 
 
@@ -155,7 +156,7 @@ def activate(source: Source, json_output: JsonOption = False):
 
 @app.command(cls=JsonCommand)
 def history(module: Module, json_output: JsonOption = False):
-    """List definition revision numbers for one available module."""
+    """List definition revisions only. Requires definition.read, definition.history and effect.read."""
     _run("history", module)
 
 
@@ -164,7 +165,7 @@ def export(module: Module, destination: Destination,
            revision: Annotated[int | None, typer.Option("--revision", min=1, max=2147483647,
                                                        help="Historical revision. Defaults to active.")] = None,
            json_output: JsonOption = False):
-    """Save only the definition JSON without records, grants or host metadata."""
+    """Save only the definition JSON. Requires definition.read and effect.read, plus definition.history for --revision."""
     _run("export", module, destination, revision)
 
 

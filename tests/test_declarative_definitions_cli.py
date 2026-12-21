@@ -108,6 +108,7 @@ def test_draft_edit_help_owner_and_no_implicit_grant(workspace, tmp_path):
     assert help_result.returncode == 0 and "activate" in help_result.stdout
     assert "rights" in help_result.stdout and "grant " not in help_result.stdout
     assert "records" in help_result.stdout
+    assert "Recovery" in help_result.stdout
     assert not (tmp_path / ".cerebro").exists()
     module = "user.vozila"
     draft = root / "vozila.json"

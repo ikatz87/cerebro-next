@@ -110,6 +110,8 @@ def test_help_registration_local_owner_and_no_defaults(workspace, tmp_path, monk
             assert flag in help_result.stdout
         assert ("--version" in help_result.stdout) == (args[0] != "create")
         assert ("--fields" in help_result.stdout) == (args[0] != "delete")
+        if args[0] != "delete":
+            assert "record.read" in help_result.stdout and "effect.read" in help_result.stdout
         _deny(tmp_path, "workspace_not_registered", "records", *args)
         _unavailable(root, *args)
         denied = _run(root, "definitions", "records", *args, entry=TRANSPORT)

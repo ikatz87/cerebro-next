@@ -9,7 +9,7 @@ referencu komandi pogledajte [glavni README](../../README.md).
 - [Kontekstualni saveti](CONTEXTUAL_HINTS.sr.md) opisuju predlog za buduća
   uputstva koja se pojavljuju tokom korišćenja.
 - [Korisnički moduli iz terminala](TUTORIAL.sr.md#korisnički-moduli-iz-terminala)
-  prikazuju pripremu JSON nacrta, pregled razlika, aktiviranje i izvoz definicije.
+  obuhvataju JSON nacrte, prava, aktivaciju, istoriju definicija i rad sa zapisima.
 
 ## Čista instalacija internog BTS paketa
 
@@ -57,8 +57,12 @@ dobili provereni paket, pogledajte
 
 ## Moduli
 
-**D2d.2 je na razvojnoj grani i čeka proveru na VM-u.** Proverite dostupnost
-komandom `cerebro definitions rights --help`. Lokalni vlasnik u registrovanom
+### Korisnički moduli
+
+**Razvojni izvorni kod na grani `feature/bts-schema-core`.** Primeri koriste
+`cerebro` kao oznaku za CLI iz tog izvora. Dostupnost u instaliranim izdanjima
+nije potvrđena. Počnite od `cerebro definitions --help` i
+`cerebro definitions records --help`. Lokalni vlasnik u registrovanom
 prostoru može da napravi nacrt komandom `cerebro definitions draft user.vozila vozila.json`.
 Dobija nov fajl za reviziju 1, bez aktivacije i automatske dodele prava.
 Za ID bez ranijih odobrenja `cerebro definitions rights show user.vozila --json`
@@ -70,23 +74,25 @@ traži zasebnu potvrdu. Opoziv čuva podatke. Za pregled razlike i aktivaciju
 potreban je prostor prethodno pripremljen za deklarativne module u sistemu
 Recovery. Pogledajte [primer za user.vozila](TUTORIAL.sr.md#korisnički-moduli-iz-terminala).
 
-**D2d.3 je dostupan u razvojnom izvornom kodu i čeka proveru na VM-u.**
 Lokalni vlasnik može da pregleda postojeće zapise uključenog modula u
 registrovanom, zaštićenom prostoru. Na primer, ako `demo.apiary` već postoji
 i imate prava za listanje, `cerebro definitions records list demo.apiary --limit 1`
 prikazuje najviše jedan zapis, njegovu referencu i sledeći pomak ili kraj liste.
 Kopirajte vrednost `Reference` iza `cerebro definitions records read` u istom
-prostoru. Pretraga zahteva da modul deklariše `record.search`. Podrazumevani
-nacrt je ne sadrži. Pogledajte [prava, filtere i rad sa stranicama](TUTORIAL.sr.md#čitanje-i-pretraga-zapisa).
+prostoru. Za otvaranje je potrebno i pravo `record.read`. Početni nacrt
+deklariše samo `record.create`, `record.read` i `record.list`. Za pretragu,
+izmenu i korpu dodajte odgovarajuće operacije u definiciju i posebno odobrite
+prava. Pogledajte [prava, filtere i rad sa stranicama](TUTORIAL.sr.md#čitanje-i-pretraga-zapisa).
 
-**D2d.4 je u razvojnom izvornom kodu i čeka proveru na VM-u.** Lokalni vlasnik
-može da napravi zapis, izmeni odabrana polja i premesti tačnu verziju u
+Lokalni vlasnik može da napravi zapis, izmeni odabrana polja i premesti tačnu verziju u
 korpu (Trash). Na primer, u pripremljenom modulu iz vodiča pokrenite
 `cerebro definitions records create user.garaza --revision 1 --request-id garaza-01 --fields '{"label":"Kombi","boja":"bela"}'`.
 Očekujte `Reference` i verziju 1. Pre slanja sačuvajte ID zahteva za slučaj
 prekida. Izmena i premeštanje zahtevaju i verziju zapisa. Za korpu posebno
 odobrite pravo i potvrdite cilj u terminalu. Pogledajte
 [deklaracije, prava i primer od unosa do korpe](TUTORIAL.sr.md#unos-izmena-i-premeštanje-u-korpu).
+
+### Ugrađeni moduli
 
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.
 Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
