@@ -84,8 +84,11 @@ def database(root: Path, *, install=False, create=True):
             )
             try:
                 connection.row_factory = sqlite3.Row
-                from cerebro.core.access import module_allowed
-                connection.create_function("authorized_module", 1, module_allowed)
+                from cerebro.core.access import declarative_graph_key, graph_module_allowed
+                connection.create_function("authorized_module", 1, lambda module: graph_module_allowed(canonical, module))
+                connection.create_function("visible_declarative_module", 1, lambda module: (
+                    not declarative_graph_key(module) or graph_module_allowed(canonical, module)
+                ))
                 connection.execute("PRAGMA trusted_schema=OFF")
                 connection.execute("PRAGMA foreign_keys=ON")
                 if not install:
@@ -190,10 +193,18 @@ def read_status(root: Path) -> dict:
         _validate_schema(connection)
         metadata = _metadata(connection, canonical, registration)
         check_integrity(connection)
-        modules = [dict(row) for row in connection.execute("SELECT * FROM graph_modules ORDER BY module_name")]
+        modules = [dict(row) for row in connection.execute(
+            "SELECT * FROM graph_modules WHERE visible_declarative_module(module_name) ORDER BY module_name",
+        )]
         return {"workspace_id": registration["profile_id"], "modules": modules,
-                "nodes": connection.execute("SELECT count(*) FROM graph_nodes").fetchone()[0],
-                "relationships": connection.execute("SELECT count(*) FROM graph_relationships").fetchone()[0],
+                "nodes": connection.execute(
+                    "SELECT count(*) FROM graph_nodes WHERE visible_declarative_module(owner_module)",
+                ).fetchone()[0],
+                "relationships": connection.execute(
+                    "SELECT count(*) FROM graph_relationships r "
+                    "JOIN graph_nodes s ON s.node_id=r.source_node_uid AND visible_declarative_module(s.owner_module) "
+                    "JOIN graph_nodes t ON t.node_id=r.target_node_uid AND visible_declarative_module(t.owner_module)",
+                ).fetchone()[0],
                 "relationship_types": connection.execute("SELECT count(*) FROM graph_relationship_types").fetchone()[0],
                 "module": "graph", "available": True, "initialized": True,
                 "database_id": metadata["database_id"], "profile_id": registration["profile_id"],

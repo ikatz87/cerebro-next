@@ -378,3 +378,15 @@ automatic Trash cleanup, cross-workspace links, global storage, uncontrolled
 plugin execution, embeddings/vector search, inference, automatic discovery or
 strengthening, background services, coordinated multi-database restore and
 unrestricted ownership of module domain data by Graph.
+
+### Internal declarative record delivery
+
+Declarative records use the same entity shape, authoritative reference
+resolver, node registry and typed relationship constraints as built-in
+modules. The internal record host composes the adapters and applies its
+workspace-bound current grants to both endpoints. The protected publication
+stores a verified source cut in REC-3 evidence. Source events at or below
+that cut are excluded from pending delivery and retained for history and
+receipt validation. A Graph image must be committed before its cut is
+acknowledged. See [protected mutations](../RECOVERY_MUTATIONS_REC3.md) for
+the commit, restart and historical restore boundaries.

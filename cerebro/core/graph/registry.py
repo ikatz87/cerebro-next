@@ -40,7 +40,8 @@ def list_entities(root: Path, *, module_key=None, entity_type=None, status="acti
         if available_modules is None:
             from cerebro.core.modules import available_module_keys
             available_modules = available_module_keys(canonical)
-        rows = db.execute(f"SELECT {COLUMNS} FROM graph_nodes ORDER BY owner_module, entity_type, entity_uid")
+        rows = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE visible_declarative_module(owner_module) "
+                          "ORDER BY owner_module, entity_type, entity_uid")
         from cerebro.core.access import module_allowed
         result = [_serialize(row, available_modules) for row in rows if module_allowed(row["module_key"])]
         return [row for row in result if (module_key is None or row["module_key"] == module_key)
@@ -56,7 +57,8 @@ def _find_node(root, where, parameters, available_modules):
         if available_modules is None:
             from cerebro.core.modules import available_module_keys
             available_modules = available_module_keys(canonical)
-        row = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE {where}", parameters).fetchone()
+        row = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE ({where}) AND visible_declarative_module(owner_module)",
+                         parameters).fetchone()
         return None if row is None else _serialize(row, available_modules)
 
 

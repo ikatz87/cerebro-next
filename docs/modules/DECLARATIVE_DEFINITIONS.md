@@ -580,3 +580,53 @@ retries of that restore. It retains existing evidence and requires the verified
 historical chain on reload. See [D2b3 offline historical restore](../RECOVERY_MUTATIONS_REC3.md#d2b3-offline-historical-restore)
 for interruption behavior and storage costs. Independent VM acceptance is
 required for the restore and for a subsequent protected write.
+
+### D2c internal local-owner record host
+
+`record_host.RecordHost` binds an internal call to the UUID of an existing
+registered workspace. It reads one module's exact rights under the Recovery
+catalog and workspace locks and supplies them to the existing operation
+registry and protected publisher. An owner must explicitly set or revoke the
+module's rights with the expected grant revision. An empty grant revokes all
+rights for that module. An owner may prepare rights for a prospective exact
+module ID before first activation. Definition activation and lifecycle changes
+leave rights unchanged. A read with absent policy performs no enrollment.
+
+Activation, lifecycle transitions and Trash use the existing exact approval
+requests. The host binds each approval to its own instance, the current
+grant token and the protected checkpoint. The owner must reconfirm after a
+grant or checkpoint change, including after restart. Create and update
+require their individual write rights and the read rights for the returned
+record. Replay applies current rights again. Transport invocations cannot
+use this local-owner host. This is a procedural authority boundary under the
+same operating-system identity.
+
+### D2c internal Graph delivery
+
+The records host returns an additive `entity_ref` in record results. A
+single workspace adapter projects every authorized declarative module as
+`record_<56 hex digits>:record:<record ID>`. The module token is derived
+from the complete approved definition ID. The record token is the existing
+local ID. Source operations keep their existing structured `ref` values.
+
+`sync_graph` uses the registered record source and the shared Graph node
+registry. It requires the explicit `graph.sync` right and both read and
+write effects. `link_graph` uses the existing Graph relationship types,
+direction rules and endpoint constraints. Each declarative endpoint
+requires its current read, link and write permissions. For example, an
+authorized owner can link a delivered record to a Notes entity with the
+existing `RELATED_TO` type and traverse the edge from either endpoint.
+The same logical edge keeps its UID on retry.
+
+Record publication and Graph delivery are separate protected operations.
+A record's Graph reference is resolvable after delivery of its current
+source state. Pending source changes and Trash are hidden by the
+authoritative resolver. Disable and revocation exclude the module and its
+edges from ordinary Graph queries, including requests using previously
+returned references or UIDs. Enable preserves the Graph identities and
+edges. Grants are administered separately. Built-in resolvers participate
+in the same workspace query composition.
+
+The host and its Graph operations are internal source interfaces. VM
+verification and independent acceptance are pending. Historical restore
+keeps D2b3's original-path, single-line, exact-retry constraints.

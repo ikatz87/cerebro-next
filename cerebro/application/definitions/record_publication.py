@@ -67,19 +67,28 @@ class _Transition:
     before: RecordCheckpoint
     after: RecordInventory
     module_id: str
+    graph_parent: str | None = None
+    graph_effect: str | None = None
+    graph_modules: tuple[str, ...] = ()
 
     def payload(self):
         def inventory(value):
-            return {"workspace": str(value.workspace), "profile_id": value.profile_id,
-                    "databases": _database_pins(value)}
+            result = {"workspace": str(value.workspace), "profile_id": value.profile_id,
+                      "databases": _database_pins(value)}
+            if value.graph_digest is not None:
+                result.update(graph_digest=value.graph_digest, delivered=value.delivered)
+            return result
 
         has_disabled = any(not entry.enabled for inventory in (self.before.inventory, self.after)
                            for entry in inventory.databases)
         return encode({
-            "format": 2 if has_disabled else 1, "workspace_id": self.workspace_id,
+            "format": 3 if self.after.graph_digest is not None else 2 if has_disabled else 1,
+            "workspace_id": self.workspace_id,
             "operation_id": self.operation_id, "generation_id": self.generation_id,
             "before": inventory(self.before.inventory), "parent": self.before.transition_digest,
             "after": inventory(self.after), "module_id": self.module_id,
+            **({"graph_parent": self.graph_parent, "graph_effect": self.graph_effect,
+                "graph_modules": self.graph_modules} if self.changes_graph() else {}),
         }).encode("ascii")
 
     def intent(self):
@@ -94,6 +103,27 @@ class _Transition:
         changed = [key for key in current if current[key].module_id == self.module_id]
         require(len(changed) == 1)
         filename = changed[0]
+        if self.changes_graph():
+            require(previous == current and self.after.databases == self.before.inventory.databases
+                    and current[filename].enabled and self.after.graph_digest is not None)
+            require(self.graph_parent is None or (
+                type(self.graph_parent) is str and _DIGEST.fullmatch(self.graph_parent)))
+            require(self.before.inventory.graph_digest in (None, self.graph_parent))
+            modules_by_id = {entry.module_id: entry for entry in current.values()}
+            require(self.graph_effect in ("graph.sync", "graph.link") and self.module_id in self.graph_modules
+                    and tuple(sorted(set(self.graph_modules))) == self.graph_modules
+                    and all(module in modules_by_id and modules_by_id[module].enabled for module in self.graph_modules))
+            old_delivery = dict(self.before.inventory.delivered)
+            new_delivery = dict(self.after.delivered)
+            require({k: v for k, v in old_delivery.items() if k != self.module_id}
+                    == {k: v for k, v in new_delivery.items() if k != self.module_id}
+                    and new_delivery.get(self.module_id, 0) >= old_delivery.get(self.module_id, 0))
+            if self.graph_effect == "graph.sync":
+                require(self.graph_modules == (self.module_id,))
+            else:
+                require(self.before.inventory.delivered == self.after.delivered and len(self.graph_modules) <= 2)
+            return current[filename], current[filename]
+        require(self.graph_parent is None and self.graph_effect is None and not self.graph_modules)
         new = current.pop(filename)
         old = previous.pop(filename, None)
         require(previous == current and new != old)
@@ -113,13 +143,17 @@ class _Transition:
         old, new = self.entries()
         return old is not None and new.enabled != old.enabled
 
+    def changes_graph(self):
+        return (self.before.inventory.graph_digest, self.before.inventory.delivered) != (
+            self.after.graph_digest, self.after.delivered)
+
 
 def _inventory(raw):
     return RecordInventory(Path(raw["workspace"]), raw["profile_id"], tuple(
         ExpectedRecordDatabase(item["module_id"], tuple(item["revision_digests"]),
                                item["database_digest"], item["storage_version"], item.get("enabled", True))
         for item in raw["databases"]
-    ))
+    ), raw.get("graph_digest"), tuple(tuple(item) for item in raw.get("delivered", ())))
 
 
 def _parse(content):
@@ -128,6 +162,7 @@ def _parse(content):
         transition = _Transition(
             _uuid(raw["workspace_id"]), _uuid(raw["operation_id"]), _uuid(raw["generation_id"]),
             RecordCheckpoint(_inventory(raw["before"]), raw["parent"]), _inventory(raw["after"]), raw["module_id"],
+            raw.get("graph_parent"), raw.get("graph_effect"), tuple(raw.get("graph_modules", ())),
         )
         require(content == transition.payload())
     except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
@@ -172,6 +207,10 @@ def _inspect(inventory, selected=None):
                 _validate_image(database, content, entry, inventory.profile_id)
             if entry.module_id == selected:
                 image = content
+    if inventory.graph_digest is not None:
+        from .record_graph import read_graph_image
+        graph = read_graph_image(inventory.workspace)
+        require(graph is not None and _digest(graph) == inventory.graph_digest)
     return image
 
 
@@ -257,6 +296,9 @@ class RecordPublication:
 
     @staticmethod
     def _images(directory, mount, head):
+        if head.changes_graph():
+            from .record_graph import journal_graph_image
+            return journal_graph_image(directory, mount, head)
         if head.changes_availability():
             require(all(_archive_name(head, role) not in os.listdir(directory) for role in ("old", "new")))
             return None
@@ -327,6 +369,9 @@ class RecordPublication:
                 parent = child
 
     def _finish(self, directory, mount, head):
+        if head.changes_graph():
+            from .record_graph import finish_graph
+            return finish_graph(self, directory, mount, head)
         image = self._images(directory, mount, head)
         # Availability is published by the bound head; the image stays intact.
         published = head.changes_availability() or self._published(head, mount)
@@ -464,7 +509,8 @@ class RecordPublication:
 
     def _publish(self, directory, mount, head, transition, *, before=None, image=None):
         transition.entries()
-        if self.prepare is not None and self.prepare(transition.intent()) is not True:
+        graph = transition.changes_graph()
+        if not graph and self.prepare is not None and self.prepare(transition.intent()) is not True:
             reject("declarative_publication_pending")
         if before is not None:
             modules._write_file(directory, _archive_name(transition, "old"), before)
@@ -475,6 +521,10 @@ class RecordPublication:
         os.fsync(directory)
         _check_locked_path(self.journal, directory)
         require(self._head(directory, mount) == head)
+        # Graph has a complete replay image before central intent publication.
+        # A restart can verify that draft if central intent precedes HEAD.
+        if graph and (self.prepare is None or self.prepare(transition.intent()) is not True):
+            reject("declarative_publication_pending")
         modules._publish_file(directory, _HEAD, payload, replace=head is not None)
         return self._finish(directory, mount, transition)
 
@@ -519,7 +569,7 @@ class RecordPublication:
             with ExitStack() as database:
                 _validate_image(database, image, new, inventory.profile_id)
             entries = tuple(entry for entry in inventory.databases if entry.module_id != module_id) + (new,)
-            after = RecordInventory(inventory.workspace, inventory.profile_id, entries)
+            after = replace(inventory, databases=entries)
             transition = _Transition(self.workspace_id, str(uuid4()), str(uuid4()), self.checkpoint, after, module_id)
             checkpoint = self._publish(directory, mount, head, transition, before=before, image=image)
             return PublicationResult(checkpoint, response)

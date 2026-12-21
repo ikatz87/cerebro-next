@@ -53,7 +53,8 @@ def _type(db, name):
 def _node(db, node_uid, available, *, require_active=False):
     row = db.execute(
         "SELECT n.node_id, n.owner_module, n.entity_type, n.status, m.status AS module_status "
-        "FROM graph_nodes n JOIN graph_modules m ON m.module_name=n.owner_module WHERE n.node_id=?",
+        "FROM graph_nodes n JOIN graph_modules m ON m.module_name=n.owner_module "
+        "WHERE n.node_id=? AND visible_declarative_module(n.owner_module)",
         (node_uid,),
     ).fetchone()
     if row is None:

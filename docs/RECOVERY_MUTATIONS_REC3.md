@@ -282,3 +282,45 @@ verification and extraction cost grow with the number and size of retained
 generations. Restore adds a full workspace copy and retains its staging
 container and evidence. Verification needs additional temporary space.
 No automatic removal of restore or historical evidence is performed.
+
+### D2c declarative rights storage
+
+The internal record host stores exact module grants in the existing private
+Recovery catalog for the registered workspace UUID. The policy binds the
+registration digest, canonical path, owner, catalog inode and file inode.
+An explicit policy update writes and syncs a new private file, atomically
+replaces the validated policy and syncs its directory under the ordered
+locks. Historical workspace archives cover the subordinate workspace tree.
+The catalog policy stays in place across the supported D2b3 restore.
+
+### D2c Graph commit and acknowledgement
+
+The existing record intent reserves one successor for the Graph image and
+the exact source inventory. The transition pins its parent checkpoint,
+previous Graph digest, new Graph digest and delivered source cut. Graph
+registry and relationship changes run against a validated private image.
+The publisher installs that image atomically under the existing REC-3
+guard and syncs the Graph directory. It then validates the exact Graph
+bytes against source history at the delivered cut and durably writes an
+acknowledgement bound to the transition. The completed checkpoint requires
+the acknowledgement and a sealed full Recovery generation.
+
+Record outbox rows remain immutable evidence for history and request
+receipts. Acknowledgement advances the per-module sequence cut, so pending
+delivery contains only later revisions, coalesced by record. Validation
+checks every acknowledged Graph node against its exact source snapshot
+and records the pending event count in the generation state. The archive
+preserves the exact protected Graph bytes. The first Graph transition
+also verifies the predecessor image against the existing sealed generation.
+
+Retry after a durable Graph intent validates its journal, completes an
+absent Graph publication or reuses the committed image, then records or
+verifies the acknowledgement and finishes the generation. Earlier
+generations, transition images and acknowledgement evidence are retained.
+The replay image and manifest are synced before the central intent. If the
+intent is durable and the journal head still names its parent, recovery
+verifies the exact draft and parent before advancing the head.
+Historical restore restores the selected Graph bytes and its own sequence
+cuts. The current permissions remain in the external catalog. Graph
+verification reads the retained delivery chain and retains another full
+workspace generation for every Graph change.

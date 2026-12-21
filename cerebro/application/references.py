@@ -4,6 +4,11 @@ from functools import wraps
 from urllib.parse import quote
 
 
+def canonical_entity_reference(module, entity_type, local_id):
+    encoded = quote(str(local_id), safe="._~@+-")
+    return f"{module}:{entity_type}:{encoded}"
+
+
 def entity_references(handler, module, entity_type, *, paths=((),)):
     """Decorate only entity records, lists, or pages selected by the operation."""
     def annotate(value):
@@ -13,8 +18,7 @@ def entity_references(handler, module, entity_type, *, paths=((),)):
             return value
         result = dict(value)
         if "id" in result:
-            encoded = quote(str(result["id"]), safe="._~@+-")
-            result["entity_ref"] = f"{module}:{entity_type}:{encoded}"
+            result["entity_ref"] = canonical_entity_reference(module, entity_type, result["id"])
         elif "items" in result:
             result["items"] = annotate(result["items"])
         return result

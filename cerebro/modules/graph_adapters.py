@@ -137,11 +137,16 @@ def sync_workspace(root):
         return {"modules": result, "graph": read_status(canonical)}
 
 
-def entity_resolvers():
+def entity_resolvers(*, workspace_adapters=()):
     """Compose declared entity resolvers without module-specific Graph branches."""
     from cerebro.modules.registration import get_module_registrations
-    return {key: registration.adapter for key, registration in get_module_registrations().items()
-            if registration.declaration.entity_types}
+    result = {key: registration.adapter for key, registration in get_module_registrations().items()
+              if registration.declaration.entity_types}
+    for adapter in workspace_adapters:
+        if adapter.module_key in result:
+            raise ProfileError("Duplicate Graph module identity.", "invalid_graph_module")
+        result[adapter.module_key] = adapter
+    return result
 
 
 def module_adapters():

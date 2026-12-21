@@ -87,6 +87,10 @@ def _checkpoint_record(template, checkpoint, proof):
         record.pop("generation_proof_digest")
     else:
         record["generation_proof_digest"] = _digest(_json(proof))
+    record.pop("graph_digest", None)
+    record.pop("delivered", None)
+    if checkpoint.inventory.graph_digest is not None:
+        record.update(format=3, graph_digest=checkpoint.inventory.graph_digest, delivered=checkpoint.inventory.delivered)
     return record
 
 
@@ -105,6 +109,8 @@ def _history(catalog, journal_fd, workspace, current, selected, work, *, live):
         "format", "workspace_id", "workspace", "profile_id", "registration_digest", "workspace_inode",
         "profile_directory_inode", "journal_inode", "databases", "transition_digest", "generation_proof_digest",
     }
+    if head.after.graph_digest is not None:
+        expected_keys.update(("graph_digest", "delivered"))
     workspace_id = catalog.entry["workspace_id"]
     if (not isinstance(template, dict) or set(template) != expected_keys or _json(template) != source
             or template["workspace_id"] != workspace_id or template["profile_id"] != workspace_id
@@ -180,6 +186,9 @@ def _history(catalog, journal_fd, workspace, current, selected, work, *, live):
                         "A required historical Recovery generation could not be read or verified.",
                         "restore_history_unavailable", domain_changes_may_be_committed=True,
                     ) from exc
+                if child is not None and child[0].changes_graph() and checkpoint.inventory.graph_digest is None:
+                    from .record_graph import verify_graph_parent
+                    verify_graph_parent(journal_fd, backup._mount_id(journal_fd), child[0], staged)
                 if selected_version is None:
                     for entry in head.after.databases:
                         path = staged / _PRIVATE / _DATABASES / entry.filename

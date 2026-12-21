@@ -9,18 +9,23 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
+import sys
 from uuid import uuid4
 
 import pytest
 
 from cerebro import recovery_retention, recovery_snapshots, recovery_storage, workspace_recovery
-from cerebro.application.definitions import record_publication, record_recovery, record_restore
+from cerebro.application.definitions import record_graph, record_publication, record_recovery, record_restore
+from cerebro.application.definitions.record_host import RecordHost
 from cerebro.application.definitions.record_inventory import open_record_inventory
 from cerebro.application.definitions.record_pilot import Confirmation, ModuleAvailabilityConfirmation, PilotAuthority
 from cerebro.application.operations import ContractAccess, OperationRegistry
 from cerebro.core import modules, profiles
-from cerebro.core.graph.registry import synchronize
+from cerebro.core.access import invocation_scope
+from cerebro.core.graph.registry import get_node, synchronize
 from cerebro.core.graph.relationships import create_relationship
+from cerebro.core.graph.storage import read_status
 from cerebro.module_sdk import ModuleError
 from cerebro.modules.notes import storage as notes_storage
 from cerebro.modules.notes.queries import get_note
@@ -1653,3 +1658,402 @@ def test_restore_builtin_generation_without_install_or_replace(registered, tmp_p
     assert profiles.require_registration(workspace)["profile_id"] == identity
     assert _fingerprint(workspace) == _fingerprint(extracted)
     assert _fingerprint(preserved) == original
+
+
+def test_record_host_persistent_grants_confirmations_and_restore(registered, tmp_path):
+    workspace, identity, storage = registered
+    _seed_notes(workspace, identity, linked=True)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    host = RecordHost(identity)
+    catalog, _, _ = _paths(registered)
+    ledger = catalog / "record-policy.json"
+    rights = RIGHTS | {"effect.read", "definition.use", "record.read", "record.create", "record.update"}
+    before = recovery_snapshots.generations(identity, storage=storage)
+    control = tmp_path / "control-workspace"
+    control.mkdir(mode=0o700)
+    control_id = profiles.register_profile(control)["profile_id"]
+    _seed_notes(control, control_id, linked=True)
+    control_host = RecordHost(control_id)
+    control_host.set_rights(CARS, {"definition.read", "effect.read"}, expected_revision=0, approved=True)
+    control_ledger = storage.root / control_id / "record-policy.json"
+    control_policy = control_ledger.read_bytes()
+    control_contents = _fingerprint(control)
+
+    def denied(action, code="operation_unavailable"):
+        with pytest.raises(ModuleError) as failure:
+            action()
+        assert failure.value.code == code
+
+    denied(lambda: host.active_revision(CARS))
+    assert host.rights(CARS) == (0, frozenset())
+    assert not ledger.exists()
+    payload = FIXTURE.read_bytes()
+    approval = Confirmation(identity, CARS, "definition.activate", None, sha256(payload).hexdigest())
+    assert host.set_rights(CARS, rights, expected_revision=0, approved=True) == 1
+    stale = host.confirm(approval, approved=True)
+    assert host.set_rights(CARS, rights, expected_revision=1, approved=True) == 2
+    denied(lambda: host.activate(CARS, payload, expected=None, approval=stale), "confirmation_required")
+    confirmed = host.confirm(approval, approved=True)
+    changed = payload.replace(b"Automobili", b"Vehicles")
+    denied(lambda: host.activate(CARS, changed, expected=None, approval=confirmed), "confirmation_required")
+    with invocation_scope({CARS}, {"read", "write"}):
+        with pytest.raises(profiles.ProfileError) as error:
+            host.activate(CARS, payload, expected=None, approval=confirmed)
+        assert error.value.code == "not_authorized"
+    with invocation_scope(None, {"read", "write"}):
+        with pytest.raises(profiles.ProfileError) as error:
+            host.rights(CARS)
+        assert error.value.code == "not_authorized"
+    assert host.activate(CARS, payload, expected=None, approval=confirmed) == 1
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS})
+    fields = {"fields": {"model": "Roadster"}}
+    car = host.call(CARS, "record.create", fields, revision=1, request_id="car")["record"]
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS})
+
+    payload = FIXTURE.with_name("apiary.json").read_bytes()
+    approval = Confirmation(identity, APIARY, "definition.activate", None, sha256(payload).hexdigest())
+    assert host.set_rights(APIARY, rights, expected_revision=0, approved=True) == 1
+    assert host.activate(APIARY, payload, expected=None, approval=host.confirm(approval, approved=True)) == 1
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS, APIARY})
+    hive = host.call(APIARY, "record.create", {
+        "fields": {"label": "Hive One", "inspection": "2026-12-21", "occupied": True},
+    }, revision=1, request_id="hive")["record"]
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS, APIARY})
+    completed = subprocess.run(
+        [sys.executable, "-c", """
+import json
+import sys
+from cerebro.application.definitions.record_host import RecordHost
+
+host = RecordHost(sys.argv[1])
+for record in json.loads(sys.argv[2]):
+    ref = record["ref"]
+    assert host.call(ref["module_id"], "record.read", {"ref": ref}, revision=1)["record"] == record
+""", identity, json.dumps([car, hive])],
+        check=False, capture_output=True, text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+    assert host.set_rights(CARS, rights - {"record.read"}, expected_revision=2, approved=True) == 3
+    denied(lambda: host.call(CARS, "record.read", {"ref": car["ref"]}, revision=1))
+    denied(lambda: host.call(CARS, "record.create", fields, revision=1, request_id="car"))
+    assert host.call(APIARY, "record.read", {"ref": hive["ref"]}, revision=1)["record"] == hive
+    assert recovery_snapshots.generations(identity, storage=storage) == before
+    policy = ledger.read_bytes()
+    # Restore requires the same lifecycle inventory; the selected generation
+    # is the first confirmed checkpoint containing both enrolled definitions.
+    generation = before["valid"][1]["manifest"]["generation_id"]
+    selection = _restore_selection(registered, generation, _settled_generation(registered))
+    workspace.rename(tmp_path / "preserved-policy-workspace")
+    assert _restore(registered, selection)["status"] == "restored"
+    assert ledger.read_bytes() == policy
+    fresh = RecordHost(identity)
+    assert fresh.rights(CARS) == (3, rights - {"record.read"})
+    denied(lambda: fresh.call(CARS, "record.read", {"ref": car["ref"]}, revision=1))
+    denied(lambda: fresh.call(CARS, "record.create", fields, revision=1, request_id="car"))
+    assert fresh.active_revision(APIARY) == 1
+    assert control_ledger.read_bytes() == control_policy
+    assert _fingerprint(control) == control_contents
+
+
+def test_record_host_rejects_replaced_policy(registered):
+    _, identity, storage = registered
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    host = RecordHost(identity)
+    host.set_rights(CARS, RIGHTS, expected_revision=0, approved=True)
+    catalog, _, _ = _paths(registered)
+    ledger = catalog / "record-policy.json"
+    preserved = catalog / "preserved-policy.json"
+    ledger.rename(preserved)
+    ledger.touch(mode=0o600)
+    ledger.write_bytes(preserved.read_bytes())
+    with pytest.raises(ModuleError) as failure:
+        host.set_rights(CARS, RIGHTS, expected_revision=1, approved=True)
+    assert failure.value.code == "invalid_declarative_policy"
+    assert ledger.read_bytes() == preserved.read_bytes()
+
+
+_GRAPH_RIGHTS = RIGHTS | {
+    "definition.use", "definition.history", "effect.read", "record.read", "record.create", "record.update",
+    "record.list", "record.search", "module.lifecycle", "graph.sync", "graph.link",
+}
+
+
+def _host_activate(host, identity, module, fixture, expected=None):
+    payload = FIXTURE.with_name(fixture).read_bytes()
+    confirmation = Confirmation(identity, module, "definition.activate", expected, sha256(payload).hexdigest())
+    return host.activate(module, payload, expected=expected, approval=host.confirm(confirmation, approved=True))
+
+
+def _host_availability(host, identity, module, revision, enabled):
+    checkpoint = _complete(identity)
+    request = ModuleAvailabilityConfirmation(identity, module, revision, not enabled, enabled,
+                                            checkpoint.transition_digest)
+    return host.set_availability(module, revision=revision, expected_enabled=not enabled, enabled=enabled,
+                                 approval=host.confirm(request, approved=True))
+
+
+def _graph_generation(registered, tmp_path, before, module, delivered, pending):
+    state, checkpoint = _verify_successor(registered, tmp_path, before, {CARS, APIARY})
+    graph = state["valid"][0]["state"]["record_graph"]
+    assert graph["digest"] == checkpoint.inventory.graph_digest
+    assert graph["modules"][record_graph.module_key(module)] == {
+        "delivered_through": delivered, "pending_events": pending,
+    }
+    return state
+
+
+def _seed_host_graph(registered, tmp_path):
+    workspace, identity, storage = registered
+    note = _seed_notes(workspace, identity, linked=True)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    host = RecordHost(identity)
+    host.set_rights(CARS, _GRAPH_RIGHTS, expected_revision=0, approved=True)
+    host.set_rights(APIARY, _GRAPH_RIGHTS, expected_revision=0, approved=True)
+    assert _host_activate(host, identity, CARS, "cars-r1.json") == 1
+    assert _host_activate(host, identity, APIARY, "apiary.json") == 1
+    fields = {"fields": {"model": "Roadster"}}
+    car = host.call(CARS, "record.create", fields, revision=1, request_id="roadster")["record"]
+    hive = host.call(APIARY, "record.create", {
+        "fields": {"label": "Hive One", "inspection": "2026-12-21", "occupied": True},
+    }, revision=1, request_id="hive")["record"]
+    previous = recovery_snapshots.generations(identity, storage=storage)
+    assert host.sync_graph(CARS)["acknowledged"] == 1
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 0)
+    assert host.sync_graph(APIARY)["acknowledged"] == 1
+    previous = _graph_generation(registered, tmp_path, previous, APIARY, 1, 0)
+    return host, car, hive, note, previous
+
+
+def _typed_endpoints(edge):
+    return {(edge[side]["module_key"], edge[side]["entity_type"], edge[side]["entity_uid"])
+            for side in ("source", "target")}
+
+
+def test_record_host_graph_delivery_links_rights_and_restore(registered, tmp_path):
+    workspace, identity, storage = registered
+    host, car, hive, note, previous = _seed_host_graph(registered, tmp_path)
+    car_reference, hive_reference = car["entity_ref"], hive["entity_ref"]
+    car_key, hive_key = record_graph.module_key(CARS), record_graph.module_key(APIARY)
+    car_node = host.resolve_graph(CARS, car_reference)
+    assert car_node["local_id"] == car["ref"]["record_id"]
+    assert car_node["entity_ref"] == car_reference
+    car_uid = car_node["node_uid"]
+    note_edge = host.link_graph(CARS, car_reference, f"notes:note:{note}", "RELATED_TO")
+    assert _typed_endpoints(note_edge) == {(car_key, "record", car_node["local_id"]), ("notes", "note", note)}
+    assert host.resolve_graph(CARS, f"notes:note:{note}")["local_id"] == note
+    assert get_note(workspace, note)["content"] == "Undelivered"
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 0)
+    hive_edge = host.link_graph(CARS, car_reference, hive_reference, "RELATED_TO")
+    assert _typed_endpoints(hive_edge) == {
+        (car_key, "record", car["ref"]["record_id"]), (hive_key, "record", hive["ref"]["record_id"]),
+    }
+    assert note_edge["symmetric"] and hive_edge["symmetric"]
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 0)
+    historical = _settled_generation(registered)
+    assert host.link_graph(CARS, hive_reference, car_reference, "RELATED_TO") == hive_edge
+    assert recovery_snapshots.generations(identity, storage=storage) == previous
+
+    query = {"query": {"text": "Roadster"}}
+    assert host.call(CARS, "record.search", query, revision=1)["items"] == [car]
+    traversal = host.traverse_graph(CARS, car_uid)
+    assert {edge["relationship_uid"] for edge in traversal["relationships"]} == {
+        note_edge["relationship_uid"], hive_edge["relationship_uid"],
+    }
+    assert {node["module_key"] for node in traversal["nodes"]} == {car_key, hive_key, "notes"}
+    process = subprocess.run(
+        [sys.executable, "-c", """
+import json
+import sys
+from cerebro.application.definitions.record_host import RecordHost
+
+host = RecordHost(sys.argv[1])
+for module, record in json.loads(sys.argv[2]):
+    node = host.resolve_graph(module, record["entity_ref"])
+    assert node["local_id"] == record["ref"]["record_id"]
+    assert host.call(module, "record.read", {"ref": record["ref"]}, revision=1)["record"] == record
+""", identity, json.dumps([(CARS, car), (APIARY, hive)])],
+        check=False, capture_output=True, text=True,
+    )
+    assert process.returncode == 0, process.stderr
+
+    # The direct unscoped Graph view exposes only the built-in Graph state.
+    assert read_status(workspace)["nodes"] == 2
+    assert read_status(workspace)["relationships"] == 1
+    with pytest.raises(profiles.ProfileError):
+        get_node(workspace, car_uid)
+    with invocation_scope(None, {"read"}):
+        with pytest.raises(profiles.ProfileError):
+            host.resolve_graph(CARS, car_reference)
+
+    with pytest.raises(ModuleError) as denied:
+        host.set_availability(CARS, revision=1, expected_enabled=True, enabled=False, approval=None)
+    assert denied.value.code == "confirmation_required"
+    assert _host_availability(host, identity, CARS, 1, False)["enabled"] is False
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 0)
+    assert {node["module_key"] for node in host.search_graph(APIARY)} == {hive_key, "notes"}
+    with pytest.raises(profiles.ProfileError):
+        host.resolve_graph(APIARY, car_uid)
+    hive_uid = host.resolve_graph(APIARY, hive_reference)["node_uid"]
+    assert host.traverse_graph(APIARY, hive_uid)["relationships"] == []
+
+    assert host.set_rights(CARS, _GRAPH_RIGHTS - {"record.read"}, expected_revision=1, approved=True) == 2
+    assert _host_availability(host, identity, CARS, 1, True)["enabled"] is True
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 0)
+    assert host.traverse_graph(APIARY, hive_uid)["relationships"] == []
+    with pytest.raises(profiles.ProfileError):
+        host.resolve_graph(APIARY, car_reference)
+    host.set_rights(CARS, _GRAPH_RIGHTS, expected_revision=2, approved=True)
+    assert [edge["relationship_uid"] for edge in host.traverse_graph(APIARY, hive_uid)["relationships"]] == [
+        hive_edge["relationship_uid"],
+    ]
+
+    assert host.export(CARS, revision=1) == FIXTURE.read_bytes()
+    assert host.revisions(CARS) == (1,)
+    _, _, source_directory = _paths(registered)
+    car_path = source_directory / f"{sha256(CARS.encode('ascii')).hexdigest()}.sqlite3"
+    source_rows = _cars_storage_rows(car_path)
+    assert _host_activate(host, identity, CARS, "cars-r2.json", expected=1) == 2
+    assert _cars_storage_rows(car_path) == source_rows
+    assert host.rights(CARS) == (3, _GRAPH_RIGHTS)
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 0)
+    assert "mileage" not in host.call(CARS, "record.read", {"ref": car["ref"]}, revision=2)["record"]["fields"]
+    updated = host.call(CARS, "record.update", {
+        "ref": car["ref"], "version": 1, "fields": {"model": "Roadster S"},
+    }, revision=2, request_id="update")["record"]
+    assert updated["entity_ref"] == car_reference
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 1)
+    assert host.sync_graph(CARS)["acknowledged"] == 1
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 2, 0)
+    assert host.resolve_graph(CARS, car_reference)["node_uid"] == car_uid
+    assert host.call(CARS, "record.search", {"query": {"text": "Roadster S"}}, revision=2)["items"] == [updated]
+
+    trash = {"ref": car["ref"], "version": 2}
+    with pytest.raises(ModuleError) as denied:
+        host.call(CARS, "record.delete", trash, revision=2, request_id="trash")
+    assert denied.value.code == "operation_unavailable"
+    host.set_rights(CARS, _GRAPH_RIGHTS | {"record.delete"}, expected_revision=3, approved=True)
+    with pytest.raises(ModuleError) as denied:
+        host.call(CARS, "record.delete", trash, revision=2, request_id="trash")
+    assert denied.value.code == "confirmation_required"
+    stale_request = Confirmation(identity, CARS, "record.delete", 2, car["ref"]["record_id"], 1)
+    with pytest.raises(ModuleError) as denied:
+        host.call(CARS, "record.delete", {**trash, "version": 1}, revision=2, request_id="trash",
+                  approval=host.confirm(stale_request, approved=True))
+    assert denied.value.code == "record_revision_conflict"
+    request = Confirmation(identity, CARS, "record.delete", 2, car["ref"]["record_id"], 2)
+    approval = host.confirm(request, approved=True)
+    assert host.call(CARS, "record.delete", trash, revision=2, request_id="trash", approval=approval) == {"deleted": True}
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 2, 1)
+    assert host.traverse_graph(APIARY, hive_uid)["relationships"] == []
+    assert host.sync_graph(CARS)["acknowledged"] == 1
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 3, 0)
+    graph_path = workspace / ".cerebro/graph.sqlite3"
+    with closing(sqlite3.connect(f"{graph_path.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        assert db.execute("SELECT status FROM graph_nodes WHERE node_id=?", (car_uid,)).fetchone() == ("soft_deleted",)
+        assert db.execute("SELECT status FROM graph_relationships WHERE relationship_uid=?",
+                          (hive_edge["relationship_uid"],)).fetchone() == ("active",)
+    with pytest.raises(ModuleError):
+        host.call(CARS, "record.read", {"ref": car["ref"]}, revision=2)
+    host.set_rights(CARS, _GRAPH_RIGHTS - {"definition.history", "record.read"}, expected_revision=4, approved=True)
+    with pytest.raises(ModuleError):
+        host.export(CARS, revision=2)
+    assert host.export(CARS) == FIXTURE.with_name("cars-r2.json").read_bytes()
+
+    selection = _restore_selection(registered, historical, _settled_generation(registered))
+    workspace.rename(tmp_path / "preserved-graph-workspace")
+    assert _restore(registered, selection)["status"] == "restored"
+    fresh = RecordHost(identity)
+    with pytest.raises(ModuleError):
+        fresh.resolve_graph(CARS, car_reference)
+    assert fresh.traverse_graph(APIARY, hive_uid)["relationships"] == []
+    assert fresh.resolve_graph(APIARY, hive_reference)["node_uid"] == hive_uid
+    restored_generations = recovery_snapshots.generations(identity, storage=storage)
+    newer = fresh.call(APIARY, "record.update", {
+        "ref": hive["ref"], "version": 1, "fields": {"label": "Hive After Restore"},
+    }, revision=1, request_id="new-after-restore")["record"]
+    assert newer["entity_ref"] == hive_reference
+    assert fresh.sync_graph(APIARY)["acknowledged"] == 1
+    checkpoint = _complete(identity)
+    assert dict(checkpoint.inventory.delivered) == {CARS: 1, APIARY: 2}
+    generations = recovery_snapshots.generations(identity, storage=storage)
+    assert generations["valid"][2:] == restored_generations["valid"]
+    assert generations["valid"][0]["state"]["record_graph"]["digest"] == checkpoint.inventory.graph_digest
+    assert fresh.resolve_graph(APIARY, hive_reference)["node_uid"] == hive_uid
+
+
+@pytest.mark.parametrize("boundary", ["before_head", "before_graph", "before_ack", "before_generation"])
+def test_record_host_graph_actual_exit_retries(registered, tmp_path, boundary):
+    workspace, identity, storage = registered
+    host, car, _, _, previous = _seed_host_graph(registered, tmp_path)
+    uid = host.resolve_graph(CARS, car["entity_ref"])["node_uid"]
+    update = {"ref": car["ref"], "version": 1, "fields": {"model": "Roadster S"}}
+    updated = host.call(CARS, "record.update", update, revision=1, request_id="updated")["record"]
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 1)
+    graph = workspace / ".cerebro/graph.sqlite3"
+    old_digest = sha256(graph.read_bytes()).hexdigest()
+    pid = os.fork()
+    if pid == 0:
+        def stop(*args, **kwargs):
+            os._exit(71)
+
+        if boundary == "before_head":
+            publish = modules._publish_file
+
+            def stop_before_head(fd, name, content, **options):
+                if name == record_publication._HEAD:
+                    stop()
+                return publish(fd, name, content, **options)
+
+            modules._publish_file = stop_before_head
+        elif boundary == "before_graph":
+            record_graph._commit_graph = stop
+        elif boundary == "before_ack":
+            record_graph._ack_graph = stop
+        else:
+            recovery_snapshots._snapshot_locked = stop
+        try:
+            RecordHost(identity).sync_graph(CARS)
+        except BaseException:
+            os._exit(72)
+        os._exit(73)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 71
+    catalog, journal, _ = _paths(registered)
+    pending = json.loads((catalog / "pending.json").read_bytes())
+    assert pending != json.loads((catalog / "completion.json").read_bytes())
+    assert (sha256(graph.read_bytes()).hexdigest() == old_digest) == (boundary in {"before_head", "before_graph"})
+    assert (journal / f"{pending['generation_id']}.graph-ack").exists() == (boundary == "before_generation")
+
+    fresh = RecordHost(identity)
+    assert fresh.sync_graph(CARS)["acknowledged"] == 0
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 2, 0)
+    assert fresh.resolve_graph(CARS, car["entity_ref"])["node_uid"] == uid
+    assert fresh.call(CARS, "record.update", update, revision=1, request_id="updated")["record"] == updated
+    assert recovery_snapshots.generations(identity, storage=storage) == previous
+    final = fresh.call(CARS, "record.update", {
+        "ref": car["ref"], "version": 2, "fields": {"model": "Roadster Final"},
+    }, revision=1, request_id="final")["record"]
+    assert final["version"] == 3
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 2, 1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: RecordHost(identity).sync_graph(CARS), range(2)))
+    assert sorted(result["acknowledged"] for result in results) == [0, 1]
+    _graph_generation(registered, tmp_path, previous, CARS, 3, 0)
+    assert fresh.resolve_graph(CARS, car["entity_ref"])["node_uid"] == uid
+
+
+def test_record_host_graph_lost_ack_fails_closed(registered, tmp_path):
+    workspace, identity, storage = registered
+    host, car, _, _, previous = _seed_host_graph(registered, tmp_path)
+    update = {"ref": car["ref"], "version": 1, "fields": {"model": "Roadster S"}}
+    host.call(CARS, "record.update", update, revision=1, request_id="updated")
+    previous = _graph_generation(registered, tmp_path, previous, CARS, 1, 1)
+    _, journal, _ = _paths(registered)
+    ack, *_ = sorted(journal.glob("*.graph-ack"))
+    ack.rename(tmp_path / "preserved-ack")
+    contents = _fingerprint(workspace)
+    with pytest.raises((ModuleError, RecoveryStorageError, profiles.ProfileError)):
+        host.sync_graph(CARS)
+    assert recovery_snapshots.generations(identity, storage=storage) == previous
+    assert _fingerprint(workspace) == contents

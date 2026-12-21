@@ -107,39 +107,47 @@ def create_relationship(root, source_node_uid, target_node_uid, relation_type, *
                         reserved_uid=None):
     """Create once; a retained soft-deleted logical relationship requires restore."""
     with _connection(root, write=True, available_modules=available_modules) as (db, available):
-        definition = _type(db, relation_type)
-        left = _node(db, source_node_uid, available, require_active=True)
-        right = _node(db, target_node_uid, available, require_active=True)
-        policy = endpoint_policy(definition)
-        if policy:
-            validate_endpoint_pair(policy, (left["owner_module"], left["entity_type"]), (right["owner_module"], right["entity_type"]))
-            from cerebro.modules.graph_adapters import relationship_owner_reader
-            if relationship_owner_reader(relation_type) and reserved_uid is None:
-                raise ProfileError("Use the owning module to link these confirmed endpoints.",
-                                   "directory_link_required")
-        if definition["symmetric"] and source_node_uid > target_node_uid:
-            source_node_uid, target_node_uid = target_node_uid, source_node_uid
-        existing = db.execute(
-            "SELECT relationship_uid, status FROM graph_relationships "
-            "WHERE source_node_uid=? AND relation_type=? AND target_node_uid=?",
-            (source_node_uid, relation_type, target_node_uid),
-        ).fetchone()
-        if existing is not None:
-            if reserved_uid is not None and existing["relationship_uid"] != reserved_uid:
-                raise ProfileError("Stored branch identity conflicts with the Graph edge.", "directory_link_conflict")
-            if existing["status"] != "active":
-                raise ProfileError("Relationship is soft-deleted; use cerebro graph relations restore with its UID.",
-                                   "relationship_deleted")
-            return _get(db, existing["relationship_uid"], available)
-        if reserved_uid is not None and db.execute("SELECT 1 FROM graph_relationships WHERE relationship_uid=?",
-                                                  (reserved_uid,)).fetchone():
-            raise ProfileError("The reserved UID already belongs to another relationship.", "directory_link_conflict")
-        uid, now = reserved_uid or uuid4().hex, utc_now()
-        db.execute(
-            "INSERT INTO graph_relationships VALUES (?, ?, ?, ?, 'active', ?, ?, NULL)",
-            (uid, source_node_uid, target_node_uid, relation_type, now, now),
+        return _create_relationship_in_transaction(
+            db, available, source_node_uid, target_node_uid, relation_type, reserved_uid=reserved_uid,
         )
-        return _get(db, uid, available)
+
+
+def _create_relationship_in_transaction(db, available, source_node_uid, target_node_uid, relation_type, *,
+                                        reserved_uid=None):
+    """Apply the shared edge contract within an already protected Graph transaction."""
+    definition = _type(db, relation_type)
+    left = _node(db, source_node_uid, available, require_active=True)
+    right = _node(db, target_node_uid, available, require_active=True)
+    policy = endpoint_policy(definition)
+    if policy:
+        validate_endpoint_pair(policy, (left["owner_module"], left["entity_type"]), (right["owner_module"], right["entity_type"]))
+        from cerebro.modules.graph_adapters import relationship_owner_reader
+        if relationship_owner_reader(relation_type) and reserved_uid is None:
+            raise ProfileError("Use the owning module to link these confirmed endpoints.",
+                               "directory_link_required")
+    if definition["symmetric"] and source_node_uid > target_node_uid:
+        source_node_uid, target_node_uid = target_node_uid, source_node_uid
+    existing = db.execute(
+        "SELECT relationship_uid, status FROM graph_relationships "
+        "WHERE source_node_uid=? AND relation_type=? AND target_node_uid=?",
+        (source_node_uid, relation_type, target_node_uid),
+    ).fetchone()
+    if existing is not None:
+        if reserved_uid is not None and existing["relationship_uid"] != reserved_uid:
+            raise ProfileError("Stored branch identity conflicts with the Graph edge.", "directory_link_conflict")
+        if existing["status"] != "active":
+            raise ProfileError("Relationship is soft-deleted; use cerebro graph relations restore with its UID.",
+                               "relationship_deleted")
+        return _get(db, existing["relationship_uid"], available)
+    if reserved_uid is not None and db.execute("SELECT 1 FROM graph_relationships WHERE relationship_uid=?",
+                                              (reserved_uid,)).fetchone():
+        raise ProfileError("The reserved UID already belongs to another relationship.", "directory_link_conflict")
+    uid, now = reserved_uid or uuid4().hex, utc_now()
+    db.execute(
+        "INSERT INTO graph_relationships VALUES (?, ?, ?, ?, 'active', ?, ?, NULL)",
+        (uid, source_node_uid, target_node_uid, relation_type, now, now),
+    )
+    return _get(db, uid, available)
 
 
 def find_endpoint_relationship(root, source_node_uid, target_node_uid, relation_type):

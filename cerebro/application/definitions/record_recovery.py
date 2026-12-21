@@ -79,6 +79,8 @@ def _checkpoint_bytes(checkpoint, catalog, root, private_fd, registration, journ
     }
     if proof_digest is not None:
         record["generation_proof_digest"] = proof_digest
+    if checkpoint.inventory.graph_digest is not None:
+        record.update(format=3, graph_digest=checkpoint.inventory.graph_digest, delivered=checkpoint.inventory.delivered)
     return _json(record)
 
 
@@ -194,12 +196,66 @@ def _verify_parent(catalog, head, publication, encode_checkpoint, registration, 
     if (_read_bytes(catalog._fd, parent_name) != parent_bytes
             or _read_bytes(catalog._fd, _completed_name(digest)) != _json(asdict(parent))):
         _invalid()
+
+    def verify_staged(staged):
+        if head.changes_graph() and head.before.inventory.graph_digest is None:
+            from .record_graph import verify_graph_parent
+            with publication._journal() as (directory, mount):
+                verify_graph_parent(directory, mount, head, staged)
+
     recovery_snapshots._publish_or_verify_record_generation(
         catalog, parent, head.before.inventory, registration,
         stage_name=proof["stage"], pin=proof["generation_digest"], require_published=True,
-        historical_parent=True,
+        historical_parent=True, verify_staged=verify_staged,
     )
     return parent_bytes, parent
+
+
+def _verify_graph_history(catalog, journal_fd, mount, head):
+    """Require retained delivery evidence for the current branch only."""
+    from .record_graph import journal_graph_image
+
+    seen = set()
+    while head.after.graph_digest is not None:
+        digest = head.intent().transition_digest
+        if digest in seen:
+            _invalid()
+        seen.add(digest)
+        if head.changes_graph():
+            journal_graph_image(journal_fd, mount, head)
+        parent_digest = head.before.transition_digest
+        if head.before.inventory.graph_digest is None:
+            break
+        proof = _proof_record(catalog, f"record-generation-{parent_digest}.json")
+        try:
+            parent = _RecordPendingOperation(**proof["intent"])
+        except (KeyError, TypeError, ValueError):
+            _invalid()
+        _read_proof(catalog, f"record-generation-{parent_digest}.json", parent)
+        previous = _parse(_read_bytes(journal_fd, f"{parent.generation_id}.transition.json"))
+        if (previous.checkpoint() != head.before or previous.workspace_id != head.workspace_id
+                or previous.intent().transition_digest != parent.transition_digest
+                or previous.generation_id != parent.generation_id or previous.operation_id != parent.operation_id
+                or parent.workspace_id != head.workspace_id):
+            _invalid()
+        previous.entries()
+        head = previous
+
+
+def _pending_graph_transition(journal_fd, pending):
+    if not isinstance(pending, _RecordPendingOperation):
+        return None
+    content = _read_bytes(journal_fd, f"{pending.generation_id}.transition.json")
+    if content is None:
+        return None
+    candidate = _parse(content)
+    if not candidate.changes_graph():
+        return None
+    if (candidate.generation_id != pending.generation_id or candidate.workspace_id != pending.workspace_id
+            or candidate.intent().transition_digest != pending.transition_digest
+            or candidate.operation_id != pending.operation_id):
+        _invalid()
+    return candidate
 
 
 @contextmanager
@@ -237,6 +293,24 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
             saved = read_checkpoint()
             pending, completed = catalog._operation_records()
             content = _read_bytes(journal_fd, _HEAD)
+            if mode == "complete" and content is not None and pending != completed:
+                candidate = _pending_graph_transition(journal_fd, pending)
+                if candidate is not None and candidate.payload() != content:
+                    from .record_graph import verify_unpublished_graph
+                    previous = _parse(content)
+                    if (candidate.before != previous.checkpoint()
+                            or pending != _binding(candidate.intent(), saved)
+                            or _read_bytes(catalog._fd, _open_seal_name(pending)) != _json(asdict(pending))):
+                        _invalid()
+                    publication = RecordPublication(journal, workspace_id, candidate.before, guard=None)
+                    parent_bytes, parent = _verify_parent(
+                        catalog, candidate, publication, encode_checkpoint, registration, restored,
+                    )
+                    if parent_bytes != saved or completed != parent:
+                        _invalid()
+                    verify_unpublished_graph(journal_fd, mount, candidate)
+                    modules._publish_file(journal_fd, _HEAD, candidate.payload(), replace=True)
+                    content = candidate.payload()
             if content is None:
                 if (mode != "write" or saved != encode_checkpoint(initial) or os.listdir(journal_fd)
                         or _RECORD_GENERATION in os.listdir(catalog._fd)
@@ -261,6 +335,7 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                     if settled.recover() != current:
                         _invalid()
                     if mode == "complete":
+                        _verify_graph_history(catalog, journal_fd, mount, head)
                         yield current
                         return
                 else:
@@ -274,6 +349,9 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                             _invalid()
                     if mode in {"read", "write"} and completed != pending:
                         _invalid()
+                    if completed != pending and head.before.inventory.graph_digest is not None:
+                        parent_head = _parse(_read_bytes(journal_fd, f"{parent.generation_id}.transition.json"))
+                        _verify_graph_history(catalog, journal_fd, mount, parent_head)
 
                     def resume_guard(intent):
                         if read_checkpoint() != parent_bytes or catalog.pending() != _binding(intent, parent_bytes):
@@ -287,8 +365,12 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                         parent_bytes, encode_checkpoint, registration, mode,
                     )
                     if mode in {"complete", "resume"}:
+                        if mode == "complete":
+                            _verify_graph_history(catalog, journal_fd, mount, head)
                         yield current
                         return
+
+                _verify_graph_history(catalog, journal_fd, mount, head)
 
             def prepare(intent):
                 bound = _binding(intent, saved)
@@ -319,6 +401,14 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                 if (current.transition_digest is not None
                         and _read_bytes(catalog._fd, _open_seal_name(bound)) != _json(asdict(bound))):
                     _invalid()
+                if current.inventory.graph_digest is None:
+                    next_head = _parse(_read_bytes(journal_fd, _HEAD))
+                    if next_head.changes_graph():
+                        parent_bytes, _ = _verify_parent(
+                            catalog, next_head, publication, encode_checkpoint, registration, restored,
+                        )
+                        if parent_bytes != saved:
+                            _invalid()
                 os.fsync(catalog._fd)
                 return True
 

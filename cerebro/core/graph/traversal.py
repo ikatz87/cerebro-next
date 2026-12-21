@@ -29,7 +29,8 @@ def _validate_options(depth, direction, limit, max_depth, relationship_limit, ca
 
 
 def _node(db, uid, available, node_status):
-    row = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE node_id=?", (uid,)).fetchone()
+    row = db.execute(f"SELECT {COLUMNS} FROM graph_nodes WHERE node_id=? AND visible_declarative_module(owner_module)",
+                     (uid,)).fetchone()
     if row is None:
         from cerebro.core.access import require_module
         require_module(None)

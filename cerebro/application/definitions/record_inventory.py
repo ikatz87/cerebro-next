@@ -43,6 +43,8 @@ class RecordInventory:
     workspace: Path
     profile_id: str
     databases: tuple[ExpectedRecordDatabase, ...]
+    graph_digest: str | None = None
+    delivered: tuple[tuple[str, int], ...] = ()
 
 
 def _database_pins(inventory):
@@ -71,6 +73,13 @@ def _expected(inventory):
         filename = entry.filename
         require(filename not in expected)
         expected[filename] = entry
+    require(inventory.graph_digest is None or (
+        type(inventory.graph_digest) is str and _DIGEST.fullmatch(inventory.graph_digest)))
+    require(type(inventory.delivered) is tuple and (inventory.graph_digest is not None or not inventory.delivered))
+    module_ids = {entry.module_id for entry in expected.values()}
+    require(all(type(item) is tuple and len(item) == 2 and type(item[0]) is str
+                and item[0] in module_ids and type(item[1]) is int and item[1] > 0 for item in inventory.delivered))
+    require(tuple(sorted(dict(inventory.delivered).items())) == inventory.delivered)
     return expected
 
 
@@ -167,12 +176,19 @@ class RecordReadView:
     def __init__(self, modules):
         self._modules = modules
 
-    def _module(self, module_id, authority):
+    def _module(self, module_id, authority, *, use=True):
         pilot = self._modules.get(module_id) if type(module_id) is str else None
         if pilot is None:
             reject("operation_unavailable")
-        pilot._authorize(authority, "definition.read", "definition.use")
+        if use:
+            pilot._authorize(authority, "definition.read", "definition.use")
         return pilot
+
+    def export(self, module_id, *, authority, revision=None):
+        return self._module(module_id, authority, use=False).export(authority, revision=revision)
+
+    def revisions(self, module_id, *, authority):
+        return self._module(module_id, authority, use=False).revisions(authority)
 
     def active_revision(self, module_id, *, authority):
         pilot = self._module(module_id, authority)

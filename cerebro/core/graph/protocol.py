@@ -26,7 +26,7 @@ class EntitySession(Protocol):
         ...
 
     def acknowledge(self, revisions: Mapping[str, str]) -> None:
-        """Conditionally remove only these delivered revisions, after Graph commit."""
+        """Exclude only the delivered revisions from pending work, after Graph commit."""
         ...
 
 

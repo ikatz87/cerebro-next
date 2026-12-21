@@ -166,7 +166,7 @@ def _validate_database(db, path, name, canonical, registration, *, deactivating_
     return {"schema_version": version, "pending_outbox": pending}
 
 
-def _compare_graph(connections, databases, lifecycle, issue):
+def _compare_graph(connections, databases, lifecycle, issue, *, declarative=()):
     from cerebro.core.graph.migrations import SCHEMA_VERSION as GRAPH_SCHEMA_VERSION
 
     registrations = modules._registrations()
@@ -184,6 +184,8 @@ def _compare_graph(connections, databases, lifecycle, issue):
     registry = {row["module_name"]: dict(row) for row in graph.execute("SELECT * FROM graph_modules")}
     for name in sorted(set(connections) | set(registry) | set(indexed)):
         if name == "graph":
+            continue
+        if name in declarative:
             continue
         if name not in registrations:
             issue("UNKNOWN_GRAPH_OWNER", name)
@@ -325,13 +327,21 @@ def _validate_record_snapshot(path, canonical, inventory, registration, *, publi
     if _registration(path, canonical) != registration:
         raise RecoveryError("Staged registration differs from the locked workspace.")
     _validate_staged_record_members(path, canonical, inventory, published=published)
-    state = _validate_builtin_snapshot(path, canonical, registration)
+    declarative = {}
+    if inventory.graph_digest is not None:
+        from cerebro.application.definitions.record_graph import validate_graph_cut
+        declarative = validate_graph_cut(path, inventory)
+    state = _validate_builtin_snapshot(path, canonical, registration, declarative=declarative)
     if state["state"] == "recoverable_incomplete":
         raise RecoveryError("Declarative protection requires complete built-in Recovery state.")
+    if inventory.graph_digest is not None:
+        state["record_graph"] = {"digest": inventory.graph_digest, "modules": declarative}
+        if any(item["pending_events"] for item in declarative.values()):
+            state["state"] = "recoverable_pending"
     return state
 
 
-def _validate_builtin_snapshot(path, canonical, registration, *, deactivating_payment=None):
+def _validate_builtin_snapshot(path, canonical, registration, *, deactivating_payment=None, declarative=()):
     paths = database_paths(path)
     issues = []
 
@@ -359,7 +369,7 @@ def _validate_builtin_snapshot(path, canonical, registration, *, deactivating_pa
                                                     deactivating_payment=deactivating_payment)}
             if any(databases[name]["pending_outbox"].values()):
                 issue("PENDING_GRAPH_OUTBOX", name, count=sum(databases[name]["pending_outbox"].values()))
-        _compare_graph(connections, databases, lifecycle, issue)
+        _compare_graph(connections, databases, lifecycle, issue, declarative=declarative)
         _check_directory_links(connections, databases, issue)
     pending_codes = {"PENDING_GRAPH_OUTBOX", "GRAPH_SYNCHRONIZATION_PENDING", "PENDING_DIRECTORY_LINK"}
     state = ("recoverable_incomplete" if any(item["code"] not in pending_codes for item in issues)

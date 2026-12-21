@@ -172,6 +172,12 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
                                  for path in databases.values()}
 
                 def capture(archive, item, source):
+                    if (_record_capture is not None and inventory.graph_digest is not None
+                            and item.name == "workspace/.cerebro/graph.sqlite3"):
+                        # This image is already a committed, guarded Graph
+                        # transaction. Preserve the exact bytes the intent pins.
+                        archive.addfile(item, source)
+                        return
                     if item.name not in archive_names:
                         archive.addfile(item, source)
                         return
@@ -294,7 +300,7 @@ def _verify_record_package(package, work, pending, inventory, registration, pin,
 
 
 def _publish_or_verify_record_generation(catalog, pending, inventory, registration, *, stage_name, pin,
-                                         require_published, historical_parent=False):
+                                         require_published, historical_parent=False, verify_staged=None):
     """Verify the sealed package or publish the exact pending generation."""
     _uuid(stage_name)
     if not isinstance(pending, _RecordPendingOperation) or not profiles._ACTIVE_WORKSPACE_LOCKS.get():
@@ -328,7 +334,9 @@ def _publish_or_verify_record_generation(catalog, pending, inventory, registrati
             os.fsync(stage_fd)
             os.fsync(staging_fd)
             os.fsync(catalog._fd)
-            _verify_record_package(destination, work, pending, inventory, registration, pin)
+            staged = _verify_record_package(destination, work, pending, inventory, registration, pin)
+            if verify_staged is not None:
+                verify_staged(staged)
 
 
 def _verify_generation(fd, identity, generation):
