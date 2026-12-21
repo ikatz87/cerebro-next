@@ -296,3 +296,94 @@ regressions. D2 needs explicit authorization for production registration,
 managed storage with REC-3 mutation protection and recovery, grant and
 confirmation integration, lifecycle, Graph delivery, and public composition.
 D1 has no product entry point.
+
+## Internal 004-D2a inventory and restart reads
+
+`open_record_inventory(inventory, registry)` accepts a trusted host's
+`RecordInventory` for one absolute canonical workspace and exact profile ID.
+The inventory is exhaustive and profile-scoped. Each
+`ExpectedRecordDatabase` supplies a qualified `demo.*` or `user.*` ID,
+storage version 1, the SHA-256 of the closed database image, and the approved
+definition byte digests for revisions 1 through the expected active revision,
+in order. The synthetic host retains this information independently of the
+database under test. It must derive the definition pins from its approvals and
+establish the image pin from trusted state. Reconstructing pins from an
+untrusted disk during loading would discard that evidence. Built-in namespaces
+and installation receipts are outside this inventory.
+
+The sole canonical location is
+`<workspace>/.cerebro/declarative-records/<sha256(module_id)>.sqlite3`, using
+lowercase hexadecimal SHA-256 over the ASCII module ID. Hashing the module ID
+keeps even the longest valid identifier within filesystem component limits.
+Definition JSON has no influence over paths. An empty expected set permits
+an absent or empty dedicated directory. Its exact entries must otherwise match
+the inventory. Unexpected files, links and sidecars result in rejection. The
+workspace and private storage use the existing ownership and permissions
+checks. Private directories and databases cannot cross the workspace mount
+boundary. Database files must be private regular files with one link.
+
+The host supplies a quiescent workspace. The loader pins the directory and
+file descriptors, checks the inspected inode before reading, and checks the
+paths and metadata again before publication. SQLite receives a detached
+in-memory image of exactly the bytes read from that inode. It never opens a
+workspace filename. The loader accepts complete SQLite images with both
+DELETE-mode header flags and no sidecars. It enables query-only mode, disables
+trusted schema, uses memory for temporary SQL state, and checks the exact D1
+schema and SQLite integrity before interpreting contents. There is no on-disk
+initialization, journal handling, migration, repair, or event delivery.
+The loader needs Linux procfs, SQLite serialization support in Python, and
+memory for the inspected database images and their validation state. It is a
+point-in-time, single-context read view. The host must open a fresh context to
+see changes. Descriptor checks do not provide a cooperative writer lock.
+
+Validation checks profile and module identity, consecutive and compatible
+definition revisions, the active pointer and every host pin. It checks typed
+write-time snapshots, per-record version chains, stable references, deletion
+and current-row consistency, and a one-to-one correspondence among history,
+outbox and request receipts. Create and delete request fingerprints can be
+recomputed. An update receipt must match its exact historical snapshot and
+contain a well-formed fingerprint. The D1 receipt omits the original patch,
+so the loader cannot recompute the fingerprint when different patches could
+produce the same snapshot. The trusted image pin covers those persisted bytes.
+SQLite and content checks test consistency. The separately supplied definition
+pins establish which definition bytes the host approved.
+
+Only after validating the entire inventory does the loader yield a scoped
+view. A host with a fresh registry context can call
+`view.active_revision("demo.cars", authority=authority)` and receive `2` for
+the approved Automobili example. A read at revision 2 uses the same D1
+reference and typed snapshot as before restart. The D1 definition store and
+operation registry resolve the bindings lazily on authorized calls. Current
+authority applies at invocation, including after revocation. The view has no
+enumeration or write entry point and becomes unavailable when the context
+closes. A rejected inventory yields no view and binds no contracts. Invalid
+inventories have a generic error without internal paths, member details or
+stored values. The host must discard failed contexts and supply current
+authority for each call.
+
+### D2b integration points
+
+- Establish the durable trusted binding to a registered workspace identity,
+  with owner-approved definition revisions and a trusted image provenance
+  policy for committed changes and restored images. The synthetic list and
+  exact closed-image pins are inputs to D2a, with no production persistence
+  or automatic enrollment.
+- Acquire the recovery UUID lock before the workspace lock and obtain the
+  inventory and managed storage under those locks. Design the read and write
+  lifetimes together with the existing mutation scope. Exclude cooperating
+  writers before pinning files and hold the appropriate locks until the
+  corresponding read, capture, validation, or publication boundary.
+- Extend Recovery's `database_paths` from that same trusted inventory when
+  composing a snapshot, then include the inventory's exact expected members
+  and trusted provenance in snapshot metadata. Preserve pending outbox rows
+  and capture only settled SQLite images.
+- Run the physical and semantic validation against the staged snapshot using
+  its verified workspace binding before accepting it or restoring it. Resolve
+  registered identity, canonical placement and image provenance again at the
+  restore destination before activation. Wire future writes, activation and
+  any persisted inventory changes to REC-3 intent and generation publication.
+  Include failure and rollback acceptance before exposing them.
+
+D2a is internal restart-read evidence for synthetic storage. Backup, restore,
+production registration, REC-3 mutation protection for declarative modules
+and user-facing composition remain future work.

@@ -194,14 +194,11 @@ class RecordPilot:
         if revision != (expected or 0) + 1:
             reject("definition_revision_conflict")
         previous = self._document(self._storage.definition(expected)) if expected else None
+        _check_compatible(previous, document)
         old_fields = previous["fields"] if previous else {}
         old_operations = {pin["id"] for pin in previous["operations"]} if previous else set()
         operations = {pin["id"] for pin in document["operations"]}
         fields = document["fields"]
-        if (not old_operations <= operations
-                or any(fields.get(name) != spec for name, spec in old_fields.items())
-                or (previous and any(fields[name].get("required", True) for name in fields.keys() - old_fields))):
-            reject("incompatible_definition")
         metadata = previous or {}
         return {
             "revision": revision, "sha256": sha256(payload).hexdigest(),
@@ -268,10 +265,13 @@ class RecordPilot:
         module = self.module_id, revision
         if document["revision"] != revision or operation not in {pin["id"] for pin in document["operations"]}:
             reject("operation_unavailable")
-        for contract, handler in _contracts(document):
+        for contract, handler in self._bindings(document):
             self._registry.bind_module_contract(self.profile_id, module, contract, handler)
         self._store.register(payload, access=_CATALOG_ACCESS)
         return module
+
+    def _bindings(self, document):
+        return _contracts(document)
 
     def call(self, operation, inputs, *, revision, authority, request_id=None):
         self._authorize(authority, "definition.read", "definition.use")
@@ -357,6 +357,19 @@ class RecordPilot:
                     reject("invalid_operation_output")
                 snapshots.append(snapshot)
             return snapshots
+
+
+def _check_compatible(previous, document):
+    if previous is None:
+        return
+    old_fields = previous["fields"]
+    fields = document["fields"]
+    old_operations = {pin["id"] for pin in previous["operations"]}
+    operations = {pin["id"] for pin in document["operations"]}
+    if (not old_operations <= operations
+            or any(fields.get(name) != spec for name, spec in old_fields.items())
+            or any(fields[name].get("required", True) for name in fields.keys() - old_fields)):
+        reject("incompatible_definition")
 
 
 def _positive_version(value):
