@@ -107,6 +107,7 @@ def test_draft_edit_help_owner_and_no_implicit_grant(workspace, tmp_path):
     help_result = _run(tmp_path, "definitions", "--help", human=True)
     assert help_result.returncode == 0 and "activate" in help_result.stdout
     assert "rights" in help_result.stdout and "grant " not in help_result.stdout
+    assert "records" in help_result.stdout
     assert not (tmp_path / ".cerebro").exists()
     module = "user.vozila"
     draft = root / "vozila.json"
@@ -114,6 +115,9 @@ def test_draft_edit_help_owner_and_no_implicit_grant(workspace, tmp_path):
     assert result["revision"] == 1 and result["module_id"] == module
     assert stat.S_IMODE(draft.stat().st_mode) == 0o600
     original = draft.read_bytes()
+    assert [pin["id"] for pin in json.loads(original)["operations"]] == [
+        "record.create", "record.read", "record.list",
+    ]
     assert _ok(root, "validate", draft)["sha256"] == sha256(original).hexdigest()
     source = subprocess.run(
         [sys.executable, "-m", "cerebro", "-d", root, "definitions", "validate", draft, "--json"],

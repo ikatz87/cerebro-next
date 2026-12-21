@@ -214,4 +214,97 @@ Ponovno uključivanje zahteva isti ID i tačan broj revizije. Isključivanje i
 uključivanje čuvaju podatke, veze i prava. Posle poslednjeg opoziva
 `rights show user.vozila` prikazuje reviziju prava 8 i prazan skup.
 
+### Čitanje i pretraga zapisa
+
+**D2d.3, razvojni izvorni kod, čeka proveru na VM-u.** Proverite dostupnost
+komandom `cerebro definitions records --help`. Ovaj primer je nezavisan od
+prethodnog nacrta. Kao lokalni vlasnik izaberite registrovan prostor sa
+pripremljenom Recovery zaštitom za deklarativne module. Modul mora već biti
+aktivan i uključen. Za sve pozive koristite isti prostor i pun ID modula.
+Po potrebi dodajte `-d /putanja/do/prostora` ili `--workspace IME` ispred
+`definitions`.
+
+Svaka komanda zahteva da aktivna definicija deklariše odgovarajuću operaciju
+i da za taj modul imate sva prava iz njenog reda.
+
+| Komanda | Operacija | Najmanji skup prava |
+| --- | --- | --- |
+| `list` | `record.list` | `definition.read`, `definition.use`, `effect.read`, `record.list` |
+| `search` | `record.search` | `definition.read`, `definition.use`, `effect.read`, `record.search` |
+| `read` | `record.read` | `definition.read`, `definition.use`, `effect.read`, `record.read` |
+
+Za otvaranje rezultata potrebno je i pravo za `read`. Proverite dodeljena
+prava komandom `cerebro definitions rights show demo.apiary`. Čitanje ne
+traži potvrdu, ne dodeljuje prava, ne aktivira modul i ne menja podatke.
+Promene prava zahtevaju posebnu potvrdu vlasnika. Samo odobrenje prava
+`record.search` ne dodaje pretragu u definiciju. Podrazumevani nacrt iz
+`definitions draft` deklariše listanje i čitanje, ali izostavlja pretragu.
+
+U primeru modul `demo.apiary` na reviziji 1 deklariše sve tri operacije.
+Već ima zapise sa tekstualnim poljem `label`, brojem `honey_kg` i logičkim
+poljem `occupied`. „Košnica A“ ima 0 kg, „Košnica B“ 2,5 kg, „Košnica C“ 5 kg,
+a „Rezerva“ 5 kg.
+
+```sh
+cerebro definitions records list demo.apiary --limit 1
+cerebro definitions records list demo.apiary --filter 'occupied:eq:true'
+cerebro definitions records list demo.apiary --filter 'label:eq:"Košnica B"'
+cerebro definitions records search demo.apiary 'Košnica'
+cerebro definitions records search demo.apiary 'Košnica' --filter 'honey_kg:gte:2.5' --limit 1 --json
+```
+
+Pretraga traži doslovan tekst dužine 1–256 znakova i razlikuje velika i mala
+slova. Poslednja komanda primenjuje oba uslova pre podele na stranice.
+Prikazuje jednu od košnica B i C, a vrednost `data.next_offset` je 1.
+„Rezerva“ nema traženi tekst, a A ima premalo meda. Redosled zavisi od
+ID-eva zapisa. Za drugu stranicu zadržite iste uslove i prenesite pomak.
+Opcijom `--revision` možete zahtevati da i dalje važi ista revizija definicije
+iz `data.revision`.
+
+```sh
+cerebro definitions records search demo.apiary 'Košnica' --filter 'honey_kg:gte:2.5' --limit 1 --offset 1 --revision 1 --json
+```
+
+Druga stranica sadrži preostalu košnicu i `"next_offset": null` za kraj.
+U običnom prikazu pratite `Next offset` ili poruku `End of results.` Podrazumevano
+je `--limit 25` (1–100) i `--offset 0` (0–1.000.000). Svaki poziv ponovo
+proverava pristup i čita trenutno stanje. Ako se zapisi promene između
+stranica, krenite od početka.
+
+Za otvaranje kopirajte celu vrednost `Reference` iz liste ili pretrage.
+U JSON odgovoru uzmite `data.items[0].reference`. Pokrenite sledeću naredbu
+ljuske, nalepite tu vrednost u terminal i pritisnite Enter.
+
+```sh
+read -r ref
+```
+
+Zatim otvorite zapis.
+
+```sh
+cerebro definitions records read "$ref" --json
+```
+
+Referenca ima oblik `MODUL:ID_ZAPISA`. Ne koristite Graph polje `entity_ref`.
+U `data.record` dobijate trenutni zapis sa istom referencom i poljima.
+Bez `--revision` važi trenutno aktivna definicija. Revizija definicije pod
+kojom je zapis sačuvan (`definition_revision`) može biti starija.
+
+Za `list` i `search` možete zadati samo jedan `--filter 'POLJE:OP:JSON'`.
+`eq` prihvata tekst, datum, ceo ili drugi broj, logičku vrednost i `null`
+gde ga definicija dozvoljava. Za datum koristite npr.
+`'inspection:eq:"2026-01-02"'`. Poređenja `lt`, `lte`, `gt` i `gte` znače
+manje, manje ili jednako, veće i veće ili jednako i važe samo za brojeve.
+JSON vrednosti `"5"`, `5` i `true` imaju različite tipove. Spoljašnji
+jednostruki navodnici čuvaju unutrašnje dvostruke navodnike u terminalu.
+
+Prazan rezultat je uspeh (`No results.`, izlazni kod 0, `data.items` je
+`[]`). Greška ima nenulti izlazni kod i uz `--json` daje `"status": "error"`
+na standardnom izlazu za greške. Za `operation_unavailable` proverite prostor,
+ID, dostupnost, deklaraciju i prava. Za `record_not_found` ponovo pronađite
+zapis u istom prostoru. Za `invalid_arguments` proverite referencu, tip i
+naziv polja, ponavljanje filtera i granice. Posle
+`definition_revision_conflict` proverite aktivnu definiciju i ponovite upit
+od prve stranice.
+
 [Nazad na priručnik](README.sr.md)

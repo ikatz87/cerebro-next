@@ -70,6 +70,15 @@ traži zasebnu potvrdu. Opoziv čuva podatke. Za pregled razlike i aktivaciju
 potreban je prostor prethodno pripremljen za deklarativne module u sistemu
 Recovery. Pogledajte [primer za user.vozila](TUTORIAL.sr.md#korisnički-moduli-iz-terminala).
 
+**D2d.3 je dostupan u razvojnom izvornom kodu i čeka proveru na VM-u.**
+Lokalni vlasnik može da pregleda postojeće zapise uključenog modula u
+registrovanom, zaštićenom prostoru. Na primer, ako `demo.apiary` već postoji
+i imate prava za listanje, `cerebro definitions records list demo.apiary --limit 1`
+prikazuje najviše jedan zapis, njegovu referencu i sledeći pomak ili kraj liste.
+Kopirajte vrednost `Reference` iza `cerebro definitions records read` u istom
+prostoru. Pretraga zahteva da modul deklariše `record.search`. Podrazumevani
+nacrt je ne sadrži. Pogledajte [prava, filtere i rad sa stranicama](TUTORIAL.sr.md#čitanje-i-pretraga-zapisa).
+
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.
 Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
 

@@ -8,6 +8,7 @@ import typer
 
 from .access import require_local_owner
 from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
+from .definition_records_cli import app as records_app
 from .profiles import ProfileError, require_registration
 
 
@@ -24,6 +25,7 @@ rights_app = typer.Typer(
          "rights. Both require that revision and a fresh response. Neither activates or enables a module.",
 )
 app.add_typer(rights_app, name="rights")
+app.add_typer(records_app, name="records")
 Module = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID.")]
 Source = Annotated[Path, typer.Argument(help="Existing UTF-8 JSON definition.")]
 Destination = Annotated[Path, typer.Argument(help="New .json file. Existing paths are never replaced.")]
