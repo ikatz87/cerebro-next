@@ -168,14 +168,17 @@ class RecordPublication:
     The host exclusively controls both trees throughout each call, including
     callbacks. It supplies a trusted checkpoint and a publication guard. The
     guard must return True only once the exact intent is durably authorized.
+    The optional prepare callback runs after D1 authorization and image
+    validation, before any journal write.
     Restart returns inventory evidence, never a cached business response.
     """
 
-    def __init__(self, journal: Path, workspace_id: str, checkpoint: RecordCheckpoint, *, guard):
+    def __init__(self, journal: Path, workspace_id: str, checkpoint: RecordCheckpoint, *, guard, prepare=None):
         self.journal = journal
         self.workspace_id = _uuid(workspace_id)
         self.checkpoint = checkpoint
         self.guard = guard
+        self.prepare = prepare
 
     @contextmanager
     def _journal(self):
@@ -401,6 +404,8 @@ class RecordPublication:
             after = RecordInventory(inventory.workspace, inventory.profile_id, entries)
             transition = _Transition(self.workspace_id, str(uuid4()), str(uuid4()), self.checkpoint, after, module_id)
             transition.entries()
+            if self.prepare is not None and self.prepare(transition.intent()) is not True:
+                reject("declarative_publication_pending")
             if before is not None:
                 modules._write_file(directory, _archive_name(transition, "old"), before)
             modules._write_file(directory, _archive_name(transition, "new"), image)

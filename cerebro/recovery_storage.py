@@ -23,13 +23,16 @@ _LOCK_TIMEOUT = 5.0
 _LOCK_POLL_INTERVAL = 0.05
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _ACTIVE = ContextVar("recovery_locks", default=())
+_RECORD_CHECKPOINT = "record-checkpoint.json"
+_RECORD_JOURNAL = "record-journal"
+_RECORD_PUBLICATION = "record_publication"
 
 
 class RecoveryStorageError(profiles.ProfileError, ValueError):
     """Unsafe storage, incompatible metadata or invalid lock ordering."""
 
-    def __init__(self, message, code="recovery_initialization_failed"):
-        super().__init__(message, code, details={"domain_changes_may_be_committed": False})
+    def __init__(self, message, code="recovery_initialization_failed", *, domain_changes_may_be_committed=False):
+        super().__init__(message, code, details={"domain_changes_may_be_committed": domain_changes_may_be_committed})
 
 
 class UnsafeStorageAncestor(RecoveryStorageError):
@@ -121,6 +124,8 @@ class GenerationManifest:
 class PendingOperation:
     """Central intent, never proof of a successful mutation or generation."""
 
+    _KINDS = ("mutation", "snapshot", "restore")
+
     workspace_id: str
     operation_id: str
     generation_id: str
@@ -132,9 +137,25 @@ class PendingOperation:
         for value in (self.workspace_id, self.operation_id, self.generation_id):
             _uuid(value)
         if (type(self.format_version) is not int or self.format_version != FORMAT_VERSION
-                or self.kind not in ("mutation", "snapshot", "restore")
+                or self.kind not in self._KINDS
                 or self.phase not in ("prepared", "source_committed", "generation_published")):
             raise RecoveryStorageError("Invalid or unsupported pending operation.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class _RecordPendingOperation(PendingOperation):
+    _KINDS = (_RECORD_PUBLICATION,)
+
+    checkpoint_digest: str
+    transition_digest: str
+
+    def __post_init__(self):
+        super().__post_init__()
+        pins = (self.checkpoint_digest, self.transition_digest)
+        if self.phase != "prepared" or any(
+            type(pin) is not str or not re.fullmatch(r"[0-9a-f]{64}", pin) for pin in pins
+        ):
+            raise RecoveryStorageError("Invalid declarative publication binding.")
 
 
 @contextmanager
@@ -404,7 +425,8 @@ class WorkspaceRecovery:
                 raise RecoveryStorageError("Recovery completion has no corresponding intent.")
             return None
         try:
-            pending = PendingOperation(**record)
+            intent_type = _RecordPendingOperation if record.get("kind") == _RECORD_PUBLICATION else PendingOperation
+            pending = intent_type(**record)
         except (TypeError, ValueError) as exc:
             raise RecoveryStorageError("Invalid pending operation.") from exc
         if pending.workspace_id != self.entry["workspace_id"]:
@@ -417,17 +439,30 @@ class WorkspaceRecovery:
                 return None
         return pending
 
+    def _ordinary_pending(self):
+        if self._fd is None:
+            raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
+        names = os.listdir(self._fd)
+        enrolled = _RECORD_CHECKPOINT in names or _RECORD_JOURNAL in names
+        pending = None if enrolled else self.pending()
+        if enrolled or pending is not None and pending.kind == _RECORD_PUBLICATION:
+            raise RecoveryStorageError("Declarative publication requires a verified Recovery generation.",
+                                       "declarative_publication_pending", domain_changes_may_be_committed=True)
+        return pending
+
     def begin(self, pending):
         if not isinstance(pending, PendingOperation) or pending.phase != "prepared":
             raise RecoveryStorageError("Begin requires a prepared pending operation.")
         if pending.workspace_id != self.entry["workspace_id"]:
             raise RecoveryStorageError("Pending operation belongs to another workspace.")
-        if self.pending() is not None:
+        current = self.pending() if pending.kind == _RECORD_PUBLICATION else self._ordinary_pending()
+        if current is not None:
             raise RecoveryStorageError("A pending operation already exists; preserve it for reconciliation.")
         _publish_file(self._fd, "pending.json", _json(asdict(pending)), replace=True)
 
     def complete(self, pending):
         # Keep the intent durable until its matching completion is published.
-        if pending is None or self.pending() != pending:
+        current = self._ordinary_pending()
+        if pending is None or current != pending:
             raise RecoveryStorageError("Recovery pending intent changed before completion.")
         modules._publish_file(self._fd, "completion.json", _json(asdict(pending)), replace=True)

@@ -464,19 +464,26 @@ drafts have disappeared. A missing member, an extra member, a foreign profile
 or image, a changed image or an unapproved revision fails it. Inspection is
 read-only and leaves the outbox bytes intact.
 
-This is an internal verification phase. The current snapshot, backup, restore
-and protected write paths refuse the reserved `.cerebro/declarative-records`
-entry. Nothing in this phase persists an inventory or exposes module creation,
-activation, deactivation, reactivation or D1 operations on registered data.
-The validator relies on its caller to provide independently established pins.
+The staged-member validator relies on its caller to provide independently
+established pins. The ordinary snapshot, backup, restore and protected write
+paths continue to refuse the reserved `.cerebro/declarative-records` entry.
 
-The remaining gate is a complete generation verified against a durable
-checkpoint and exact D2b1 transition authorization under the REC-3 UUID lock
-followed by the workspace lock. The generation must cover all declared and
-built-in members and retain the pins needed to verify the previous generation
-and reconcile a pending operation without replay. Before enabling writes,
-verify the mount constraint between the journal and canonical workspace using
-pinned directories, refuse unsupported layouts before any managed effect,
-and recheck the current authority before any effect or confidential response,
-including receipt replay. No generation or protection acknowledgment follows
-from the staged-member check alone.
+### D2b2b checkpoint and publication binding
+
+The internal Recovery host can explicitly enroll an empty workspace inventory
+and stage one confirmed first activation through D2b1 under the REC-3 UUID
+lock followed by the workspace lock. The checkpoint comes from the private
+Recovery catalog and the exact registered workspace. The image journal must
+share the workspace mount. A regular inspection never enrolls a workspace.
+The host durably binds the D2b1 intent to the parent checkpoint in REC-3 before
+staging image bytes and verifies the binding again before canonical publish.
+Restart needs the registered workspace and intact bound evidence. It returns
+only the internal state awaiting a verified generation. A bound request
+without a complete head stays blocked and keeps its pending intent.
+
+The remaining D2b2 gate is a complete generation covering all declarative and
+built-in members, durable checkpoint advancement, and REC-3 completion. A
+production service must check current rights before activation, deactivation,
+record effects and confidential responses, including receipt replay. Historical
+restore, production grants, Graph delivery and CLI composition remain later
+phases.

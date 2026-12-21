@@ -12,7 +12,7 @@ from cerebro import workspace_recovery as backup
 from cerebro.core import modules
 from cerebro.mutation import recovery_internal
 from cerebro.recovery_snapshots import _bound_generation, _generation_order, _generations, _snapshot_locked
-from cerebro.recovery_storage import RecoveryStorage, RecoveryStorageError, _json, _uuid
+from cerebro.recovery_storage import _RECORD_PUBLICATION, RecoveryStorage, RecoveryStorageError, _json, _uuid
 
 
 LIMIT_FIELDS = ("keep_last", "daily_days", "weekly_weeks", "monthly_months")
@@ -94,8 +94,12 @@ def status(workspace_id, *, storage=None):
                 consumption[f"{name}_bytes"] = 0 if fd is None else _tree_bytes(fd, mount)
         consumption["total_bytes"] = _tree_bytes(catalog._fd, mount)
         pending = catalog.pending()
+        if pending is not None and pending.kind == _RECORD_PUBLICATION:
+            pending_status = {"kind": pending.kind, "phase": pending.phase}
+        else:
+            pending_status = asdict(pending) if pending is not None else None
         return {**catalog.entry, **_effective(catalog.retention()), "storage": consumption,
-                "pending": asdict(pending) if pending is not None else None}
+                "pending": pending_status}
 
 
 def _retained(records, settings, now):
@@ -156,7 +160,7 @@ def cleanup(workspace_id, *, plan_id=None, automatic=False, yes=False, storage=N
         settings = catalog.retention()
         if automatic and not settings.automatic_cleanup:
             raise RecoveryStorageError("Automatic retention cleanup is disabled.")
-        if apply and catalog.pending() is not None:
+        if apply and catalog._ordinary_pending() is not None:
             raise RecoveryStorageError("Resolve pending recovery before cleanup.", "recovery_pending")
         plan = _plan(catalog, parent, settings)
         if not apply:

@@ -141,7 +141,7 @@ def before_change(*, deactivating_payment=None):
     from sqlite3 import Error as SQLiteError
 
     with recovery_internal():
-        if scope.catalog.pending() is not None:
+        if scope.catalog._ordinary_pending() is not None:
             raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
                                "recovery_pending", details={"domain_changes_may_be_committed": True})
         if not scope.new:
@@ -355,7 +355,7 @@ def reestablish_protection(root, *, storage=None):
     with recovery_internal():
         identity = storage.register(Path(root))
         with storage.workspace(identity) as catalog, profiles._workspace_directory(Path(root)):
-            pending = catalog.pending()
+            pending = catalog._ordinary_pending()
             result = _snapshot_locked(Path(root), storage=storage, catalog=catalog, include_pending=False)
             if pending is not None:
                 scope = _Scope(Path(root), storage, catalog, identity, "", pending=pending)

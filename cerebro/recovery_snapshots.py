@@ -117,7 +117,7 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
     started = time.monotonic() if started is None else started
     identity = catalog.entry["workspace_id"]
     generation = str(uuid4()) if generation_id is None else _uuid(generation_id)
-    observed_pending = catalog.pending()
+    observed_pending = catalog._ordinary_pending()
     central_pending = observed_pending if include_pending else None
     uuid_fd = catalog._fd
     uuid_path = storage.root / identity
@@ -312,12 +312,12 @@ def restore(workspace_id, *, generation_id=None, offline=False, replace=False, y
     backup._require_offline(offline)
     storage = RecoveryStorage() if storage is None else storage
     with recovery_internal(), storage.workspace(workspace_id) as catalog:
+        pending = catalog._ordinary_pending()
         root = backup._absolute(Path(catalog.entry["workspace_path"]), missing=True)
         if storage_overlaps(root):
             raise RecoveryStorageError("Keep current MCP authorization storage outside the workspace.")
         if root.exists():
             storage._check_physical_layout(root)
-        pending = catalog.pending()
         with modules._child(catalog._fd, "generations", missing=True) as parent_fd:
             if parent_fd is None:
                 raise RecoveryStorageError("No published recovery generation is available.")
@@ -344,7 +344,7 @@ def delete_history(workspace_id, *, yes=False, storage=None):
         raise RecoveryStorageError("Deleting recovery history requires explicit --yes authorization.")
     storage = RecoveryStorage() if storage is None else storage
     with storage.workspace(workspace_id) as catalog:
-        if catalog.pending() is not None:
+        if catalog._ordinary_pending() is not None:
             raise RecoveryStorageError("Resolve pending recovery before deleting history.")
         if catalog.retention().protected_generation_ids:
             raise RecoveryStorageError("Unprotect all protected generations before deleting history.")

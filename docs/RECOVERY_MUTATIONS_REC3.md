@@ -97,7 +97,34 @@ generation. If evidence is absent or inconsistent, subsequent writes remain
 blocked. Historical restore and destination verification remain D2b3 work.
 
 The staged-member check writes no files. A refused REC-2 capture can leave its
-empty staging directories. Future integrated publication adds the D2b1 retained
-module images and transition evidence to REC-3's full generation and staging
-space. This phase introduces no retention policy or cleanup of generations,
-journal copies or intent evidence.
+empty staging directories.
+
+### D2b2b private publication host
+
+Explicit internal enrollment creates an empty checkpoint in the existing
+private UUID catalog and a sibling image journal inside that catalog. The host
+derives the checkpoint from the canonical catalog path, registered profile
+and UUID under the UUID lock followed by the workspace lock. It checks the
+workspace, profile directory and catalog mounts before enrollment. The
+checkpoint binds the registration and directory identities. Existing
+checkpoint, journal, open intent or reserved workspace storage prevents
+enrollment. An interrupted enrollment leaves evidence that requires inspection.
+
+After D1 authorizes and validates the proposed image in memory, the host
+atomically records the exact transition in REC-3's existing pending slot.
+The pending record pins the parent checkpoint bytes and carries both D2b1
+UUIDs and the transition digest. The generation UUID is reserved for eventual
+REC-3 protection. No full generation exists at that point. D2b1 then writes
+its journal, syncs the transition, and checks that same open binding before the
+canonical rename. A missing head after binding blocks continuation. A valid
+head and approved image permit restart without the proposal, with the same
+operation and generation UUIDs. A second restart verifies the already
+published image without another replacement.
+
+The internal result is `awaiting_verified_generation`. The parent remains the
+trusted checkpoint until a full generation can protect the successor. Ordinary
+mutation, snapshot, reprotection, restore and history deletion paths refuse
+enrolled workspaces, including when there is no canonical database yet or the
+pending file is damaged. This phase leaves pending state, prior generations and
+the journal intact. The catalog and journal are trusted private storage. An
+unrestricted process under the same UID can erase or roll back all evidence.
