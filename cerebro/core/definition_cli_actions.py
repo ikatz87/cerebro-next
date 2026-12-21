@@ -9,7 +9,7 @@ import stat
 import sys
 
 from cerebro.application.definitions.format import DefinitionError, MAX_BYTES, load_definition
-from cerebro.application.definitions.record_host import RecordHost, _module_id
+from cerebro.application.definitions.record_host import RecordHost, _RIGHTS, _module_id
 from cerebro.application.definitions.record_pilot import (
     Confirmation, ModuleAvailabilityConfirmation, _OPERATIONS, _check_compatible,
 )
@@ -146,19 +146,31 @@ def _snapshot(host, module, required):
         return revision, host._checkpoint(locked)
 
 
-def _confirm(host, root, request, snapshot, action, changes):
+def _review(root, identity, action, changes):
     from .main_router import confirm_operation
 
     # A response copied from an earlier prompt cannot approve a different invocation.
     response = f"{action.upper()} {token_hex(6)}"
-    if sys.stdin is None or sys.stdin.closed or not confirm_operation(
-        f"Review the change below. To proceed type {response}", {response},
-        workspace={"root": str(root), "profile_id": request.profile_id},
-        action=action, response=response, changes=changes,
-    ):
-        return None
-    if require_registration(root)["profile_id"] != request.profile_id:
+    if sys.stdin is None or sys.stdin.closed:
+        return False
+    try:
+        accepted = confirm_operation(
+            f"Review the change below. To proceed type {response}", {response},
+            workspace={"root": str(root), "profile_id": identity},
+            action=action, changes=changes, response=response,
+        )
+    except KeyboardInterrupt:
+        return False
+    if not accepted:
+        return False
+    if require_registration(root)["profile_id"] != identity:
         raise ProfileError("Workspace changed.", "confirmation_required")
+    return True
+
+
+def _confirm(host, root, request, snapshot, action, changes):
+    if not _review(root, request.profile_id, action, changes):
+        return None
     # Issue only after consent. Check both sides of the prompt, then let RecordHost
     # atomically recheck the approval's grant token, checkpoint and exact request.
     approval = host.confirm(request, approved=True)
@@ -166,6 +178,40 @@ def _confirm(host, root, request, snapshot, action, changes):
     if approval.checkpoint != checkpoint or host.rights(request.module_id)[0] != grant_revision:
         raise ProfileError("Authorization changed.", "confirmation_required")
     return approval
+
+
+def _list_rights(root, identity):
+    return {"supported_rights": sorted(_RIGHTS)}
+
+
+def _rights(root, identity, module, expected=None, names=None, *, revoke=False):
+    if not _module_id(module):
+        raise ProfileError("Invalid module ID.", "invalid_module_identity")
+    host = _host(root, identity, module)
+    revision, current = host.rights(module)
+    if expected is None:
+        return {"module_id": module, "rights_revision": revision, "rights": sorted(current)}
+    if revision != expected:
+        raise ProfileError("Stale rights revision.", "declarative_policy_conflict")
+    if revoke:
+        if not current:
+            raise ProfileError("No rights to revoke.", "rights_already_empty")
+        proposed = frozenset()
+    else:
+        if not names or len(set(names)) != len(names) or not _RIGHTS.issuperset(names):
+            raise ProfileError("Invalid rights.", "invalid_arguments")
+        proposed = frozenset(names)
+    changes = {
+        "module_id": module, "rights_revision": revision,
+        "old_rights": sorted(current), "new_rights": sorted(proposed),
+        "additions": sorted(proposed - current), "removals": sorted(current - proposed),
+    }
+    action = "rights.revoke" if revoke else "rights.replace"
+    if not _review(root, identity, action, changes):
+        return None
+    # RecordHost revalidates the registered workspace and compares the revision under lock.
+    revision = host.set_rights(module, proposed, expected_revision=revision, approved=True)
+    return {"module_id": module, "rights_revision": revision, "rights": sorted(proposed)}
 
 
 def _previous(host, module, revision):
@@ -240,6 +286,8 @@ def _availability(root, identity, module, revision, *, enabled):
 
 
 ACTIONS = {
+    "rights.list": _list_rights, "rights.show": _rights, "rights.replace": _rights,
+    "rights.revoke": lambda *args: _rights(*args, revoke=True),
     "draft": _draft, "edit": _edit, "validate": _validate,
     "diff": lambda *args: _proposal(*args, activate=False),
     "activate": lambda *args: _proposal(*args, activate=True),

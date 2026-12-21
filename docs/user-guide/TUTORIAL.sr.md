@@ -66,12 +66,19 @@ uključujući pravljenje aplikacija.
 
 ## Korisnički moduli iz terminala
 
-**D2d.1 je razvojna verzija koja čeka proveru na VM-u.** Primer možete da
-pratite bez AI asistenta. Radite kao lokalni vlasnik u tekućem registrovanom
-prostoru. Za izbor drugog prostora stavite `-d /putanja/do/prostora` ispred
+**D2d.2 je razvojna verzija koja čeka proveru na VM-u.** Proverite da li
+verzija koju koristite ima `cerebro definitions rights --help`. Primer pratite
+bez AI asistenta, kao lokalni vlasnik u registrovanom prostoru. Za izbor drugog
+prostora stavite `-d /putanja/do/prostora` ili `--workspace IME` ispred
 `definitions`. Relativna imena fajlova odnose se na direktorijum terminala.
-Za pomoć koristite `cerebro definitions --help`. Dodajte `--json` na kraj
-komande za strukturisan odgovor.
+Dodajte `--json` na kraj komande za strukturisan odgovor. Zahtev za potvrdu
+i greške tada stižu na standardni izlaz za greške, a rezultat na standardni izlaz.
+
+Za rad sa nacrtom dovoljna je registracija. Prava se čuvaju uz postojeći
+Recovery katalog prostora. Za `diff`, aktivaciju i rad sa aktivnim definicijama
+prostor mora već imati i pripremljenu zaštitu deklarativnih modula u sistemu
+Recovery. Komande za prava ne pripremaju tu zaštitu. Ako nedostaje, za nastavak
+izaberite prethodno pripremljen prostor. Ne menjajte interne fajlove.
 
 ### Pripremite nacrt
 
@@ -89,37 +96,91 @@ format, ID i podržane operacije. Pri uspehu prikazuje ID, reviziju i SHA-256.
 Ove komande ne aktiviraju modul i ne menjaju prava. Za svaki izlaz izaberite
 novi `.json` fajl izvan privatnog skladišta Cerebra. Postojeći fajl se čuva.
 
-### Pregledajte razliku i aktivirajte definiciju
-
-Potreban je prostor sa već pripremljenom zaštitom deklarativnih modula
-u okviru Recovery sistema. Lokalni vlasnik mora prethodno da odobri prava
-za tačan ID, čak i pre prve aktivacije. D2d.1 ne nudi javnu dodelu prava.
-Bez odobrenja očekujte `operation_unavailable`. Ista poruka može da znači
-da je modul nedostupan. Za drugi ID potrebna su posebna prava.
+### Odobrite samo pregled razlike
 
 ```sh
-cerebro definitions diff predlog.json
-cerebro definitions activate predlog.json
+cerebro definitions rights list
+cerebro definitions rights show user.vozila --json
 ```
 
-Za pregled su potrebna prava `definition.read`, `definition.edit` i
-`effect.read`. Aktiviranje zahteva i `definition.activate` i `effect.write`.
-Prvi pregled prikazuje celu novu definiciju. Pri aktiviranju proverite
-prostor, ID, reviziju, razliku i SHA-256. Prepišite tačan odgovor prikazan
-uz zahtev za potvrdu u istom terminalu. Prazan unos, prekid ulaza ili
-drugi odgovor otkazuju radnju. U JSON režimu zahtev stiže na standardni
-izlaz za greške, a rezultat na standardni izlaz. Posle izmene predloga,
-prava ili zaštićenog stanja ponovite pregled i potvrdu. Uspeh znači da
-je revizija 1 aktivirana uz zaštitu Recovery sistema.
+Prva komanda prikazuje podržana imena prava. Druga čita prava samo za tačan
+ID u izabranom prostoru. Na primer, `user.voz` i `user.vozila` su različiti
+ID-evi. Za novi ID očekujte `0` u `data.rights_revision` i `[]` u
+`data.rights`. Čitanje ne upisuje prava. Revizija prava je
+nezavisna od revizije definicije. Brojevi u primeru važe ako krećete od nule
+i potvrđujete promene redom. Ako već postoje prava, prvo ih pregledajte.
+
+Za `diff` su dovoljna sledeća tri prava. Komanda `replace` svaki put zamenjuje
+**ceo skup**. Posle ID-a unesite trenutnu reviziju prava, zatim svako željeno
+pravo tačno jednom. Izostavljena prava se uklanjaju. Skraćenice, zvezdice,
+nepoznata i ponovljena prava se odbijaju. Prava za drugi ID ili prostor
+odobravaju se posebno.
+
+```sh
+cerebro definitions rights replace user.vozila 0 definition.read definition.edit effect.read
+cerebro definitions rights show user.vozila
+cerebro definitions diff predlog.json
+```
+
+Pre svake promene prava proverite prostor, tačan ID, reviziju prava, stari
+i novi skup, dodata i uklonjena prava. Ako se slažete, prepišite tačan
+odgovor iz tog pregleda dok komanda čeka. Prazan unos, prekid ili pogrešan
+odgovor otkazuju promenu. Raniji odgovor ne važi. Ako dobijete
+`declarative_policy_conflict`, ponovo pokrenite `rights show` i odlučite
+koja prava želite da zadržite.
+
+Posle potvrde očekujte reviziju prava 1 i tri navedena prava. Prvi `diff`
+prikazuje celu novu definiciju. Modul još nije aktivan. Pokušaj aktivacije
+sa ovim pravima daje `operation_unavailable`. Ista poruka može da znači
+da je modul nedostupan.
+
+### Aktivirajte definiciju
+
+Za aktivaciju zadržite sva tri prava za pregled i dodajte samo
+`definition.activate` i `effect.write`.
+
+```sh
+cerebro definitions rights replace user.vozila 1 definition.read definition.edit effect.read definition.activate effect.write
+cerebro definitions activate predlog.json
+cerebro definitions rights show user.vozila --json
+```
+
+Aktivacija traži zasebnu potvrdu. Proverite prostor, ID, reviziju definicije,
+razliku i SHA-256. Posle izmene predloga, prava ili zaštićenog stanja ponovite
+pregled i potvrdu. Po uspehu je aktivna definicija 1, a revizija prava je 2
+sa pet prava. Nijedno pravo za rad sa zapisima nije potrebno za ovaj postupak.
+
+### Suzite prava, pa ih opozovite
+
+```sh
+cerebro definitions rights replace user.vozila 2 definition.read effect.read
+cerebro definitions export user.vozila aktivna.json
+cerebro definitions rights revoke user.vozila 3
+cerebro definitions rights show user.vozila --json
+```
+
+Prvom potvrdom ostaju samo dva prava potrebna za izvoz aktivne definicije.
+Revizija prava je 3. Fajl `aktivna.json` treba da odgovara fajlu `predlog.json`.
+Prazan spisak uz `replace` je greška. Za opoziv svih prava posebno potvrdite
+`revoke`. Očekujte reviziju prava 4 i prazan niz. Novi izvoz u drugi fajl
+sada daje `operation_unavailable`. Ponovni opoziv praznog skupa daje
+`rights_already_empty` i ne menja reviziju. Definicije, zapisi i veze ostaju
+sačuvani. Promena prava ne uključuje isključen modul. Ove komande ne služe
+za rad sa zapisima.
 
 ### Dodajte opciono polje i izvezite reviziju
 
+Ako nastavljate posle opoziva, koristite već izvezeni fajl `aktivna.json`.
+Za novu aktivaciju ponovo odobrite pet prava. Posle aktivacije zadržite
+samo prava potrebna za istoriju i izvoz stare revizije.
+
 ```sh
-cerebro definitions export user.vozila aktivna.json
 cerebro definitions edit aktivna.json sledeca.json --next --add-field kilometraza:integer
 cerebro definitions validate sledeca.json
+cerebro definitions rights replace user.vozila 4 definition.read definition.edit effect.read definition.activate effect.write
 cerebro definitions diff sledeca.json
 cerebro definitions activate sledeca.json
+cerebro definitions rights replace user.vozila 5 definition.read effect.read definition.history
 cerebro definitions history user.vozila --json
 cerebro definitions export user.vozila prva.json --revision 1
 ```
@@ -136,15 +197,21 @@ U definiciju i njene napomene nemojte unositi tajne jer se izvoze u celini.
 
 ### Privremeno isključite poznatu reviziju
 
+Posle prethodnog koraka revizija prava je 6, a revizija definicije je 2.
+Za upravljanje dostupnošću dovoljna su dva prava. Na kraju ih opozovite.
+
 ```sh
+cerebro definitions rights replace user.vozila 6 module.lifecycle effect.write
 cerebro definitions disable user.vozila 2
 cerebro definitions enable user.vozila 2
+cerebro definitions rights revoke user.vozila 7
 ```
 
 Potrebna su prava `module.lifecycle` i `effect.write`. Sačuvajte ID i broj
 revizije pre isključivanja. Svaku promenu dostupnosti potvrdite posebno.
 Dok je modul isključen, sadržaj, istorija i raniji rezultati su nedostupni.
-Ponovno uključivanje zahteva isti ID i tačan broj revizije. Podaci, veze i
-prava se čuvaju. Ove komande ne nude trajno brisanje ni rad sa zapisima.
+Ponovno uključivanje zahteva isti ID i tačan broj revizije. Isključivanje i
+uključivanje čuvaju podatke, veze i prava. Posle poslednjeg opoziva
+`rights show user.vozila` prikazuje reviziju prava 8 i prazan skup.
 
 [Nazad na priručnik](README.sr.md)

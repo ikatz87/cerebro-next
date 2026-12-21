@@ -74,7 +74,7 @@ def _prompt(root, *args, during=None, error=None):
             prompt = json.loads(process.stderr.readline())
             assert prompt["status"] == "confirmation_required", prompt
             assert prompt["workspace"]["root"] == str(root)
-            assert prompt["action"] == args[0]
+            assert prompt["action"] == ("rights." + args[1] if args[0] == "rights" else args[0])
             assert not {"grant_token", "checkpoint", "issuer", "approval", "rights"} & prompt.keys()
             if during:
                 during()
@@ -106,7 +106,8 @@ def test_draft_edit_help_owner_and_no_implicit_grant(workspace, tmp_path):
     before = _state(identity)
     help_result = _run(tmp_path, "definitions", "--help", human=True)
     assert help_result.returncode == 0 and "activate" in help_result.stdout
-    assert "grant " not in help_result.stdout and not (tmp_path / ".cerebro").exists()
+    assert "rights" in help_result.stdout and "grant " not in help_result.stdout
+    assert not (tmp_path / ".cerebro").exists()
     module = "user.vozila"
     draft = root / "vozila.json"
     result = _ok(root, "draft", module, draft, "--name", "Vozila")

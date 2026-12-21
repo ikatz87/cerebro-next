@@ -14,13 +14,41 @@ from .profiles import ProfileError, require_registration
 app = typer.Typer(
     cls=JsonGroup,
     help="Manage user-defined modules in the selected workspace. Drafts are ordinary JSON files. "
-         "Workspace operations need prior grants. Activation, disable and enable require a fresh owner response.",
+         "Use rights to review access before activation. Changes to rights, activation, disable and enable "
+         "require a fresh owner response.",
 )
+rights_app = typer.Typer(
+    cls=JsonGroup,
+    help="Manage rights as the local owner of a registered workspace. Use list for supported names and show "
+         "for the current set and rights revision. Use replace for the entire new set or revoke to remove all "
+         "rights. Both require that revision and a fresh response. Neither activates or enables a module.",
+)
+app.add_typer(rights_app, name="rights")
 Module = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID.")]
 Source = Annotated[Path, typer.Argument(help="Existing UTF-8 JSON definition.")]
 Destination = Annotated[Path, typer.Argument(help="New .json file. Existing paths are never replaced.")]
 Revision = Annotated[int, typer.Argument(min=1, max=2147483647, help="Known current definition revision.")]
+RightsRevision = Annotated[int, typer.Argument(min=0, help="Current rights revision from rights show. Starts at 0.")]
 JsonOption = Annotated[bool, typer.Option("--json", help="Emit the structured JSON result.")]
+
+
+def _rights_error(code):
+    # Storage exceptions and their details can contain private paths.
+    messages = {
+        "not_authorized": "Only the local workspace owner can manage rights.",
+        "workspace_not_registered": "Select a registered workspace.",
+        "workspace_not_found": "Select an existing workspace by exact name or UUID.",
+        "profile_mismatch": "The workspace does not match its registered identity.",
+        "invalid_module_identity": "Supply an exact user.* or demo.* module ID.",
+        "invalid_arguments": "Use one or more exact names from cerebro definitions rights list without duplicates. "
+                             "Use revoke to remove all rights.",
+        "declarative_policy_conflict": "Rights changed. Run definitions rights show and review a new proposal.",
+        "invalid_declarative_policy": "The saved rights could not be validated.",
+        "confirmation_required": "Workspace changed. Select the workspace again and review a new proposal.",
+        "rights_already_empty": "There are no rights to revoke.",
+        "recovery_busy": "Recovery is busy. Inspect the rights after the current operation finishes.",
+    }
+    module_error(messages.get(code, "Cannot access rights safely. Check the workspace and Recovery catalog."), code)
 
 
 def _run(action, *args, **options):
@@ -37,6 +65,8 @@ def _run(action, *args, **options):
     except DefinitionError as exc:
         module_error(f"Invalid module definition at {exc.location} ({exc.code}).", exc.code)
     except ProfileError as exc:
+        if action.startswith("rights."):
+            _rights_error(exc.code)
         messages = {
             "operation_unavailable": "Module unavailable. Check the exact ID, prior owner grants and availability.",
             "definition_revision_conflict": "Use the next revision after the active definition.",
@@ -48,6 +78,8 @@ def _run(action, *args, **options):
     except UnicodeError:
         module_error("Use valid UTF-8 text.", "invalid_unicode")
     except (OSError, RecoveryError) as exc:
+        if action.startswith("rights."):
+            _rights_error("operation_failed")
         module_error(str(exc), "operation_failed")
     status = "preview" if action == "diff" else "success"
     if result is None:
@@ -55,6 +87,32 @@ def _run(action, *args, **options):
     typer.echo(json.dumps({"status": status, "operation": f"definitions.{action}", "data": result}))
     if result is None:
         raise typer.Exit(1)
+
+
+@rights_app.command("list", cls=JsonCommand)
+def list_rights(json_output: JsonOption = False):
+    """List supported right names without listing modules."""
+    _run("rights.list")
+
+
+@rights_app.command("show", cls=JsonCommand)
+def show_rights(module: Module, json_output: JsonOption = False):
+    """Inspect one exact ID's rights and rights revision, even before activation."""
+    _run("rights.show", module)
+
+
+@rights_app.command("replace", cls=JsonCommand)
+def replace_rights(module: Module, rights_revision: RightsRevision,
+                   rights: Annotated[list[str], typer.Argument(help="Complete nonempty set of exact right names.")],
+                   json_output: JsonOption = False):
+    """Replace the entire set after review. Omitted rights are removed. Use revoke to remove all."""
+    _run("rights.replace", module, rights_revision, rights)
+
+
+@rights_app.command("revoke", cls=JsonCommand)
+def revoke_rights(module: Module, rights_revision: RightsRevision, json_output: JsonOption = False):
+    """Revoke all rights after review. Keep the definition and data."""
+    _run("rights.revoke", module, rights_revision)
 
 
 @app.command(cls=JsonCommand)

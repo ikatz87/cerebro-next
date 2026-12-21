@@ -57,14 +57,18 @@ dobili provereni paket, pogledajte
 
 ## Moduli
 
-**D2d.1, razvojna grana, čeka proveru na VM-u.** Za korisničke definicije
-pokrenite `cerebro definitions --help`. U registrovanom prostoru lokalni vlasnik
-može da napravi nacrt komandom `cerebro definitions draft user.vozila vozila.json`.
-Dobija nov fajl za reviziju 1. Modul još nije aktivan. Za rad sa zaštićenim
-definicijama prostor mora biti prethodno pripremljen za Recovery i vlasnik
-mora unapred da odobri prava za tačan ID kroz postojeći interni postupak.
-D2d.1 nema javnu komandu za dodelu prava. Aktiviranje, isključivanje i ponovno
-uključivanje traže zasebnu potvrdu posle pregleda.
+**D2d.2 je na razvojnoj grani i čeka proveru na VM-u.** Proverite dostupnost
+komandom `cerebro definitions rights --help`. Lokalni vlasnik u registrovanom
+prostoru može da napravi nacrt komandom `cerebro definitions draft user.vozila vozila.json`.
+Dobija nov fajl za reviziju 1, bez aktivacije i automatske dodele prava.
+Za ID bez ranijih odobrenja `cerebro definitions rights show user.vozila --json`
+prikazuje `rights_revision` 0 i prazan niz `rights`.
+
+Komanda `rights list` prikazuje podržana prava. Uz `rights replace` navedite ceo
+željeni skup, a uz `rights revoke` opozovite sva prava za taj ID. Svaka promena
+traži zasebnu potvrdu. Opoziv čuva podatke. Za pregled razlike i aktivaciju
+potreban je prostor prethodno pripremljen za deklarativne module u sistemu
+Recovery. Pogledajte [primer za user.vozila](TUTORIAL.sr.md#korisnički-moduli-iz-terminala).
 
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.
 Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
