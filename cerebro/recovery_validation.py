@@ -41,7 +41,7 @@ def _validate_staged_record_members(stage: Path, canonical: Path, inventory) -> 
     The caller owns the staging directory and the provenance of the inventory.
     This checks the member set and bytes only; it cannot admit a generation.
     """
-    from cerebro.application.definitions.record_inventory import open_record_inventory
+    from cerebro.application.definitions.record_inventory import _open_record_inventory
     from cerebro.application.operations import OperationRegistry
     from cerebro.module_sdk import ModuleError
 
@@ -52,7 +52,7 @@ def _validate_staged_record_members(stage: Path, canonical: Path, inventory) -> 
     if inventory.profile_id != registration["profile_id"]:
         raise RecoveryError("Declarative inventory belongs to another profile.")
     try:
-        with open_record_inventory(replace(inventory, workspace=stage), OperationRegistry()):
+        with _open_record_inventory(replace(inventory, workspace=stage), OperationRegistry(), trusted_registered=True):
             pass
     except ModuleError as exc:
         raise RecoveryError("Staged declarative record members failed validation.") from exc

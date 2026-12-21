@@ -498,8 +498,60 @@ caller's current authority. During completion the host neither replays the
 activation nor issues a grant or business response. The pending operation
 stays blocked if required evidence or a complete member fails verification.
 
-This path covers one first activation. Integrated capture for multiple
-declarative members, record writes and lifecycle operations require further
-D2b2 work. D2b3 owns historical restore, D2c owns production rights and Graph
-composition, and D2d owns public CLI composition. Process interruption and
-whole-generation checks require independent VM acceptance.
+### D2b2d successive internal calls
+
+On 1.0.0a5.dev1, the internal Recovery host can reopen a settled workspace
+without the original proposal. A trusted caller can pass the original approval
+for a new definition to `_activate_protected_record_definition`, use
+`_call_record_publication` for D1 writes, and open
+`_read_record_publication` for D1 reads. Each real write acknowledges success
+after its complete generation validates. For example, activating Cars r1 and an
+independent Apiary r1, creating one record in each, and updating the car yields
+five successive generations. Each includes all currently enrolled declarative
+databases as well as the built-in state. Reloaded reads and exact authorized
+request replays add no generations. An outstanding publication is resumed via
+`_complete_record_publication`, which returns checkpoint evidence and does not
+run D1 again or return the saved business response.
+
+The Cars r2 definition adds optional `mileage` and the existing D1
+`record.delete` contract. Activation keeps record IDs, versions, rows, SQL
+schema and existing built-in Graph links. A missing mileage remains absent. The host
+must authorize a delete separately for the active definition revision and
+exact record version. Current D1 authority controls operations and receipt
+disclosure, including after revocation. Definitions convey no grants.
+
+### D2b2d administrative availability
+
+The internal owner host queries a known module through
+`_record_module_availability`. The response contains only its module ID and
+enabled state. `_set_record_module_availability` changes availability for
+the same enrolled module and definition revision. Both calls require current
+`module.lifecycle` and `effect.write` rights in the module and declarative
+scopes on the internal channel. A change also needs an explicit
+`ModuleAvailabilityConfirmation` for the exact registered workspace UUID,
+module ID, active definition revision, expected state, desired state and parent
+transition digest. A new transition invalidates confirmations of an older parent.
+The lifecycle authority confers no record or definition rights.
+
+After a verified disable of Cars r2, normal reads, history, active revision
+lookup, registry discovery and dispatch, activation, writes and receipt replay
+treat Cars as unavailable even when the caller retains its grants. Apiary
+continues to use its own contracts. Definitions and records remain in their
+original database. A trusted owner can re-enable Cars r2 with a fresh
+confirmation and the same identity, schema, data, history and grants. Current
+revocations still apply. Authorizing a draft cannot enable a module.
+
+Registered read views hold the Recovery UUID and workspace locks for their
+scope. Closing the scope retires its registry bindings before releasing the
+locks. A retained view or registry cannot reopen a disabled module. The detached
+D2a loader remains available for unregistered synthetic inventories. Registered
+workspaces must read through the Recovery host, which rejects detached stale
+pins even when all database bytes still match. The staged verifier can inspect
+disabled member bytes to validate Recovery without offering a module interface.
+Data already returned to an external caller and OS-level file access remain
+outside the availability contract.
+
+[D2b2d recovery evidence and retention](../RECOVERY_MUTATIONS_REC3.md#d2b2d-successive-protected-publications)
+describe restart and storage costs. D2b3 owns historical restore, D2c owns
+production rights and Graph delivery, and D2d owns public CLI composition.
+Process interruption and whole-generation checks require independent VM acceptance.

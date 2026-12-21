@@ -15,12 +15,14 @@ import pytest
 from cerebro import recovery_retention, recovery_snapshots, recovery_storage, workspace_recovery
 from cerebro.application.definitions import record_publication, record_recovery
 from cerebro.application.definitions.record_inventory import open_record_inventory
-from cerebro.application.definitions.record_pilot import Confirmation, PilotAuthority
+from cerebro.application.definitions.record_pilot import Confirmation, ModuleAvailabilityConfirmation, PilotAuthority
 from cerebro.application.operations import ContractAccess, OperationRegistry
 from cerebro.core import modules, profiles
 from cerebro.core.graph.registry import synchronize
+from cerebro.core.graph.relationships import create_relationship
 from cerebro.module_sdk import ModuleError
 from cerebro.modules.notes import storage as notes_storage
+from cerebro.modules.notes.queries import get_note
 from cerebro.mutation import before_change, mutation_scope, reestablish_protection
 from cerebro.recovery_storage import RecoveryStorage, RecoveryStorageError, WorkspaceRecovery
 from cerebro.workspace_recovery import RecoveryError
@@ -287,7 +289,7 @@ def test_publication_excludes_a_second_session(registered, monkeypatch):
     assert _activate(storage, identity, payload, replace(authority, confirms=confirm)) == "awaiting_verified_generation"
 
 
-def _seed_notes(workspace, identity):
+def _seed_notes(workspace, identity, *, linked=False):
     """Materialize a pre-existing synthetic Notes workspace without an installer."""
     descriptor = modules._descriptor("notes")
     receipt_dir = workspace / ".cerebro/modules/notes"
@@ -316,7 +318,16 @@ def _seed_notes(workspace, identity):
                    (str(uuid4()), identity, str(workspace), os.getuid()))
         db.execute("INSERT INTO notes VALUES (?, 'Synthetic', 'Original', NULL, '[]', 0, ?, ?, NULL)",
                    (note_id, stamp, stamp))
+        if linked:
+            db.execute("INSERT INTO notes VALUES (?, 'Linked', 'Original', NULL, '[]', 0, ?, ?, NULL)",
+                       (str(uuid4()), stamp, stamp))
     synchronize(workspace, modules._registration("notes").adapter)
+    if linked:
+        graph_path = workspace / ".cerebro/graph.sqlite3"
+        with closing(sqlite3.connect(f"{graph_path.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+            endpoints = db.execute("SELECT node_id FROM graph_nodes WHERE owner_module='notes'").fetchall()
+        assert len(endpoints) == 2
+        create_relationship(workspace, endpoints[0][0], endpoints[1][0], "RELATED_TO", available_modules={"notes"})
     with notes_storage.database(workspace, write=True) as db:
         db.execute("UPDATE notes SET content=?, updated_at=? WHERE id=?",
                    ("Undelivered", "2026-01-02T00:00:00.000000Z", note_id))
@@ -385,7 +396,7 @@ def test_complete_generation_protects_all_members_and_reloads(registered, tmp_pa
     authority = PilotAuthority(identity, ContractAccess("internal", lambda scope, right: scope == CARS and right in {
         "definition.read", "definition.use", "effect.read",
     }), lambda _: False)
-    with open_record_inventory(_complete(identity).inventory, OperationRegistry()) as view:
+    with record_recovery._read_record_publication(storage, identity) as view:
         assert view.active_revision(CARS, authority=authority) == 1
         with pytest.raises(ModuleError):
             view.active_revision(CARS, authority=replace(authority, profile_id=other_id))
@@ -635,3 +646,654 @@ def test_completed_intent_cannot_resolve_a_different_operation(registered):
     assert completion.read_bytes() == completed
     assert json.loads(pending.read_bytes()) == newer
     _assert_ordinary_blocked(registered)
+
+
+APIARY = "demo.apiary"
+
+
+def _internal_authority(identity, *, confirmation=None, revoked=None):
+    def allows(scope, right):
+        return scope in {CARS, APIARY, "declarative"} and (revoked is None or right not in revoked)
+
+    return PilotAuthority(identity, ContractAccess("internal", allows), lambda request: request == confirmation)
+
+
+def _protect_definition(identity, module, fixture, *, expected=None):
+    payload = FIXTURE.with_name(fixture).read_bytes()
+    approval = Confirmation(identity, module, "definition.activate", expected, sha256(payload).hexdigest())
+    return record_recovery._activate_protected_record_definition(
+        RecoveryStorage(), identity, module, payload, expected=expected,
+        authority=_internal_authority(identity, confirmation=approval),
+    )
+
+
+def _write_record(identity, module, operation, inputs, request, *, revision=1, authority=None):
+    return record_recovery._call_record_publication(
+        RecoveryStorage(), identity, module, operation, inputs, revision=revision, request_id=request,
+        authority=authority or _internal_authority(identity),
+    )
+
+
+def _verify_successor(registered, tmp_path, before, expected_modules, unaffected=None):
+    workspace, identity, storage = registered
+    catalog, journal, _ = _paths(registered)
+    generations = recovery_snapshots.generations(identity, storage=storage)
+    newest, *prior = generations["valid"]
+    assert prior == before["valid"]
+    assert generations["invalid"] == before["invalid"]
+    intent = json.loads((catalog / "pending.json").read_bytes())
+    assert intent == json.loads((catalog / "completion.json").read_bytes())
+    assert newest["state"]["covered_intent"] == intent
+    assert newest["manifest"]["generation_id"] == intent["generation_id"]
+    transition = record_publication._parse((journal / "transition.json").read_bytes())
+    if transition.before.transition_digest is not None:
+        parent = catalog / f"record-parent-{transition.before.transition_digest}.json"
+        assert sha256(parent.read_bytes()).hexdigest() == intent["checkpoint_digest"]
+        previous = before["valid"][0]["state"]["covered_intent"]
+        assert previous["transition_digest"] == transition.before.transition_digest
+    checkpoint = _complete(identity)
+    assert transition.checkpoint() == checkpoint
+    assert {entry.module_id for entry in checkpoint.inventory.databases} == expected_modules
+    if unaffected is not None:
+        assert unaffected in checkpoint.inventory.databases
+
+    extracted = tmp_path / intent["generation_id"]
+    extracted.mkdir(mode=0o700)
+    staged, archive = workspace_recovery._stage_backup(catalog / "generations" / intent["generation_id"], extracted)
+    assert archive == newest["manifest"]["archive_sha256"]
+    builtin = {Path(".cerebro/notes/notes.sqlite3"), Path(".cerebro/graph.sqlite3")}
+    declarative = {Path(".cerebro/declarative-records") / entry.filename: entry.database_digest
+                   for entry in checkpoint.inventory.databases}
+    assert {path.relative_to(staged) for path in staged.rglob("*.sqlite3")} == builtin | declarative.keys()
+    for path in builtin:
+        assert _database_dump(staged / path) == _database_dump(workspace / path)
+    for path, digest in declarative.items():
+        assert sha256((staged / path).read_bytes()).hexdigest() == digest
+    assert newest["state"]["databases"]["notes"]["pending_outbox"] == {"graph_outbox": 1}
+    return generations, checkpoint
+
+
+def _cars_storage_rows(path):
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        tables = ("identity", "definitions", "active", "records", "history", "outbox", "requests")
+        columns = {name: db.execute(f"PRAGMA table_info({name})").fetchall() for name in tables}
+        rows = {name: db.execute(f"SELECT * FROM {name} ORDER BY rowid").fetchall()
+                for name in tables if name not in {"definitions", "active"}}
+        return columns, rows, db.execute("SELECT name, sql FROM sqlite_schema ORDER BY name").fetchall()
+
+
+def test_successive_generations_keep_two_modules_and_compatible_schema(registered, tmp_path):
+    workspace, identity, storage = registered
+    note_id = _seed_notes(workspace, identity, linked=True)
+    graph_path = workspace / ".cerebro/graph.sqlite3"
+    graph_rows = _database_dump(graph_path)
+    with closing(sqlite3.connect(f"{graph_path.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        edges = db.execute("SELECT * FROM graph_relationships").fetchall()
+        assert len(edges) == 1
+    before = recovery_snapshots.generations(identity, storage=storage)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+
+    assert _protect_definition(identity, CARS, "cars-r1.json") == 1
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS})
+    car = _write_record(identity, CARS, "record.create", {"fields": {"model": "Roadster"}}, "car")["record"]
+    before, checkpoint = _verify_successor(registered, tmp_path, before, {CARS})
+    car_entry, = checkpoint.inventory.databases
+
+    assert _protect_definition(identity, APIARY, "apiary.json") == 1
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS, APIARY}, car_entry)
+    hive = _write_record(identity, APIARY, "record.create", {
+        "fields": {"label": "Hive 1", "inspection": "2026-12-21", "occupied": True, "honey_kg": None},
+    }, "hive")["record"]
+    before, checkpoint = _verify_successor(registered, tmp_path, before, {CARS, APIARY}, car_entry)
+    apiary_entry = next(entry for entry in checkpoint.inventory.databases if entry.module_id == APIARY)
+
+    updated = _write_record(identity, CARS, "record.update", {
+        "ref": car["ref"], "version": 1, "fields": {"model": "Roadster S"},
+    }, "update")["record"]
+    assert updated["ref"] == car["ref"] and updated["version"] == 2
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS, APIARY}, apiary_entry)
+
+    _, _, reserved = _paths(registered)
+    car_path = reserved / car_entry.filename
+    original_rows = _cars_storage_rows(car_path)
+    authority = _internal_authority(identity)
+    trash = {"ref": car["ref"], "version": 2}
+    with record_recovery._read_record_publication(RecoveryStorage(), identity) as view:
+        assert view.call(CARS, "record.read", {"ref": car["ref"]}, revision=1, authority=authority)["record"] == updated
+    with pytest.raises(ModuleError) as failure:
+        _write_record(identity, CARS, "record.delete", trash, "trash", authority=authority)
+    assert failure.value.code == "operation_unavailable"
+    assert _protect_definition(identity, CARS, "cars-r2.json", expected=1) == 2
+    assert _cars_storage_rows(car_path) == original_rows
+    assert _database_dump(graph_path) == graph_rows
+    before, _ = _verify_successor(registered, tmp_path, before, {CARS, APIARY}, apiary_entry)
+
+    with record_recovery._read_record_publication(RecoveryStorage(), identity) as view:
+        assert view.active_revision(CARS, authority=authority) == 2
+        assert view.call(CARS, "record.read", {"ref": car["ref"]}, revision=2, authority=authority)["record"] == updated
+        assert view.call(CARS, "record.list", {}, revision=2, authority=authority)["items"] == [updated]
+        assert view.call(CARS, "record.list", {"query": {"filter": {"eq": {"mileage": 0}}}},
+                         revision=2, authority=authority)["items"] == []
+        assert view.call(CARS, "record.search", {"query": {"text": "Roadster"}},
+                         revision=2, authority=authority)["items"] == [updated]
+        assert view.call(APIARY, "record.read", {"ref": hive["ref"]}, revision=1, authority=authority)["record"] == hive
+    assert "mileage" not in updated["fields"]
+    assert recovery_snapshots.generations(identity, storage=storage) == before
+
+    with pytest.raises(ModuleError) as failure:
+        _write_record(identity, CARS, "record.delete", trash, "trash", revision=2)
+    assert failure.value.code == "confirmation_required"
+    approval = Confirmation(identity, CARS, "record.delete", 2, car["ref"]["record_id"], 2)
+    denied = _internal_authority(identity, confirmation=approval, revoked={"record.delete"})
+    with pytest.raises(ModuleError) as failure:
+        _write_record(identity, CARS, "record.delete", trash, "trash", revision=2, authority=denied)
+    assert failure.value.code == "operation_unavailable"
+    authority = _internal_authority(identity, confirmation=approval)
+    assert _write_record(identity, CARS, "record.delete", trash, "trash", revision=2, authority=authority) == {
+        "deleted": True,
+    }
+    after, _ = _verify_successor(registered, tmp_path, before, {CARS, APIARY}, apiary_entry)
+    assert _write_record(identity, CARS, "record.delete", trash, "trash", revision=2, authority=authority) == {
+        "deleted": True,
+    }
+    with record_recovery._read_record_publication(RecoveryStorage(), identity) as view:
+        assert view.call(CARS, "record.list", {}, revision=2, authority=authority)["items"] == []
+    with closing(sqlite3.connect(f"{graph_path.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        assert db.execute("SELECT entity_uid FROM graph_nodes WHERE entity_uid=?", (note_id,)).fetchall() == [(note_id,)]
+        assert db.execute("SELECT * FROM graph_relationships").fetchall() == edges
+    assert _database_dump(graph_path) == graph_rows
+    assert recovery_snapshots.generations(identity, storage=storage) == after
+    _assert_ordinary_blocked(registered)
+
+
+def test_succeeding_write_and_replay_require_current_rights(registered):
+    _, identity, storage = registered
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    fields = {"fields": {"model": "Roadster"}}
+    response = _write_record(identity, CARS, "record.create", fields, "car")
+    before = recovery_snapshots.generations(identity, storage=storage)
+    assert _write_record(identity, CARS, "record.create", fields, "car") == response
+
+    denied = _internal_authority(identity, revoked={"record.read"})
+    foreign = _internal_authority(str(uuid4()))
+    for authority, operation, arguments, request, error in (
+        (denied, "record.create", fields, "car", "operation_unavailable"),
+        (denied, "record.create", fields, "new", "operation_unavailable"),
+        (foreign, "record.create", fields, "car", "operation_unavailable"),
+        (None, "record.create", {"fields": {"model": "Other"}}, "car", "request_conflict"),
+        (None, "record.replace", fields, "new", "operation_unavailable"),
+    ):
+        with pytest.raises(ModuleError) as failure:
+            _write_record(identity, CARS, operation, arguments, request, authority=authority)
+        assert failure.value.code == error
+    assert recovery_snapshots.generations(identity, storage=storage) == before
+
+
+@pytest.mark.parametrize("boundary", [
+    "head", "image", "stage", "seal_prepare", "seal", "generation", "checkpoint", "completion",
+    "missing_seal", "sealed_old_image", "stale_completion",
+])
+def test_next_record_write_recovers_real_exit(registered, monkeypatch, boundary):
+    _, identity, storage = registered
+    catalog, _, reserved = _paths(registered)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    prior = recovery_snapshots.generations(identity, storage=storage)
+    image, = reserved.iterdir()
+    original = image.read_bytes()
+    fields = {"fields": {"model": "Roadster"}}
+    pid = os.fork()
+    if pid == 0:
+        try:
+            publish = modules._publish_file
+            finish_image = record_publication.RecordPublication._finish
+            rename = workspace_recovery._rename_new
+            stop_file = {
+                "head": "transition.json", "stage": recovery_snapshots.METADATA_SUMS,
+                "checkpoint": "record-checkpoint.json", "completion": "completion.json",
+            }.get(boundary)
+
+            def interrupt_file(fd, name, content, **options):
+                publish(fd, name, content, **options)
+                if name == stop_file or (boundary == "seal_prepare" and name.startswith("record-open-")
+                                         and "generation_digest" in json.loads(content)):
+                    os._exit(71)
+
+            replace_file = os.replace
+
+            def interrupt_replace(source, destination, **options):
+                replace_file(source, destination, **options)
+                if (boundary in {"seal", "missing_seal", "sealed_old_image", "stale_completion"}
+                        and str(destination).startswith("record-generation-")):
+                    os._exit(71)
+
+            def interrupt_image(*args):
+                checkpoint = finish_image(*args)
+                if boundary == "image":
+                    os._exit(71)
+                return checkpoint
+
+            def interrupt_rename(source, destination):
+                rename(source, destination)
+                if boundary == "generation" and destination.parent.name != "declarative-records":
+                    os._exit(71)
+
+            modules._publish_file = interrupt_file
+            os.replace = interrupt_replace
+            record_publication.RecordPublication._finish = interrupt_image
+            workspace_recovery._rename_new = interrupt_rename
+            _write_record(identity, CARS, "record.create", fields, "car")
+        except BaseException:
+            os._exit(72)
+        os._exit(73)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 71
+    intent = json.loads((catalog / "pending.json").read_bytes())
+    previous = prior["valid"][0]["state"]["covered_intent"]
+    assert intent["generation_id"] != previous["generation_id"]
+    assert json.loads((catalog / "completion.json").read_bytes()) == (
+        intent if boundary == "completion" else previous
+    )
+
+    if boundary in {"missing_seal", "sealed_old_image", "stale_completion"}:
+        if boundary == "missing_seal":
+            (catalog / f"record-generation-{intent['transition_digest']}.json").rename(catalog / "displaced-seal")
+        elif boundary == "sealed_old_image":
+            image.write_bytes(original)
+        else:
+            (catalog / "completion.json").write_bytes(
+                recovery_storage._json({**previous, "operation_id": str(uuid4())}),
+            )
+        canonical = image.read_bytes()
+        with pytest.raises((RecoveryStorageError, ModuleError)):
+            _complete(identity)
+        assert image.read_bytes() == canonical
+        assert recovery_snapshots.generations(identity, storage=storage) == prior
+        return
+
+    def unexpected_call(*_, **__):
+        pytest.fail("continuation replayed the D1 request")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(record_publication.RecordPilot, "call", unexpected_call)
+        checkpoint = _complete(identity)
+        assert _complete(identity) == checkpoint
+    generation = recovery_snapshots.generations(identity, storage=storage)
+    assert generation["valid"][1:] == prior["valid"]
+    assert generation["valid"][0]["state"]["covered_intent"] == intent
+    image, = reserved.iterdir()
+    with closing(sqlite3.connect(f"{image.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        for table in ("records", "history", "requests", "outbox"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (1,)
+    assert _write_record(identity, CARS, "record.create", fields, "car")["record"]["version"] == 1
+    assert recovery_snapshots.generations(identity, storage=storage) == generation
+
+
+@pytest.mark.parametrize("damage", ["missing", "extra", "foreign", "parent", "proof", "path"])
+def test_next_write_blocks_inconsistent_settled_evidence(registered, monkeypatch, damage):
+    workspace, identity, storage = registered
+    catalog, _, reserved = _paths(registered)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    _protect_definition(identity, APIARY, "apiary.json")
+    prior = recovery_snapshots.generations(identity, storage=storage)
+    settled = (catalog / "pending.json").read_bytes()
+    entry, other = sorted(reserved.iterdir())
+    if damage == "missing":
+        entry.rename(workspace / "displaced.sqlite3")
+    elif damage == "extra":
+        extra = reserved / "extra.sqlite3"
+        extra.touch(mode=0o600)
+    elif damage == "foreign":
+        entry.write_bytes(other.read_bytes())
+    elif damage == "parent":
+        parent, = catalog.glob("record-parent-*.json")
+        parent.write_bytes(parent.read_bytes() + b" ")
+    elif damage == "proof":
+        proof, = catalog.glob("record-generation-*.json")
+        proof.write_bytes(proof.read_bytes() + b" ")
+    elif damage == "path":
+        entry.rename(workspace / "displaced.sqlite3")
+        entry.symlink_to(workspace / "displaced.sqlite3")
+    with pytest.raises((ModuleError, profiles.ProfileError, RecoveryError, OSError)):
+        _write_record(identity, CARS, "record.create", {"fields": {"model": "Roadster"}}, "new")
+    assert (catalog / "pending.json").read_bytes() == settled
+    assert (catalog / "completion.json").read_bytes() == settled
+    assert recovery_snapshots.generations(identity, storage=storage) == prior
+
+
+def test_next_write_keeps_both_locks_through_capture(registered, monkeypatch):
+    workspace, identity, storage = registered
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    monkeypatch.setattr(recovery_storage, "_LOCK_TIMEOUT", 0)
+    monkeypatch.setattr(profiles, "_WORKSPACE_LOCK_TIMEOUT", 0)
+    snapshot = recovery_snapshots._snapshot_locked
+    fields = {"fields": {"model": "Roadster"}}
+
+    def competing_workspace():
+        with profiles._workspace_directory(workspace):
+            pytest.fail("competing workspace lock succeeded")
+
+    def check_exclusion(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            competitor = pool.submit(_write_record, identity, CARS, "record.create", fields, "other")
+            workspace_lock = pool.submit(competing_workspace)
+            with pytest.raises(RecoveryStorageError) as uuid_failure:
+                competitor.result(timeout=5)
+            with pytest.raises(profiles.ProfileError) as workspace_failure:
+                workspace_lock.result(timeout=5)
+        assert uuid_failure.value.code == "recovery_busy"
+        assert workspace_failure.value.code == "workspace_busy"
+        return snapshot(*args, **kwargs)
+
+    monkeypatch.setattr(recovery_snapshots, "_snapshot_locked", check_exclusion)
+    assert _write_record(identity, CARS, "record.create", fields, "car")["record"]["version"] == 1
+    with record_recovery._read_record_publication(RecoveryStorage(), identity) as view:
+        authority = _internal_authority(identity)
+        assert len(view.call(CARS, "record.list", {}, revision=1, authority=authority)["items"]) == 1
+
+
+def test_revocation_during_capture_blocks_write_response_and_receipt(registered, monkeypatch):
+    _, identity, storage = registered
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    rights_revoked = set()
+    authority = _internal_authority(identity, revoked=rights_revoked)
+    snapshot = recovery_snapshots._snapshot_locked
+
+    def revoke_after_capture(*args, **kwargs):
+        result = snapshot(*args, **kwargs)
+        rights_revoked.add("record.read")
+        return result
+
+    monkeypatch.setattr(recovery_snapshots, "_snapshot_locked", revoke_after_capture)
+    fields = {"fields": {"model": "Roadster"}}
+    for _ in range(2):
+        with pytest.raises(ModuleError) as failure:
+            _write_record(identity, CARS, "record.create", fields, "car", authority=authority)
+        assert failure.value.code == "operation_unavailable"
+
+    before = recovery_snapshots.generations(identity, storage=storage)
+    with storage.workspace(identity) as locked:
+        assert locked.pending() is None
+    assert _write_record(identity, CARS, "record.create", fields, "car")["record"]["version"] == 1
+    assert recovery_snapshots.generations(identity, storage=storage) == before
+
+
+def _lifecycle_change(identity, expected, enabled, parent, *, authority=None, revision=2):
+    approval = ModuleAvailabilityConfirmation(identity, CARS, revision, expected, enabled, parent.transition_digest)
+    return record_recovery._set_record_module_availability(
+        RecoveryStorage(), identity, CARS, revision=revision, expected_enabled=expected, enabled=enabled,
+        authority=authority or _internal_authority(identity, confirmation=approval),
+    )
+
+
+def _assert_disabled(call):
+    with pytest.raises(ModuleError) as failure:
+        call()
+    assert failure.value.code == "operation_unavailable"
+    assert str(failure.value) in {"Operation unavailable.", "Declarative pilot request rejected."}
+
+
+def test_lifecycle_hides_module_and_reenables_unchanged_records(registered, tmp_path, monkeypatch):
+    workspace, identity, storage = registered
+    note_id = _seed_notes(workspace, identity)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    _protect_definition(identity, APIARY, "apiary.json")
+    _protect_definition(identity, CARS, "cars-r2.json", expected=1)
+    fields = {"fields": {"model": "Confidential Roadster"}}
+    car = _write_record(identity, CARS, "record.create", fields, "car", revision=2)["record"]
+    hive = _write_record(identity, APIARY, "record.create", {
+        "fields": {"label": "Hive", "inspection": "2026-12-21", "occupied": True},
+    }, "hive")["record"]
+    before = recovery_snapshots.generations(identity, storage=storage)
+    parent = _complete(identity)
+    entry = next(item for item in parent.inventory.databases if item.module_id == CARS)
+    apiary = next(item for item in parent.inventory.databases if item.module_id == APIARY)
+    catalog, journal, directory = _paths(registered)
+    cars_path = directory / entry.filename
+    parked_bytes = cars_path.read_bytes()
+    parked_inode = cars_path.stat().st_ino
+    original_storage = _cars_storage_rows(cars_path)
+
+    revoked = set()
+    authority = _internal_authority(identity, revoked=revoked)
+    registry = OperationRegistry()
+    with record_recovery._read_record_publication(storage, identity, registry=registry) as old_view:
+        assert old_view.call(CARS, "record.read", {"ref": car["ref"]}, revision=2, authority=authority)["record"] == car
+        assert old_view.history(CARS, car["ref"], revision=2, authority=authority)[-1] == car
+        assert registry.describe_contract("record.read", 1, access=authority.access, profile_id=identity,
+                                          module_id=CARS, module_revision=2) is not None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(recovery_storage, "_LOCK_TIMEOUT", 0)
+        with record_recovery._read_record_publication(storage, identity):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                competing = pool.submit(_lifecycle_change, identity, True, False, parent)
+                with pytest.raises(RecoveryStorageError) as failure:
+                    competing.result(timeout=5)
+        assert failure.value.code == "recovery_busy"
+
+    approval = ModuleAvailabilityConfirmation(identity, CARS, 2, True, False, parent.transition_digest)
+    for denied in (
+        _internal_authority(identity),
+        _internal_authority(identity, confirmation=approval, revoked={"module.lifecycle"}),
+        _internal_authority(identity, confirmation=replace(approval, profile_id=str(uuid4()))),
+        _internal_authority(identity, confirmation=replace(approval, definition_revision=1)),
+        _internal_authority(identity, confirmation=replace(approval, expected_enabled=False)),
+    ):
+        with pytest.raises(ModuleError):
+            _lifecycle_change(identity, True, False, parent, authority=denied)
+    assert recovery_snapshots.generations(identity, storage=storage) == before
+    assert _complete(identity) == parent
+
+    assert _lifecycle_change(identity, True, False, parent) == {"module_id": CARS, "enabled": False}
+    parked_generations, parked = _verify_successor(registered, tmp_path, before, {CARS, APIARY}, apiary)
+    parked_entry = next(item for item in parked.inventory.databases if item.module_id == CARS)
+    assert parked_entry == replace(entry, enabled=False)
+    assert parked_generations["valid"][0]["state"]["record_inventory"] == json.loads(
+        (catalog / "record-checkpoint.json").read_bytes(),
+    )["databases"]
+    assert cars_path.read_bytes() == parked_bytes and cars_path.stat().st_ino == parked_inode
+    assert _cars_storage_rows(cars_path) == original_storage
+    assert record_recovery._record_module_availability(storage, identity, CARS, authority=authority) == {
+        "module_id": CARS, "enabled": False,
+    }
+    _assert_disabled(lambda: record_recovery._record_module_availability(
+        storage, identity, CARS, authority=_internal_authority(identity, revoked={"module.lifecycle"}),
+    ))
+
+    with pytest.raises(ModuleError), open_record_inventory(parent.inventory, registry):
+        pytest.fail("A detached inventory bypassed the registered Recovery host")
+    stale = record_publication.RecordPublication(journal, identity, parent, guard=lambda _: True)
+    with pytest.raises(ModuleError):
+        stale.call(CARS, "record.create", fields, revision=2, request_id="car", authority=authority)
+    _assert_disabled(lambda: old_view.active_revision(CARS, authority=authority))
+    _assert_disabled(lambda: old_view.call(CARS, "record.read", {"ref": car["ref"]}, revision=2, authority=authority))
+    _assert_disabled(lambda: registry.execute_module_contract(
+        "record.read", 1, profile_id=identity, module=(CARS, 2), access=authority.access,
+        inputs={"ref": car["ref"]}, invoke=lambda *_: pytest.fail("Executed a retired binding"),
+    ))
+
+    with record_recovery._read_record_publication(RecoveryStorage(), identity, registry=registry) as view:
+        _assert_disabled(lambda: view.active_revision(CARS, authority=authority))
+        _assert_disabled(lambda: view.history(CARS, car["ref"], revision=2, authority=authority))
+        _assert_disabled(lambda: view._module(CARS, authority).export(authority))
+        for operation, arguments in (
+            ("record.read", {"ref": car["ref"]}),
+            ("record.list", {}),
+            ("record.search", {"query": {"text": "Confidential"}}),
+            ("record.create", fields),
+            ("record.update", {"ref": car["ref"], "version": 1, "fields": {"model": "Untouched"}}),
+            ("record.delete", {"ref": car["ref"], "version": 1}),
+        ):
+            assert registry.describe_contract(operation, 1, access=authority.access, profile_id=identity,
+                                              module_id=CARS, module_revision=2) is None
+            _assert_disabled(lambda: view.call(CARS, operation, arguments, revision=2, authority=authority))
+        assert view.call(APIARY, "record.read", {"ref": hive["ref"]}, revision=1, authority=authority)["record"] == hive
+
+    for operation, arguments, request in (
+        ("record.create", fields, "car"),
+        ("record.create", fields, "new"),
+        ("record.update", {"ref": car["ref"], "version": 1, "fields": {"model": "Untouched"}}, "edit"),
+        ("record.delete", {"ref": car["ref"], "version": 1}, "trash"),
+    ):
+        _assert_disabled(lambda: _write_record(identity, CARS, operation, arguments, request, revision=2))
+    draft = json.loads(FIXTURE.with_name("cars-r2.json").read_bytes())
+    draft["revision"] = 3
+    payload = json.dumps(draft).encode()
+    activation = Confirmation(identity, CARS, "definition.activate", 2, sha256(payload).hexdigest())
+    _assert_disabled(lambda: record_recovery._activate_protected_record_definition(
+        storage, identity, CARS, payload, expected=2, authority=_internal_authority(identity, confirmation=activation),
+    ))
+    assert recovery_snapshots.generations(identity, storage=storage) == parked_generations
+
+    assert get_note(workspace, note_id)["content"] == "Undelivered"
+    updated_hive = _write_record(identity, APIARY, "record.update", {
+        "ref": hive["ref"], "version": 1, "fields": {"label": "Hive updated"},
+    }, "hive-edit")["record"]
+    assert updated_hive["ref"] == hive["ref"]
+    parked_generations, parked = _verify_successor(
+        registered, tmp_path, parked_generations, {CARS, APIARY}, parked_entry,
+    )
+    apiary_updated = next(item for item in parked.inventory.databases if item.module_id == APIARY)
+    revoked.add("record.read")
+    assert _lifecycle_change(identity, False, True, parked) == {"module_id": CARS, "enabled": True}
+    current, enabled = _verify_successor(registered, tmp_path, parked_generations, {CARS, APIARY}, apiary_updated)
+    assert next(item for item in enabled.inventory.databases if item.module_id == CARS) == entry
+    assert cars_path.read_bytes() == parked_bytes and cars_path.stat().st_ino == parked_inode
+    assert _cars_storage_rows(cars_path) == original_storage
+    with record_recovery._read_record_publication(RecoveryStorage(), identity) as view:
+        assert view.active_revision(CARS, authority=authority) == 2
+        _assert_disabled(lambda: view.call(CARS, "record.read", {"ref": car["ref"]}, revision=2, authority=authority))
+    _assert_disabled(lambda: _write_record(identity, CARS, "record.create", fields, "car", revision=2,
+                                          authority=authority))
+    with pytest.raises(ModuleError) as failure:
+        _lifecycle_change(identity, True, False, enabled, authority=_internal_authority(identity, confirmation=approval))
+    assert failure.value.code == "confirmation_required"
+    assert _write_record(identity, CARS, "record.create", fields, "car", revision=2)["record"] == car
+    with record_recovery._read_record_publication(RecoveryStorage(), identity) as view:
+        assert view.history(CARS, car["ref"], revision=2, authority=_internal_authority(identity))[-1] == car
+    assert recovery_snapshots.generations(identity, storage=storage) == current
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["disable", "enable"])
+@pytest.mark.parametrize("boundary", [
+    "before_intent", "missing_head", "head", "publication", "seal", "generation",
+    "checkpoint", "completion", "foreign_proof", "stale_completion",
+])
+def test_lifecycle_process_exit_and_recovery(registered, monkeypatch, enabled, boundary):
+    _, identity, storage = registered
+    catalog, journal, directory = _paths(registered)
+    record_recovery._initialize_record_checkpoint(storage, identity, approved=True)
+    _protect_definition(identity, CARS, "cars-r1.json")
+    _protect_definition(identity, CARS, "cars-r2.json", expected=1)
+    if enabled:
+        _lifecycle_change(identity, True, False, _complete(identity))
+    parent = _complete(identity)
+    before = recovery_snapshots.generations(identity, storage=storage)
+    old_checkpoint = (catalog / "record-checkpoint.json").read_bytes()
+    old_intent = (catalog / "pending.json").read_bytes()
+    image, = directory.iterdir()
+    disk = image.stat().st_ino, image.read_bytes()
+
+    pid = os.fork()
+    if pid == 0:
+        try:
+            publish = modules._publish_file
+            replace_file = os.replace
+            rename = workspace_recovery._rename_new
+            publication = record_publication.RecordPublication._finish
+            publish_pending = recovery_storage._publish_file
+            stop_file = {"head": "transition.json", "checkpoint": "record-checkpoint.json",
+                         "completion": "completion.json"}.get(boundary)
+
+            def interrupt_file(fd, name, content, **options):
+                publish(fd, name, content, **options)
+                if name == stop_file:
+                    os._exit(71)
+
+            def interrupt_pending(fd, name, content, **options):
+                if name == "pending.json" and boundary == "before_intent":
+                    os._exit(71)
+                publish_pending(fd, name, content, **options)
+                if name == "pending.json" and boundary == "missing_head":
+                    os._exit(71)
+
+            def interrupt_seal(source, destination, **options):
+                replace_file(source, destination, **options)
+                if (boundary in {"seal", "foreign_proof", "stale_completion"}
+                        and str(destination).startswith("record-generation-")):
+                    os._exit(71)
+
+            def interrupt_publication(*args):
+                result = publication(*args)
+                if boundary == "publication":
+                    os._exit(71)
+                return result
+
+            def interrupt_generation(source, destination):
+                rename(source, destination)
+                if boundary == "generation":
+                    os._exit(71)
+
+            modules._publish_file = interrupt_file
+            if boundary in {"before_intent", "missing_head"}:
+                recovery_storage._publish_file = interrupt_pending
+            os.replace = interrupt_seal
+            record_publication.RecordPublication._finish = interrupt_publication
+            workspace_recovery._rename_new = interrupt_generation
+            _lifecycle_change(identity, not enabled, enabled, parent)
+        except BaseException:
+            os._exit(72)
+        os._exit(73)
+
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 71
+    assert (image.stat().st_ino, image.read_bytes()) == disk
+    intent_bytes = (catalog / "pending.json").read_bytes()
+    intent = json.loads(intent_bytes)
+    if boundary == "before_intent":
+        assert intent_bytes == old_intent
+        assert _complete(identity) == parent
+        assert recovery_snapshots.generations(identity, storage=storage) == before
+        assert _lifecycle_change(identity, not enabled, enabled, parent) == {"module_id": CARS, "enabled": enabled}
+        return
+
+    assert intent_bytes != old_intent
+    assert (catalog / "completion.json").read_bytes() == (intent_bytes if boundary == "completion" else old_intent)
+    if boundary == "foreign_proof":
+        proof = catalog / f"record-generation-{intent['transition_digest']}.json"
+        raw = json.loads(proof.read_bytes())
+        raw["intent"]["workspace_id"] = str(uuid4())
+        proof.write_bytes(recovery_storage._json(raw))
+    if boundary == "stale_completion":
+        older = before["valid"][1]["state"]["covered_intent"]
+        (catalog / "completion.json").write_bytes(recovery_storage._json(older))
+    if boundary in {"missing_head", "foreign_proof", "stale_completion"}:
+        with pytest.raises((RecoveryStorageError, ModuleError)):
+            _complete(identity)
+        with pytest.raises((RecoveryStorageError, ModuleError)):
+            record_recovery._record_module_availability(storage, identity, CARS,
+                                                        authority=_internal_authority(identity))
+        assert (catalog / "record-checkpoint.json").read_bytes() == old_checkpoint
+        assert (catalog / "pending.json").read_bytes() == intent_bytes
+        assert recovery_snapshots.generations(identity, storage=storage) == before
+        return
+
+    def unexpected_request(*_, **__):
+        pytest.fail("Recovery repeated the lifecycle request")
+
+    monkeypatch.setattr(record_publication.RecordPublication, "set_availability", unexpected_request)
+    settled = _complete(identity)
+    assert _complete(identity) == settled
+    after = recovery_snapshots.generations(identity, storage=storage)
+    assert after["valid"][1:] == before["valid"]
+    assert after["valid"][0]["state"]["covered_intent"] == intent
+    assert (catalog / "completion.json").read_bytes() == intent_bytes
+    assert settled.inventory.databases[0].enabled is enabled
+    assert not list(journal.glob(f"{intent['generation_id']}.*.sqlite3"))
+    assert (image.stat().st_ino, image.read_bytes()) == disk

@@ -113,6 +113,7 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
     Mutation callers retain their outer workspace lock through validation and
     durable publication. Public explicit snapshots preserve REC-2 lock duration.
     """
+    from cerebro.application.definitions.record_inventory import _database_pins
     from cerebro.recovery_validation import _validate_record_snapshot, database_paths, validate_snapshot
 
     started = time.monotonic() if started is None else started
@@ -207,6 +208,8 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
                                                   inventory, expected_registration)
                 if set(state["databases"]) != present_databases:
                     raise RecoveryStorageError("Declarative capture omitted a built-in database.")
+            if _record_capture is not None:
+                state["record_inventory"] = _database_pins(inventory)
             state["central_pending"] = None if central_pending is None else asdict(central_pending)
             state["covered_intent"] = (asdict(observed_pending)
                                        if observed_pending is not None and not include_pending else None)
@@ -260,6 +263,7 @@ def _generation_pin(manifest, state):
 
 
 def _verify_record_package(package, work, pending, inventory, registration, pin):
+    from cerebro.application.definitions.record_inventory import _database_pins
     from cerebro.recovery_validation import _validate_record_snapshot
 
     with backup._open_dir(package) as fd:
@@ -272,6 +276,9 @@ def _verify_record_package(package, work, pending, inventory, registration, pin)
         if (_generation_pin(manifest, state) != pin or manifest["workspace_path"] != str(inventory.workspace)
                 or _json(state.get("covered_intent")) != _json(asdict(pending)) or state.get("central_pending") is not None):
             raise RecoveryStorageError("Declarative generation does not match its sealed intent and digest.")
+        if (("record_inventory" in state or any(not entry.enabled for entry in inventory.databases))
+                and _json(state.get("record_inventory")) != _json(_database_pins(inventory))):
+            raise RecoveryStorageError("Declarative generation inventory differs from the protected checkpoint.")
         staged, digest = backup._stage_backup(package, work)
         if digest != manifest["archive_sha256"]:
             raise RecoveryStorageError("Declarative generation archive changed during extraction.")
@@ -282,11 +289,15 @@ def _verify_record_package(package, work, pending, inventory, registration, pin)
 
 
 def _publish_or_verify_record_generation(catalog, pending, inventory, registration, *, stage_name, pin,
-                                         require_published):
-    """Use the prepublication pin to reconcile the one no-replace generation."""
+                                         require_published, historical_parent=False):
+    """Verify the sealed package or publish the exact pending generation."""
     _uuid(stage_name)
-    if (not isinstance(pending, _RecordPendingOperation) or catalog._operation_records()[0] != pending
-            or not profiles._ACTIVE_WORKSPACE_LOCKS.get()):
+    if not isinstance(pending, _RecordPendingOperation) or not profiles._ACTIVE_WORKSPACE_LOCKS.get():
+        raise RecoveryStorageError("Declarative generation requires a locked workspace and record intent.")
+    if historical_parent:
+        if not require_published:
+            raise RecoveryStorageError("A parent generation must already be published.")
+    elif catalog._operation_records()[0] != pending:
         raise RecoveryStorageError("Declarative generation requires the exact locked intent.")
     with modules._child(catalog._fd, "staging") as staging_fd, \
             modules._child(catalog._fd, "generations") as generations_fd, \

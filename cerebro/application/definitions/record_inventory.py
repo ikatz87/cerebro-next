@@ -1,7 +1,7 @@
 """Host-only inspection and scoped read access to D1 workspace databases."""
 
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -29,6 +29,7 @@ class ExpectedRecordDatabase:
     revision_digests: tuple[str, ...]
     database_digest: str
     storage_version: int = 1
+    enabled: bool = True
 
     @property
     def filename(self):
@@ -44,6 +45,16 @@ class RecordInventory:
     databases: tuple[ExpectedRecordDatabase, ...]
 
 
+def _database_pins(inventory):
+    pins = []
+    for entry in inventory.databases:
+        item = asdict(entry)
+        if entry.enabled:
+            del item["enabled"]
+        pins.append(item)
+    return pins
+
+
 def _expected(inventory):
     require(isinstance(inventory.workspace, Path) and inventory.workspace.is_absolute()
             and type(inventory.profile_id) is str and inventory.profile_id
@@ -53,6 +64,7 @@ def _expected(inventory):
         require(isinstance(entry, ExpectedRecordDatabase) and type(entry.module_id) is str
                 and QUALIFIED_ID.fullmatch(entry.module_id) and entry.module_id.startswith(("demo.", "user."))
                 and type(entry.storage_version) is int and entry.storage_version == 1
+                and type(entry.enabled) is bool
                 and type(entry.database_digest) is str and _DIGEST.fullmatch(entry.database_digest)
                 and type(entry.revision_digests) is tuple and 0 < len(entry.revision_digests) < 2**31
                 and all(type(digest) is str and _DIGEST.fullmatch(digest) for digest in entry.revision_digests))
@@ -97,12 +109,13 @@ def _open_private(stack, workspace, expected, pinned, *, allow_extra=()):
     return root, parent, mount
 
 
-def _read_private_file(stack, directory, filename, mount, pinned):
+def _read_private_file(stack, directory, filename, mount, pinned, *, max_size=None):
     fd = os.open(filename, os.O_PATH | os.O_NOFOLLOW, dir_fd=directory)
     stack.callback(os.close, fd)
     info = os.fstat(fd)
     profiles._check_file(info)
-    require(_mount_id(fd) == mount and not info.st_mode & 0o7000)
+    require(_mount_id(fd) == mount and not info.st_mode & 0o7000
+            and (max_size is None or info.st_size <= max_size))
     pinned.append((directory, filename, fd, _stamp(info)))
     # Open only the already inspected inode, even if its directory entry moved.
     reader = os.open(f"/proc/self/fd/{fd}", os.O_RDONLY | os.O_NOATIME)
@@ -176,13 +189,14 @@ class RecordReadView:
         return self._module(module_id, authority).history(reference, revision=revision, authority=authority)
 
 
-@contextmanager
 def open_record_inventory(inventory: RecordInventory, registry):
-    """Inspect a quiescent workspace, then yield one detached read snapshot.
+    """Inspect a quiescent synthetic inventory outside registered workspaces."""
+    return _open_record_inventory(inventory, registry, trusted_registered=False)
 
-    The trusted host owns workspace selection, quiescence and the fresh registry
-    context. No contracts are bound until an authorized call after full validation.
-    """
+
+@contextmanager
+def _open_record_inventory(inventory: RecordInventory, registry, *, trusted_registered):
+    """Inspect pins supplied by a locked Recovery host or its staged validator."""
     with ExitStack() as databases:
         modules = {}
         try:
@@ -191,17 +205,24 @@ def open_record_inventory(inventory: RecordInventory, registry):
             with ExitStack() as files:
                 pinned = []
                 root, directory, mount = _open_private(files, workspace, expected, pinned)
+                if not trusted_registered and len(pinned) > 1:
+                    require("profile.json" not in os.listdir(pinned[1][2]))
                 for entry in expected.values():
                     db = _read_database(databases, directory, entry, mount, pinned)
                     pilot = _ReadPilot(registry, db, profile_id=inventory.profile_id, module_id=entry.module_id)
                     validate_record_storage(pilot, entry.revision_digests)
-                    modules[entry.module_id] = pilot
+                    if entry.enabled:
+                        modules[entry.module_id] = pilot
                 _check_locked_path(workspace, root)
                 _unchanged(pinned)
         except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError, sqlite3.Error,
                 ModuleError, RecoveryError, profiles.ProfileError):
             raise ModuleError("Declarative database inventory rejected.", _INVALID) from None
+        enrolled = {entry.module_id for entry in inventory.databases}
+        if trusted_registered:
+            registry.discard_module_contracts(inventory.profile_id, enrolled)
         try:
             yield RecordReadView(modules)
         finally:
+            registry.discard_module_contracts(inventory.profile_id, enrolled)
             modules.clear()

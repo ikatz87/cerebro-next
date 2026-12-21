@@ -329,6 +329,13 @@ class OperationRegistry:
             if previous != (contract, handler):
                 raise ValueError("Conflicting module contract.")
 
+    def discard_module_contracts(self, profile_id, modules):
+        """Retire bindings from a closed declarative read scope."""
+        with self._lock:
+            for key in tuple(self._module_contracts):
+                if key[0] == profile_id and key[1][0] in modules:
+                    del self._module_contracts[key]
+
     def describe_contract(self, contract_id, contract_version, *, access: ContractAccess,
                           module_id=None, module_revision=None, profile_id=None):
         if type(contract_id) is not str or type(contract_version) is not int:

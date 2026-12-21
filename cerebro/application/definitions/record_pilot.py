@@ -36,10 +36,20 @@ class Confirmation:
 
 
 @dataclass(frozen=True)
+class ModuleAvailabilityConfirmation:
+    profile_id: str
+    module_id: str
+    definition_revision: int
+    expected_enabled: bool
+    enabled: bool
+    parent_transition_digest: str
+
+
+@dataclass(frozen=True)
 class PilotAuthority:
     profile_id: str
     access: ContractAccess
-    confirms: Callable[[Confirmation], bool]
+    confirms: Callable[[Confirmation | ModuleAvailabilityConfirmation], bool]
 
 
 def _object(fields):
@@ -273,7 +283,7 @@ class RecordPilot:
     def _bindings(self, document):
         return _contracts(document)
 
-    def call(self, operation, inputs, *, revision, authority, request_id=None):
+    def _authorize_operation(self, operation, revision, authority):
         self._authorize(authority, "definition.read", "definition.use")
         _positive_version(revision)
         if type(operation) is not str or operation not in _OPERATIONS:
@@ -283,6 +293,10 @@ class RecordPilot:
         self._authorize(authority, *rights)
         if not all(authority.access.allows("declarative", right) is True for right in rights):
             reject("operation_unavailable")
+        return effect
+
+    def call(self, operation, inputs, *, revision, authority, request_id=None):
+        effect = self._authorize_operation(operation, revision, authority)
         if effect is Effect.WRITE and (type(request_id) is not str or not _REQUEST_ID.fullmatch(request_id)):
             reject("invalid_arguments")
 

@@ -27,6 +27,12 @@ _RECORD_CHECKPOINT = "record-checkpoint.json"
 _RECORD_JOURNAL = "record-journal"
 _RECORD_GENERATION = "record-generation.json"
 _RECORD_PUBLICATION = "record_publication"
+_RECORD_EVIDENCE_PREFIXES = ("record-parent-", "record-completed-", "record-open-", "record-generation-")
+
+
+def _has_record_evidence(fd):
+    return any(name in {_RECORD_CHECKPOINT, _RECORD_JOURNAL, _RECORD_GENERATION}
+               or name.startswith(_RECORD_EVIDENCE_PREFIXES) for name in os.listdir(fd))
 
 
 class RecoveryStorageError(profiles.ProfileError, ValueError):
@@ -448,7 +454,7 @@ class WorkspaceRecovery:
     def _ordinary_pending(self):
         if self._fd is None:
             raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
-        enrolled = {_RECORD_CHECKPOINT, _RECORD_JOURNAL, _RECORD_GENERATION}.intersection(os.listdir(self._fd))
+        enrolled = _has_record_evidence(self._fd)
         pending, resolved = (None, None) if enrolled else self._operation_records()
         if enrolled or any(isinstance(item, _RecordPendingOperation) for item in (pending, resolved)):
             raise RecoveryStorageError("Declarative publication requires a verified Recovery generation.",

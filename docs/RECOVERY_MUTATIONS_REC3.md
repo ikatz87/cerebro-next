@@ -167,3 +167,68 @@ consume additional space. There is no automatic cleanup of evidence or storage
 budget estimate for D2b2c. VM interruption tests exercise process exits and
 visible publication boundaries. Device-level power-loss behavior and historical
 restore are separate acceptance work.
+
+### D2b2d successive protected publications
+
+The internal host reloads the settled checkpoint under the UUID and workspace
+locks. It verifies the journal, canonical inventory, sealed package and exact
+completion. For a successor, it also verifies the archived parent checkpoint,
+completion, journal evidence and complete parent package. It never derives
+trusted pins from canonical databases. Before advancing the live slots it saves
+the parent checkpoint and completion under the parent transition digest. Later
+seals use distinct names and prior Recovery generations keep their reserved
+UUIDs. The first-generation seal retains its original name and format.
+
+A new intent reserves an open seal file before the REC-3 pending slot is
+advanced. After capture validates the workspace, the host replaces that file's
+contents with the exact package seal and renames it to the immutable seal name.
+A restart can finish this rename from the sealed open file. A missing open
+file and missing seal on an outstanding successor fail closed. Before sealing,
+restart can publish only the exact image from the bound journal. Once the seal
+is present in either location, the canonical successor must already match.
+Checkpoint and completion advance only after the independently pinned full
+generation verifies. An old completion can identify a parent, but it cannot
+complete the successor. A pending operation without its exact D2b1 head stays
+blocked.
+
+Every protected write retains the full Recovery archive and first extracted
+stage, the changed module's journal images and manifest, the seal, and the
+parent checkpoint and completion. Unaffected declarative images are preserved
+verbatim in the full archive. Built-in databases, Graph and pending outbox rows
+remain part of the same capture. Storage grows with every write, even for small
+record edits. Interrupted attempts can add retained staging data. Verification
+uses temporary extraction space under the existing locks. There is no automatic
+evidence cleanup. Ordinary snapshot, restore, retention and reprotection remain
+closed for enrolled workspaces. Historical restore is deferred to D2b3.
+
+### D2b2d lifecycle evidence
+
+A lifecycle change uses the same ordered locks, parent evidence, exact pending
+intent, immutable D2b1 manifest and head, sealed complete generation, checkpoint
+and completion. The availability-only head changes one existing inventory
+entry. Its module ID, approved revision digests and database digest must match
+the parent. Its order and all other entries must remain unchanged. The head
+carries the new availability state while all canonical database bytes and
+inodes remain intact. The journal retains the transition manifest and requires
+no predecessor or successor database copies for this change. Recovery validates
+the retained image and captures it in full, including its histories and queued
+events, even while regular module operations are disabled.
+
+Legacy D2b2c and D2b2d records using format 1 imply enabled entries and keep
+their original bytes and digest interpretation. A transition that contains a
+disabled entry on either side uses format 2. A checkpoint with any disabled
+entry also uses format 2. An enabled entry omits the availability key and a
+disabled entry contains the literal Boolean `"enabled": false`. Canonical
+serialization and exact entry validation reject unknown formats, non-Boolean
+state and combined availability/image changes. A fully enabled successor
+checkpoint can use format 1 again while its transition digest binds the
+format 2 re-enable. The independently sealed snapshot state keeps the complete
+inventory, including disabled entries. Older sealed packages with enabled
+entries and no explicit inventory metadata remain verifiable against the
+original transition and exact staged-member inventory.
+
+A restart completes only an intent with its matching journal head and parent,
+then verifies and acknowledges one full generation. Missing heads after intent
+binding, foreign seals and stale completions fail closed. Until completion, the
+regular host cannot expose either state. Evidence retention and the ordinary
+Recovery gates are the same as for data writes.
