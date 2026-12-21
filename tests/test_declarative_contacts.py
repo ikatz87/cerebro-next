@@ -1,19 +1,23 @@
 """Source-only tests for the internal Contacts read bindings."""
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, replace
+from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import sqlite3
 
 import pytest
 
 from cerebro.application.contacts import compose_declarative_contacts, register_contacts
 from cerebro.application.definitions.format import DefinitionError
+from cerebro.application.definitions.record_pilot import Confirmation, PilotAuthority, RecordPilot
 from cerebro.application.operations import (
     ContractAccess, Effect, OperationContract, OperationRegistry, WorkspaceContext, execute,
 )
 from cerebro.core.profiles import PROFILE_VERSION
+from cerebro.module_sdk import ModuleError
 from cerebro.modules import contacts
 
 
@@ -96,7 +100,8 @@ def pilot(tmp_path, monkeypatch):
 
         # Replace only the Contacts storage context; registration and activation use real checks.
         monkeypatch.setattr(contacts, "_read_database", open_test_storage)
-        harness = Pilot(compose_declarative_contacts(access=access), access, context, grants, db, opened, legacy)
+        store = compose_declarative_contacts(access=access, registry=legacy)
+        harness = Pilot(store, access, context, grants, db, opened, legacy)
         for contact_id in range(1, 11):
             harness.add(contact_id, "Marko" if contact_id in {2, 7} else f"Person {contact_id}")
         harness.add(15, "Marko", deleted_at="2026-01-01")
@@ -105,6 +110,47 @@ def pilot(tmp_path, monkeypatch):
 
 def project(record):
     return {key: record[key] for key in ("id", "name", "entity_ref")}
+
+
+def test_contacts_and_two_json_modules_share_registry(pilot, tmp_path):
+    fixtures = Path(__file__).parent / "fixtures" / "definitions" / "record-pilot"
+    modules = (
+        ("demo.cars", "cars-r1.json", {"model": "Shared"}),
+        ("demo.apiary", "apiary.json", {"label": "Shared", "inspection": "2026-02-01", "occupied": False}),
+    )
+    rights = {
+        "definition.read", "definition.use", "definition.edit", "definition.activate",
+        "effect.read", "effect.write", "record.create", "record.read", "record.list", "record.search",
+    }
+    pilot.grants.update((scope, right) for scope in ("declarative", *(module[0] for module in modules))
+                        for right in rights)
+    active = []
+    with ExitStack() as connections:
+        for module, filename, fields in modules:
+            path = tmp_path / f"{module}.sqlite"
+            path.touch(mode=0o600, exist_ok=False)
+            connection = connections.enter_context(closing(sqlite3.connect(path, isolation_level=None)))
+            instance = RecordPilot(pilot.legacy, connection, profile_id=PROFILE, module_id=module, initialize=True)
+            payload = (fixtures / filename).read_bytes()
+            confirmation = Confirmation(PROFILE, module, "definition.activate", None, sha256(payload).hexdigest())
+            authority = PilotAuthority(PROFILE, pilot.access, lambda value, expected=confirmation: value == expected)
+            assert instance.activate(payload, expected=None, authority=authority) == 1
+            options = {"revision": 1, "authority": authority}
+            record = instance.call("record.create", {"fields": fields}, request_id="create", **options)["record"]
+            active.append((instance, options, record))
+        for index, (instance, options, record) in enumerate(active):
+            assert instance.call("record.read", {"ref": record["ref"]}, **options) == {"record": record}
+            assert instance.call("record.list", {}, **options)["items"] == [record]
+            assert instance.call("record.search", {"query": {"text": "Shared"}}, **options)["items"] == [record]
+            with pytest.raises(ModuleError) as exc:
+                instance.call("record.read", {"contact_id": 7}, **options)
+            assert exc.value.code == "invalid_arguments"
+            with pytest.raises(ModuleError) as exc:
+                instance.call("record.read", {"ref": active[1 - index][2]["ref"]}, **options)
+            assert exc.value.code == "record_not_found"
+            assert pilot.call("read", {"contact_id": 7})["data"]["contact"]["id"] == 7
+            assert len(pilot.call("search", {"name": "Marko"})["data"]["items"]) == 2
+            assert len(pilot.call("list", {})["data"]["items"]) == 10
 
 
 def rejected(result, code):

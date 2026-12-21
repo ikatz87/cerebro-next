@@ -20,9 +20,11 @@ class _Definition:
 class DefinitionStore:
     """An internal catalog populated only through dependency-checked registration."""
 
-    def __init__(self, registry: OperationRegistry, *, script_exists: Callable[[str, int], bool] | None = None):
+    def __init__(self, registry: OperationRegistry, *, script_exists: Callable[[str, int], bool] | None = None,
+                 profile_id: str | None = None):
         self._registry = registry
         self._script_exists = script_exists
+        self._profile_id = profile_id
         self._definitions: dict[tuple[str, int], _Definition] = {}
         self._lock = Lock()
 
@@ -96,6 +98,7 @@ class DefinitionStore:
                 raise DefinitionError("duplicate_operation", entry_location)
             contract = self._registry.describe_contract(
                 ref["id"], ref["contract_version"], access=access, module_id=document["id"],
+                module_revision=document["revision"], profile_id=self._profile_id,
             )
             if contract is None:
                 raise DefinitionError("dependency_unavailable", entry_location)

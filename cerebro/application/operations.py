@@ -269,6 +269,7 @@ class OperationRegistry:
 
     def __init__(self):
         self._operations: dict[str | tuple[str, int], Operation | tuple[OperationContract, Callable]] = {}
+        self._module_contracts = {}
         self._lock = Lock()
 
     def register(self, operation: Operation):
@@ -318,13 +319,42 @@ class OperationRegistry:
                 raise ValueError("Incompatible operation contract.")
         self._operations[key] = (contract, handler)
 
-    def describe_contract(self, contract_id, contract_version, *, access: ContractAccess, module_id=None):
+    def bind_module_contract(self, profile_id, module, contract, handler):
+        """Install an exact, trusted binding without replacing the legacy catalog entry."""
+        if not isinstance(contract, OperationContract) or not callable(handler):
+            raise ValueError("A contract requires a trusted callable.")
+        key = (profile_id, module, contract.id, contract.contract_version)
+        with self._lock:
+            previous = self._module_contracts.setdefault(key, (contract, handler))
+            if previous != (contract, handler):
+                raise ValueError("Conflicting module contract.")
+
+    def describe_contract(self, contract_id, contract_version, *, access: ContractAccess,
+                          module_id=None, module_revision=None, profile_id=None):
         if type(contract_id) is not str or type(contract_version) is not int:
             return None
-        entry = self._operations.get((contract_id, contract_version))
+        if profile_id is None:
+            entry = self._operations.get((contract_id, contract_version))
+        else:
+            entry = self._module_contracts.get(
+                (profile_id, (module_id, module_revision), contract_id, contract_version)
+            )
         if entry is not None and access.can_describe(entry[0], module_id=module_id):
             return entry[0]
         return None
+
+    def execute_module_contract(self, contract_id, version, *, profile_id, module, access, invoke, inputs):
+        """Dispatch an exact host binding inside the caller's authorization and transaction."""
+        entry = self._module_contracts.get((profile_id, module, contract_id, version))
+        if entry is None or not access.can_describe(entry[0], module_id=module[0]):
+            raise ModuleError("Operation unavailable.", "operation_unavailable")
+        contract, handler = entry
+        if not ValueType("object", fields=contract.inputs).accepts(inputs):
+            raise ModuleError("Invalid contract inputs.", "invalid_arguments")
+        output = invoke(handler, inputs)
+        if not ValueType("object", fields=contract.outputs).accepts(output):
+            raise ModuleError("Invalid contract output.", "invalid_operation_output")
+        return output
 
     def execute_read_contract(self, contract_id, contract_version, *, module, access, context, inputs):
         """Dispatch only explicitly bound reads after checking current host authority."""

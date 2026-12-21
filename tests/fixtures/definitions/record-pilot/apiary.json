@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "kind": "module",
+  "id": "demo.apiary",
+  "revision": 1,
+  "name": "Pčelinjak",
+  "fields": {
+    "label": {"type": "string"},
+    "inspection": {"type": "date"},
+    "occupied": {"type": "boolean"},
+    "honey_kg": {"type": "number", "required": false, "nullable": true}
+  },
+  "operations": [
+    {"id": "record.create", "contract_version": 1},
+    {"id": "record.read", "contract_version": 1},
+    {"id": "record.update", "contract_version": 1},
+    {"id": "record.list", "contract_version": 1},
+    {"id": "record.search", "contract_version": 1}
+  ]
+}

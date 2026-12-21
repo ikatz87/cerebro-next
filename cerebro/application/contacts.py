@@ -209,11 +209,12 @@ def _list_projection(page, arguments):
     return {"items": items, "next_offset": next_offset, "has_more": has_more}
 
 
-def compose_declarative_contacts(*, access):
+def compose_declarative_contacts(*, access, registry=None):
     """Load the packaged pilot definitions with authority supplied by the host."""
     from cerebro.application.definitions.store import DefinitionStore
 
-    registry = OperationRegistry()
+    if registry is None:
+        registry = OperationRegistry()
     operations = {operation.name: operation for operation in _read_operations(mcp=True)}
     module = ("builtin.contacts", 1)
     integer = ValueType("integer")

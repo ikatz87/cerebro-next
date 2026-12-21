@@ -200,3 +200,99 @@ The fixtures in `tests/fixtures/definitions/` show two revisions of
 their own contract. The garden workflow links a manual trigger to the garden
 read node and feeds its record reference into a Forge node. These examples
 validate registration and compatibility in memory.
+
+## Internal 004-D1 record pilot
+
+The synthetic host composes `RecordPilot` with an existing
+`OperationRegistry` and a dedicated SQLite connection for each module. The
+host owns connection lifetime, database placement, file privacy and profile
+selection. The pilot accepts module IDs in the `demo.*` and `user.*`
+namespaces. The connection must be idle, use the default row factory and have
+only the main database attached. Explicit initialization requires an empty,
+unversioned database. Opening an existing database checks its version, schema
+and profile/module metadata without initialization or migration. This API is
+restricted to private synthetic scratch databases under the D1 test directory.
+
+`propose` validates the candidate and reports the next revision, exact byte
+digest, added field specifications and operation IDs, and before/after
+metadata values. The caller can compare the proposed bytes with the active export.
+`activate` checks the proposal again under a write transaction. The trusted
+host confirms the byte digest, expected previous active revision (or absent
+for the first activation), profile and module. Approved bytes and the active
+pointer commit together. Approved revisions remain immutable. Identical
+activation retries can return the same current revision while confirmation
+and rights remain valid. Changes to existing field specifications, newly
+required fields and all removed operations are refused. This conservative
+rule also covers dependencies that the pilot cannot inspect. Revisions must
+increase by one.
+
+The operation registry resolves pilot contracts by profile, module ID,
+definition revision, operation ID and contract version. The original Contacts
+and catalog calls retain their existing contract keys. Pilot contracts are
+rebuilt on demand from committed bytes by the existing definition store and
+operation registry. An old cached binding has no authority after a revision
+change. Binding on invocation keeps cache population outside activation's
+commit result. The active definition is available as its original bytes using
+`export`. Listing revisions and selecting a historical export require
+`definition.history`. Export uses separate definition rights and does not
+grant any operation.
+
+`PilotAuthority` supplies the current profile, internal channel, grant evaluator
+and confirmation evaluator on every call. Operations require `definition.read`,
+`definition.use`, and the specific operation and effect rights. The operation
+and effect rights apply in both the module and the `declarative` area. Proposal
+requires `definition.edit` and activation also requires `definition.activate`
+and `effect.write` in the module. Deletion additionally requires confirmation
+of the profile, module, active definition revision, record ID and record
+version. Write requests use a module-local request ID (1–128 ASCII letters,
+digits, underscores or hyphens). While authorized, an identical current request
+has at most one effect. A changed request under a used key conflicts. Record
+receipts cannot bring back deleted records or old versions. A confirmed delete
+retry returns only its prior success receipt.
+
+Create and update return full record snapshots and also require current
+`record.read` and `effect.read` in both scopes. The pilot checks those rights
+before applying a write or returning a saved response. A denial leaves the
+record, history, outbox and request receipts untouched. Delete returns only
+a boolean receipt under its write and confirmation rules.
+
+Create receives `fields`, read receives `ref`, update receives `ref`,
+`version` and a nonempty partial `fields` object, and delete receives `ref`
+and `version`. All use an explicit active definition revision. References contain
+`module_id` and an opaque stable `record_id`. A record snapshot includes its
+version, write-time definition revision, timestamps, state and fields. Update
+merges supplied properties and leaves omitted properties alone. Explicit null
+is accepted only where allowed. Dates use the existing date type. SQLite integer
+values are limited to signed 64-bit. Numbers use JSON integers or finite
+floating-point values in this pilot. Strings must be valid UTF-8 text without
+NUL characters. Mutating request payloads are capped at
+65,536 ASCII-encoded JSON characters. Record and artifact values validate as
+shapes only, with no resolution or cross-module access.
+
+List and search return items and a nullable next offset. Limits are 1–100
+(default 25), offsets 0–1,000,000, and ordering is ascending by stable record
+ID. Pagination reads current rows on each call. Search uses literal,
+case-sensitive substring matching over top-level text values, including dates.
+A search text must contain 1–256 characters. List and search accept a single
+schema-typed predicate with one top-level field under `query.filter`, for example
+`{"query":{"filter":{"eq":{"mileage":0}}}}` for a list. Search adds
+`"text":"Roadster"` inside the same query object. `eq` accepts scalar fields.
+`lt`, `lte`, `gt` and `gte` require numeric fields and non-null operands.
+Missing values do not match null or zero. Field paths and operands are
+parameterized and comparators come from a fixed set. There are no compound
+predicates, totals, Trash reads, restoration, or cross-module queries.
+
+Record writes commit the row, immutable snapshot, queued outbox marker and
+request receipt in one transaction. The outbox is evidence for future delivery
+and has no delivery consumer. Authorized record history requires the read
+operation rights and `record.history`, and is available only for live records.
+Each snapshot is checked against its write-time definition. Soft deletion
+leaves previous snapshots in storage and removes the record from every
+record-reading operation.
+
+The D1 VM review uses the Automobili and Pčelinjak definitions under
+`tests/fixtures/definitions/record-pilot/`, alongside the 004-B and 004-C
+regressions. D2 needs explicit authorization for production registration,
+managed storage with REC-3 mutation protection and recovery, grant and
+confirmation integration, lifecycle, Graph delivery, and public composition.
+D1 has no product entry point.
