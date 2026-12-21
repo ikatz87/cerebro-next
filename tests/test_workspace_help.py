@@ -12,7 +12,7 @@ from cerebro.core.profiles import register_profile
 from cerebro.modules.registration import get_module_registrations
 
 
-GLOBAL = {"init", "workspace", "context", "modules", "recovery", "uninstall", "ps", "service", "skill",
+GLOBAL = {"init", "workspace", "context", "modules", "definitions", "recovery", "uninstall", "ps", "service", "skill",
           "capabilities", "entity", "search", "inbox", "organizations"} | (set(get_module_registrations()) - {"companies"})
 
 

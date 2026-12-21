@@ -952,6 +952,8 @@ if __package__:
     app.add_typer(workspace_app, name="workspace")
     from .inbox_cli import app as inbox_app
     app.add_typer(inbox_app, name="inbox")
+    from .definitions_cli import app as definitions_app
+    app.add_typer(definitions_app, name="definitions")
     from .execution_cli import register_execution_cli
     register_execution_cli(app)
     from .discovery import register_discovery

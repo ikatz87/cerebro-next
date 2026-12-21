@@ -1,0 +1,247 @@
+"""File handling and local-owner RecordHost calls for the definitions CLI."""
+
+from difflib import unified_diff
+from hashlib import sha256
+import json
+import os
+from secrets import token_hex
+import stat
+import sys
+
+from cerebro.application.definitions.format import DefinitionError, MAX_BYTES, load_definition
+from cerebro.application.definitions.record_host import RecordHost, _module_id
+from cerebro.application.definitions.record_pilot import (
+    Confirmation, ModuleAvailabilityConfirmation, _OPERATIONS, _check_compatible,
+)
+from cerebro.recovery_storage import RecoveryStorage
+from cerebro.workspace_recovery import _absolute, _check_locked_path, _open_dir
+
+from .profiles import ProfileError, require_registration
+
+
+def _parse(payload):
+    document = load_definition(payload)
+    if document["kind"] != "module" or not _module_id(document["id"]):
+        raise DefinitionError("invalid_module_identity", "$.id")
+    seen = set()
+    for index, pin in enumerate(document["operations"]):
+        if pin["id"] not in _OPERATIONS or pin["contract_version"] != 1 or pin["id"] in seen:
+            raise DefinitionError("invalid_record_operation", f"$.operations[{index}]")
+        seen.add(pin["id"])
+    return document
+
+
+def _file_parent(path):
+    parent = _absolute(path.parent)
+    if (".cerebro" in parent.parts or parent.is_relative_to(RecoveryStorage().root.parent)
+            or any(char in path.name for char in "\r\n")):
+        raise ProfileError("Use a file outside managed storage.", "unsafe_path")
+    return parent
+
+
+def _read(path):
+    path = _file_parent(path) / path.name
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ProfileError("Use a regular JSON file.", "invalid_arguments")
+        payload = stream.read(MAX_BYTES + 1)
+    return payload, _parse(payload)
+
+
+def _summary(payload, document):
+    return {"module_id": document["id"], "revision": document["revision"], "sha256": sha256(payload).hexdigest()}
+
+
+def _save(destination, payload):
+    document = _parse(payload)
+    parent = _file_parent(destination)
+    if destination.suffix != ".json":
+        raise ProfileError("Choose a new .json file.", "invalid_arguments")
+    with _open_dir(parent) as directory:
+        _check_locked_path(parent, directory)
+        try:
+            fd = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=directory)
+        except FileExistsError as exc:
+            raise ProfileError("Destination already exists. Choose a new .json file.", "destination_exists") from exc
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(fd)
+    return {**_summary(payload, document), "file": str(destination)}
+
+
+def _encode(document):
+    return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _draft(root, identity, module, destination, name):
+    document = {
+        "schema_version": "1.0", "kind": "module", "id": module, "revision": 1,
+        "name": module if name is None else name, "fields": {"label": {"type": "string"}},
+        "operations": [{"id": operation, "contract_version": 1}
+                       for operation in ("record.create", "record.read", "record.list")],
+    }
+    return _save(destination, _encode(document))
+
+
+def _edit(root, identity, source, destination, name, add_field, next_revision):
+    payload, original = _read(source)
+    if name is None and add_field is None and not next_revision:
+        raise ProfileError("Choose --name, --add-field or --next.", "invalid_arguments")
+    # The Core parser uses Decimal. Never silently round a numeric annotation when reformatting.
+    document = json.loads(payload)
+    if "annotations" in original:
+        try:
+            annotations = _parse(_encode(document))["annotations"]
+        except DefinitionError:
+            annotations = None
+        if annotations != original["annotations"]:
+            raise ProfileError("Edit these numeric annotations in a text editor to preserve precision.",
+                               "invalid_arguments")
+    if name is not None:
+        document["name"] = name
+    if add_field is not None:
+        field, separator, kind = add_field.partition(":")
+        if not separator or field in document["fields"]:
+            raise ProfileError("Supply a new optional field as NAME:TYPE.", "invalid_arguments")
+        document["fields"][field] = {"type": kind, "required": False}
+    if next_revision:
+        document["revision"] += 1
+    return _save(destination, _encode(document))
+
+
+def _validate(root, identity, source):
+    return _summary(*_read(source))
+
+
+def _host(root, identity, module):
+    host = RecordHost(identity)
+    # The selected registration and the immutable catalog entry must describe the same path.
+    with host._locked(module) as locked:
+        if locked[1].inventory.workspace != root:
+            raise ProfileError("The workspace does not match its Recovery catalog.", "profile_mismatch")
+    return host
+
+
+def _history(root, identity, module):
+    host = _host(root, identity, module)
+    return {"module_id": module, "revisions": host.revisions(module)}
+
+
+def _export(root, identity, module, destination, revision):
+    host = _host(root, identity, module)
+    payload = host.export(module, revision=revision)
+    if payload is None:
+        raise ProfileError("Definition revision not found.", "definition_revision_not_found")
+    return _save(destination, payload)
+
+
+def _snapshot(host, module, required):
+    revision, rights = host.rights(module)
+    if not required <= rights:
+        raise ProfileError("Missing module rights.", "operation_unavailable")
+    with host._locked(module) as locked:
+        return revision, host._checkpoint(locked)
+
+
+def _confirm(host, root, request, snapshot, action, changes):
+    from .main_router import confirm_operation
+
+    # A response copied from an earlier prompt cannot approve a different invocation.
+    response = f"{action.upper()} {token_hex(6)}"
+    if sys.stdin is None or sys.stdin.closed or not confirm_operation(
+        f"Review the change below. To proceed type {response}", {response},
+        workspace={"root": str(root), "profile_id": request.profile_id},
+        action=action, response=response, changes=changes,
+    ):
+        return None
+    if require_registration(root)["profile_id"] != request.profile_id:
+        raise ProfileError("Workspace changed.", "confirmation_required")
+    # Issue only after consent. Check both sides of the prompt, then let RecordHost
+    # atomically recheck the approval's grant token, checkpoint and exact request.
+    approval = host.confirm(request, approved=True)
+    grant_revision, checkpoint = snapshot
+    if approval.checkpoint != checkpoint or host.rights(request.module_id)[0] != grant_revision:
+        raise ProfileError("Authorization changed.", "confirmation_required")
+    return approval
+
+
+def _previous(host, module, revision):
+    # An empty, explicitly enrolled checkpoint has no read view yet. Test only
+    # membership here. All existing definitions go through the normal read gate.
+    with host._operation(module, mode="write") as ((publication, _), authority):
+        if not all(authority.access.allows(module, right)
+                   for right in ("definition.read", "definition.edit", "effect.read")):
+            raise ProfileError("Missing module rights.", "operation_unavailable")
+        if not any(entry.module_id == module for entry in publication.checkpoint.inventory.databases):
+            if revision != 1:
+                raise ProfileError("Unexpected initial revision.", "definition_revision_conflict")
+            return b""
+    previous = host.export(module)
+    if previous is None or load_definition(previous)["revision"] != revision - 1:
+        raise ProfileError("Unexpected revision.", "definition_revision_conflict")
+    return previous
+
+
+def _lines(payload):
+    # Preserve JSON text and numeric precision. Escape terminal controls in the preview.
+    return ["".join(char if char.isprintable() else ascii(char)[1:-1] for char in line)
+            for line in payload.decode("utf-8").split("\n")]
+
+
+def _proposal(root, identity, source, *, activate):
+    payload, document = _read(source)
+    module, revision = document["id"], document["revision"]
+    host = _host(root, identity, module)
+    required = {"definition.read", "definition.edit", "effect.read"}
+    if activate:
+        required.update({"definition.activate", "effect.write"})
+    snapshot = _snapshot(host, module, required)
+    previous = _previous(host, module, revision)
+    _check_compatible(load_definition(previous) if previous else None, document)
+    expected = revision - 1 if previous else None
+    changes = {
+        **_summary(payload, document), "previous_revision": expected,
+        "diff": "\n".join(unified_diff(_lines(previous) if previous else [], _lines(payload),
+                                      fromfile=f"revision {expected}" if previous else "new module",
+                                      tofile=f"revision {revision}", lineterm="")),
+    }
+    if not activate:
+        return changes
+    request = Confirmation(identity, module, "definition.activate", expected, changes["sha256"])
+    approval = _confirm(host, root, request, snapshot, "activate", changes)
+    if approval is None:
+        return None
+    if _read(source)[0] != payload:
+        raise ProfileError("Draft changed.", "confirmation_required")
+    active = host.activate(module, payload, expected=expected, approval=approval)
+    return {"module_id": module, "revision": active, "sha256": changes["sha256"]}
+
+
+def _availability(root, identity, module, revision, *, enabled):
+    host = _host(root, identity, module)
+    snapshot = _snapshot(host, module, {"module.lifecycle", "effect.write"})
+    # Use only the administrative availability contract. A disabled module has
+    # no readable active revision. The owner supplies it and Core checks it.
+    with host._operation(module, mode="write") as ((publication, _), authority):
+        state = publication.availability(module, authority=authority)
+        parent = publication.checkpoint.transition_digest
+    if state["enabled"] == enabled:
+        raise ProfileError("Unexpected module state.", "module_availability_conflict")
+    request = ModuleAvailabilityConfirmation(identity, module, revision, not enabled, enabled, parent)
+    changes = {"module_id": module, "revision": revision, "expected_enabled": not enabled, "enabled": enabled}
+    approval = _confirm(host, root, request, snapshot, "enable" if enabled else "disable", changes)
+    if approval is None:
+        return None
+    return host.set_availability(module, revision=revision, expected_enabled=not enabled, enabled=enabled,
+                                 approval=approval)
+
+
+ACTIONS = {
+    "draft": _draft, "edit": _edit, "validate": _validate,
+    "diff": lambda *args: _proposal(*args, activate=False),
+    "activate": lambda *args: _proposal(*args, activate=True),
+    "history": _history, "export": _export, "disable": _availability, "enable": _availability,
+}

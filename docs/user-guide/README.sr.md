@@ -8,6 +8,8 @@ referencu komandi pogledajte [glavni README](../../README.md).
   razliku između v1, lokalnog prototipa i plana za v2.
 - [Kontekstualni saveti](CONTEXTUAL_HINTS.sr.md) opisuju predlog za buduća
   uputstva koja se pojavljuju tokom korišćenja.
+- [Korisnički moduli iz terminala](TUTORIAL.sr.md#korisnički-moduli-iz-terminala)
+  prikazuju pripremu JSON nacrta, pregled razlika, aktiviranje i izvoz definicije.
 
 ## Čista instalacija internog BTS paketa
 
@@ -54,6 +56,15 @@ dobili provereni paket, pogledajte
 [uputstvo za instalaciju bez mreže](../INSTALLATION_A5.md).
 
 ## Moduli
+
+**D2d.1, razvojna grana, čeka proveru na VM-u.** Za korisničke definicije
+pokrenite `cerebro definitions --help`. U registrovanom prostoru lokalni vlasnik
+može da napravi nacrt komandom `cerebro definitions draft user.vozila vozila.json`.
+Dobija nov fajl za reviziju 1. Modul još nije aktivan. Za rad sa zaštićenim
+definicijama prostor mora biti prethodno pripremljen za Recovery i vlasnik
+mora unapred da odobri prava za tačan ID kroz postojeći interni postupak.
+D2d.1 nema javnu komandu za dodelu prava. Aktiviranje, isključivanje i ponovno
+uključivanje traže zasebnu potvrdu posle pregleda.
 
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.
 Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
