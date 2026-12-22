@@ -1,44 +1,67 @@
-# BTS-SCHEMA-003 — internal candidate verification checklist
+# Internal BTS 1.0.0a5 — source, bundle and clean VM trial
 
-Scope: the next internal 1.0.0a5.dev1 offline bundle for Linux x86_64
-with glibc 2.34 or newer. Ilija approves the exact source and the VM
-trial. Hermes performs the independent checks and records the evidence.
+Scope: one offline installation on clean Linux x86_64 with glibc 2.34
+or newer. Ilija decides each approval. Hermes performs all testing and
+records independent evidence. All items below are pending.
 
-## Source review
+## A5.1 — source review only
 
-- [ ] Record the base commit, both reviewed document SHA-256 values and the
-  results of the diff, format, reference and packaging-path review. Check
-  that the tester entry point works both in the source tree and at the
-  root of the bundle.
-- [ ] For a separately authorized source test run, record the exact source
-  SHA, focused internal BTS tests, commands, outcomes and omissions.
-  Source checks provide no evidence of package integrity or VM installation.
+- [ ] Compare the complete diff and file fingerprints against R2
+  cd306c5e57ffc2e9b596f00fcd83045523d8df95 on feature/bts-schema-core.
+  Review the installer path, scope, content, links and whitespace.
+- [ ] Inspect test actions first. Use isolated private temporary state,
+  existing dependencies and synthetic inputs only. Check both source
+  declarations, the BTS version gate, source CLI version, Ruff, shell syntax
+  and focused version and invalid metadata cases. No build, installation,
+  workspace registration, real data, deletion or restore during A5.1.
+- [ ] Record commands, outcomes and omissions. Compare the complete index
+  with reviewed content before commit. Verify the final commit, parent,
+  fingerprints, remote SHA and clean state separately. Source checks do
+  not establish package integrity or installed behavior.
 
-## Future package and VM trial
+## A5.2–A5.4 — separately approved package and VM checks
 
 Installation status: NOT RUN. Candidate preparation is deferred. Leave this
 status in place until the exact local bundle and Ilija's authorization for
 its installation are available.
 
-- [ ] Record the approved full source SHA, bundle identifier, target, expected
-  version and independently supplied SHA-256 of SHA256SUMS. Follow the internal
-  verifier procedure in TESTER_README.md at the bundle root (source:
-  docs/testing/NEXT_TESTER_README.md). Record the verified source, digest and
-  version. Check that the sealed tester files match the reviewed source.
-  Stop on missing approval, missing evidence or any discrepancy.
+- [ ] Follow docs/testing/NEXT_TESTER_README.md (also TESTER_README.md at
+  the bundle root). Record the approved full source SHA and locked local
+  inputs for multiarch_bundle.py build --internal-bts. Verify the resulting
+  format-4 linux-x86_64 bundle, branch, revision, runtime, manifest, exact
+  1.0.0a5 installation pin and wheel metadata. Compare sealed tester files
+  with reviewed source. Record the candidate ID and independently supplied
+  SHA-256 of SHA256SUMS. Authenticate the installer with the reviewed source
+  verifier before execution. Stop on missing approval or any discrepancy.
 - [ ] Confirm a clean target under the ordinary installing account. Use private
   test state and synthetic data. If any Cerebro installation is present, stop
   and preserve it and its data. Follow the tester entry point for the single
-  offline install command, then record the actual version and manager status.
-  Stop on failure or an unapproved administrator prompt and preserve diagnostics.
+  offline install command from outside the bundle. Expect cerebro --version
+  to report 1.0.0a5 and cerebro-manage status --human to report Application
+  installed. Stop on failure, conflict or missing approval for system
+  launchers. Preserve diagnostics and any partial installation.
 - [ ] After installation, initialize only a separately authorized, disposable
   workspace. Confirm the exact owned directory and trusted ancestors first.
+  Run cerebro init in that directory and confirm the displayed path with Y.
   Follow docs/WORKSPACE_INIT.md. Its contents enter Recovery. Stop on
   identity, schema, storage or permission conflicts. Preserve existing
   workspaces, Recovery catalogs and snapshots. Repair, replacement and
   deletion require separate owner authorization. A directory selection alone
   does not authorize initialization or module installation. See
   docs/RECOVERY_MUTATIONS_REC3.md for protected writes and pending Recovery.
+- [ ] With separate approval, follow the first-record example in
+  docs/user-guide/TUTORIAL.sr.md. Check a Notes write before and after
+  manually confirming cerebro definitions prepare-recovery. Expect no grant
+  or activation from setup. Keep automatic backup enabled for ordinary
+  writes after enrollment. Confirm per-module rights and activation separately.
+  Update the note and user.proba record, take a shared snapshot and record
+  the generation ID and both readbacks. Check D and R1 help, record versions
+  and exact Trash confirmation across modules only within approved scope.
+- [ ] OPEN — tests/test_recovery_retention.py::test_managed_launcher_can_restore_missing_workspace
+  needs a suitable clean, disposable target and separate restore approval.
+  Keep it pending until independently run there. Shared Recovery restore is
+  internal only, offline and limited to an absent original path, one lineage
+  and exact retries. Never remove a workspace to create a test condition.
 - [ ] Record the tester, date, environment, commands, exit codes, evidence
   location, results and limitations. Mark skipped or blocked checks explicitly.
   Keep results outside the sealed bundle. Upgrade, parallel installation and

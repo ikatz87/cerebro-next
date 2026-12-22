@@ -96,8 +96,10 @@ Primeri su nezavisni. Pratite `user.vozila` za životni ciklus definicije,
 
 ### Prva priprema i prvi zapis
 
-**Koristite zaseban, prazan probni direktorijum.** Ostavite uključenu
-automatsku zaštitu za izmene ugrađenih modula. Priprema je jednokratna
+**Koristite zaseban, prazan probni direktorijum.** Posle pripreme zaštite
+korisničkih modula automatska zaštita je obavezna za redovne izmene.
+Ako je isključena, upis u Notes biće odbijen i pre prve aktivacije.
+Ručni snimak ne zamenjuje automatsku zaštitu. Priprema je jednokratna
 i nema opciju za poništavanje. Beleške i korisnički zapisi dele isti snimak.
 
 Kao lokalni vlasnik uđite u probni direktorijum i ostanite u njemu tokom

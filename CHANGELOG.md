@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0a5 — Internal Alpha 5 source candidate
+
+- Target one clean offline Linux x86_64 installation. Bundle preparation
+  and installed verification are pending. No public release, upgrade or
+  parallel installation is planned for this trial.
+- D adds local-owner CLI management of JSON module definitions, revisions,
+  lifecycle, explicit rights and versioned records. Record operations include
+  create, read, list, search, update and confirmed moves to Trash.
+- R1 aligns CLI help and examples and covers confirmation of the exact
+  module, record and version when moving records to Trash across modules.
+- R2 adds one-time manual Recovery enrollment and shared snapshots for
+  built-in and user-defined modules. Grants and activation remain separate.
+  Ordinary writes require automatic backup after enrollment. Historical
+  restore of shared generations remains internal and requires owner approval.
+
 ## 1.0.0a4 — Cerebro 1.0 Alpha 4 candidate
 
 - Validate launcher and installation ancestors without reading shadow group

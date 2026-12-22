@@ -1,5 +1,52 @@
 # Declarative definitions 1.0
 
+## Internal 1.0.0a5 source status
+
+The following describes the source on `feature/bts-schema-core`. The clean
+offline Linux x86_64 trial and installed verification are pending. Earlier
+pilot sections below retain their phase-specific limits and version examples.
+
+**D — local-owner CLI.** In a registered workspace, `cerebro definitions`
+manages JSON drafts, diffs, revisions, activation, export, disable and enable.
+`rights show` reports the current grant revision for one exact module ID.
+`rights replace` sets the full grant at the expected revision. `rights revoke`
+removes access and preserves data. Activation does not confer rights.
+The `records` commands support create, read, list, search, update and delete
+subject to declared operations and current grants. Writes require a definition
+revision and a saved request ID. Update and delete also require the record
+version. Graph delivery and historical restore remain internal interfaces.
+
+**R1 — confirmations and help.** Review the exact workspace, module,
+record reference and version for each move to Trash. A response for another
+module cannot authorize it. `records delete` preserves history. See
+`cerebro definitions records --help` and the
+[record examples](../user-guide/TUTORIAL.sr.md#unos-izmena-i-premeštanje-u-korpu).
+
+**R2 — shared Recovery.** After `cerebro init`, the local owner must
+manually confirm `cerebro definitions prepare-recovery` once per workspace
+before comparing or activating definitions or using records. Review the path
+and profile ID and enter the fresh response shown. Setup grants no rights,
+activates no module and cannot be repeated to repair or adopt existing
+storage. Confirm each rights change separately. Review and confirm the
+exact activation proposal, then grant only the record operations needed.
+
+After enrollment, ordinary mutations require automatic backup even with no
+active user module. For example, edit a Notes entry, update an authorized
+`user.proba` record, then run `cerebro recovery snapshot --workspace "$PWD"`
+from the workspace root. Expect a new `generation_id` covering built-in data,
+Graph and the enrolled definitions and records. A manual snapshot does not
+replace automatic protection. If a write is unconfirmed, preserve its request
+ID and inspect Recovery before retrying. See the
+[coexistence example](../user-guide/TUTORIAL.sr.md#prva-priprema-i-prvi-zapis).
+
+Shared restore requires an approved offline operation, a verified generation
+and the absent original canonical path. One restore lineage is supported per
+workspace, with exact retries only. Current grants and disable restrictions
+still apply. Do not remove or replace a workspace to attempt recovery. See
+[internal restore constraints](#d2b3-offline-restore-of-a-confirmed-generation).
+
+## Source format and storage pilot
+
 BTS-SCHEMA-004-B provides an internal source-format validator and in-memory catalog.
 A trusted host passes UTF-8 bytes to `load_definition` or `DefinitionStore.register`.
 The format is explicit. Legacy installation receipts, catalogs, Forge definitions,

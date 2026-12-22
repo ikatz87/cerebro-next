@@ -138,7 +138,7 @@ def test_build_only_selected_architecture(tmp_path, monkeypatch, capsys, mode):
     resources = [f"cerebro/modules/forge/{name}" for name in
                  ("worker.py", "DejaVuSans.ttf", "DejaVu-LICENSE.txt", "pillow-files.json")]
     wheel_files = dict.fromkeys(resources, "")
-    version = "1.0.0a5.dev1" if internal else "0.4.28"
+    version = "1.0.0a5" if internal else "0.4.28"
     wheel_files[f"cerebro_next-{version}.dist-info/METADATA"] = f"Version: {version}\n"
     fixture = make_bundle(tmp_path, "x86_64", version=version, wheel_metadata=wheel_files)
     lock_path = fixture / "dependency-lock.json"
@@ -303,26 +303,44 @@ def test_internal_bts_options_do_not_fall_back(tmp_path):
     assert not artifacts.exists()
 
 
-@pytest.mark.parametrize("declaration", [None, "pyproject.toml", "cerebro/__init__.py"])
-def test_internal_bts_source_versions(tmp_path, declaration):
+def test_internal_bts_source_versions():
+    assert release.BTS_VERSION == "1.0.0a5"
+    release.check_bts_source_version(release.PROJECT)
+
+
+@pytest.mark.parametrize("project_version,module_version", [
+    ("1.0.0a4", "1.0.0a5"),
+    ("1.0.0a5", "1.0.0a4"),
+    ("1.0.0a5.dev1", "1.0.0a5"),
+    ("1.0.0a5", "1.0.0a5.dev1"),
+    ("1.0.0a5.dev1", "1.0.0a5.dev1"),
+])
+def test_internal_bts_source_versions_reject_wrong_version(tmp_path, project_version, module_version):
     (tmp_path / "cerebro").mkdir()
-    for name, prefix in (("pyproject.toml", "[project]\nversion"), ("cerebro/__init__.py", "__version__")):
-        version = "1.0.0a4" if name == declaration else "1.0.0a5.dev1"
-        (tmp_path / name).write_text(f'{prefix} = "{version}"\n')
-    if declaration is None:
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nversion = "{project_version}"\n')
+    (tmp_path / "cerebro/__init__.py").write_text(f'__version__ = "{module_version}"\n')
+    with pytest.raises(ValueError, match="source version declarations"):
         release.check_bts_source_version(tmp_path)
-    else:
-        with pytest.raises(ValueError, match="source version declarations"):
-            release.check_bts_source_version(tmp_path)
 
 
-@pytest.mark.parametrize("case", ["accepted", "metadata_version", "pin_version", "manifest_version",
-                                 "changed_content", "changed_digest"])
-def test_internal_bts_sealed_version_and_integrity(tmp_path, case):
-    version = "1.0.0a4" if case == "manifest_version" else "1.0.0a5.dev1"
-    metadata_version = "1.0.0a4" if case == "metadata_version" else version
+@pytest.mark.parametrize("case,wrong_version", [
+    ("accepted", None),
+    ("changed_content", None),
+    ("changed_digest", None),
+    ("manifest_version", "1.0.0a4"),
+    ("manifest_version", "1.0.0a5.dev1"),
+    ("pin_version", "1.0.0a4"),
+    ("pin_version", "1.0.0a5.dev1"),
+    ("metadata_version", "1.0.0a4"),
+    ("metadata_version", "1.0.0a5.dev1"),
+    ("metadata_path", "1.0.0a5.dev1"),
+])
+def test_internal_bts_sealed_version_and_integrity(tmp_path, case, wrong_version):
+    version = wrong_version if case == "manifest_version" else "1.0.0a5"
+    metadata_version = wrong_version if case == "metadata_version" else version
+    path_version = wrong_version if case == "metadata_path" else version
     bundle = make_bundle(tmp_path, "x86_64", version=version, wheel_metadata={
-        f"cerebro_next-{version}.dist-info/METADATA": f"Name: cerebro-next\nVersion: {metadata_version}\n",
+        f"cerebro_next-{path_version}.dist-info/METADATA": f"Name: cerebro-next\nVersion: {metadata_version}\n",
     })
     runtime = json.loads((release.PROJECT / "scripts/locks/runtime-linux-x86_64.json").read_text())
     (bundle / "runtime").mkdir()
@@ -337,7 +355,7 @@ def test_internal_bts_sealed_version_and_integrity(tmp_path, case):
     manifest.update(format=4, runtime_sha256=release.candidate._sha(bundle / "runtime.json"))
     if case == "pin_version":
         requirements = bundle / "requirements.txt"
-        requirements.write_text(requirements.read_text().replace(version, "1.0.0a4"))
+        requirements.write_text(requirements.read_text().replace(version, wrong_version))
         manifest["requirements_sha256"] = release.candidate._sha(requirements)
     release.write_json(manifest_path, manifest)
     release.write_json(bundle / "source.json", {
@@ -350,11 +368,12 @@ def test_internal_bts_sealed_version_and_integrity(tmp_path, case):
         (bundle / "source.json").write_text("{}")
         release.seal(bundle)
 
-    errors = {"metadata_version": "wheel metadata", "pin_version": "Requirements do not match",
+    errors = {"metadata_version": "wheel metadata must use version", "metadata_path": "wheel metadata path",
+              "pin_version": "Requirements do not match",
               "manifest_version": "manifest and installation pin", "changed_content": "corrupted",
               "changed_digest": "SHA-256"}
     if case == "accepted":
-        assert release.verify(bundle, digest, internal_bts=True)["version"] == "1.0.0a5.dev1"
+        assert release.verify(bundle, digest, internal_bts=True)["version"] == "1.0.0a5"
     else:
         with pytest.raises(ValueError, match=errors[case]):
             release.verify(bundle, digest, internal_bts=True)

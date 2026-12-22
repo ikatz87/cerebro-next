@@ -30,7 +30,7 @@ import private_runtime as private  # noqa: E402
 ARCHITECTURES = ("x86_64", "aarch64")
 PROJECT = Path(__file__).resolve().parents[1]
 LOCKS = Path("scripts/locks")
-BTS_VERSION = "1.0.0a5.dev1"
+BTS_VERSION = "1.0.0a5"
 
 
 def write_json(path, value):

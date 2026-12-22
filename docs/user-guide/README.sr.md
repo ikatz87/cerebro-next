@@ -13,27 +13,51 @@ referencu komandi pogledajte [glavni README](../../README.md).
 
 ## Čista instalacija internog BTS paketa
 
-Interni kandidat `1.0.0a5.dev1` čeka pregled i proveru. Posle odobrenja
-koristite raspakovani paket za Linux x86_64 sa glibc 2.34 ili novijim,
-na čistom cilju bez postojeće Cerebro instalacije. Preuzmite očekivani
-SHA-256 fajla `SHA256SUMS` odvojeno, pouzdanim kanalom. Pokrenite kao
-običan korisnik, iz bilo kog direktorijuma.
+Interni kandidat `1.0.0a5` je u fazi pregleda izvornog koda. Priprema
+paketa i provera instalacije na VM tek predstoje. Ilija zasebno odobrava
+izvorni kod, paket i probu na VM. Hermes obavlja proveru i instalaciju.
+Predviđena je samo jedna verzija na čistom Linux x86_64 sistemu sa glibc
+2.34 ili novijim. Ako Cerebro već postoji, stanite i sačuvajte instalaciju
+i podatke. Ova proba ne uključuje nadogradnju ni paralelnu instalaciju.
+
+Koristite raspakovani paket iz odobrene isporuke. Od Ilije nezavisnim,
+pouzdanim kanalom pribavite očekivani SHA-256 fajla `SHA256SUMS`.
+Pre pokretanja skripte proverite ceo paket, uključujući `cerebro-install`,
+alatom iz pregledanog izvornog koda prema
+[uputstvu za proveru](../testing/NEXT_TESTER_README.md).
+Ako bilo šta nedostaje ili se ne poklapa, stanite.
+
+U obrascu zamenite putanju stvarnom apsolutnom putanjom do skripte,
+a `OCEKIVANI_SHA256` dobijenom vrednošću od 64 heksadecimalna znaka
+malim slovima. Pokrenite jednu komandu kao običan korisnik iz bilo kog
+direktorijuma.
 
 ```sh
 /putanja/do/linux-x86_64/cerebro-install --sha256 OCEKIVANI_SHA256 --human
 ```
 
-Skripta proverava paket i instalira ga bez mreže. Posle uspešne aktivacije
-`cerebro --version` prikazuje `1.0.0a5.dev1`, a
-`cerebro-manage status --human` prikazuje stanje instalacije. Ručno
-podešavanje PATH-a nije potrebno. Ako korisničke prečice nisu dostupne,
-postojeći postupak može da zatraži potvrdu administratora kroz `sudo`
-za sistemske prečice. Ako postoji konflikt komandi ili odobrenje izostane,
-aktivacija može da se završi greškom i privatna instalacija može ostati.
-Inicijalizacija prostora je zaseban korisnički korak.
-[Uputstvo za inicijalizaciju](../WORKSPACE_INIT.md)
+Skripta proverava SHA-256 fajla `SHA256SUMS` pre učitavanja programa iz
+paketa i instalira Cerebro bez mreže u `~/.cerebro/app`. Ako korisničke
+prečice nisu dostupne na PATH-u, za sistemske prečice preko `sudo` potrebno
+je zasebno odobrenje administratora. Ako odobrenje izostane, komande su u
+sukobu ili dođe do greške, stanite. Sačuvajte dijagnostiku i privatnu
+instalaciju koja može ostati posle neuspešne aktivacije.
 
-## Instalacija kandidata iz Git repozitorijuma
+Posle uspešne instalacije očekujte da `cerebro --version` prikaže
+`1.0.0a5`, a `cerebro-manage status --human` poruku `Application installed.`
+
+### Zasebna inicijalizacija prostora
+
+Tek po odobrenju, u izabranom privatnom probnom direktorijumu pokrenite
+`cerebro init`. Proverite apsolutnu putanju i potvrdite sa `Y` samo ako
+ceo sadržaj sme da uđe u Recovery. Očekujte ID prostora i pripremljene
+ugrađene module. Zaštitu korisničkih modula pripremate posebno.
+Pogledajte [uputstvo za inicijalizaciju](../WORKSPACE_INIT.md).
+
+## Drugi način isporuke van interne probe
+
+Instalacija iz Git repozitorijuma je zaseban postupak za drugu granu.
+Nemojte je koristiti za probu `1.0.0a5` niti za dodavanje druge verzije.
 
 BTS kandidat čeka nezavisnu proveru. Potrebni su Linux x86_64 sa glibc 2.34
 ili novijim, Git, Python 3.12 sa venv podrškom, internet i čist checkout
@@ -59,7 +83,7 @@ dobili provereni paket, pogledajte
 
 ### Korisnički moduli
 
-**Razvojni izvorni kod na grani `feature/bts-schema-core`.** Primeri koriste
+**Interni izvorni kod `1.0.0a5` na grani `feature/bts-schema-core`.** Primeri koriste
 `cerebro` kao oznaku za CLI iz tog izvora. Dostupnost u instaliranim izdanjima
 nije potvrđena. Počnite od `cerebro definitions --help` i
 `cerebro definitions records --help`. Lokalni vlasnik u registrovanom
@@ -75,14 +99,23 @@ traži zasebnu potvrdu. Opoziv čuva podatke.
 U zasebnom probnom prostoru posle `cerebro init` pokrenite
 `cerebro definitions prepare-recovery` pre pregleda razlike i aktivacije.
 Proverite putanju i ID prostora i lično potvrdite prvu pripremu. Recovery
-će štititi korisničke module bez dodele prava ili aktivacije. Uz uključenu
-automatsku zaštitu možete odmah da nastavite rad u Notes. Iz korena prostora
-pokrenite `cerebro recovery snapshot --workspace "$PWD"`. Očekujte
+će štititi korisničke module bez dodele prava ili aktivacije. Za svaku
+promenu prava i za aktivaciju definicije potrebna je nova potvrda vlasnika.
+Posle pripreme automatska zaštita je obavezna za redovne izmene, čak i pre
+prve aktivacije. Ako je isključena, izmene u Notes biće odbijene.
+
+Na primer, izmenite belešku u Notes i ovlašćeni zapis u modulu `user.proba`.
+Iz korena prostora pokrenite `cerebro recovery snapshot --workspace "$PWD"`. Očekujte
 `generation_id` za ceo prostor, uključujući aktivirane definicije, zapise
 i veze. Pripremu ne ponavljajte. Ako izostane potvrda upisa, sačuvajte
 ID zahteva i proverite stanje pre bilo kakve nove izmene.
 Pogledajte [primer od inicijalizacije do prvog zapisa](TUTORIAL.sr.md#prva-priprema-i-prvi-zapis)
 i [postupak posle prekida](TUTORIAL.sr.md#ako-odgovor-izostane-ili-se-stanje-promeni).
+
+Vraćanje zajedničkog snimka je interni postupak uz posebno odobrenje
+vlasnika i zaustavljene procese. Izvorna putanja mora biti slobodna.
+Podržana je jedna linija oporavka po prostoru i ponavljanje samo istog
+potvrđenog zahteva. Ne uklanjajte postojeći prostor radi vraćanja.
 
 Lokalni vlasnik može da pregleda postojeće zapise uključenog modula u
 registrovanom, zaštićenom prostoru. Na primer, ako `demo.apiary` već postoji

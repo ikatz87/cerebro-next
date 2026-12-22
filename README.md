@@ -101,7 +101,46 @@ framework. [Architecture documentation](docs/AI_NATIVE_ARCHITECTURE.md)
 
 ## Installation
 
-### BTS Linux x86_64 candidate from Git
+### Internal BTS 1.0.0a5 offline trial
+
+This internal alpha is at source review (A5.1). Bundle preparation and
+installed verification are pending. Ilija must approve the exact source,
+bundle and VM trial separately. Hermes performs the checks and installation.
+Use one clean Linux x86_64 target with glibc 2.34 or newer. If any Cerebro
+installation exists, stop and preserve it and its data. This trial excludes
+upgrades and side-by-side versions.
+
+Use the extracted bundle from the approved delivery. Obtain the expected
+SHA-256 of `SHA256SUMS` independently from Ilija through a trusted channel.
+Follow the [tester procedure](docs/testing/NEXT_TESTER_README.md) to
+authenticate the bundle, including the installer, before executing it.
+Replace the example path and digest below. Run as the ordinary installing
+user from any directory.
+
+```sh
+/putanja/do/linux-x86_64/cerebro-install --sha256 OCEKIVANI_SHA256 --human
+```
+
+The installer checks the manifest digest before loading the bundled runtime
+or installer code. It installs offline under `~/.cerebro/app`. If the short
+commands are unavailable on PATH, publishing system launchers via `sudo`
+requires separate administrator approval. Stop on missing approval, a
+conflict or any error. Preserve diagnostics and any private installation
+left by failed activation.
+
+After success, expect `cerebro --version` to report `1.0.0a5` and
+`cerebro-manage status --human` to report `Application installed.`
+Only with separate workspace approval, run `cerebro init` in the chosen
+private directory. Verify the absolute path before confirming with `Y`.
+Its files enter Recovery. See [workspace initialization](docs/WORKSPACE_INIT.md)
+and the [Serbian guide](docs/user-guide/README.sr.md#čista-instalacija-internog-bts-paketa).
+
+### Other delivery paths outside the internal trial
+
+The Git, online, general offline and legacy procedures below are independent
+of the internal 1.0.0a5 trial. Do not combine them or install a second version.
+
+#### BTS Linux x86_64 candidate from Git
 
 From a clean, full checkout on `delivery/bts-installer-001` (ordinary
 `git clone -b delivery/bts-installer-001`, with all remote branches), run:
@@ -126,6 +165,8 @@ publication is a separate privileged operation documented in the
 changes or shell profile edits are needed. This candidate awaits independent
 acceptance. For a separately delivered verified bundle, use the A5 offline
 command with its trusted checksum manifest digest.
+
+#### Managed distribution
 
 The managed distribution supports **64-bit Linux on x86_64 and aarch64
 (ARM64)** with glibc 2.34 or newer. Bootstrap verification requires system
@@ -152,9 +193,6 @@ user directory `~/.local/bin`. If the short command is inactive on PATH,
 use the absolute private command printed by the installer. Check the
 [public distribution guide](docs/PUBLIC_DISTRIBUTION.md) for publication
 status and offline options.
-
-For the pending internal BTS `1.0.0a5.dev1` Linux x86_64 clean-install
-candidate, follow the [Serbian user guide](docs/user-guide/README.sr.md#čista-instalacija-internog-bts-paketa).
 
 For offline installation, obtain an approved bundle for your architecture and the expected SHA-256
 of its `SHA256SUMS` file through a trusted channel. Substitute that digest before
@@ -286,6 +324,25 @@ See also the separate [Native Tools integration](docs/NATIVE_TOOLS_NG62.md).
 
 ## Backup and Recovery
 
+### Shared Recovery in internal 1.0.0a5
+
+The local owner can manage [user-defined modules](docs/modules/DECLARATIVE_DEFINITIONS.md)
+with `cerebro definitions`. After initialization, manually confirm
+`cerebro definitions prepare-recovery` once per workspace. Grant rights
+for each module and confirm activation separately. Keep automatic backup
+enabled. Ordinary writes, including Notes edits, are refused without it
+after enrollment, even before the first activation.
+
+For example, update a note and a user-defined record in the same workspace,
+then run `cerebro recovery snapshot --workspace "$PWD"` from its root.
+The new generation covers both changes and Graph state. See the
+[worked example](docs/user-guide/TUTORIAL.sr.md#prva-priprema-i-prvi-zapis).
+Restore for enrolled workspaces is internal only, offline, owner-approved
+and limited to the absent original path and one restore lineage with exact
+retries. Never remove a workspace to attempt it.
+
+### Workspaces without user-module enrollment
+
 Managed changes publish full recovery generations that include the workspace
 registration, module databases, Graph, pending Graph deliveries and supported
 workspace files. An existing workspace receives a baseline before its first
@@ -359,6 +416,9 @@ schema upgrades, Graph identity, recovery behavior and packaged execution in
 a disposable workspace. Follow the [development workflow](WORKFLOW.md).
 
 ## Project Status
+
+Internal `1.0.0a5` has no installed acceptance yet. Earlier results below
+apply only to their respective checkpoints.
 
 Cerebro is in pre-Alpha development. The rebrand checkpoint has manual VM
 acceptance for clean managed installation, workspace and Graph identity
