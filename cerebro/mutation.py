@@ -77,6 +77,9 @@ def _pending_update(scope, phase):
     from cerebro.core import modules
     from cerebro.recovery_storage import _json
 
+    if scope.catalog.pending() != scope.pending:
+        from cerebro.recovery_storage import RecoveryStorageError
+        raise RecoveryStorageError("Recovery intent changed. Preserve the workspace and catalog for inspection.")
     pending = replace(scope.pending, phase=phase)
     modules._publish_file(scope.catalog._fd, "pending.json", _json(asdict(pending)), replace=True)
     scope.pending = pending
@@ -118,6 +121,7 @@ class _Scope:
     inspection_error: Exception | None = None
     pending: object = None
     generation: object = None
+    shared: bool = False
 
 
 def before_change(*, deactivating_payment=None):
@@ -141,6 +145,27 @@ def before_change(*, deactivating_payment=None):
     from sqlite3 import Error as SQLiteError
 
     with recovery_internal():
+        if scope.catalog._shared():
+            from cerebro.application.definitions.record_recovery import _begin_workspace
+            from cerebro.recovery_validation import GraphIdentityConflict
+
+            if not scope.automatic_backup:
+                raise RecoveryStorageError(
+                    "Enable automatic backup before changing a workspace with shared Recovery.")
+            if scope.inspection_error is not None:
+                raise RecoveryStorageError("Workspace cannot be safely captured.") from scope.inspection_error
+            try:
+                if not _has_baseline(scope):
+                    _snapshot_locked(scope.root, storage=scope.storage, catalog=scope.catalog, include_pending=False)
+                scope.pending = _begin_workspace(scope.storage, scope.catalog, kind="mutation",
+                                                 initial=scope.initial,
+                                                 deactivating_payment=deactivating_payment)
+            except GraphIdentityConflict as exc:
+                raise ProfileError(str(exc), "graph_entity_identity_conflict") from exc
+            except (OSError, RecoveryError, SQLiteError) as exc:
+                raise RecoveryStorageError(f"Workspace is incompatible with recovery: {exc}") from exc
+            scope.shared = True
+            return
         if scope.catalog._ordinary_pending() is not None:
             raise ProfileError("Recovery protection is pending. Re-establish protection before further mutations; do not repeat the original operation.",
                                "recovery_pending", details={"domain_changes_may_be_committed": True})
@@ -272,7 +297,17 @@ def mutation_scope(root, *, storage=None, new_identity=None, require_unclaimed_p
                                 scope.pending = PendingOperation(identity, str(uuid4()), str(uuid4()), "mutation")
                                 catalog.begin(scope.pending)
                                 raise ValueError("Persistent change bypassed recovery preparation.")
-                            if scope.pending is not None:
+                            if scope.shared:
+                                from cerebro.application.definitions.record_recovery import (
+                                    _finish_unchanged, _protect_workspace,
+                                )
+
+                                if changed:
+                                    _pending_update(scope, "source_committed")
+                                    scope.generation = _protect_workspace(storage, catalog, pending=scope.pending)
+                                else:
+                                    _finish_unchanged(catalog, scope.pending)
+                            elif scope.pending is not None:
                                 if changed:
                                     _pending_update(scope, "source_committed")
                                     scope.generation = _snapshot_locked(
@@ -355,6 +390,10 @@ def reestablish_protection(root, *, storage=None):
     with recovery_internal():
         identity = storage.register(Path(root))
         with storage.workspace(identity) as catalog, profiles._workspace_directory(Path(root)):
+            if catalog._shared():
+                from cerebro.application.definitions.record_recovery import _protect_workspace
+
+                return _protect_workspace(storage, catalog, resolve=True)
             pending = catalog._ordinary_pending()
             result = _snapshot_locked(Path(root), storage=storage, catalog=catalog, include_pending=False)
             if pending is not None:

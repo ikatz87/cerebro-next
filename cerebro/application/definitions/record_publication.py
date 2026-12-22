@@ -24,6 +24,9 @@ from cerebro.workspace_recovery import (
 
 
 _HEAD = "transition.json"
+# Disjoint from every user/demo module ID. A workspace transition carries the
+# same inventory and delivery cuts through an ordinary REC-3 generation.
+_WORKSPACE = "workspace"
 
 
 def _digest(content):
@@ -100,6 +103,16 @@ class _Transition:
     def entries(self):
         previous = _expected(self.before.inventory)
         current = _expected(self.after)
+        if self.module_id == _WORKSPACE:
+            before = self.before.inventory
+            require(self.after == replace(before, graph_digest=self.after.graph_digest)
+                    and not self.graph_modules)
+            if self.changes_graph():
+                require(before.graph_digest is not None and self.after.graph_digest is not None
+                        and self.graph_parent == before.graph_digest and self.graph_effect == "graph.sync")
+            else:
+                require(self.graph_parent is None and self.graph_effect is None)
+            return None, None
         changed = [key for key in current if current[key].module_id == self.module_id]
         require(len(changed) == 1)
         filename = changed[0]
@@ -299,7 +312,7 @@ class RecordPublication:
         if head.changes_graph():
             from .record_graph import journal_graph_image
             return journal_graph_image(directory, mount, head)
-        if head.changes_availability():
+        if head.module_id == _WORKSPACE or head.changes_availability():
             require(all(_archive_name(head, role) not in os.listdir(directory) for role in ("old", "new")))
             return None
         old, new = head.entries()
@@ -369,6 +382,14 @@ class RecordPublication:
                 parent = child
 
     def _finish(self, directory, mount, head):
+        if head.module_id == _WORKSPACE:
+            # The domain transaction owns its own commit. Recovery can attest
+            # its resulting images but must never install or replay them.
+            self._images(directory, mount, head)
+            _inspect(head.after)
+            os.fsync(directory)
+            require(self._head(directory, mount) == head and self.guard(head.intent()) is True)
+            return head.checkpoint()
         if head.changes_graph():
             from .record_graph import finish_graph
             return finish_graph(self, directory, mount, head)

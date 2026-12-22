@@ -180,6 +180,28 @@ def verify_graph_parent(directory, mount, head, staged):
         require(all(left == right for left, right in zip_longest(live.iterdump(), saved.iterdump())))
 
 
+def verify_workspace_graph(previous, current):
+    """An ordinary Graph edit cannot change record nodes or their incident links."""
+    def projection(image):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(image)
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA query_only=ON")
+            return (
+                db.execute("SELECT * FROM graph_meta").fetchall(),
+                db.execute("SELECT * FROM graph_modules WHERE module_name GLOB 'record_*' "
+                           "ORDER BY module_name").fetchall(),
+                db.execute("SELECT * FROM graph_nodes WHERE owner_module GLOB 'record_*' ORDER BY node_id").fetchall(),
+                db.execute("SELECT r.* FROM graph_relationships r "
+                           "JOIN graph_nodes s ON s.node_id=r.source_node_uid "
+                           "JOIN graph_nodes t ON t.node_id=r.target_node_uid "
+                           "WHERE s.owner_module GLOB 'record_*' OR t.owner_module GLOB 'record_*' "
+                           "ORDER BY r.relationship_uid").fetchall(),
+            )
+
+    require(projection(previous) == projection(current))
+
+
 def journal_graph_image(directory, mount, head):
     _journal_image(directory, mount, head, "old", head.graph_parent)
     result = _journal_image(directory, mount, head, "new", head.after.graph_digest)

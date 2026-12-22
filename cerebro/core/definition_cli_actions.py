@@ -1,5 +1,6 @@
 """File handling and local-owner RecordHost calls for the definitions CLI."""
 
+from contextlib import contextmanager
 from difflib import unified_diff
 from hashlib import sha256
 import json
@@ -8,15 +9,19 @@ from secrets import token_hex
 import stat
 import sys
 
+from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.format import DefinitionError, MAX_BYTES, load_definition
-from cerebro.application.definitions.record_host import RecordHost, _RIGHTS, _module_id
+from cerebro.application.definitions.record_host import RecordHost, _RIGHTS, _identity, _load, _module_id
 from cerebro.application.definitions.record_pilot import (
     Confirmation, ModuleAvailabilityConfirmation, _OPERATIONS, _check_compatible,
 )
 from cerebro.recovery_storage import RecoveryStorage
-from cerebro.workspace_recovery import _absolute, _check_locked_path, _open_dir
+from cerebro.workspace_recovery import RecoveryError, _absolute, _check_locked_path, _open_dir, _reject_unbound_record_storage
 
+from .access import require_local_owner
+from .cli_common import workspace_selectors
 from .profiles import ProfileError, require_registration
+from .workspaces import select
 
 
 def _parse(payload):
@@ -180,6 +185,60 @@ def _confirm(host, root, request, snapshot, action, changes):
     return approval
 
 
+def _enrollment_target(locked, root):
+    catalog, initial, _, workspace_fd, private_fd, _, mount = locked
+    if initial.inventory.workspace != root:
+        raise ProfileError("Wrong Recovery workspace.", "profile_mismatch")
+    # Reject even a completed record intent with missing enrollment evidence.
+    if catalog._ordinary_pending() is not None:
+        raise ProfileError("Pending Recovery operation.", "recovery_pending")
+    try:
+        _reject_unbound_record_storage(private_fd)
+    except RecoveryError as exc:
+        raise ProfileError("Unbound record storage.", "unbound_record_storage") from exc
+    return (_identity(locked), mount, record_recovery._identity(workspace_fd),
+            record_recovery._identity(private_fd), _load(locked)[0])
+
+
+class _ReviewedEnrollment:
+    """Keep the reviewed target locked through the existing initializer's write."""
+
+    def __init__(self, storage, root, target):
+        self.root = storage.root
+        self._storage = storage
+        self._workspace = root
+        self._target = target
+
+    @contextmanager
+    def workspace(self, workspace_id):
+        require_local_owner()
+        # Acquire Recovery only once. The initializer can nest the workspace lock.
+        with record_recovery._locked_host(self._storage, workspace_id) as locked:
+            if _enrollment_target(locked, self._workspace) != self._target:
+                raise ProfileError("Workspace changed.", "confirmation_required")
+            yield locked[0]
+
+
+def _prepare_recovery(root, identity):
+    storage = RecoveryStorage()
+    with record_recovery._locked_host(storage, identity) as locked:
+        target = _enrollment_target(locked, root)
+    changes = {
+        "purpose": "First Recovery setup for user modules",
+        "rights_granted": False, "modules_activated": False,
+        "warning": "One-time setup. Shared snapshots protect built-in module writes and user records together.",
+    }
+    if not _review(root, identity, "prepare-recovery", changes):
+        return None
+    # Re-resolve the original selector without following a new name binding.
+    if select(*workspace_selectors()) != root:
+        raise ProfileError("Workspace changed.", "confirmation_required")
+    reviewed = _ReviewedEnrollment(storage, root, target)
+    record_recovery._initialize_record_checkpoint(reviewed, identity, approved=True)
+    return {"workspace": {"root": str(root), "profile_id": identity}, "recovery_prepared": True,
+            "rights_granted": False, "modules_activated": False}
+
+
 def _list_rights(root, identity):
     return {"supported_rights": sorted(_RIGHTS)}
 
@@ -286,6 +345,7 @@ def _availability(root, identity, module, revision, *, enabled):
 
 
 ACTIONS = {
+    "prepare-recovery": _prepare_recovery,
     "rights.list": _list_rights, "rights.show": _rights, "rights.replace": _rights,
     "rights.revoke": lambda *args: _rights(*args, revoke=True),
     "draft": _draft, "edit": _edit, "validate": _validate,

@@ -72,18 +72,49 @@ def _paths(registered):
     return catalog, catalog / "record-journal", workspace / ".cerebro" / "declarative-records"
 
 
-def _assert_ordinary_blocked(registered):
-    workspace, identity, storage = registered
-    for action in (recovery_snapshots.snapshot, reestablish_protection):
-        with pytest.raises(RecoveryStorageError) as failure:
-            action(workspace, storage=storage)
-        assert failure.value.code == "declarative_publication_pending"
-    with mutation_scope(workspace, storage=storage), pytest.raises(RecoveryStorageError) as failure:
-        before_change()
-    assert failure.value.code == "declarative_publication_pending"
+def _assert_completion_blocked(registered):
+    _, identity, storage = registered
     with storage.workspace(identity) as catalog, pytest.raises(RecoveryStorageError) as failure:
         catalog.complete(None)
     assert failure.value.code == "declarative_publication_pending"
+
+
+def _assert_ordinary_blocked(registered, *, can_reprotect=False, damaged_intent=False):
+    workspace, identity, storage = registered
+    catalog = storage.root / identity
+    before = _fingerprint(workspace), _fingerprint(catalog)
+    expected = "recovery_initialization_failed" if damaged_intent else "declarative_publication_pending"
+    with pytest.raises(RecoveryStorageError) as failure:
+        recovery_snapshots.snapshot(workspace, storage=storage)
+    assert failure.value.code == expected
+    with mutation_scope(workspace, storage=storage), pytest.raises(RecoveryStorageError) as failure:
+        before_change()
+    assert failure.value.code == expected
+    _assert_completion_blocked(registered)
+    if not can_reprotect:
+        with pytest.raises((RecoveryStorageError, ModuleError, RecoveryError)):
+            reestablish_protection(workspace, storage=storage)
+    assert (_fingerprint(workspace), _fingerprint(catalog)) == before
+
+
+def _assert_shared_ready(registered):
+    workspace, identity, storage = registered
+    _assert_completion_blocked(registered)
+    before = recovery_snapshots.generations(identity, storage=storage)["valid"]
+    with mutation_scope(workspace, storage=storage):
+        before_change()
+    assert recovery_snapshots.generations(identity, storage=storage)["valid"] == before
+    for action in (recovery_snapshots.snapshot, reestablish_protection):
+        parent = _settled_generation(registered)
+        result = action(workspace, storage=storage)
+        after = recovery_snapshots.generations(identity, storage=storage)["valid"]
+        assert after[1:] == before
+        assert after[0]["manifest"]["generation_id"] == result["generation_id"]
+        assert after[0]["manifest"]["parent_generation"] == parent
+        assert after[0]["state"]["record_inventory"] == before[0]["state"]["record_inventory"]
+        assert after[0]["state"]["covered_intent"]["generation_id"] == result["generation_id"]
+        before = after
+    _assert_completion_blocked(registered)
 
 
 def test_bound_publication_survives_exit_and_proposal_removal(registered, tmp_path, monkeypatch):
@@ -146,8 +177,12 @@ def test_bound_publication_survives_exit_and_proposal_removal(registered, tmp_pa
         assert pending_file.read_bytes() == pending_bytes
         assert (catalog / "completion.json").read_bytes() == completion
         assert (catalog / "record-checkpoint.json").read_bytes() == checkpoint
-    _assert_ordinary_blocked(registered)
+    _assert_ordinary_blocked(registered, can_reprotect=True)
     assert recovery_snapshots.generations(identity, storage=storage) == generations
+    protected = reestablish_protection(registered[0], storage=storage)
+    assert protected["generation_id"] == transition["generation_id"]
+    assert protected["operation_id"] == transition["operation_id"]
+    assert (members[0].read_bytes(), members[0].stat().st_ino) == first
 
 
 def test_initialization_needs_approval_and_refuses_traces_or_wrong_binding(registered, monkeypatch):
@@ -263,7 +298,7 @@ def test_incomplete_or_damaged_evidence_cannot_resume(registered, monkeypatch, d
     before = {path: path.read_bytes() for path in [*catalog.glob("*.json"), *journal.iterdir()]}
     with pytest.raises((RecoveryStorageError, ModuleError)):
         record_recovery._resume_record_publication(RecoveryStorage(), identity)
-    _assert_ordinary_blocked(registered)
+    _assert_ordinary_blocked(registered, damaged_intent=damage in {"missing_pending", "changed_pending"})
     assert not reserved.exists()
     assert {path: path.read_bytes() for path in before} == before
 
@@ -408,7 +443,7 @@ def test_complete_generation_protects_all_members_and_reloads(registered, tmp_pa
             view.active_revision(CARS, authority=replace(authority, profile_id=other_id))
     assert recovery_snapshots.generations(other_id, storage=storage) == other_generations
     assert (other / ".cerebro/profile.json").read_bytes() == other_profile
-    _assert_ordinary_blocked(registered)
+    _assert_shared_ready(registered)
     with pytest.raises(RecoveryStorageError, match="Declarative publication"):
         recovery_snapshots.restore(identity, generation_id=intent["generation_id"], offline=True, yes=True, storage=storage)
 
@@ -507,7 +542,7 @@ def test_complete_republishes_missing_image_from_bound_journal_before_seal(regis
     assert (catalog / "pending.json").read_bytes() == (catalog / "completion.json").read_bytes() == pending
     assert set(generation.parent.iterdir()) == prior | {generation}
     assert _complete(identity) == checkpoint
-    _assert_ordinary_blocked(registered)
+    _assert_shared_ready(registered)
 
 
 @pytest.mark.parametrize("boundary", ["seal", "checkpoint"])
@@ -614,7 +649,7 @@ def test_complete_fails_closed_on_inconsistent_evidence(registered, monkeypatch,
     assert checkpoint.read_bytes() == saved
     assert (catalog / "completion.json").read_bytes() == completion
     assert pending.read_bytes() == evidence
-    _assert_ordinary_blocked(registered)
+    _assert_ordinary_blocked(registered, damaged_intent=damage == "foreign_intent")
 
 
 def test_incomplete_builtin_database_blocks_new_generation(registered):
@@ -809,7 +844,7 @@ def test_successive_generations_keep_two_modules_and_compatible_schema(registere
         assert db.execute("SELECT * FROM graph_relationships").fetchall() == edges
     assert _database_dump(graph_path) == graph_rows
     assert recovery_snapshots.generations(identity, storage=storage) == after
-    _assert_ordinary_blocked(registered)
+    _assert_shared_ready(registered)
 
 
 def test_succeeding_write_and_replay_require_current_rights(registered):
@@ -1466,7 +1501,7 @@ def test_restore_record_generation_and_fence(registered, tmp_path, disabled):
     assert len(list(journal.glob("*.transition.json"))) >= 2
     assert _fingerprint(preserved) == original
     assert _fingerprint(other) == other_fingerprint
-    _assert_ordinary_blocked(registered)
+    _assert_shared_ready(registered)
 
 
 @pytest.mark.parametrize("boundary", ["before_intent", "intent", "rename", "transition.json", "pending.json",

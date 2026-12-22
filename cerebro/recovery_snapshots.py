@@ -5,6 +5,7 @@ import argparse
 from dataclasses import asdict
 from datetime import datetime, timezone
 from hashlib import file_digest, sha256
+from itertools import zip_longest
 import os
 from pathlib import Path
 import shutil
@@ -88,6 +89,28 @@ def _check_sidecars(root, databases):
                 raise RecoveryStorageError(f"Managed SQLite sidecar requires investigation: {path.relative_to(root)}{suffix}")
 
 
+def _verify_builtin_contents(staged, workspace):
+    """Compare the actual databases, not only their schema and outbox counts."""
+    from cerebro.recovery_validation import _connect, database_paths
+
+    live = database_paths(workspace)
+    copies = database_paths(staged)
+    _check_sidecars(workspace, live)
+    for key, path in live.items():
+        copy = copies[key]
+        if os.path.lexists(path) != os.path.lexists(copy) or path.relative_to(workspace) != copy.relative_to(staged):
+            raise RecoveryStorageError("Shared Recovery database membership changed.")
+        if not os.path.lexists(path):
+            continue
+        # sqlite3_backup changes the destination header. Compare complete SQL
+        # contents, including Graph links, delivery evidence and request rows.
+        with closing(_connect(backup._absolute(path))) as source, closing(_connect(backup._absolute(copy))) as target:
+            if (source.execute("PRAGMA user_version").fetchone() != target.execute("PRAGMA user_version").fetchone()
+                    or any(a != b for a, b in zip_longest(source.iterdump(), target.iterdump()))):
+                raise RecoveryStorageError("Shared Recovery database contents differ from the protected generation. "
+                                           "Preserve both copies for inspection. Do not repeat a write.")
+
+
 def snapshot(workspace, *, storage=None, generation_id=None):
     """Publish a new immutable full generation, retaining failures in staging.
 
@@ -120,6 +143,12 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
     identity = catalog.entry["workspace_id"]
     generation = str(uuid4()) if generation_id is None else _uuid(generation_id)
     if _record_capture is None:
+        if catalog._shared():
+            from cerebro.application.definitions.record_recovery import _protect_workspace
+
+            if str(workspace) != catalog.entry["workspace_path"]:
+                raise RecoveryStorageError("Snapshot workspace does not match its Recovery catalog.")
+            return _protect_workspace(storage, catalog, generation_id=generation)
         observed_pending = catalog._ordinary_pending()
         stage_name = generation
     else:
@@ -214,6 +243,7 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
                                                   inventory, expected_registration)
                 if set(state["databases"]) != present_databases:
                     raise RecoveryStorageError("Declarative capture omitted a built-in database.")
+                _verify_builtin_contents(staged_workspace.resolve(strict=True), canonical)
             if _record_capture is not None:
                 state["record_inventory"] = _database_pins(inventory)
             state["central_pending"] = None if central_pending is None else asdict(central_pending)
@@ -224,8 +254,13 @@ def _snapshot_locked(workspace, *, storage, catalog, generation_id=None, started
             state.update(created_at=datetime.now(timezone.utc).isoformat(),
                          lock_seconds=lock_seconds, lock_wait_seconds=lock_wait_seconds,
                          capture_seconds=time.monotonic() - started)
+            parent = None
+            if _record_capture is not None:
+                _, completed = catalog._operation_records()
+                if isinstance(completed, _RecordPendingOperation):
+                    parent = completed.generation_id
             manifest = GenerationManifest(identity, generation, str(canonical), digest,
-                                          (package / backup.ARCHIVE).stat().st_size)
+                                          (package / backup.ARCHIVE).stat().st_size, parent_generation=parent)
             _metadata(package_fd, manifest, state)
             os.fsync(package_fd)
         backup._sync_dir(stage)
@@ -324,7 +359,8 @@ def _publish_or_verify_record_generation(catalog, pending, inventory, registrati
             if not os.path.lexists(destination):
                 if require_published:
                     raise RecoveryStorageError("The durably checkpointed declarative generation is missing.")
-                _verify_record_package(package, work, pending, inventory, registration, pin)
+                staged = _verify_record_package(package, work, pending, inventory, registration, pin)
+                _verify_builtin_contents(staged.resolve(strict=True), inventory.workspace)
                 backup._rename_new(package, destination)
                 work = work / "published"
                 work.mkdir(mode=0o700)
@@ -335,6 +371,8 @@ def _publish_or_verify_record_generation(catalog, pending, inventory, registrati
             os.fsync(staging_fd)
             os.fsync(catalog._fd)
             staged = _verify_record_package(destination, work, pending, inventory, registration, pin)
+            if not historical_parent:
+                _verify_builtin_contents(staged.resolve(strict=True), inventory.workspace)
             if verify_staged is not None:
                 verify_staged(staged)
 

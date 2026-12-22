@@ -322,16 +322,20 @@ def validate_snapshot(path: Path, canonical: Path, *, deactivating_payment=None)
     return _validate_builtin_snapshot(path, canonical, registration, deactivating_payment=deactivating_payment)
 
 
-def _validate_record_snapshot(path, canonical, inventory, registration, *, published=False):
+def _validate_record_snapshot(path, canonical, inventory, registration, *, published=False, deactivating_payment=None):
     """Validate a complete private REC-3 capture using the bound D2b1 inventory."""
     if _registration(path, canonical) != registration:
         raise RecoveryError("Staged registration differs from the locked workspace.")
+    if not inventory.databases:
+        with _open_dir(path / ".cerebro") as private_fd:
+            _reject_unbound_record_storage(private_fd)
     _validate_staged_record_members(path, canonical, inventory, published=published)
     declarative = {}
     if inventory.graph_digest is not None:
         from cerebro.application.definitions.record_graph import validate_graph_cut
         declarative = validate_graph_cut(path, inventory)
-    state = _validate_builtin_snapshot(path, canonical, registration, declarative=declarative)
+    state = _validate_builtin_snapshot(path, canonical, registration, declarative=declarative,
+                                       deactivating_payment=deactivating_payment)
     if state["state"] == "recoverable_incomplete":
         raise RecoveryError("Declarative protection requires complete built-in Recovery state.")
     if inventory.graph_digest is not None:

@@ -9,7 +9,7 @@ referencu komandi pogledajte [glavni README](../../README.md).
 - [Kontekstualni saveti](CONTEXTUAL_HINTS.sr.md) opisuju predlog za buduća
   uputstva koja se pojavljuju tokom korišćenja.
 - [Korisnički moduli iz terminala](TUTORIAL.sr.md#korisnički-moduli-iz-terminala)
-  obuhvataju JSON nacrte, prava, aktivaciju, istoriju definicija i rad sa zapisima.
+  obuhvataju pripremu zaštite, JSON nacrte, prava, aktivaciju, istoriju definicija i rad sa zapisima.
 
 ## Čista instalacija internog BTS paketa
 
@@ -70,9 +70,19 @@ prikazuje `rights_revision` 0 i prazan niz `rights`.
 
 Komanda `rights list` prikazuje podržana prava. Uz `rights replace` navedite ceo
 željeni skup, a uz `rights revoke` opozovite sva prava za taj ID. Svaka promena
-traži zasebnu potvrdu. Opoziv čuva podatke. Za pregled razlike i aktivaciju
-potreban je prostor prethodno pripremljen za deklarativne module u sistemu
-Recovery. Pogledajte [primer za user.vozila](TUTORIAL.sr.md#korisnički-moduli-iz-terminala).
+traži zasebnu potvrdu. Opoziv čuva podatke.
+
+U zasebnom probnom prostoru posle `cerebro init` pokrenite
+`cerebro definitions prepare-recovery` pre pregleda razlike i aktivacije.
+Proverite putanju i ID prostora i lično potvrdite prvu pripremu. Recovery
+će štititi korisničke module bez dodele prava ili aktivacije. Uz uključenu
+automatsku zaštitu možete odmah da nastavite rad u Notes. Iz korena prostora
+pokrenite `cerebro recovery snapshot --workspace "$PWD"`. Očekujte
+`generation_id` za ceo prostor, uključujući aktivirane definicije, zapise
+i veze. Pripremu ne ponavljajte. Ako izostane potvrda upisa, sačuvajte
+ID zahteva i proverite stanje pre bilo kakve nove izmene.
+Pogledajte [primer od inicijalizacije do prvog zapisa](TUTORIAL.sr.md#prva-priprema-i-prvi-zapis)
+i [postupak posle prekida](TUTORIAL.sr.md#ako-odgovor-izostane-ili-se-stanje-promeni).
 
 Lokalni vlasnik može da pregleda postojeće zapise uključenog modula u
 registrovanom, zaštićenom prostoru. Na primer, ako `demo.apiary` već postoji

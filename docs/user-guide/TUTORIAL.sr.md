@@ -79,11 +79,10 @@ sa izmišljenim podacima. Za izbor drugog prostora stavite
 Dodajte `--json` na kraj komande za strukturisan odgovor. Zahtev za potvrdu
 i greške tada stižu na standardni izlaz za greške, a rezultat na standardni izlaz.
 
-Za rad sa nacrtom dovoljna je registracija. Prava se čuvaju uz postojeći
-Recovery katalog prostora. Za `diff`, aktivaciju i rad sa aktivnim definicijama
-prostor mora već imati i pripremljenu zaštitu deklarativnih modula u sistemu
-Recovery. Komande za prava ne pripremaju tu zaštitu. Ako nedostaje, za nastavak
-izaberite prethodno pripremljen prostor. Ne menjajte interne fajlove.
+Za rad sa nacrtom dovoljna je registracija. Za `diff`, aktivaciju i rad sa
+aktivnim definicijama prvo pripremite Recovery za korisničke module u tom
+prostoru. Priprema se obavlja jednom za ceo prostor. Prava se zasebno
+odobravaju za svaki modul.
 
 Primeri su nezavisni. Pratite `user.vozila` za životni ciklus definicije,
 [`demo.apiary`](#čitanje-i-pretraga-zapisa) za upite nad postojećim zapisima ili
@@ -94,6 +93,108 @@ Primeri su nezavisni. Pratite `user.vozila` za životni ciklus definicije,
 | Reviziju prava | `rights show` → `data.rights_revision` | Iza ID-a u `rights replace` i `rights revoke` |
 | Aktivnu reviziju definicije | `activate` ili `records read` → `data.revision` | `--revision` pri upisu zapisa i broj iza ID-a u `disable` i `enable` |
 | Verziju zapisa | `records read` → `data.record.version` | `--version` pri izmeni i premeštanju u korpu |
+
+### Prva priprema i prvi zapis
+
+**Koristite zaseban, prazan probni direktorijum.** Ostavite uključenu
+automatsku zaštitu za izmene ugrađenih modula. Priprema je jednokratna
+i nema opciju za poništavanje. Beleške i korisnički zapisi dele isti snimak.
+
+Kao lokalni vlasnik uđite u probni direktorijum i ostanite u njemu tokom
+celog primera. Pokrenite komande jednu po jednu. Za `init` proverite putanju
+i potvrdite inicijalizaciju sa `Y`. Ona ne priprema zaštitu korisničkih modula.
+
+```sh
+cerebro init
+cerebro notes create --title "Proba" --content "Pre pripreme" --json
+cerebro recovery snapshot --workspace "$PWD"
+```
+
+Iz odgovora za belešku kopirajte `data.id`. Pokrenite `read -r note`,
+nalepite ID bez navodnika i pritisnite Enter. Sačuvajte i `generation_id`
+iz odgovora za snimak. Zatim napravite nacrt.
+
+```sh
+cerebro definitions draft user.proba proba.json
+cerebro definitions activate proba.json
+```
+
+Poslednja komanda je provera zabrane. Očekujte `operation_unavailable`.
+Nacrt postoji, ali modul nije aktivan. Sada pokrenite prvu pripremu.
+
+```sh
+cerebro definitions prepare-recovery
+```
+
+Uporedite putanju i `Profile ID` sa rezultatom inicijalizacije. Proverite
+radnju `prepare-recovery`, upozorenje i `Rights granted: no`. Ako se slažete,
+lično prepišite ceo odgovor iz polja `Response` dok komanda čeka. Bez odgovora,
+uz pogrešan ili ranije korišćen odgovor postupak se otkazuje. Opcija
+`--yes` nije podržana. Opcija `--json` menja samo prikaz. Potvrda je deo
+postupka i ne izoluje procese pod istim nalogom operativnog sistema.
+
+Očekujte `Recovery prepared: yes` ili `data.recovery_prepared` sa vrednošću
+`true` uz `--json`. Priprema ne menja prava, definicije ni zapise. Ako se
+cilj promeni tokom potvrde, zaustavite se i ponovo proverite izbor prostora.
+Komanda odbija započetu ili završenu pripremu, nedovršenu Recovery operaciju
+i postojeće skladište zapisa bez potvrđene veze sa prostorom. Ne popravlja,
+ne preuzima i ne briše podatke. Ako je stanje nejasno, sačuvajte ga za
+pregled i ne menjajte interne fajlove.
+
+Dok još nema aktivnog korisničkog modula, promenite istu belešku i napravite
+nov snimak. Očekujte isti ID, sadržaj `Posle pripreme` i nov `generation_id`.
+
+```sh
+cerebro notes update "$note" --content "Posle pripreme" --json
+cerebro recovery snapshot --workspace "$PWD"
+cerebro definitions rights show user.proba --json
+cerebro definitions activate proba.json
+```
+
+Očekujte reviziju prava 0, prazan niz prava i opet `operation_unavailable`.
+Da biste kasnije mogli da menjate zapis, u uređivaču teksta dodajte
+`{"id": "record.update", "contract_version": 1}` kao poslednji element
+niza `operations` u `proba.json`. Odvojite ga zarezom od prethodnog elementa.
+Sada odobrite aktivaciju, pregledajte i potvrdite definiciju, pa zamenite
+prava za aktivaciju pravima za unos, čitanje i izmenu. Svaka od te tri komande
+traži novu potvrdu. Proverite prostor, ID modula i predloženu promenu.
+
+```sh
+cerebro definitions rights replace user.proba 0 definition.read definition.edit definition.activate effect.read effect.write
+cerebro definitions activate proba.json
+cerebro definitions rights replace user.proba 1 definition.read definition.use effect.read effect.write record.read record.create record.update
+```
+
+Aktivna definicija je sada na reviziji 1, a prava na reviziji 2. Sačuvajte
+ID zahteva `proba-01` i tačnu komandu pre slanja.
+
+```sh
+cerebro definitions records create user.proba --revision 1 --request-id proba-01 --fields '{"label":"Prvi zapis"}' --json
+```
+
+Pokrenite `read -r ref` u ljusci, nalepite celu vrednost
+`data.record.reference` iz odgovora bez navodnika i pritisnite Enter.
+
+```sh
+cerebro definitions records read "$ref" --json
+```
+
+Proverite da je `data.record` isti kao pri unosu, sa istom referencom,
+verzijom 1 i vrednošću `Prvi zapis` u polju `label`. Sada naizmenično
+promenite belešku i zapis. Za ovu izmenu zapisa sačuvajte novi ID `proba-02`.
+
+```sh
+cerebro notes update "$note" --content "Uz zapis" --json
+cerebro definitions records update "$ref" --revision 1 --version 1 --request-id proba-02 --fields '{"label":"Drugi unos"}' --json
+cerebro recovery snapshot --workspace "$PWD"
+cerebro notes get "$note" --json
+cerebro definitions records read "$ref" --json
+```
+
+Očekujte novi `generation_id`, istu belešku sa tekstom `Uz zapis` i istu
+referencu zapisa sa verzijom 2 i vrednošću `Drugi unos`. Snimak obuhvata
+ceo prostor. Prava se i dalje proveravaju zasebno. Za sledeće primere
+u istom prostoru preskočite inicijalizaciju i pripremu.
 
 ### Pripremite nacrt
 
@@ -236,8 +337,8 @@ uključivanje čuvaju podatke, veze i prava. Posle poslednjeg opoziva
 
 ### Čitanje i pretraga zapisa
 
-Izaberite registrovan prostor sa pripremljenom Recovery zaštitom za
-deklarativne module. Modul mora već biti aktivan i uključen. Za sve pozive
+Koristite prostor u kojem ste [pripremili Recovery](#prva-priprema-i-prvi-zapis).
+Modul mora već biti aktivan i uključen. Za sve pozive
 koristite isti prostor i pun ID modula.
 
 Svaka komanda zahteva da aktivna definicija deklariše odgovarajuću operaciju
@@ -328,8 +429,8 @@ od prve stranice.
 
 ### Unos, izmena i premeštanje u korpu
 
-Primer pratite kao lokalni vlasnik u istom registrovanom prostoru sa već
-pripremljenom Recovery zaštitom deklarativnih modula. Po potrebi stavite
+Primer pratite kao lokalni vlasnik u istom registrovanom prostoru. Za novi
+prostor prvo [pripremite Recovery](#prva-priprema-i-prvi-zapis). Po potrebi stavite
 `--workspace IME` ili `-d /putanja/do/prostora` ispred `definitions` u svakoj
 komandi. Upis ne uključuje isključen modul i ne dodeljuje prava.
 
@@ -394,7 +495,7 @@ Za samostalnu komandu `read` potrebna je i deklaracija `record.read`.
 **Pre slanja** odaberite nov `--request-id` za svaku nameravanu promenu.
 Koristite 1–128 znakova iz skupa `A-Z`, `a-z`, `0-9`, `_` i `-`. Sačuvajte
 ID, izabrani prostor i tačnu komandu na privatnom mestu. Ako se odgovor
-izgubi, isti ID omogućava bezbedno ponavljanje. Ne unosite tajne u argumente
+izgubi, proverite stanje prema uputstvu za prekid ispod. Ne unosite tajne u argumente
 komande jer mogu ostati u istoriji terminala.
 
 ```sh
@@ -471,12 +572,23 @@ potvrditi `cerebro definitions rights revoke user.garaza 4`.
 
 #### Ako odgovor izostane ili se stanje promeni
 
-- Ako se veza prekine posle slanja, ponovite **istu komandu u istom prostoru**
-  sa istim ID-em, modulom, revizijom, poljima i prvobitnom verzijom. Uspešno
-  ponavljanje vraća ishod bez drugog upisa. Za korpu ponovo potvrdite cilj.
-  Ne menjajte ID samo zato što odgovor nije stigao.
-- Ako Recovery ne potvrdi završetak zaštite, ishod je neizvestan. Sačekajte
-  proveru i završetak oporavka pre ponavljanja. Ne menjajte interne fajlove.
+- Ako izostane odgovor, upis je možda već sačuvan. **Ne ponavljajte upis
+  naslepo.** Zaustavite druge izmene i sačuvajte komandu, ID zahteva i
+  poruku o grešci. Proverite sadržaj pomoću `notes get` ili `definitions records read`.
+  Za pregled snimaka pokrenite `cerebro recovery list --workspace-id UUID`. Umesto `UUID`
+  unesite ID prostora iz inicijalizacije.
+- Ako je zaštita prekinuta, proverite uzrok i iz korena istog prostora
+  pokrenite `cerebro recovery reprotect --workspace "$PWD"`. Komanda štiti
+  zatečeno stanje bez ponavljanja upisa. Sačuvajte vraćeni `generation_id`.
+  Vrednost `source_unchanged` znači da je sadržaj ostao isti, a
+  `source_changed` da se promenio. `publication_pending` označava završetak
+  ranije započetog objavljivanja snimka. Proverite konkretan rezultat upisa
+  čitanjem. Ako provera ne uspe ili dokazi nedostaju, sačuvajte prostor
+  i Recovery katalog za stručni pregled. Ne menjajte interne fajlove.
+- Tek posle provere zaštite, za potvrdu ishoda zahteva za korisnički zapis
+  koristite istu komandu sa istim ID-em, modulom, revizijom, poljima i
+  prvobitnom verzijom. Za korpu ponovo potvrdite cilj. Ovo pravilo ne važi
+  za pravljenje beleške. Prvo proverite da li ona već postoji.
   Posle vraćanja starije generacije, ID-evi zahteva iz odbačenih promena
   ostaju blokirani. Za `request_conflict` proverite raniji zahtev i sadašnje
   stanje. Isti ID se ne može koristiti za drugi sadržaj u istom modulu.

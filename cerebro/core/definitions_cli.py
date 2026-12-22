@@ -16,8 +16,8 @@ app = typer.Typer(
     cls=JsonGroup,
     help="Manage user-defined modules as the local owner of a registered workspace. "
          "Drafts are JSON files. Review access with rights show. Comparing or activating a definition "
-         "and working with records require prior Recovery setup for declarative modules. "
-         "Each rights change, activation, disable or enable needs a fresh owner response.",
+         "and working with records require one-time Recovery setup with prepare-recovery. "
+         "Setup, each rights change, activation, disable or enable needs a fresh owner response.",
 )
 rights_app = typer.Typer(
     cls=JsonGroup,
@@ -33,6 +33,24 @@ Destination = Annotated[Path, typer.Argument(help="New .json file. Existing path
 Revision = Annotated[int, typer.Argument(min=1, max=2147483647, help="Known current definition revision.")]
 RightsRevision = Annotated[int, typer.Argument(min=0, help="Current rights revision from rights show. Starts at 0.")]
 JsonOption = Annotated[bool, typer.Option("--json", help="Emit the structured JSON result.")]
+
+
+def _recovery_error(code):
+    messages = {
+        "not_authorized": "Only the local workspace owner can prepare Recovery.",
+        "workspace_not_registered": "Select a registered workspace.",
+        "workspace_not_found": "Select an existing workspace by exact name or UUID.",
+        "profile_mismatch": "The selected workspace does not match its Recovery registration.",
+        "confirmation_required": "The target changed. Review the workspace again before confirming.",
+        "declarative_publication_pending": "Recovery setup has already started or finished. "
+                                           "This command cannot repeat or repair it.",
+        "invalid_declarative_publication": "Recovery evidence is missing or inconsistent. Check the workspace binding.",
+        "recovery_pending": "Resolve the pending Recovery operation before first setup.",
+        "unbound_record_storage": "Existing record storage cannot be adopted by first setup.",
+        "invalid_declarative_policy": "The saved rights could not be validated.",
+        "recovery_busy": "Recovery is busy. Wait for the current operation to finish.",
+    }
+    module_error(messages.get(code, "Cannot safely prepare Recovery. Check the workspace and Recovery catalog."), code)
 
 
 def _rights_error(code):
@@ -68,6 +86,8 @@ def _run(action, *args, **options):
     except DefinitionError as exc:
         module_error(f"Invalid module definition at {exc.location} ({exc.code}).", exc.code)
     except ProfileError as exc:
+        if action == "prepare-recovery":
+            _recovery_error(exc.code)
         if action.startswith("rights."):
             _rights_error(exc.code)
         messages = {
@@ -81,6 +101,8 @@ def _run(action, *args, **options):
     except UnicodeError:
         module_error("Use valid UTF-8 text.", "invalid_unicode")
     except (OSError, RecoveryError) as exc:
+        if action == "prepare-recovery":
+            _recovery_error("operation_failed")
         if action.startswith("rights."):
             _rights_error("operation_failed")
         module_error(str(exc), "operation_failed")
@@ -90,6 +112,17 @@ def _run(action, *args, **options):
     typer.echo(json.dumps({"status": status, "operation": f"definitions.{action}", "data": result}))
     if result is None:
         raise typer.Exit(1)
+
+
+@app.command("prepare-recovery", cls=JsonCommand)
+def prepare_recovery(json_output: JsonOption = False):
+    """Prepare Recovery once for user modules in this registered workspace.
+
+    Requires a fresh local owner response. Grants no rights and activates no modules.
+    Built-in writes and Recovery snapshots continue before and after activation.
+    Existing or partial setup cannot be replaced or repaired here.
+    """
+    _run("prepare-recovery")
 
 
 @rights_app.command("list", cls=JsonCommand)

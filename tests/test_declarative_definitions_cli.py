@@ -7,6 +7,7 @@ import select
 import stat
 import subprocess
 import sys
+from uuid import uuid4
 
 import pytest
 
@@ -14,6 +15,7 @@ from cerebro import recovery_snapshots
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.record_host import RecordHost
 from cerebro.core import profiles
+from cerebro.mutation import _fingerprint
 from cerebro.recovery_storage import RecoveryStorage
 
 
@@ -27,8 +29,7 @@ RIGHTS = {
 }
 
 
-@pytest.fixture
-def workspace(tmp_path, monkeypatch):
+def _empty_workspace(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(home))
@@ -38,6 +39,12 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     root = tmp_path / "workspace"
     root.mkdir(mode=0o700)
+    return root
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    root = _empty_workspace(tmp_path, monkeypatch)
     identity = profiles.register_profile(root)["profile_id"]
     record_recovery._initialize_record_checkpoint(RecoveryStorage(), identity, approved=True)
     return root, identity
@@ -48,6 +55,14 @@ def _run(root, *args, human=False, entry=ENTRY, stdin=""):
     if not human:
         command.append("--json")
     return subprocess.run(command, cwd=root, input=stdin, text=True, capture_output=True, timeout=90)
+
+
+def _init(root):
+    result = _run(root, "init", stdin="Y\n")
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    workspace = json.loads(result.stdout)["workspace"]
+    assert workspace["root"] == str(root) and workspace["initialization"]["ready"]
+    return workspace["profile_id"]
 
 
 def _ok(root, *args):
@@ -101,6 +116,133 @@ def _state(identity):
     return generations["valid"]
 
 
+def test_prepare_recovery_requires_live_local_owner(tmp_path, monkeypatch):
+    root = _empty_workspace(tmp_path, monkeypatch)
+    command = ("definitions", "prepare-recovery")
+    help_result = _run(root, *command, "--help", human=True)
+    assert help_result.returncode == 0 and "Recovery" in help_result.stdout
+    assert "--yes" not in help_result.stdout
+    _deny(root, "workspace_not_registered", "prepare-recovery")
+    assert not list(root.iterdir())
+    identity = _init(root)
+    catalog = RecoveryStorage().root / identity
+    before = _fingerprint(root), _fingerprint(catalog)
+    transport = ("import sys\nfrom cerebro.next_cli import main\nfrom cerebro.core.access import invocation_scope\n"
+                 "with invocation_scope(None, {'read', 'write'}): main(None, sys.argv[1:])")
+    denied = _run(root, *command, entry=transport)
+    assert denied.returncode == 1 and json.loads(denied.stderr)["code"] == "not_authorized"
+    for flag in ("--yes", "-y", "--confirm"):
+        _deny(root, "invalid_arguments", "prepare-recovery", flag)
+    previous = ""
+    for answer in ("", "\n", "no\n", "yes\n", '{"approved":true}\n', None):
+        result = _run(root, *command, stdin=previous if answer is None else answer)
+        assert result.returncode == 1 and json.loads(result.stdout)["status"] == "cancelled"
+        prompt = json.loads(result.stderr)
+        assert prompt["status"] == "confirmation_required"
+        assert prompt["workspace"] == {"root": str(root), "profile_id": identity}
+        assert prompt["action"] == "prepare-recovery" and prompt["changes"]["rights_granted"] is False
+        assert str(catalog) not in result.stderr
+        previous = prompt["response"] + "\n"
+    human = _run(tmp_path, "-d", root, *command, human=True)
+    assert human.returncode == 1 and "cancelled" in human.stdout
+    for text in (identity, "prepare-recovery", "Rights granted: no", "Shared snapshots", "user records"):
+        assert text in human.stderr
+    assert (_fingerprint(root), _fingerprint(catalog)) == before
+
+
+def test_prepare_recovery_rejects_wrong_or_replaced_target(tmp_path, monkeypatch):
+    root = _empty_workspace(tmp_path, monkeypatch)
+    identity = _init(root)
+    catalog = RecoveryStorage().root / identity
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    wrong = _run(root, "-d", other, "definitions", "prepare-recovery")
+    assert wrong.returncode == 1 and json.loads(wrong.stderr)["code"] == "workspace_not_registered"
+    assert not list(other.iterdir())
+    # A second local registration with a copied UUID cannot enroll the original catalog.
+    registered = _run(other, "workspace", "register", "Other", stdin="Y\n")
+    assert registered.returncode == 0, registered.stderr
+    profile = other / ".cerebro/profile.json"
+    profile.write_text(json.dumps({**json.loads(profile.read_bytes()), "profile_id": identity}))
+    before = _fingerprint(root), _fingerprint(catalog)
+    _deny(other, "profile_mismatch", "prepare-recovery")
+    assert (_fingerprint(root), _fingerprint(catalog)) == before
+
+    def swap_catalog():
+        # Identical metadata at the same path, but a different catalog directory.
+        saved = catalog.rename(tmp_path / "original-catalog")
+        catalog.mkdir(mode=0o700)
+        entry = catalog / "catalog.json"
+        entry.write_bytes((saved / "catalog.json").read_bytes())
+        entry.chmod(0o600)
+
+    _prompt(root, "prepare-recovery", during=swap_catalog, error="confirmation_required")
+    assert _fingerprint(root) == before[0]
+    assert {path.name for path in catalog.iterdir()} == {"catalog.json"}
+    assert _fingerprint(tmp_path / "original-catalog") == before[1]
+
+
+def test_prepare_recovery_rechecks_workspace_during_confirmation(tmp_path, monkeypatch):
+    root = _empty_workspace(tmp_path, monkeypatch)
+    identity = _init(root)
+    catalog = RecoveryStorage().root / identity
+    before = _fingerprint(catalog)
+    private = root / ".cerebro"
+
+    def replace_private_directory():
+        saved = private.rename(tmp_path / "original-private")
+        private.mkdir(mode=0o700)
+        profile = private / "profile.json"
+        profile.write_bytes((saved / "profile.json").read_bytes())
+        profile.chmod(0o600)
+
+    _prompt(root, "prepare-recovery", during=replace_private_directory, error="confirmation_required")
+    assert _fingerprint(catalog) == before
+    assert {path.name for path in private.iterdir()} == {"profile.json"}
+
+
+def test_prepare_recovery_preserves_prior_rights_but_requires_separate_consent(tmp_path, monkeypatch):
+    root = _empty_workspace(tmp_path, monkeypatch)
+    identity = _init(root)
+    catalog = RecoveryStorage().root / identity
+    module = "user.proba"
+    _ok(root, "draft", module, "proba.json")
+    _, grant = _prompt(root, "rights", "replace", module, "0", "definition.read", "definition.edit",
+                       "definition.activate", "effect.read", "effect.write")
+    policy = (catalog / "record-policy.json").read_bytes()
+    before = _fingerprint(root), _fingerprint(catalog)
+    _deny(root, "operation_unavailable", "activate", "proba.json")
+    assert (_fingerprint(root), _fingerprint(catalog)) == before
+    _prompt(root, "prepare-recovery")
+    assert (catalog / "record-policy.json").read_bytes() == policy
+    assert _ok(root, "rights", "show", module) == grant
+    assert _fingerprint(root) == before[0]
+    assert _ok(root, "diff", "proba.json")["previous_revision"] is None
+
+
+@pytest.mark.parametrize(("trace", "code"), [
+    ("record-journal", "declarative_publication_pending"),
+    ("record-checkpoint.json", "declarative_publication_pending"),
+    ("pending.json", "recovery_pending"),
+    ("declarative-records", "unbound_record_storage"),
+])
+def test_prepare_recovery_never_repairs_or_adopts(tmp_path, monkeypatch, trace, code):
+    root = _empty_workspace(tmp_path, monkeypatch)
+    catalog = RecoveryStorage().root / _init(root)
+    if trace == "declarative-records":
+        (root / ".cerebro" / trace).mkdir(mode=0o700)
+    elif trace == "record-journal":
+        (catalog / trace).mkdir(mode=0o700)
+    elif trace == "pending.json":
+        pending = json.loads((catalog / trace).read_bytes())
+        (catalog / trace).write_text(json.dumps({**pending, "operation_id": str(uuid4())}))
+    else:
+        (catalog / trace).write_bytes(b"partial")
+    before = _fingerprint(root), _fingerprint(catalog)
+    _deny(root, code, "prepare-recovery")
+    assert (_fingerprint(root), _fingerprint(catalog)) == before
+
+
 def test_draft_edit_help_owner_and_no_implicit_grant(workspace, tmp_path):
     root, identity = workspace
     before = _state(identity)
@@ -108,7 +250,7 @@ def test_draft_edit_help_owner_and_no_implicit_grant(workspace, tmp_path):
     assert help_result.returncode == 0 and "activate" in help_result.stdout
     assert "rights" in help_result.stdout and "grant " not in help_result.stdout
     assert "records" in help_result.stdout
-    assert "Recovery" in help_result.stdout
+    assert "Recovery" in help_result.stdout and "prepare-recovery" in help_result.stdout
     assert not (tmp_path / ".cerebro").exists()
     module = "user.vozila"
     draft = root / "vozila.json"

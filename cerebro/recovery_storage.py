@@ -328,6 +328,16 @@ class RecoveryStorage:
         _uuid(identity)
         self._check_physical_layout(workspace)
         with self._root(create=True) as root_fd, _lock(root_fd, "catalog"):
+            if identity not in os.listdir(root_fd):
+                # A changed registration must not silently start an ordinary
+                # history at a path still bound to a shared checkpoint.
+                for entry in self._catalog_entries(root_fd):
+                    if entry["workspace_path"] == str(workspace):
+                        with modules._child(root_fd, entry["workspace_id"]) as existing_fd:
+                            if _has_record_evidence(existing_fd):
+                                raise RecoveryStorageError(
+                                    "Workspace identity conflicts with shared Recovery history. "
+                                    "Preserve both bindings for inspection.", "profile_mismatch")
             with _directory(self.root / identity, create=True) as fd, _lock(fd, identity):
                 # Revalidate under ordered locks before publishing the path binding.
                 with recovery_internal():
@@ -338,6 +348,10 @@ class RecoveryStorage:
                             "workspace_path": str(workspace), "uid": os.getuid()}
                 existing = _read(fd, "catalog.json")
                 if existing is None:
+                    if _has_record_evidence(fd):
+                        raise RecoveryStorageError(
+                            "Shared Recovery registration is missing. Preserve the catalog for inspection.",
+                            "profile_mismatch")
                     _publish_file(fd, "catalog.json", _json(expected))
                 else:
                     self._validate_entry(existing, identity)
@@ -451,17 +465,27 @@ class WorkspaceRecovery:
         resolved = parse(completed, "completion")
         if pending is None and resolved is not None:
             raise RecoveryStorageError("Recovery completion has no corresponding intent.")
+        if _has_record_evidence(self._fd):
+            for name, operation in (("pending.json", pending), ("completion.json", resolved)):
+                if operation is not None and _read_file(self._fd, name)[0] != _json(asdict(operation)):
+                    raise RecoveryStorageError("Noncanonical shared Recovery intent. Preserve the catalog for inspection.")
         return pending, resolved
 
-    def _ordinary_pending(self):
+    def _shared(self):
         if self._fd is None:
             raise RecoveryStorageError("Recovery access requires an active UUID lock context.")
-        enrolled = _has_record_evidence(self._fd)
-        pending, resolved = (None, None) if enrolled else self._operation_records()
-        if enrolled or any(isinstance(item, _RecordPendingOperation) for item in (pending, resolved)):
-            raise RecoveryStorageError("Declarative publication requires a verified Recovery generation.",
+        return _has_record_evidence(self._fd) or any(
+            isinstance(item, _RecordPendingOperation) for item in self._operation_records()
+        )
+
+    def _ordinary_pending(self):
+        # Only for callers that cannot validate or advance the record journal
+        # (including first enrollment, ordinary completion and history deletion).
+        if self._shared():
+            raise RecoveryStorageError("Declarative publication requires a verified Recovery generation. "
+                                       "Preserve the catalog and workspace. Do not replay a possible write.",
                                        "declarative_publication_pending", domain_changes_may_be_committed=True)
-        return self._unresolved(pending, resolved)
+        return self.pending()
 
     def begin(self, pending):
         if not isinstance(pending, PendingOperation) or pending.phase != "prepared":

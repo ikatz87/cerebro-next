@@ -302,7 +302,7 @@ def _verify_restore_history(catalog, journal_fd, workspace, staging, intent):
     return prior, selected, requests
 
 
-def _load_restore(locked_host, journal_fd):
+def _load_restore(locked_host, journal_fd, *, advancing=False):
     catalog, initial, _, root, private_fd, registration, mount = locked_host
     workspace = initial.inventory.workspace
     intent = _read_intent(catalog, workspace)
@@ -319,7 +319,8 @@ def _load_restore(locked_host, journal_fd):
             host._invalid()
         os.fsync(catalog._fd)
         rebound = _rebound(intent, selected, root, private_fd)
-        if host._read_bytes(journal_fd, _HEAD) == selected[0].payload() and _fingerprint(workspace) != selected[3]:
+        if (not advancing and host._read_bytes(journal_fd, _HEAD) == selected[0].payload()
+                and _fingerprint(workspace) != selected[3]):
             host._invalid()
         return _Restored(selected[1], rebound,
                          f"record-restore-parent-{intent['confirmation']['restore_id']}.json", requests,
