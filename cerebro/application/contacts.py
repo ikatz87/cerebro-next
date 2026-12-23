@@ -209,6 +209,24 @@ def _list_projection(page, arguments):
     return {"items": items, "next_offset": next_offset, "has_more": has_more}
 
 
+class _WorkflowContactsRead(ReadOperationBinding):
+    """Only the packaged get and active-list bindings opt into Workflow reads."""
+
+    def workflow_page(self, context, inputs):
+        # Keep total private to the run. The original contract exposes only
+        # items, next_offset and has_more.
+        from dataclasses import replace
+
+        def project(page, arguments):
+            if (type(page["total"]) is not int or type(page["offset"]) is not int
+                    or type(page["limit"]) is not int or page["offset"] != arguments["offset"]
+                    or page["limit"] != arguments["limit"]):
+                raise ValueError("Invalid Contacts pagination.")
+            return {**_list_projection(page, arguments), "total": page["total"]}
+
+        return replace(self, project=project)(context, inputs)
+
+
 def compose_declarative_contacts(*, access, registry=None):
     """Load the packaged pilot definitions with authority supplied by the host."""
     from cerebro.application.definitions.store import DefinitionStore
@@ -236,7 +254,8 @@ def compose_declarative_contacts(*, access, registry=None):
         operation = operations[f"cerebro_contacts_{tool}"]
         contract = OperationContract(contract_id, 1, "contacts", Effect.READ, inputs, outputs,
                                      frozenset({contract_id}), frozenset({"internal"}))
-        registry.register_contract(contract, ReadOperationBinding(module, operation, arguments, project))
+        binding = _WorkflowContactsRead if contract_id in {"record.read", "record.list"} else ReadOperationBinding
+        registry.register_contract(contract, binding(module, operation, arguments, project))
     store = DefinitionStore(registry)
     resources = files("cerebro.application.definitions").joinpath("contacts")
     for resource in ("module.json", "read.json", "search.json", "list.json"):

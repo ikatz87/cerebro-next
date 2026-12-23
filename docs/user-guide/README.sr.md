@@ -14,9 +14,22 @@ referencu komandi pogledajte [glavni README](../../README.md).
 **Workflows i moduli u verziji 1.0.0a5.** Postojeće tokove sa Forge alatima
 koristite kao i do sada. Interna provera E1 može da proveri, na primer, da li
 rezultat proračuna za izabrani materijal pokriva sva obavezna polja novog
-zapisa o topljenju. Dobija se samo predlog. Kanal za izvršavanje ovih operacija
-iz toka još nije dostupan. Provera ne čita zapise, ne pokreće alate, ne upisuje
-podatke i ne daje odobrenja. Za ovu proveru nema javne komande.
+zapisa o topljenju. Dobija se samo predlog. Provera ne čita zapise, ne pokreće
+alate, ne upisuje podatke i ne daje odobrenja.
+
+**E2 je interna razvojna podrška bez javne komande.** Podrazumevana je provera
+bez izvršavanja. Za ručno izvršavanje potrebni su važeća prava i odobrenje
+za tačan profil, radni prostor, reviziju i otisak plana. Svaki Forge alat
+mora biti posebno odobren. Isti tok može ponovo da pročita masu izabranog
+materijala i kroz tri alata vrati novi trošak posle promene mase. Tok koji
+predlaže upis, uključujući čuvanje topljenja, odbija se pre čitanja.
+
+Tok može i bez skripte da prebroji zauzete košnice po filteru korisničkog
+modula ili sve aktivne kontakte. Prazna lista daje nulu. Uskraćen pristup,
+prekoračenje ograničenja i otkrivena nedoslednost prekidaju izvršavanje bez
+rezultata. Stranice se čitaju redom od početka. Istovremene izmene mogu
+uticati na zbir jer sve stranice nemaju zajednički snimak podataka.
+E2 ne čuva tokove, odobrenja, istoriju ni rezultate.
 
 ## Čista instalacija internog BTS paketa
 

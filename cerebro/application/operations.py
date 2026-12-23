@@ -264,6 +264,14 @@ def declarative_read_denied():
     return _error("rejected", "operation_unavailable", "The read is unavailable.", stage="authorization")
 
 
+@dataclass(frozen=True)
+class _ModuleBinding:
+    contract: OperationContract
+    handler: Callable
+    workflow_root: Path | None = None
+    workflow_view: object | None = None
+
+
 class OperationRegistry:
     """Register trusted Python operations and discover them in name order."""
 
@@ -325,9 +333,31 @@ class OperationRegistry:
             raise ValueError("A contract requires a trusted callable.")
         key = (profile_id, module, contract.id, contract.contract_version)
         with self._lock:
-            previous = self._module_contracts.setdefault(key, (contract, handler))
-            if previous != (contract, handler):
+            previous = self._module_contracts.setdefault(key, _ModuleBinding(contract, handler))
+            if (previous.contract, previous.handler) != (contract, handler):
                 raise ValueError("Conflicting module contract.")
+
+    def _bind_workflow_read(self, operation, *, module, access, context, records):
+        """Trusted host opt-in on a scoped record view. Never bind writes or search."""
+        from cerebro.application.definitions.record_inventory import RecordReadView
+        from cerebro.application.definitions.record_pilot import PilotAuthority
+
+        profile_id = context.expected_profile_id
+        name, _ = module
+        if (type(records) is not RecordReadView or operation not in {"record.read", "record.list"}
+                or Effect.READ not in context.allowed_effects or context.allowed_modules is None
+                or name not in context.allowed_modules):
+            raise ModuleError("Workflow read unavailable.", "operation_unavailable")
+        authority = PilotAuthority(profile_id, access, lambda request: False)
+        pilot = records._module(name, authority)
+        contract, handler = pilot._workflow_binding(self, module, operation, authority)
+        key = (profile_id, module, operation, contract.contract_version)
+        binding = _ModuleBinding(contract, handler, context.root, records)
+        with self._lock:
+            previous = self._module_contracts.get(key)
+            if previous not in (None, binding, _ModuleBinding(contract, handler)):
+                raise ValueError("Conflicting Workflow read binding.")
+            self._module_contracts[key] = binding
 
     def discard_module_contracts(self, profile_id, modules):
         """Retire bindings from a closed declarative read scope."""
@@ -342,12 +372,14 @@ class OperationRegistry:
             return None
         if profile_id is None:
             entry = self._operations.get((contract_id, contract_version))
+            contract = entry[0] if entry else None
         else:
             entry = self._module_contracts.get(
                 (profile_id, (module_id, module_revision), contract_id, contract_version)
             )
-        if entry is not None and access.can_describe(entry[0], module_id=module_id):
-            return entry[0]
+            contract = entry.contract if entry else None
+        if contract is not None and access.can_describe(contract, module_id=module_id):
+            return contract
         return None
 
     def describe_bound_read(self, contract_id, contract_version, *, module, access: ContractAccess):
@@ -367,9 +399,9 @@ class OperationRegistry:
     def execute_module_contract(self, contract_id, version, *, profile_id, module, access, invoke, inputs):
         """Dispatch an exact host binding inside the caller's authorization and transaction."""
         entry = self._module_contracts.get((profile_id, module, contract_id, version))
-        if entry is None or not access.can_describe(entry[0], module_id=module[0]):
+        if entry is None or not access.can_describe(entry.contract, module_id=module[0]):
             raise ModuleError("Operation unavailable.", "operation_unavailable")
-        contract, handler = entry
+        contract, handler = entry.contract, entry.handler
         if not ValueType("object", fields=contract.inputs).accepts(inputs):
             raise ModuleError("Invalid contract inputs.", "invalid_arguments")
         output = invoke(handler, inputs)
@@ -379,6 +411,9 @@ class OperationRegistry:
 
     def execute_read_contract(self, contract_id, contract_version, *, module, access, context, inputs):
         """Dispatch only explicitly bound reads after checking current host authority."""
+        return self._bound_read(contract_id, contract_version, module, access, context, inputs)
+
+    def _bound_read(self, contract_id, contract_version, module, access, context, inputs, *, workflow_page=False):
         contract = self.describe_contract(contract_id, contract_version, access=access, module_id=module[0])
         if contract is None or contract.effect is not Effect.READ:
             return declarative_read_denied()
@@ -392,10 +427,57 @@ class OperationRegistry:
             return _error("rejected", "invalid_arguments", "Inputs do not match the contract.", stage="validation")
         scoped = replace(context, allowed_modules=frozenset({contract.area}) | binding.operation.required_modules,
                          allowed_effects=frozenset({Effect.READ}), authorization_first=True)
-        result = binding(scoped, inputs)
-        if result["status"] == "ok" and not ValueType("object", fields=contract.outputs).accepts(result["data"]):
-            return _invalid_contract_output()
+        result = binding.workflow_page(scoped, inputs) if workflow_page else binding(scoped, inputs)
+        if result["status"] == "ok":
+            if workflow_page:
+                result["total"] = result["data"].pop("total")
+            if not ValueType("object", fields=contract.outputs).accepts(result["data"]):
+                return _invalid_contract_output()
         return result
+
+    def _workflow_read(self, operation, version, *, module, profile_id, access, context, inputs=None, dry_run=False):
+        """Check or dispatch an exact existing read. No fallback to generic contracts."""
+        from cerebro.application.contacts import _WorkflowContactsRead
+        from cerebro.application.definitions.record_pilot import PilotAuthority
+
+        def deny():
+            raise ModuleError("Workflow read unavailable.", "operation_unavailable")
+
+        key, revision = module
+        if ((dry_run and inputs is not None) or operation not in {"record.read", "record.list"}
+                or type(version) is not int or version != 1
+                or type(revision) is not int or access.channel != "internal" or not profile_id
+                or context.expected_profile_id != profile_id or Effect.READ not in context.allowed_effects
+                or context.allowed_modules is None or access.allows(key, "definition.read") is not True):
+            deny()
+        if key == "builtin.contacts":
+            contract = self.describe_bound_read(operation, version, module=module, access=access)
+            if (contract is None or contract.area != "contacts" or "contacts" not in context.allowed_modules
+                    or type(self._operations[operation, version][1]) is not _WorkflowContactsRead):
+                deny()
+            if inputs is None:
+                return
+            result = self._bound_read(operation, version, module, access, context, inputs,
+                                      workflow_page=operation == "record.list")
+            if result["status"] != "ok":
+                deny()
+            return result["data"], result.get("total")
+
+        entry = self._module_contracts.get((profile_id, module, operation, version))
+        if (not key.startswith(("user.", "demo.")) or key not in context.allowed_modules
+                or entry is None or entry.contract.effect is not Effect.READ
+                or entry.workflow_root != context.root or entry.workflow_view is None
+                or not access.can_describe(entry.contract, module_id=key)):
+            deny()
+        authority = PilotAuthority(profile_id, access, lambda request: False)
+        records = entry.workflow_view
+        pilot = records._module(key, authority)
+        if pilot._registry is not self or pilot.module_id != key or pilot.profile_id != profile_id:
+            deny()
+        if inputs is not None:
+            return records.call(key, operation, inputs, revision=revision, authority=authority), None
+        if not dry_run and records.active_revision(key, authority=authority) != revision:
+            deny()
 
     def list_contracts(self, *, access: ContractAccess, area=None, offset=0, limit=25):
         """Return summaries and the next offset, counting only visible contracts."""

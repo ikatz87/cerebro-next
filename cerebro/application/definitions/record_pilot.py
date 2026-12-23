@@ -283,6 +283,22 @@ class RecordPilot:
     def _bindings(self, document):
         return _contracts(document)
 
+    def _workflow_binding(self, registry, module, operation, authority):
+        """Resolve one canonical reader without activating or registering other operations."""
+        name, revision = module
+        if (registry is not self._registry or name != self.module_id
+                or operation not in {"record.read", "record.list"}):
+            reject("operation_unavailable")
+        self._authorize_operation(operation, revision, authority)
+        with self._storage.transaction():
+            self._active(revision)
+            document = self._document(self._storage.definition(revision))
+            for contract, handler in self._bindings(document):
+                if (document["revision"] == revision and contract.id == operation
+                        and handler is (_read if operation == "record.read" else _page)):
+                    return contract, handler
+        reject("operation_unavailable")
+
     def _authorize_operation(self, operation, revision, authority):
         self._authorize(authority, "definition.read", "definition.use")
         _positive_version(revision)
