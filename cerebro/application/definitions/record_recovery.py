@@ -575,7 +575,8 @@ def _require_executed(host, pending):
 
 
 @contextmanager
-def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry=None):
+def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry=None,
+                      workflow_operation=None, before_effect=None):
     from cerebro.application.definitions.record_restore import _load_restore
 
     lock = _locked_host(storage, workspace_id) if locked_host is None else nullcontext(locked_host)
@@ -613,7 +614,36 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
 
             saved = read_checkpoint()
             content = _read_bytes(journal_fd, _HEAD)
-            if advancing:
+            draft = False
+            preparing = False
+            if workflow_operation is not None:
+                # A complete draft may precede HEAD. Only an exact, newly
+                # authorized retry may install it. Inspection never advances it.
+                if (mode not in {"inspect", "complete"} or pending == completed
+                        or not isinstance(pending, _RecordPendingOperation)
+                        or pending.operation_id != workflow_operation or content is None):
+                    _invalid()
+                candidate = _parse(_read_bytes(journal_fd, f"{pending.generation_id}.transition.json"))
+                old, new = candidate.entries()
+                if (candidate.module_id == _WORKSPACE or candidate.changes_graph() or old is None
+                        or old.revision_digests != new.revision_digests or not old.enabled or not new.enabled
+                        or candidate.generation_id != pending.generation_id or candidate.workspace_id != workspace_id):
+                    _invalid()
+                if candidate.payload() != content:
+                    previous = _parse(content)
+                    slot = _read_bytes(catalog._fd, _open_seal_name(pending))
+                    if (previous.checkpoint() != candidate.before or pending != _binding(candidate.intent(), saved)
+                            or _read_bytes(catalog._fd, _proof_name(candidate)) is not None
+                            or slot not in (None, _json(asdict(pending)))):
+                        _invalid()
+                    # begin() precedes the open slot. Only the exact old HEAD,
+                    # old live image and complete bound draft can prove this cut.
+                    preparing = slot is None
+                    draft = True
+                    content = candidate.payload()
+            elif mode == "inspect":
+                _invalid()
+            elif advancing:
                 candidate = _parse(_read_bytes(journal_fd, f"{pending.generation_id}.transition.json"))
                 if candidate.payload() != content:
                     previous = initial if content is None else _parse(content).checkpoint()
@@ -670,7 +700,7 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                     _invalid()
                 prior = RecordPublication(journal, workspace_id, head.before, guard=None)
                 with prior._journal() as (directory, journal_mount):
-                    if prior._head(directory, journal_mount) != head:
+                    if prior._head(directory, journal_mount) != (previous if draft else head):
                         _invalid()
                 if restored is not None and head.intent().transition_digest == restored.pending.transition_digest:
                     if mode == "resume" or pending != completed or pending != restored.pending or saved != restored.checkpoint:
@@ -698,9 +728,39 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                         parent_head = _parse(_read_bytes(journal_fd, f"{parent.generation_id}.transition.json"))
                         _verify_graph_history(catalog, journal_fd, mount, parent_head)
 
+                    if workflow_operation is not None:
+                        prior._images(journal_fd, mount, head)
+                        published = prior._published(head, mount)
+                        if draft and published:
+                            _invalid()
+                        if preparing:
+                            with modules._child(catalog._fd, "generations") as generations_fd:
+                                if pending.generation_id in os.listdir(generations_fd):
+                                    _invalid()
+                            if mode == "inspect":
+                                yield head, False
+                                return
+                        if mode == "complete" and not published:
+                            if (before_effect is None or before_effect() is not True or read_checkpoint() != saved
+                                    or catalog._operation_records() != (pending, completed)):
+                                _invalid()
+                            if draft:
+                                if _read_bytes(journal_fd, _HEAD) != previous.payload():
+                                    _invalid()
+                                if preparing:
+                                    modules._publish_file(catalog._fd, _open_seal_name(pending), _json(asdict(pending)))
+                                modules._publish_file(journal_fd, _HEAD, head.payload(), replace=True)
+
                     def resume_guard(intent):
                         if read_checkpoint() != parent_bytes or catalog.pending() != _binding(intent, parent_bytes):
                             _invalid()
+                        if workflow_operation is not None:
+                            if not published and before_effect() is not True:
+                                _invalid()
+                        elif head.module_id != _WORKSPACE and UUID(head.operation_id).version == 5:
+                            # A workflow UUID binds a confirmed request. Generic
+                            # Recovery may protect its effect, never initiate it.
+                            _require_executed(host, pending)
                         os.fsync(catalog._fd)
                         return True
 
@@ -709,6 +769,9 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
                         storage, catalog, prior, head, pending, completed, read_checkpoint, saved,
                         parent_bytes, encode_checkpoint, registration, mode,
                     )
+                    if mode == "inspect":
+                        yield head, published
+                        return
                     if mode in {"complete", "resume"}:
                         if mode == "complete":
                             _verify_graph_history(catalog, journal_fd, mount, head)
@@ -758,7 +821,7 @@ def _publication_host(storage, workspace_id, *, mode, locked_host=None, registry
 
             publication = RecordPublication(
                 journal, workspace_id, current, guard=guard, prepare=prepare,
-                request_fence=None if restored is None else restored.requests,
+                request_fence=None if restored is None else restored.requests, locked_host=host,
             )
             if mode == "read":
                 if registry is None:
@@ -821,6 +884,8 @@ def _finish_generation(storage, catalog, publication, head, pending, completed, 
         with modules._child(catalog._fd, "generations", missing=True) as generations_fd:
             if generations_fd is not None and pending.generation_id in os.listdir(generations_fd):
                 _invalid()
+        if mode == "inspect":
+            return checkpoint
         # Resume the exact transition, including a pre-rename interruption.
         if publication.recover() != checkpoint:
             _invalid()
@@ -857,6 +922,14 @@ def _finish_generation(storage, catalog, publication, head, pending, completed, 
     successor_bytes = encode_checkpoint(checkpoint, proof_digest=sha256(proof_bytes).hexdigest())
     if saved not in (parent_bytes, successor_bytes) or (completed == pending and saved != successor_bytes):
         _invalid()
+    if mode == "inspect":
+        if sealing and saved != parent_bytes:
+            _invalid()
+        recovery_snapshots._publish_or_verify_record_generation(
+            catalog, pending, checkpoint.inventory, registration, stage_name=proof["stage"],
+            pin=proof["generation_digest"], require_published=saved == successor_bytes, inspect_only=True,
+        )
+        return checkpoint
     if sealing:
         if saved != parent_bytes or completed == pending:
             _invalid()

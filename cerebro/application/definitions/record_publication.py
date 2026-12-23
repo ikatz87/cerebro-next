@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from cerebro.application.definitions.record_inventory import (
     _DATABASES, _PRIVATE, ExpectedRecordDatabase, RecordInventory, RecordReadView,
@@ -31,6 +31,11 @@ _WORKSPACE = "workspace"
 
 def _digest(content):
     return sha256(content).hexdigest()
+
+
+def _workflow_operation(workspace_id, request_id):
+    """Bind an ordinary REC-3 operation UUID to the full reviewed D1 key."""
+    return str(uuid5(UUID(workspace_id), request_id))
 
 
 def _uuid(value):
@@ -235,18 +240,19 @@ class RecordPublication:
     callbacks. It supplies a trusted checkpoint and a publication guard. The
     guard must return True only once the exact intent is durably authorized.
     The optional prepare callback runs after D1 authorization and image
-    validation, before any journal write.
+    validation. Registered workflows retain the full draft before central intent.
     Restart returns inventory evidence, never a cached business response.
     """
 
     def __init__(self, journal: Path, workspace_id: str, checkpoint: RecordCheckpoint, *, guard, prepare=None,
-                 request_fence=None):
+                 request_fence=None, locked_host=None):
         self.journal = journal
         self.workspace_id = _uuid(workspace_id)
         self.checkpoint = checkpoint
         self.guard = guard
         self.prepare = prepare
         self.request_fence = request_fence
+        self._locked_host = locked_host
 
     @contextmanager
     def _journal(self):
@@ -470,13 +476,20 @@ class RecordPublication:
     @contextmanager
     def _workflow_records(self, registry, source, destination, authority):
         """Read the exact two active definitions and source from a settled synthetic checkpoint."""
-        inventory = self.checkpoint.inventory
         with self._journal() as (directory, mount):
             self._settled_head(directory, mount)
+        with self._workflow_images(registry, source, destination, authority, registered=False) as pair:
+            yield pair
+
+    @contextmanager
+    def _workflow_images(self, registry, source, destination, authority, *, registered):
+        """The registered caller already holds both locks and has verified the Recovery checkpoint."""
+        require(registered is (self._locked_host is not None))
+        inventory = self.checkpoint.inventory
         with ExitStack() as databases:
             pilots = {}
             with _active(inventory) as (files, pinned, _, directory, mount, expected):
-                require(directory is not None and "profile.json" not in os.listdir(pinned[1][2]))
+                require(directory is not None and ("profile.json" in os.listdir(pinned[1][2])) == registered)
                 for entry in expected.values():
                     if entry.module_id not in (source, destination):
                         continue
@@ -496,6 +509,10 @@ class RecordPublication:
         if _workflow_registry is not None or _before_effect is not None:
             require(operation == "record.create" and type(_workflow_registry) is OperationRegistry
                     and callable(_before_effect))
+        elif self._locked_host is not None and type(request_id) is str and request_id.startswith("wf1_"):
+            # An ordinary D1 retry has no authority to replay a workflow receipt.
+            from .workflow_history import _fence_replay
+            _fence_replay(self._locked_host, self, module_id, request_id)
         return self._apply(module_id, authority, call=(operation, inputs, revision, request_id),
                            registry=_workflow_registry, before_effect=_before_effect)
 
@@ -559,7 +576,8 @@ class RecordPublication:
     def _publish(self, directory, mount, head, transition, *, before=None, image=None, before_effect=None):
         transition.entries()
         graph = transition.changes_graph()
-        if not graph and self.prepare is not None and self.prepare(transition.intent()) is not True:
+        workflow = before_effect is not None and self._locked_host is not None
+        if not graph and not workflow and self.prepare is not None and self.prepare(transition.intent()) is not True:
             reject("declarative_publication_pending")
         if before is not None:
             modules._write_file(directory, _archive_name(transition, "old"), before)
@@ -575,12 +593,19 @@ class RecordPublication:
         if graph and (self.prepare is None or self.prepare(transition.intent()) is not True):
             reject("declarative_publication_pending")
         if before_effect is not None:
-            # HEAD makes this intent recoverable, even if the database rename never returns.
-            # Recheck the locked inventory after host preparation and before that boundary.
             require(before_effect() is True)
             _inspect(transition.before.inventory)
             require(self._head(directory, mount) == head)
+            # A registered workflow must have both complete images and current
+            # confirmation before even the central intent becomes recoverable.
+            if workflow:
+                require(self.prepare is not None and self.prepare(transition.intent()) is True)
+                require(before_effect() is True)
+                _inspect(transition.before.inventory)
+                require(self._head(directory, mount) == head)
         modules._publish_file(directory, _HEAD, payload, replace=head is not None)
+        if workflow:
+            require(before_effect() is True)
         return self._finish(directory, mount, transition)
 
     def _apply(self, module_id, authority, *, activation=None, call=None, registry=None, before_effect=None):
@@ -626,7 +651,9 @@ class RecordPublication:
                 _validate_image(database, image, new, inventory.profile_id)
             entries = tuple(entry for entry in inventory.databases if entry.module_id != module_id) + (new,)
             after = replace(inventory, databases=entries)
-            transition = _Transition(self.workspace_id, str(uuid4()), str(uuid4()), self.checkpoint, after, module_id)
+            operation_id = (_workflow_operation(self.workspace_id, request_id)
+                            if before_effect is not None and self._locked_host is not None else str(uuid4()))
+            transition = _Transition(self.workspace_id, operation_id, str(uuid4()), self.checkpoint, after, module_id)
             checkpoint = self._publish(directory, mount, head, transition, before=before, image=image,
                                        before_effect=before_effect)
             return PublicationResult(checkpoint, response)

@@ -105,6 +105,24 @@ class RecordStorage:
             reject("record_not_found")
         return self.snapshot(row)
 
+    def create_receipt(self, request_id):
+        """Read the immutable create response from a validated D1 image, never the latest fields."""
+        row = self.connection.execute(
+            "SELECT response FROM requests WHERE request_id = ?", (request_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        record = json.loads(row[0]).get("record")
+        if not record or record["version"] != 1:
+            reject("request_conflict")
+        snapshot = self.connection.execute(
+            "SELECT snapshot FROM history WHERE record_id = ? AND version = 1",
+            (record["ref"]["record_id"],),
+        ).fetchone()
+        if snapshot != (encode(record),):
+            reject("invalid_pilot_storage")
+        return record
+
     def snapshot(self, row):
         record_id, version, revision, created, updated, state, fields = row
         return {

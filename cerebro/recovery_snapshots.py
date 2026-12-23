@@ -335,7 +335,8 @@ def _verify_record_package(package, work, pending, inventory, registration, pin,
 
 
 def _publish_or_verify_record_generation(catalog, pending, inventory, registration, *, stage_name, pin,
-                                         require_published, historical_parent=False, verify_staged=None):
+                                         require_published, historical_parent=False, verify_staged=None,
+                                         inspect_only=False):
     """Verify the sealed package or publish the exact pending generation."""
     _uuid(stage_name)
     if not isinstance(pending, _RecordPendingOperation) or not profiles._ACTIVE_WORKSPACE_LOCKS.get():
@@ -361,6 +362,8 @@ def _publish_or_verify_record_generation(catalog, pending, inventory, registrati
                     raise RecoveryStorageError("The durably checkpointed declarative generation is missing.")
                 staged = _verify_record_package(package, work, pending, inventory, registration, pin)
                 _verify_builtin_contents(staged.resolve(strict=True), inventory.workspace)
+                if inspect_only:
+                    return
                 backup._rename_new(package, destination)
                 work = work / "published"
                 work.mkdir(mode=0o700)

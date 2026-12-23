@@ -217,6 +217,46 @@ class RecordHost:
             finally:
                 active = False
 
+    @contextmanager
+    def _workflow(self, run):
+        """Intersect trusted plan access with both live owner grants under REC-3 locks."""
+        source = run.source["module"]["id"]
+        target = run.destination["module"]["id"]
+        metadata = run.host.plan
+        with self._locked(source) as host:
+            _, initial, _, root, private, registration, _ = host
+            workspace = initial.inventory.workspace
+            if (metadata.profile_id != self._workspace_id or workspace != run.host.workspace
+                    or not _module_id(target) or source == target):
+                reject("operation_unavailable")
+            policy, grants = _load(host)
+            active = True
+
+            def allows(scope, right):
+                require_local_owner()
+                return (active and metadata.access.allows(scope, right) is True
+                        and (scope == "declarative" or scope in (source, target)
+                             and right in grants.get(scope, {}).get("rights", ())))
+
+            def check(*, history=False):
+                common = {"definition.read", "definition.use", "record.read", "effect.read"}
+                if history:
+                    common.add("record.history")
+                for module, rights in ((source, common), (target, common | {"record.create", "effect.write"})):
+                    if not all(allows(module, right) for right in rights):
+                        reject("operation_unavailable")
+                _check_locked_path(workspace, root)
+                _check_locked_path(workspace / ".cerebro", private)
+                if (profiles._read_registration(private, workspace, noatime=True) != registration
+                        or _load(host)[0] != policy):
+                    reject("operation_unavailable")
+
+            try:
+                check()
+                yield host, PilotAuthority(self._workspace_id, ContractAccess("internal", allows), lambda _: False), check
+            finally:
+                active = False
+
     @staticmethod
     def _finish(publication, finish, result):
         if result.checkpoint != publication.checkpoint and finish() != result.checkpoint:

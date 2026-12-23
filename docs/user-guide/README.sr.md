@@ -46,6 +46,37 @@ plana, alata ili revizije odredišta ponovo pregledajte i potvrdite predlog.
 Podržan je samo jedan završni upis u drugi omogućeni korisnički modul.
 Registrovani radni prostori i puna integracija sa oporavkom nisu deo E3.1.
 
+**E3.2 je interna podrška u izvornom kodu 1.0.0a5, bez nove komande.**
+Radni prostor mora biti registrovan, sa pripremljenom zajedničkom zaštitom
+Recovery. U razvojnoj proveri pouzdani lokalni domaćin proverava odobrenje
+tačne revizije i otiska plana. Za izabrani zapis iz modula Materijali tri
+zasebno odobrena alata mogu da izračunaju trošak 57. Pregled pokazuje polja
+i odredište, a broj zapisa u modulu Topljenja ostaje isti. Tek posebna
+potvrda tog predloga omogućava upis jednog zapisa sa novim identifikatorom.
+Ako je modul bio prazan, sada sadrži tačno jedan zapis. Za drugi obračun
+potrebni su novi pregled, ključ i potvrda, čak i kada je trošak isti.
+
+Ako se rad prekine ili odgovor izostane, sačuvajte isti ključ zahteva i
+referencu na izabrani zapis. Domaćin može uz izvorni plan i njegove veze
+da proveri ishod bez ponovnog računanja, unošenja rezultata ili čuvanja
+kopije predloga u istoriji. Ako je priprema upisa prekinuta pre objave,
+samo isti potvrđeni zahtev može da nastavi započeti upis. Ako je zapis već
+upisan, a zaštita još nije potvrđena, istorija prikazuje zapis i označava
+da se zaštita čeka. Recovery može da dovrši zaštitu iste operacije. Tek
+posle potvrde zaštite rezultat je označen kao zaštićen. Nedostupan ishod
+ne dokazuje da upisa nije bilo. Ne pokrećite novi obračun dok se to ne razjasni.
+
+Istorija se proverava po jednom poznatom ključu. Prikazuje prvobitnu
+verziju rezultata čak i ako je trošak kasnije izmenjen. Potrebna su važeća
+prava za tok i alate i za oba omogućena modula, uključujući pravo na istoriju
+oba modula. Opoziv prava sprečava i pregled starog obračuna i ponavljanje
+zahteva. Vraćanje snimka ne vraća opozvana prava. Posle izmene izvora
+stari obračun možete proveriti u istoriji, ali stara potvrda ne važi za
+izmenjeni izvor. Promena zaštićenog stanja pre upisa zahteva novi pregled.
+Ako izvorni plan, odgovarajuće definicije, alati ili dokazi nisu dostupni
+za proveru, nema prikaza rezultata. Podržan je jedan završni upis u drugi
+korisnički modul. Nema spiska svih pokušaja ni servisa za odobravanje.
+
 ## Čista instalacija internog BTS paketa
 
 Interni kandidat `1.0.0a5` je u fazi pregleda izvornog koda. Priprema
