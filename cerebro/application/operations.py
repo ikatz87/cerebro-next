@@ -350,6 +350,20 @@ class OperationRegistry:
             return entry[0]
         return None
 
+    def describe_bound_read(self, contract_id, contract_version, *, module, access: ContractAccess):
+        """Describe only an exact built-in read binding, without exposing its handler."""
+        if (type(module) is not tuple or len(module) != 2
+                or type(module[0]) is not str or type(module[1]) is not int):
+            return None
+        contract = self.describe_contract(contract_id, contract_version, module_id=module[0], access=access)
+        if contract is None or contract.effect is not Effect.READ:
+            return None
+        _, binding = self._operations[(contract.id, contract.contract_version)]
+        if (isinstance(binding, ReadOperationBinding) and binding.module == module
+                and binding.operation.group == contract.area):
+            return contract
+        return None
+
     def execute_module_contract(self, contract_id, version, *, profile_id, module, access, invoke, inputs):
         """Dispatch an exact host binding inside the caller's authorization and transaction."""
         entry = self._module_contracts.get((profile_id, module, contract_id, version))

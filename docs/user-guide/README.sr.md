@@ -11,6 +11,13 @@ referencu komandi pogledajte [glavni README](../../README.md).
 - [Korisnički moduli iz terminala](TUTORIAL.sr.md#korisnički-moduli-iz-terminala)
   obuhvataju pripremu zaštite, JSON nacrte, prava, aktivaciju, istoriju definicija i rad sa zapisima.
 
+**Workflows i moduli u verziji 1.0.0a5.** Postojeće tokove sa Forge alatima
+koristite kao i do sada. Interna provera E1 može da proveri, na primer, da li
+rezultat proračuna za izabrani materijal pokriva sva obavezna polja novog
+zapisa o topljenju. Dobija se samo predlog. Kanal za izvršavanje ovih operacija
+iz toka još nije dostupan. Provera ne čita zapise, ne pokreće alate, ne upisuje
+podatke i ne daje odobrenja. Za ovu proveru nema javne komande.
+
 ## Čista instalacija internog BTS paketa
 
 Interni kandidat `1.0.0a5` je u fazi pregleda izvornog koda. Priprema
