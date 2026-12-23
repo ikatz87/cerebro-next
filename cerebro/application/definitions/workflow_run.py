@@ -1,4 +1,4 @@
-"""Manual, in-memory execution of the two supported E1 read routes."""
+"""Shared manual processing and the read-only E2 entry point."""
 
 from collections.abc import Callable
 from copy import deepcopy
@@ -78,13 +78,20 @@ def _context(host):
     return context
 
 
-def _arguments(plan, values):
+def _arguments(plan, values, *, create=False):
     cards = plan["cards"]
     kinds = [card["kind"] for card in cards]
-    _require(kinds == ["record.list", "count"] or (
-        len(kinds) >= 2 and kinds[0] == "record.read" and all(kind == "forge" for kind in kinds[1:])
-    ))
-    _require(len(plan["outputs"]) == 1)
+    if create:
+        _require(len(cards) >= 3 and kinds[0] == "record.read" and kinds[-1] == "record.create"
+                 and all(kind == "forge" for kind in kinds[1:-1]))
+        source, destination = cards[0]["module"]["id"], cards[-1]["module"]["id"]
+        _require(source != destination and all(name.startswith(("user.", "demo."))
+                                               for name in (source, destination)))
+    else:
+        _require(kinds == ["record.list", "count"] or (
+            len(kinds) >= 2 and kinds[0] == "record.read" and all(kind == "forge" for kind in kinds[1:])
+        ))
+        _require(len(plan["outputs"]) == 1)
     source = cards[0]
     links = _links(plan, source["step"])
     fields = plan["trigger"]["fields"]
@@ -149,77 +156,102 @@ def _count(source, inputs, read):
     raise _Rejected
 
 
+class _Run:
+    """One checked E1 plan. A new execution always gets a new processing deadline."""
+
+    def __init__(self, payload, bindings, values, host, *, execute, create=False):
+        self.deadline = monotonic() + _MAX_SECONDS
+        _require(type(execute) is bool and type(bindings) is Bindings and type(values) is dict)
+        self.host, self.payload, self.bindings, self.execute = host, payload, bindings, execute
+        metadata = host.plan
+        _context(host)
+        self.plan = plan = check_plan(payload, host=metadata, bindings=bindings)
+        self.inputs = deepcopy(_arguments(plan, values, create=create))
+        self.source, *self.steps = plan["cards"]
+        self.destination = self.steps.pop() if create else None
+        self.expected = Approval(metadata.profile_id, host.workspace, plan["id"], plan["revision"],
+                                 plan["fingerprint"], sha256(payload).hexdigest())
+
+    def authorize(self, *, scoped=True):
+        _require(monotonic() < self.deadline)
+        host, plan, metadata = self.host, self.plan, self.host.plan
+        context = _context(host)
+        current = check_plan(self.payload, host=metadata, bindings=self.bindings)
+        _require(current["fingerprint"] == self.expected.fingerprint)
+        for definition in (plan, *(card["node"] for card in plan["cards"] if card["kind"] != "count")):
+            active = metadata.active_revision(definition["id"])
+            _require(type(active) is int and active == definition["revision"])
+        if self.source["kind"] == "record.read":
+            _require("forge" in context.allowed_modules and Effect.WRITE in context.allowed_effects)
+        module, pin = self.source["module"], self.source["operation"]
+        options = dict(module=(module["id"], module["revision"]), profile_id=metadata.profile_id,
+                       access=metadata.access, context=context)
+        if self.execute:
+            evidence = host.approval(plan["id"])
+            _require(type(evidence) is Approval and type(evidence.revision) is int and evidence == self.expected)
+        if self.destination:
+            target = self.destination["module"]
+            _require(target["id"] in context.allowed_modules and module["id"] in context.allowed_modules
+                     and Effect.READ in context.allowed_effects)
+            metadata.registry._workflow_endpoints(metadata.profile_id, options["module"],
+                                                  (target["id"], target["revision"]))
+        if scoped:
+            metadata.registry._workflow_read(pin["id"], pin["contract_version"], dry_run=not self.execute, **options)
+        _require(monotonic() < self.deadline)
+        return options
+
+    def read(self, arguments):
+        pin = self.source["operation"]
+        response = self.host.plan.registry._workflow_read(
+            pin["id"], pin["contract_version"], inputs=arguments, **self.authorize(),
+        )
+        self.authorize()
+        return response
+
+    def snapshot(self):
+        data, _ = self.read(self.inputs)
+        _bounded(data, _MAX_PAGE_BYTES)
+        module = self.source["module"]
+        if module["id"] == "builtin.contacts":
+            _require(_record_id(data["contact"], module, None) == self.inputs["contact_id"])
+        else:
+            _require(_record_id(data["record"], module, None) == self.inputs["ref"]["record_id"])
+        return data
+
+    def calculate(self):
+        tool = self.host.plan.tool
+        for step in self.steps:
+            _require(monotonic() < self.deadline)
+            runner.check_executor(step, tool)
+        data = output = self.snapshot()
+        for key in self.source["output_path"]:
+            output = output[key]
+        for step in self.steps:
+            self.authorize()
+            arguments = linked(output, _links(self.plan, step["step"]))
+            _bounded(arguments)
+            output = runner.run_step(step, arguments, tool, self.authorize)
+            _bounded(output)
+        return data, output
+
+
 def run_manual(payload: bytes, *, bindings: Bindings, values: dict, host: RunHost, execute=False):
     """Recompile from the definition. Neither a preview nor a request flag conveys authority."""
     execution_id = uuid4().hex
-    deadline = monotonic() + _MAX_SECONDS
     try:
-        _require(type(execute) is bool and type(bindings) is Bindings and type(values) is dict)
-        metadata = host.plan
-        _context(host)
-        plan = check_plan(payload, host=metadata, bindings=bindings)
-        inputs = deepcopy(_arguments(plan, values))
-        source, *steps = plan["cards"]
-        module = source["module"]
-        pin = source["operation"]
-        expected = Approval(metadata.profile_id, host.workspace, plan["id"], plan["revision"],
-                            plan["fingerprint"], sha256(payload).hexdigest())
-        status = {"execution_id": execution_id, "steps": [card["step"] for card in plan["cards"]]}
-
-        def authorize():
-            _require(monotonic() < deadline)
-            context = _context(host)
-            current = check_plan(payload, host=metadata, bindings=bindings)
-            _require(current["fingerprint"] == expected.fingerprint)
-            for definition in (plan, *(card["node"] for card in plan["cards"] if card["kind"] != "count")):
-                active = metadata.active_revision(definition["id"])
-                _require(type(active) is int and active == definition["revision"])
-            if source["kind"] == "record.read":
-                _require("forge" in context.allowed_modules and Effect.WRITE in context.allowed_effects)
-            options = dict(module=(module["id"], module["revision"]), profile_id=metadata.profile_id,
-                           access=metadata.access, context=context)
-            if execute:
-                evidence = host.approval(plan["id"])
-                _require(type(evidence) is Approval and type(evidence.revision) is int and evidence == expected)
-            metadata.registry._workflow_read(pin["id"], pin["contract_version"], dry_run=not execute, **options)
-            _require(monotonic() < deadline)
-            return options
-
-        def read(arguments):
-            response = metadata.registry._workflow_read(
-                pin["id"], pin["contract_version"], inputs=arguments, **authorize(),
-            )
-            authorize()
-            return response
-
-        authorize()
+        run = _Run(payload, bindings, values, host, execute=execute)
+        status = {"execution_id": execution_id, "steps": [card["step"] for card in run.plan["cards"]]}
+        run.authorize()
         if not execute:
             return {**status, "status": "dry_run"}
-        if source["kind"] == "record.list":
-            output = {"count": _count(source, inputs, read)}
+        if run.source["kind"] == "record.list":
+            output = {"count": _count(run.source, run.inputs, run.read)}
         else:
-            for step in steps:
-                _require(monotonic() < deadline)
-                runner.check_executor(step, metadata.tool)
-            data, _ = read(inputs)
-            _bounded(data, _MAX_PAGE_BYTES)
-            if module["id"] == "builtin.contacts":
-                _require(_record_id(data["contact"], module, None) == inputs["contact_id"])
-            else:
-                _require(_record_id(data["record"], module, None) == inputs["ref"]["record_id"])
-            output = data
-            for key in source["output_path"]:
-                output = output[key]
-            for step in steps:
-                authorize()
-                arguments = linked(output, _links(plan, step["step"]))
-                _bounded(arguments)
-                output = runner.run_step(step, arguments, metadata.tool, authorize)
-                _bounded(output)
-        (name, endpoint), = plan["outputs"].items()
+            _, output = run.calculate()
+        (name, endpoint), = run.plan["outputs"].items()
         result = {name: output[endpoint["port"]]}
         _bounded(result)
-        authorize()
+        run.authorize()
         return {**status, "status": "ok", "result": result}
     except Exception:
         # Never propagate reader, authorization, validation or script diagnostics.

@@ -1,6 +1,7 @@
 """Operation registration, argument validation, authorization and execution."""
 
 from collections.abc import Callable, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
@@ -358,6 +359,32 @@ class OperationRegistry:
             if previous not in (None, binding, _ModuleBinding(contract, handler)):
                 raise ValueError("Conflicting Workflow read binding.")
             self._module_contracts[key] = binding
+
+    def _workflow_endpoints(self, profile_id, source, destination):
+        """Require the actual D1 handlers, even when another contract has the same shape."""
+        from cerebro.application.definitions.record_pilot import _create, _read
+
+        for module, operation, handler in ((source, "record.read", _read),
+                                           (destination, "record.create", _create)):
+            entry = self._module_contracts.get((profile_id, module, operation, 1))
+            if entry is None or entry.handler is not handler:
+                raise ModuleError("Workflow endpoint unavailable.", "operation_unavailable")
+
+    @contextmanager
+    def _workflow_source(self, *, module, access, context, records):
+        """Temporarily scope existing metadata to the host's locked, read-only image."""
+        key = (context.expected_profile_id, module, "record.read", 1)
+        previous = self._module_contracts.get(key)
+        if previous is None or previous.workflow_view is not None:
+            raise ModuleError("Workflow source unavailable.", "operation_unavailable")
+        self._bind_workflow_read("record.read", module=module, access=access, context=context, records=records)
+        try:
+            yield
+        finally:
+            with self._lock:
+                current = self._module_contracts.get(key)
+                if current is not None and current.workflow_view is records:
+                    self._module_contracts[key] = previous
 
     def discard_module_contracts(self, profile_id, modules):
         """Retire bindings from a closed declarative read scope."""

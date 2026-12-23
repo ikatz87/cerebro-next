@@ -10,7 +10,7 @@ import sqlite3
 from uuid import UUID, uuid4
 
 from cerebro.application.definitions.record_inventory import (
-    _DATABASES, _PRIVATE, ExpectedRecordDatabase, RecordInventory,
+    _DATABASES, _PRIVATE, ExpectedRecordDatabase, RecordInventory, RecordReadView,
     _database_pins, _expected, _open_image, _open_private, _read_private_file, _stamp, _unchanged,
 )
 from cerebro.application.definitions.record_pilot import ModuleAvailabilityConfirmation, RecordPilot, _WRITES
@@ -204,9 +204,10 @@ def _active(inventory):
         _unchanged(pinned)
 
 
-def _validate_image(stack, image, entry, profile_id, *, writable=False):
+def _validate_image(stack, image, entry, profile_id, *, writable=False, registry=None):
     db = _open_image(stack, image, entry, writable=writable)
-    pilot = RecordPilot(OperationRegistry(), db, profile_id=profile_id, module_id=entry.module_id)
+    pilot = RecordPilot(OperationRegistry() if registry is None else registry, db,
+                        profile_id=profile_id, module_id=entry.module_id)
     validate_record_storage(pilot, entry.revision_digests)
     return pilot
 
@@ -466,10 +467,37 @@ class RecordPublication:
         require(type(payload) is bytes)
         return self._apply(module_id, authority, activation=(payload, expected))
 
-    def call(self, module_id, operation, inputs, *, revision, request_id, authority):
+    @contextmanager
+    def _workflow_records(self, registry, source, destination, authority):
+        """Read the exact two active definitions and source from a settled synthetic checkpoint."""
+        inventory = self.checkpoint.inventory
+        with self._journal() as (directory, mount):
+            self._settled_head(directory, mount)
+        with ExitStack() as databases:
+            pilots = {}
+            with _active(inventory) as (files, pinned, _, directory, mount, expected):
+                require(directory is not None and "profile.json" not in os.listdir(pinned[1][2]))
+                for entry in expected.values():
+                    if entry.module_id not in (source, destination):
+                        continue
+                    require(entry.enabled)
+                    image = _read_private_file(files, directory, entry.filename, mount, pinned)
+                    pilots[entry.module_id] = _validate_image(
+                        databases, image, entry, inventory.profile_id, registry=registry,
+                    )
+            require(pilots.keys() == {source, destination})
+            view = RecordReadView(pilots)
+            yield view, {name: view.export(name, authority=authority) for name in pilots}
+
+    def call(self, module_id, operation, inputs, *, revision, request_id, authority,
+             _workflow_registry=None, _before_effect=None):
         if type(operation) is not str or operation not in _WRITES:
             reject("operation_unavailable")
-        return self._apply(module_id, authority, call=(operation, inputs, revision, request_id))
+        if _workflow_registry is not None or _before_effect is not None:
+            require(operation == "record.create" and type(_workflow_registry) is OperationRegistry
+                    and callable(_before_effect))
+        return self._apply(module_id, authority, call=(operation, inputs, revision, request_id),
+                           registry=_workflow_registry, before_effect=_before_effect)
 
     def _availability_entry(self, module_id, authority):
         inventory = self.checkpoint.inventory
@@ -528,7 +556,7 @@ class RecordPublication:
             self._images(directory, mount, head)
         return head
 
-    def _publish(self, directory, mount, head, transition, *, before=None, image=None):
+    def _publish(self, directory, mount, head, transition, *, before=None, image=None, before_effect=None):
         transition.entries()
         graph = transition.changes_graph()
         if not graph and self.prepare is not None and self.prepare(transition.intent()) is not True:
@@ -546,10 +574,16 @@ class RecordPublication:
         # A restart can verify that draft if central intent precedes HEAD.
         if graph and (self.prepare is None or self.prepare(transition.intent()) is not True):
             reject("declarative_publication_pending")
+        if before_effect is not None:
+            # HEAD makes this intent recoverable, even if the database rename never returns.
+            # Recheck the locked inventory after host preparation and before that boundary.
+            require(before_effect() is True)
+            _inspect(transition.before.inventory)
+            require(self._head(directory, mount) == head)
         modules._publish_file(directory, _HEAD, payload, replace=head is not None)
         return self._finish(directory, mount, transition)
 
-    def _apply(self, module_id, authority, *, activation=None, call=None):
+    def _apply(self, module_id, authority, *, activation=None, call=None, registry=None, before_effect=None):
         inventory = self.checkpoint.inventory
         with self._journal() as (directory, mount):
             head = self._settled_head(directory, mount)
@@ -568,7 +602,8 @@ class RecordPublication:
                                         module_id=module_id, initialize=True)
                     revisions = ()
                 else:
-                    pilot = _validate_image(databases, before, old, inventory.profile_id, writable=True)
+                    pilot = _validate_image(databases, before, old, inventory.profile_id,
+                                            writable=True, registry=registry)
                     db = pilot._storage.connection
                     revisions = old.revision_digests
 
@@ -592,5 +627,6 @@ class RecordPublication:
             entries = tuple(entry for entry in inventory.databases if entry.module_id != module_id) + (new,)
             after = replace(inventory, databases=entries)
             transition = _Transition(self.workspace_id, str(uuid4()), str(uuid4()), self.checkpoint, after, module_id)
-            checkpoint = self._publish(directory, mount, head, transition, before=before, image=image)
+            checkpoint = self._publish(directory, mount, head, transition, before=before, image=image,
+                                       before_effect=before_effect)
             return PublicationResult(checkpoint, response)

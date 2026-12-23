@@ -31,6 +31,21 @@ rezultata. Stranice se čitaju redom od početka. Istovremene izmene mogu
 uticati na zbir jer sve stranice nemaju zajednički snimak podataka.
 E2 ne čuva tokove, odobrenja, istoriju ni rezultate.
 
+**E3.1 je interna proba u privatnom sintetičkom radnom prostoru, bez javne
+komande.** Podrazumevano se proverava samo plan. Prvo odobrite tačan
+plan. Priprema tada čita izabrani zapis iz modula Materijali i pokreće tri
+zasebno odobrena Forge alata. Pregled prikazuje odredište Topljenja i tačna
+polja, na primer trošak 57. Tek drugom potvrdom, za taj konkretan predlog,
+nastaje jedan novi zapis bez ponovnog računanja ili ručnog unosa rezultata.
+
+Ako odgovor izostane, ponovite isti potvrđeni zahtev sa istim ključem.
+Uz važeća prava dobijate isti zapis. Ako ishod nije poznat ili je pristup
+uskraćen, izostanak odgovora ne znači da upisa nije bilo. Novi obračun sa
+istim vrednostima zahteva novi pregled, ključ i potvrdu. Posle promene izvora,
+plana, alata ili revizije odredišta ponovo pregledajte i potvrdite predlog.
+Podržan je samo jedan završni upis u drugi omogućeni korisnički modul.
+Registrovani radni prostori i puna integracija sa oporavkom nisu deo E3.1.
+
 ## Čista instalacija internog BTS paketa
 
 Interni kandidat `1.0.0a5` je u fazi pregleda izvornog koda. Priprema
