@@ -122,6 +122,21 @@ def _save(host, grants, previous):
             pass
 
 
+@contextmanager
+def _module_access(module_id, rights):
+    """Use the same two scopes for discovery and invocation, only while locked."""
+    active = True
+
+    def allows(scope, right):
+        require_local_owner()
+        return active and scope in (module_id, "declarative") and right in rights
+
+    try:
+        yield ContractAccess("internal", allows)
+    finally:
+        active = False
+
+
 class RecordHost:
     """Resolve authority for each call under the existing Recovery lock order."""
 
@@ -166,6 +181,50 @@ class RecordHost:
                 return 0, frozenset()
             return grant["revision"], frozenset(grant["rights"])
 
+    def discover_modules(self, workspace) -> dict[str, tuple[str, ...]]:
+        """Describe current record commands only, without invoking any record operation."""
+        require_local_owner()
+        with record_recovery._locked_host(self._storage, self._workspace_id) as host:
+            if host[1].inventory.workspace != workspace:
+                reject("profile_mismatch")
+            _, grants = _load(host)
+            candidates = {
+                name: frozenset(grant["rights"]) for name, grant in grants.items()
+                if {"definition.read", "definition.use"} <= set(grant["rights"])
+                and _OPERATIONS.intersection(grant["rights"])
+            }
+            if not candidates:
+                return {}
+            # Prospective grants may precede enrollment or the first publication.
+            # An empty journal has no read view. Never enroll or resume it here.
+            with modules._child(host[0]._fd, record_recovery._RECORD_JOURNAL, missing=True) as journal:
+                if journal is None:
+                    return {}
+                try:
+                    os.stat(record_recovery._HEAD, dir_fd=journal, follow_symlinks=False)
+                except FileNotFoundError:
+                    return {}
+
+            result = {}
+            with record_recovery._publication_host(
+                self._storage, self._workspace_id, mode="read", locked_host=host,
+            ) as view:
+                # Recovery validates the pinned images and excludes disabled members.
+                # Only inspect active definition metadata, never rows or receipts.
+                for name in sorted(candidates.keys() & view._modules.keys()):
+                    pilot = view._modules[name]
+                    with pilot._storage.transaction():
+                        revision = pilot._storage.active_revision()
+                        document = pilot._document(pilot._storage.definition(revision))
+                    with _module_access(name, candidates[name]) as access:
+                        permitted = tuple(sorted(
+                            contract.id for contract, _ in pilot._bindings(document)
+                            if access.can_describe(contract, module_id=name)
+                        ))
+                    if permitted:
+                        result[name] = permitted
+            return result
+
     @staticmethod
     def _checkpoint(host):
         saved = record_recovery._read_bytes(host[0]._fd, _RECORD_CHECKPOINT)
@@ -197,23 +256,18 @@ class RecordHost:
             rights = frozenset(grant["rights"])
             checkpoint = self._checkpoint(host)
 
-            def allows(scope, right):
-                require_local_owner()
-                return active and scope in (module_id, "declarative") and right in rights
-
             def confirms(request):
                 return (active and type(approval) is _Approval and approval.issuer is self._issuer
                         and approval.checkpoint == checkpoint and approval.grant_token == grant["token"]
                         and type(approval.request) is type(request)
                         and _json(asdict(approval.request)) == _json(asdict(request)))
 
-            authority = PilotAuthority(self._workspace_id, ContractAccess("internal", allows), confirms)
             active = True
             try:
-                with record_recovery._publication_host(
+                with _module_access(module_id, rights) as access, record_recovery._publication_host(
                     self._storage, self._workspace_id, mode=mode, locked_host=host,
                 ) as resource:
-                    yield resource, authority
+                    yield resource, PilotAuthority(self._workspace_id, access, confirms)
             finally:
                 active = False
 

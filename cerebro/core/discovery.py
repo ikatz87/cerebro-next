@@ -22,11 +22,15 @@ def _describe_command(ctx, path, preferred):
     for token in path:
         command = ctx.command.get_command(ctx, token)
         ctx = click.Context(command, parent=ctx, info_name=token)
+    return _describe_parameters(command, path, preferred)
+
+
+def _describe_parameters(command, path, preferred=None):
     parameters = []
     for param in command.params:
         option = param.opts[0] if isinstance(param, click.Option) else None
         name = option or param.name
-        if not param.required and name not in preferred:
+        if not param.required and preferred is not None and name not in preferred:
             continue
         description = {"name": name, "required": param.required}
         if option is None:
@@ -49,11 +53,12 @@ def register_discovery(app):
         context: typer.Context,
         module: str | None = typer.Option(None, "--module", help="Show operations for one module."),
     ):
-        """Discover bundled commands and workspace installation status as JSON."""
+        """Discover bundled commands and permitted workspace record commands."""
+        from .dynamic_module_cli import available_commands, bound_command, inventory_entry
+
         module = module_owner(module)
         registrations = get_module_registrations()
-        if module is not None and module not in registrations:
-            module_error("Unknown bundled module. Run cerebro capabilities to discover module names.", "unknown_module")
+        user_modules = {}
         inventory = {}
         workspace = {"registered": None}
         try:
@@ -68,10 +73,25 @@ def register_discovery(app):
             else:
                 workspace["registered"] = True
             inventory = {entry["name"]: entry for entry in list_modules(root)}
+            if workspace["registered"] and module not in registrations:
+                user_modules = available_commands(context, expected_root=root)
         except ProfileError as exc:
             workspace["error"] = {"code": exc.code, "message": str(exc)}
+        if module is not None and module not in registrations and module not in user_modules:
+            module_error("Unknown module. Run cerebro modules list for available commands.", "unknown_module")
         entries = []
-        for name in [module] if module else sorted(registrations):
+        for name in [module] if module else [*sorted(registrations), *user_modules]:
+            if name in user_modules:
+                entry = inventory_entry(name, user_modules[name])
+                if module:
+                    operations = [_describe_parameters(bound_command(context, name, op), [name, op])
+                                  for op in user_modules[name]]
+                    entry["entities"] = {"record": {"operations": operations}}
+                else:
+                    entry["entity_types"] = ["record"]
+                    entry["details_command"] = ["capabilities", "--module", name]
+                entries.append(entry)
+                continue
             command_name = public_name(name)
             graph = registrations[name].declaration
             metadata = module_cli_metadata(name)

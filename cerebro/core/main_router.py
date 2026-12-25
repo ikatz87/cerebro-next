@@ -59,7 +59,7 @@ contacts_app = typer.Typer(help="Manage personal knowledge in the current worksp
 
 
 class EngineGroup(TyperGroup):
-    """Keep command dispatch and root help independent of workspace resolution."""
+    """Resolve user IDs only on explicit invocation. Keep the static catalog independent."""
 
     def parse_args(self, ctx, args):
         try:
@@ -72,6 +72,14 @@ class EngineGroup(TyperGroup):
             module_error(f"Unknown command or module: {cmd_name}. Run cerebro --help or cerebro modules list.",
                          "unknown_command")
         return super().get_command(ctx, cmd_name)
+
+    def resolve_command(self, ctx, args):
+        if (__package__ and args and args[0] not in self.commands
+                and args[0].startswith(("user.", "demo."))):
+            from .dynamic_module_cli import resolve_module
+
+            return args[0], resolve_module(ctx, args[0], args[1:]), args[1:]
+        return super().resolve_command(ctx, args)
 
     def format_help(self, ctx, formatter):
         if not __package__:
@@ -476,15 +484,21 @@ def contacts_list(
 
 @modules_app.command("list", cls=JsonCommand, help="List available modules and workspace installation status.")
 def modules_list(
+    context: typer.Context,
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Workspace directory; defaults to CWD.")] = None,
     json_output: Annotated[bool, typer.Option("--json", help="Return machine-readable installation details.")] = False,
 ) -> None:
     """Discover the catalog even when the selected workspace is unregistered."""
     try:
-        modules = list_modules(resolve_workspace(directory, allow_incomplete=True))
+        root = resolve_workspace(directory, allow_incomplete=True)
+        modules = list_modules(root)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     from cerebro.modules.names import public_name
+    from .dynamic_module_cli import available_commands, inventory_entry
+
+    commands = available_commands(context, expected_root=root)
+    modules.extend(inventory_entry(name, operations) for name, operations in commands.items())
     if json_output:
         modules = [{**entry, "command": public_name(entry["name"])} if public_name(entry["name"]) != entry["name"]
                    else entry for entry in modules]
@@ -977,7 +991,7 @@ def ps() -> None:
 
 
 def main() -> None:
-    # Packaged commands use only bundled modules. Dynamic discovery is legacy-only.
+    # Script discovery is legacy-only. Packaged user modules bind trusted record commands.
     # Root and all service invocations must also bypass legacy discovery.
     if not __package__ and os.geteuid() != 0 and "--version" not in sys.argv[1:] and (
         len(sys.argv) > 1 and not sys.argv[1].startswith("-") and sys.argv[1] not in {

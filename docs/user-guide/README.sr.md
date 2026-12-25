@@ -201,6 +201,70 @@ prekida. Izmena i premeštanje zahtevaju i verziju zapisa. Za korpu posebno
 odobrite pravo i potvrdite cilj u terminalu. Pogledajte
 [deklaracije, prava i primer od unosa do korpe](TUTORIAL.sr.md#unos-izmena-i-premeštanje-u-korpu).
 
+#### Direktne komande korisničkih modula (E4.1)
+
+U izvornom kodu `1.0.0a5` komanda `cerebro modules list` pri svakom pozivu
+prikazuje i dostupne korisničke module u izabranom prostoru. Koristite pun ID
+modula, čak i kada dva modula imaju isti naziv za prikaz. U JSON izlazu
+`command` je ID za pozivanje, `record_commands` sadrži trenutno dozvoljene
+komande za zapise, a `management_command` vodi do pomoći za upravljanje
+definicijama. Nacrt i unapred dodeljena prava sami ne aktiviraju modul.
+Posle aktivacije nije potrebna ponovna instalacija.
+
+Na primer, u registrovanom prostoru sa pripremljenom zaštitom neka je aktivna
+revizija 2 modula Materijali (`user.materials`). U ovom primeru modul ima
+tekstualno polje `label` i uz početne operacije deklariše i `record.update`.
+Lokalni vlasnik je posebno odobrio `definition.read`, `definition.use`,
+`effect.read`, `effect.write`, `record.create`, `record.read`, `record.list`
+i `record.update`. Iz korena tog prostora pokrenite
+
+```sh
+cerebro modules list
+cerebro modules list --json
+cerebro capabilities --module user.materials --json
+cerebro user.materials --help
+cerebro user.materials create --help
+```
+
+Očekujte `create`, `list`, `read` i `update`. Za drugi prostor navedite
+`-d PUTANJA` ili `-w IME` pre komande. Pre svakog novog upisa sačuvajte
+jedinstven ID zahteva. Primer koristi `mat-01` i `mat-02` u novom modulu.
+
+```sh
+cerebro user.materials create --revision 2 --request-id mat-01 --fields '{"label":"Hrast"}' --json
+```
+
+Očekujte verziju 1. Kopirajte `data.record.ref.record_id` u promenljivu
+`ID` umesto teksta između navodnika. To je deo posle dvotačke u vrednosti
+`Reference`. Proverite verziju pre izmene.
+
+```sh
+ID='ovde-unesite-ID-zapisa'
+cerebro user.materials read "$ID"
+cerebro user.materials update "$ID" --revision 2 --version 1 --request-id mat-02 --fields '{"label":"Bor"}'
+cerebro definitions records read "user.materials:$ID"
+```
+
+Poslednja komanda treba da prikaže isti zapis sa vrednošću `Bor` i verzijom 2.
+Direktna komanda prima lokalni ID, a postojeća putanja kroz `definitions records`
+prima celu referencu. Obe koriste iste provere i Recovery zaštitu. Ako odgovor
+izostane, prvo proverite Recovery. Za ponavljanje istog zahteva zadržite njegov ID.
+
+Ako komanda nedostaje, proverite prostor, aktivnu reviziju i
+`cerebro definitions rights show user.materials --json`. Potrebni su i deklaracija
+operacije i odgovarajuća prava. Za `create` i `update` potrebna su i prava
+`record.read` i `effect.read` jer rezultat sadrži zapis. Opoziv `record.create`
+odmah uklanja `create` iz ponude i sprečava upis starom komandom. Pomoć ne
+odobrava izvršavanje. Ako je dostupan `delete`, premeštanje u korpu zahteva
+novu potvrdu tačnog zapisa i verzije. Bez potvrde zapis ostaje nepromenjen.
+
+Isključen modul ili modul bez dozvoljenih komandi za zapise izostaje iz pregleda.
+Za upravljanje koristite `cerebro definitions --help`. Ovlašćeni vlasnik može
+ponovo da uključi poznatu isključenu reviziju komandom
+`cerebro definitions enable user.materials 2`. Potrebni su `module.lifecycle`,
+`effect.write` i nova potvrda. Podaci i postojeća prava ostaju sačuvani.
+Uklanjanje korisničkog modula nije podržano.
+
 ### Ugrađeni moduli
 
 Pregled prati ugrađene module iz registra i kataloga ovog izdanja izvornog koda.
