@@ -77,6 +77,228 @@ Ako izvorni plan, odgovarajuće definicije, alati ili dokazi nisu dostupni
 za proveru, nema prikaza rezultata. Podržan je jedan završni upis u drugi
 korisnički modul. Nema spiska svih pokušaja ni servisa za odobravanje.
 
+## E4.2 — sačuvani planovi u terminalu
+
+Izvorni kod `1.0.0a5`, grana `feature/bts-schema-core`, čeka nezavisnu
+proveru. Ovde `cerebro` označava CLI iz tog izvora. Postojeći Forge tokovi
+i dalje koriste `workflows save`, `show`, `run` i `execution`. Za planove sa
+zapisima koristite komande `plan-*`. Nema Web interfejsa ni mrežnog servisa.
+
+### Priprema primera Materijali → Topljenja
+
+Radite samo u novom, praznom privatnom probnom prostoru. Primer za Bash koristi
+Python 3 za pripremu JSON zahteva i čitanje odgovora. Za Forge je potreban
+podržani izolovani izvršilac na Linux x86_64 sa CPython 3.12 i odgovarajućim
+Pillow paketom. Neka `TMPDIR` pokazuje na privatni probni direktorijum izvan
+radnog prostora. Tamo držite ulazne fajlove i izlaz CLI komandi. Nemojte
+menjati fajlove u prostoru između pregleda i potvrde.
+
+```sh
+umask 077
+D=$(mktemp -d "${TMPDIR:?}/flow.XXXXXXXX")
+cerebro init
+cerebro definitions prepare-recovery
+cerebro workflows --help
+cerebro capabilities --module workflows --json
+cat > "$D/materials.json" <<'JSON'
+{"schema_version":"1.0","kind":"module","id":"user.materials","revision":1,
+ "name":"Materijali","fields":{"mass":{"type":"number"},"control":{"type":"number"}},
+ "operations":[{"id":"record.create","contract_version":1},{"id":"record.read","contract_version":1},
+               {"id":"record.list","contract_version":1},{"id":"record.update","contract_version":1}]}
+JSON
+cat > "$D/melts.json" <<'JSON'
+{"schema_version":"1.0","kind":"module","id":"user.melts","revision":1,
+ "name":"Topljenja","fields":{"cost":{"type":"number"}},
+ "operations":[{"id":"record.create","contract_version":1},{"id":"record.read","contract_version":1},
+               {"id":"record.list","contract_version":1}]}
+JSON
+for m in materials melts; do
+  cerebro definitions rights replace "user.$m" 0 definition.read definition.edit definition.activate effect.read effect.write
+  cerebro definitions activate "$D/$m.json"
+done
+cerebro definitions rights replace user.materials 1 definition.read definition.use effect.read effect.write record.read record.list record.create record.update record.history
+cerebro definitions rights replace user.melts 1 definition.read definition.use effect.read effect.write record.read record.list record.create record.history
+cerebro user.materials create --revision 1 --request-id mat-1 --fields '{"mass":10,"control":4}' --json > "$D/selected.json"
+cerebro user.materials create --revision 1 --request-id mat-2 --fields '{"mass":5,"control":2}'
+cerebro user.melts list
+```
+
+Svaku pripremu, promenu prava i aktivaciju pregledajte i potvrdite zasebno.
+Ako neki korak ne uspe, stanite i proverite stanje. Očekujte dva materijala i
+prazna Topljenja. Prava za vidljivost cele definicije moraju pokrivati sve
+deklarisane operacije. Za naknadni pregled ishoda treba i `record.history`
+na svakom uključenom korisničkom modulu. Plan ne dodeljuje prava.
+
+### Tri odvojeno odobrena alata
+
+Alati udvostručuju masu, oduzimaju jedan i množe rezultat sa tri.
+Pročitajte izvor i proverite otisak svake verzije pre lične potvrde na
+terminalu. Sledeće komande prepisuju tačne ID-eve i otiske iz JSON odgovora.
+Nijedna ne šalje odgovor umesto vas.
+
+```sh
+python3 - "$D" <<'PY'
+import json, pathlib, sys
+directory = pathlib.Path(sys.argv[1])
+port = {"type": "Number", "required": True}
+for name, expr in [("Double", "* 2"), ("Loss", "- 1"), ("Price", "* 3")]:
+    tool = {"name": name, "description": name, "inputs": {"x": port}, "outputs": {"y": port},
+            "source": "def run(inputs):\n    return {'y': inputs['x'] " + expr + "}"}
+    (directory / (name + ".json")).write_text(json.dumps(tool))
+PY
+for tool in Double Loss Price; do
+  cerebro forge create --request "@$D/$tool.json" --json > "$D/$tool-created.json"
+  cerebro forge show --request "{\"target\":\"$tool\",\"version\":1}"
+  approval=$(python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps(dict(target=d["id"],version=d["version"],fingerprint=d["fingerprint"])))' < "$D/$tool-created.json")
+  cerebro forge approve --request "$approval"
+done
+V='{"representation_version":1}'
+cerebro workflows plan-operations --request "$V" --json > "$D/choices.json"
+cat "$D/choices.json"
+```
+
+Svaki element `data.operations` prikazuje dozvoljenu operaciju, ulaze,
+izlaze, tipove i ograničenja. Kopirajte `selection` i dodajte jedinstveni
+`id` koraka. Ista operacija sme da se pojavi više puta. Verzija JSON
+prikaza je `representation_version`, revizija plana je `revision`, verzija
+ugovora operacije je `version`, a verzija alata je `tool_version`.
+
+### Sastavljanje, provera i odobrenje
+
+Ovo je čitljiv primer zahteva. Tri oznake alata zamenjuju se izborima
+iz kataloga pre slanja. U definiciju ne unosite podatke konkretnog pokretanja.
+
+```sh
+cat > "$D/template.json" <<'JSON'
+{"representation_version":1,"definition":{
+  "id":"flow.melt","name":"Obračun topljenja","revision":1,
+  "description":"Pregled cene pre upisa",
+  "trigger":{"kind":"manual","fields":{"selected":{"type":"record"}}},
+  "steps":[
+    {"id":"read","operation":"record.read","version":1,"module":"user.materials","revision":1},
+    {"id":"double","choice":"Double"},
+    {"id":"loss","choice":"Loss"},
+    {"id":"price","choice":"Price"},
+    {"id":"save","operation":"record.create","version":1,"module":"user.melts","revision":1}],
+  "links":[
+    {"from":{"source":"trigger","port":"selected"},"to":{"step":"read","port":"ref"}},
+    {"from":{"source":"read","port":"mass"},"to":{"step":"double","port":"x"}},
+    {"from":{"source":"double","port":"y"},"to":{"step":"loss","port":"x"}},
+    {"from":{"source":"loss","port":"y"},"to":{"step":"price","port":"x"}},
+    {"from":{"source":"price","port":"y"},"to":{"step":"save","port":"cost"}}],
+  "outputs":{"price":{"source":"price","port":"y"}}}}
+JSON
+python3 - "$D" <<'PY'
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+plan = json.loads((d / "template.json").read_text())
+catalog = json.loads((d / "choices.json").read_text())["data"]["operations"]
+for step in plan["definition"]["steps"]:
+    if "choice" in step:
+        name = step.pop("choice")
+        selection, = [op["selection"] for op in catalog
+                      if op["name"] == name and op["selection"]["operation"] == "forge.run"]
+        step.update(selection)
+(d / "plan.json").write_text(json.dumps(plan, indent=2))
+PY
+P='{"representation_version":1,"id":"flow.melt","revision":1}'
+cerebro workflows plan-check --request "@$D/plan.json"
+cerebro workflows plan-save --request "@$D/plan.json"
+cerebro workflows plan-list --request "$V"
+cerebro workflows plan-show --request "$P" --json > "$D/view.json"
+cat "$D/view.json"
+cerebro workflows plan-check --request "$P"
+review=$(python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps({k:d[k] for k in ("representation_version","id","revision","fingerprint")}))' < "$D/view.json")
+cerebro workflows plan-approve --request "$review"
+```
+
+`plan-check` proverava strukturu bez obračuna ili upisa. Posle čuvanja
+očekujte `approval_required`. Pregledajte kartice, veze, odredište i otisak.
+Odobrenje važi samo za tu reviziju do opoziva ili izmene. Za svako novo
+čuvanje povećajte reviziju za jedan, čak i za promenu imena, opisa ili
+povratak na raniji sadržaj. Ponovo pregledajte i odobrite. Raspored pripada
+klijentu. Opcioni `layout` uz `plan-show` prihvata `positions` po ID-u
+koraka sa koordinatama `x` i `y`, `zoom` i `appearance` (`light` ili `dark`).
+Ne čuva se u planu, ne prima rezultate i ne menja odobrenje.
+
+### Pregled i zaseban upis
+
+```sh
+ID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["record"]["ref"]["record_id"])' < "$D/selected.json")
+run="{\"representation_version\":1,\"id\":\"flow.melt\",\"revision\":1,\"request_id\":\"melt-01\",\"inputs\":{\"selected\":{\"module_id\":\"user.materials\",\"record_id\":\"$ID\"}}}"
+cerebro workflows plan-preview --request "$run" --json > "$D/preview.json"
+cat "$D/preview.json"
+cerebro user.melts list
+ref=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["reference"])' < "$D/preview.json")
+lookup="{\"representation_version\":1,\"reference\":\"$ref\"}"
+cerebro workflows plan-outcome --request "$lookup"
+cerebro workflows plan-confirm --request "$lookup"
+cerebro workflows plan-outcome --request "$lookup" --json
+cerebro user.melts list
+cerebro user.materials read "$ID"
+```
+
+Pre potvrde očekujte `preview`, ID prostora, `record.create`, `user.melts`,
+reviziju 1, `cost` 57 i praznu listu Topljenja. Pregled daje i tačnu komandu
+`confirmation_command` za isti prostor. Tek posle provere lično unesite
+`yes` na terminalu. Prazan odgovor ili odbijanje ne potvrđuju upis.
+Posle uspeha očekujte isti `execution_id`, jedan zapis verzije 1, njegov
+`record.ref.record_id`, `written: true` i `protected: true`. Oba materijala
+ostaju nepromenjena. Proverite zapis komandom `cerebro user.melts read ID`
+sa dobijenim ID-em. Za drugi rezultat, u reviziji 2 promenite vezu
+`read.mass` u `read.control`, ponovite proveru, čuvanje i odobrenje, pa
+zatražite pregled sa revizijom 2 i ključem `melt-02`. Očekujte 21.
+
+Ako se izgubi odgovor pregleda, ponovite identičan zahtev sa istim
+`request_id`. Ako je pregled sačuvan, obračun se ne ponavlja. Prekinut
+obračun bez sačuvanog predloga mora se izračunati ponovo. Ako se izgubi
+odgovor potvrde, prvo proverite `plan-outcome`. Za nastavak ponovite
+`plan-confirm` sa istom referencom i ponovo lično potvrdite. Komanda ne
+pokreće alate. `confirmed` označava sačuvanu odluku, `publication_pending`
+započetu objavu, a `protection_pending` već upisan zapis koji još čeka
+zaštitu. Sačuvajte referencu. Za prekinutu zaštitu već izvršene promene
+posle provere stanja koristite `cerebro recovery reprotect --workspace "$PWD"`.
+Recovery ne započinje nepotvrđeni upis. Nedostupan ishod ne dokazuje
+da upisa nije bilo. Do razjašnjenja ne koristite nov ključ.
+
+Izmena izvora, odredišta, plana, alata ili druga zaštićena promena između
+pregleda i upisa zahteva nov pregled. Prethodni međurezultati nisu dostupni.
+Za opoziv prve revizije dok je još aktivna pokrenite
+`cerebro workflows plan-revoke --request "$P"` i potvrdite. Opoziv blokira
+izvršavanje i stare ishode. Isključenje modula ili nedostatak prava takođe
+sprečavaju prikaz. Lokalna potvrda ne razlikuje vlasnika i agenta na istom
+OS nalogu. Budući server zahteva posebno ovlašćenje.
+
+### Brojanje bez Forge alata
+
+U istom primeru posle završenog upisa sačuvajte zaseban plan. Filter je
+deo definicije. Prazan skup daje nulu.
+
+```sh
+cat > "$D/count.json" <<'JSON'
+{"representation_version":1,"definition":{
+  "id":"flow.heavy","revision":1,"name":"Masa najmanje deset",
+  "trigger":{"kind":"manual","fields":{}},
+  "steps":[{"id":"rows","operation":"record.list","version":1,"module":"user.materials","revision":1},
+           {"id":"total","operation":"count","version":1}],
+  "filters":{"rows":{"operator":"gte","field":"mass","value":10}},
+  "links":[{"from":{"source":"rows","port":"items"},"to":{"step":"total","port":"items"}}],
+  "outputs":{"matches":{"source":"total","port":"count"}}}}
+JSON
+cerebro workflows plan-check --request "@$D/count.json"
+cerebro workflows plan-save --request "@$D/count.json" --json > "$D/saved.json"
+cat "$D/saved.json"
+review=$(python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps({k:d[k] for k in ("representation_version","id","revision","fingerprint")}))' < "$D/saved.json")
+cerebro workflows plan-approve --request "$review"
+cerebro workflows plan-run --request '{"representation_version":1,"id":"flow.heavy","revision":1,"inputs":{},"request_id":"count-01"}' --json
+```
+
+Očekujte `data.result.matches` jednako 1, bez novog zapisa u Topljenjima.
+Ručno pokretanje čuva ishod u zaštićenoj istoriji. Brojanje je ograničeno
+na 5.000 redova i 256 stranica. Podržani su linearni planovi, skalarni
+Forge portovi i najviše jedan završni upis u drugi korisnički modul.
+Nema grananja, petlji, rasporeda ni pozadinskog izvršavanja.
+
 ## Čista instalacija internog BTS paketa
 
 Interni kandidat `1.0.0a5` je u fazi pregleda izvornog koda. Priprema

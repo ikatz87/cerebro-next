@@ -31,6 +31,9 @@ def invoke(operation, request):
         arguments = json.loads(encoded, object_pairs_hook=unique_pairs, parse_constant=lambda value: int(value))
     except (ValueError, RecursionError, ProfileError) as exc:
         module_error("Supply a valid JSON request or @path to a regular JSON file.", getattr(exc, "code", "invalid_arguments"))
+    if operation.local_owner:
+        from .workflow_cli import invoke_plan
+        return invoke_plan(operation, arguments)
     try:
         root = resolve_workspace()
         if operation.name == "forge_approve":
@@ -78,12 +81,16 @@ def skill_handler(group):
 def register_execution_cli(app):
     for group, help_text in (
         ("forge", "Save, review, approve and execute versioned scripts."),
-        ("workflows", "Compose reusable manual triggers and linear Forge workflows."),
+        ("workflows", "Compose Forge workflows or use plan-operations, plan-check and plan-save for record plans."),
     ):
         commands = typer.Typer(cls=JsonGroup, help=help_text)
         for operation in registry.list(group=group):
             name = operation.name.removeprefix(group + "_").replace("_", "-")
-            commands.command(name, cls=JsonCommand, help=operation.description)(handler(operation))
+            help_text = operation.description
+            if operation.local_owner:
+                help_text += ' Use --request @file.json or JSON with "representation_version": 1. '
+                help_text += "Required keys: " + ", ".join(operation.required) + "."
+            commands.command(name, cls=JsonCommand, help=help_text)(handler(operation))
 
         commands.command("skill", cls=JsonCommand, help="Print module instructions.")(skill_handler(group))
         app.add_typer(commands, name=group)

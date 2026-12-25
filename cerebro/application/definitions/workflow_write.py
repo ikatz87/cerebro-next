@@ -18,7 +18,7 @@ from cerebro.application.definitions.record_publication import (
 )
 from cerebro.application.definitions.record_storage import encode
 from cerebro.application.definitions.types import ValueType, ports_from_schema
-from cerebro.application.definitions.workflow_history import _draft_record, _protected
+from cerebro.application.definitions.workflow_history import _draft_record, _protected, evidence_parent
 from cerebro.application.definitions.workflow_plan import Bindings
 from cerebro.application.definitions.workflow_run import RunHost, _Run, _bounded, _links, _require
 from cerebro.core import profiles
@@ -69,6 +69,16 @@ class RegisteredWriteHost:
     run: RunHost
     records: RecordHost
     confirmed: Callable[[str], Proposal | None]
+    locked: tuple | None = None
+    evidence: dict | None = field(default=None, repr=False)
+
+
+def _reviewed_parent(host, checkpoint, request_id):
+    """Only a verified pair of evidence publications can bridge the original preview."""
+    if host.evidence is None:
+        return checkpoint.transition_digest
+    _require(host.locked is not None and "decision" in host.evidence and host.evidence["reference"] == request_id)
+    return evidence_parent(host.locked, checkpoint, host.evidence)
 
 
 def _proposal(run, publication, snapshot, fields, nonce, *, parent=None):
@@ -253,7 +263,7 @@ def _registered_scope(host, run, resource, publication, *, history=False):
 
 
 def _prepare_registered(host, run, execution_id):
-    with host.records._workflow(run) as resource:
+    with host.records._workflow(run, locked=host.locked) as resource:
         locked, _, check = resource
         with _recovery(host, locked) as (publication, _):
             _endpoints(host, run, publication)
@@ -263,6 +273,8 @@ def _prepare_registered(host, run, execution_id):
                 return {"execution_id": execution_id, "status": "dry_run"}
             with _registered_scope(host, run, resource, publication) as (_, authorize):
                 snapshot, output = run.calculate()
+                if host.run.progress:
+                    host.run.progress(run.destination["step"])
                 fields = linked(output, _links(run.plan, run.destination["step"]))
                 proposal = _proposal(run, publication, snapshot, fields, execution_id,
                                      parent=publication.checkpoint.transition_digest)
@@ -301,7 +313,7 @@ def _pending(host, run, resource, request_id, nonce, history):
             receipt = _receipt(records, head.module_id, authority, request_id)
             _require(encode(receipt) == encode(record if published else None))
             proposal = _proposal(run, publication, run.snapshot(), record["fields"], nonce,
-                                 parent=head.before.transition_digest)
+                                 parent=_reviewed_parent(host, head.before, request_id))
             _require(proposal.request_id == request_id and record["definition_revision"] == proposal.revision)
             if history:
                 authorize()
@@ -359,7 +371,7 @@ def _registered_result(payload, bindings, values, host, request_id, *, history):
         run = _Run(payload, bindings, values, host.run, execute=not history, create=True)
         with ExitStack() as stack:
             try:
-                resource = stack.enter_context(host.records._workflow(run))
+                resource = stack.enter_context(host.records._workflow(run, locked=host.locked))
             except RecoveryStorageError as error:
                 if (history or error.code != "recovery_busy"
                         or error.details.get("domain_changes_may_be_committed") is not False):
@@ -367,7 +379,7 @@ def _registered_result(payload, bindings, values, host, request_id, *, history):
                 # The first lock wait unwound before entry. Allow one more
                 # normal wait, retaining the original run deadline and inputs.
                 # All grant, confirmation and receipt checks follow acquisition.
-                resource = stack.enter_context(host.records._workflow(run))
+                resource = stack.enter_context(host.records._workflow(run, locked=host.locked))
             locked, authority, check = resource
             catalog = locked[0]
             if not history:
@@ -386,7 +398,7 @@ def _registered_result(payload, bindings, values, host, request_id, *, history):
                         check(history=True)
                         head, original = _protected(locked, publication, run, request_id, receipt)
                         proposal = _proposal(run, publication, original, receipt["fields"], nonce,
-                                             parent=head.before.transition_digest)
+                                             parent=_reviewed_parent(host, head.before, request_id))
                         _require(proposal.request_id == request_id and receipt["definition_revision"] == proposal.revision)
                         if not history:
                             _require(encode(run.snapshot()) == encode(original))
@@ -397,7 +409,7 @@ def _registered_result(payload, bindings, values, host, request_id, *, history):
 
                     _require(not history)
                     proposal = _proposal(run, publication, run.snapshot(), evidence.fields, nonce,
-                                         parent=publication.checkpoint.transition_digest)
+                                         parent=_reviewed_parent(host, publication.checkpoint, request_id))
                     _require(proposal.request_id == request_id and proposal == evidence)
                     return _create_registered(host, run, resource, publication, finish, authorize, proposal)
     except Exception:

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from cerebro.application.definitions.record_storage import encode
 from cerebro.application.definitions.types import ValueType, ports_from_schema
-from cerebro.application.definitions.workflow_plan import Bindings, PlanHost, check_plan
+from cerebro.application.definitions.workflow_plan import Bindings, PlanError, PlanHost, check_plan
 from cerebro.application.operations import Effect, WorkspaceContext
 from cerebro.modules.workflows import runner
 from cerebro.modules.workflows.service import linked
@@ -51,6 +51,7 @@ class RunHost:
     workspace: Path
     context: Callable[[], WorkspaceContext]
     approval: Callable[[str], Approval | None]
+    progress: Callable[[str], None] | None = None
 
 
 class _Rejected(Exception):
@@ -78,24 +79,32 @@ def _context(host):
     return context
 
 
-def _arguments(plan, values, *, create=False):
+def check_sequence(plan, *, create=False):
+    """The same supported E2/E3 shapes apply to the editor and to execution."""
     cards = plan["cards"]
     kinds = [card["kind"] for card in cards]
+    processing = kinds[1:-1] if create else kinds[1:]
+    valid = kinds[0] == "record.read" and bool(processing) and all(kind == "forge" for kind in processing)
     if create:
-        _require(len(cards) >= 3 and kinds[0] == "record.read" and kinds[-1] == "record.create"
-                 and all(kind == "forge" for kind in kinds[1:-1]))
-        source, destination = cards[0]["module"]["id"], cards[-1]["module"]["id"]
-        _require(source != destination and all(name.startswith(("user.", "demo."))
-                                               for name in (source, destination)))
+        valid = valid and kinds[-1] == "record.create"
+        if valid:
+            endpoints = {cards[0]["module"]["id"], cards[-1]["module"]["id"]}
+            valid = len(endpoints) == 2 and all(name.startswith(("user.", "demo.")) for name in endpoints)
     else:
-        _require(kinds == ["record.list", "count"] or (
-            len(kinds) >= 2 and kinds[0] == "record.read" and all(kind == "forge" for kind in kinds[1:])
-        ))
-        _require(len(plan["outputs"]) == 1)
-    source = cards[0]
+        valid = valid or kinds == ["record.list", "count"]
+        if len(plan["outputs"]) != 1:
+            raise PlanError("invalid_result", cards[-1]["step"], "outputs")
+    if not valid:
+        raise PlanError("invalid_sequence", cards[-1]["step"], "node")
+    if set(plan["trigger"]["fields"]) != set(_links(plan, cards[0]["step"]).values()):
+        raise PlanError("unused_input", "trigger", "fields")
+
+
+def _arguments(plan, values, *, create=False):
+    check_sequence(plan, create=create)
+    source = plan["cards"][0]
     links = _links(plan, source["step"])
     fields = plan["trigger"]["fields"]
-    _require(set(fields) == set(links.values()))
     _require(ValueType("object", fields=ports_from_schema(fields)).accepts(values))
     _bounded(values)
     inputs = linked(values, links)
@@ -209,6 +218,8 @@ class _Run:
         return response
 
     def snapshot(self):
+        if self.host.progress:
+            self.host.progress(self.source["step"])
         data, _ = self.read(self.inputs)
         _bounded(data, _MAX_PAGE_BYTES)
         module = self.source["module"]
@@ -227,6 +238,8 @@ class _Run:
         for key in self.source["output_path"]:
             output = output[key]
         for step in self.steps:
+            if self.host.progress:
+                self.host.progress(step["step"])
             self.authorize()
             arguments = linked(output, _links(self.plan, step["step"]))
             _bounded(arguments)
@@ -245,6 +258,8 @@ def run_manual(payload: bytes, *, bindings: Bindings, values: dict, host: RunHos
         if not execute:
             return {**status, "status": "dry_run"}
         if run.source["kind"] == "record.list":
+            if host.progress:
+                host.progress(run.source["step"])
             output = {"count": _count(run.source, run.inputs, run.read)}
         else:
             _, output = run.calculate()

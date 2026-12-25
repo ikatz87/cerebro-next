@@ -1,4 +1,4 @@
-"""CLI-only operations for Forge and Workflows."""
+"""Shared operation catalog for Forge, legacy Workflows and owner-bound record plans."""
 
 from cerebro.modules.forge import service as forge
 from cerebro.modules.workflows import service as workflows
@@ -60,3 +60,36 @@ register("workflows", "run", "Run one saved workflow from manual inputs.", workf
          run_inputs, run_options, write=True, uses_forge=True)
 register("workflows", "execution", "Inspect a workflow execution by ID.", workflows.execution, execution)
 register("workflows", "download", "Export a workflow artifact to a new file.", workflows.download, download)
+
+
+def _plan(command, description, required=None, optional=None, *, write=False):
+    def dispatch(client, request, decide):
+        from .workflow_service import dispatch_owner
+        return dispatch_owner(client, command, request, decide)
+
+    required = {"representation_version": Parameter("integer", "Workflow JSON representation.", choices=(1,)),
+                **(required or {})}
+    registry.register(Operation(
+        f"workflows_plan_{command}", description, "workflows", Effect.WRITE if write else Effect.READ,
+        dispatch, {**required, **(optional or {})}, tuple(required), local_owner=True,
+    ))
+
+
+_plan_target = {"id": Parameter("string", "Qualified flow ID, e.g. flow.melt."), "revision": integer}
+_plan_execution = {**_plan_target, "inputs": object_value, "request_id": Parameter("string", "Unique retry key.")}
+_reference = {"reference": Parameter("string", "Exact reference returned by plan-preview or plan-run.")}
+_plan("operations", "Discover authorized operation selections, ports and constraints.")
+_plan("check", "Check a definition or saved id and revision without running or approving it.",
+      optional={"definition": object_value, **_plan_target})
+_plan("save", "Save a new immutable revision from a JSON definition. Does not approve or run it.",
+      {"definition": object_value}, write=True)
+_plan("list", "List visible saved record plans and their latest revisions.")
+_plan("show", "Open an exact saved revision with cards, links and permitted actions.",
+      _plan_target, {"layout": object_value})
+_plan("approve", "Review and manually approve one saved revision and fingerprint.",
+      {**_plan_target, "fingerprint": string}, write=True)
+_plan("revoke", "Manually revoke approval of an exact plan revision.", _plan_target, write=True)
+_plan("run", "Calculate an approved read or count plan without a destination write.", _plan_execution, write=True)
+_plan("preview", "Calculate once and save a specific proposal without creating a record.", _plan_execution, write=True)
+_plan("confirm", "Review a proposal reference and manually confirm its single record.create.", _reference, write=True)
+_plan("outcome", "Inspect one authorized execution or original write and its Recovery status.", _reference)

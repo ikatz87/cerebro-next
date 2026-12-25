@@ -1,6 +1,6 @@
 """Private local-owner host for protected declarative record operations."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
@@ -272,16 +272,17 @@ class RecordHost:
                 active = False
 
     @contextmanager
-    def _workflow(self, run):
+    def _workflow(self, run, *, locked=None):
         """Intersect trusted plan access with both live owner grants under REC-3 locks."""
         source = run.source["module"]["id"]
         target = run.destination["module"]["id"]
         metadata = run.host.plan
-        with self._locked(source) as host:
+        require_local_owner()
+        with (self._locked(source) if locked is None else nullcontext(locked)) as host:
             _, initial, _, root, private, registration, _ = host
             workspace = initial.inventory.workspace
             if (metadata.profile_id != self._workspace_id or workspace != run.host.workspace
-                    or not _module_id(target) or source == target):
+                    or not _module_id(source) or not _module_id(target) or source == target):
                 reject("operation_unavailable")
             policy, grants = _load(host)
             active = True

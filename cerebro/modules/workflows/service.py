@@ -1,7 +1,9 @@
 """Validate and execute pinned, linear Forge plans over named ports."""
 
+import json
 from uuid import uuid4
 
+from cerebro.core.access import require_local_owner
 from cerebro.module_sdk import ModuleError
 from cerebro.mutation import protect
 from cerebro.modules.forge import service as forge
@@ -184,8 +186,105 @@ def run(root, *, target, inputs, version=None, request_key=""):
 
 
 def execution(root, *, run_id):
+    if not isinstance(run_id, str) or run_id.startswith(RUN_PREFIX):
+        reject("Execution was not found in this workspace.", "execution_not_found")
     return forge.execution(root, module=MODULE, run_id=run_id)
 
 
 def download(root, *, reference, destination):
     return forge.download(root, module=MODULE, reference=reference, destination=destination)
+
+
+# The legacy "workflow" and "trigger" kinds use UUIDs and Forge step bodies.
+# Plan IDs are qualified names. Never resolve one through legacy name lookup.
+PLAN_KIND = "record_plan_v1"
+RUN_PREFIX = "plan:"
+
+
+def saved_plan(root, identity, revision=None):
+    require_local_owner()
+    with transaction(root, MODULE) as (db, _):
+        row = db.execute(
+            "SELECT version,body FROM definitions WHERE kind=? AND id=? AND (? IS NULL OR version=?) "
+            "ORDER BY version DESC LIMIT 1", (PLAN_KIND, identity, revision, revision),
+        ).fetchone()
+        if row is None:
+            reject("Plan unavailable.", "operation_unavailable")
+        plan = json.loads(row["body"])
+        forge.validate_fingerprint(plan)
+        if (plan["format"] != PLAN_KIND or plan["id"] != identity or plan["version"] != row["version"]
+                or type(plan["version"]) is not int):
+            reject("Plan unavailable.", "operation_unavailable")
+        return plan, forge.approved(db, plan)
+
+
+def plan_ids(root):
+    require_local_owner()
+    with transaction(root, MODULE) as (db, _):
+        return [item["id"] for item in forge.list_definitions(db, PLAN_KIND)]
+
+
+@protect
+def store_plan(root, plan):
+    require_local_owner()
+    with transaction(root, MODULE, write=True) as (db, _):
+        latest = db.execute("SELECT max(version) FROM definitions WHERE id=?", (plan["id"],)).fetchone()[0]
+        if (latest or 0) + 1 != plan["version"]:
+            reject("Refresh the saved revision.", "revision_conflict")
+        db.execute("DELETE FROM approvals WHERE id=?", (plan["id"],))
+        forge.insert(db, PLAN_KIND, plan)
+
+
+@protect
+def decide_plan(root, plan, *, grant):
+    require_local_owner()
+    with transaction(root, MODULE, write=True) as (db, _):
+        current = forge.lookup(db, PLAN_KIND, plan["id"])
+        if current != plan or current["format"] != PLAN_KIND:
+            reject("Refresh the saved revision.", "revision_conflict")
+        db.execute("DELETE FROM approvals WHERE id=?", (plan["id"],))
+        if grant:
+            db.execute("INSERT INTO approvals VALUES (?, ?, ?)",
+                       (plan["id"], plan["version"], plan["fingerprint"]))
+
+
+def plan_run(root, *, reference=None, request_id=None):
+    require_local_owner()
+    with transaction(root, MODULE) as (db, _):
+        if reference is not None:
+            rows = db.execute("SELECT * FROM runs WHERE id=?", (RUN_PREFIX + reference,)).fetchall()
+        else:
+            rows = db.execute("SELECT * FROM runs WHERE id GLOB 'plan:*' AND json_extract(body,'$.request_id')=?",
+                              (request_id,)).fetchall()
+        if not rows:
+            return None
+        row, = rows
+        body = json.loads(row["body"])
+        if (body["format"] != PLAN_KIND or row["id"] != RUN_PREFIX + body["reference"]
+                or row["request_key"] is not None or forge.digest(body) != row["fingerprint"]):
+            reject("Execution unavailable.", "operation_unavailable")
+        return body
+
+
+@protect
+def persist_run(root, body, *, decision=False):
+    """Pin the exact ordinary Recovery operation before committing its one row."""
+    from cerebro.mutation import before_change, current_scope
+    from cerebro.modules.forge.storage import json_text
+
+    require_local_owner()
+    before_change()
+    scope = current_scope()
+    if not scope.shared or scope.pending is None:
+        reject("Shared Recovery required.", "operation_unavailable")
+    item = {**body, "decision" if decision else "publication": scope.pending.operation_id}
+    key = RUN_PREFIX + item["reference"]
+    with transaction(root, MODULE, write=True) as (db, _):
+        if decision:
+            changed = db.execute("UPDATE runs SET fingerprint=?,body=? WHERE id=? AND fingerprint=? AND body=?",
+                                 (forge.digest(item), json_text(item), key, forge.digest(body), json_text(body)))
+            if changed.rowcount != 1:
+                reject("Proposal changed.", "operation_unavailable")
+        else:
+            db.execute("INSERT INTO runs VALUES (?, NULL, ?, ?)", (key, forge.digest(item), json_text(item)))
+    return item

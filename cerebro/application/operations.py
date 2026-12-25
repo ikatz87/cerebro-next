@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
@@ -139,6 +140,7 @@ class Operation:
     min_properties: int = 0
     required_effects: frozenset[Effect] = frozenset()
     required_modules: frozenset[str] = frozenset()
+    local_owner: bool = False
 
     def __post_init__(self):
         object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
@@ -278,8 +280,21 @@ class OperationRegistry:
 
     def __init__(self):
         self._operations: dict[str | tuple[str, int], Operation | tuple[OperationContract, Callable]] = {}
-        self._module_contracts = {}
+        self._bindings = ContextVar("module_contracts", default={})
         self._lock = Lock()
+
+    @property
+    def _module_contracts(self):
+        return self._bindings.get()
+
+    @contextmanager
+    def scoped_bindings(self):
+        """Keep workspace image handlers local to one invocation of this registry."""
+        token = self._bindings.set({})
+        try:
+            yield
+        finally:
+            self._bindings.reset(token)
 
     def register(self, operation: Operation):
         if not valid_identifier(operation.name) or not valid_identifier(operation.group):
@@ -823,6 +838,8 @@ def _domain_result(exc, effect, group):
 
 def execute(context: WorkspaceContext, operation: Operation, arguments, *, require_active_module=False):
     """Validate and authorize before accessing workspace state."""
+    if operation.local_owner:
+        return _error("rejected", "not_authorized", "Local owner authority required.", stage="authorization")
     if not context.authorization_first and (problem := operation.validate(arguments)):
         return _error("rejected", "invalid_arguments", problem, stage="validation")
     if not ({operation.effect} | operation.required_effects) <= context.allowed_effects:

@@ -95,6 +95,11 @@ def register_discovery(app):
             command_name = public_name(name)
             graph = registrations[name].declaration
             metadata = module_cli_metadata(name)
+            if name == "workflows":
+                from cerebro.application.execution import registry
+                plans = [op.name.removeprefix("workflows_").replace("_", "-")
+                         for op in registry.list(group=name) if op.local_owner]
+                metadata = {**metadata, "entities": {**metadata["entities"], "plan": plans}}
             status = inventory.get(name, {})
             skill = {"command": [command_name, "skill"], "requires_installation": True, "available": False}
             if status.get("status") == "installed" or status.get("legacy_database"):
