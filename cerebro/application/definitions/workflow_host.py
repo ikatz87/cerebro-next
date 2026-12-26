@@ -3,11 +3,12 @@
 from contextlib import ExitStack, contextmanager, nullcontext
 from hashlib import sha256
 
+from cerebro.application.contacts import compose_declarative_contacts
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.format import DefinitionError, load_definition
-from cerebro.application.definitions.record_host import RecordHost, _load
+from cerebro.application.definitions.record_host import RecordHost, _CONTACTS, _load
 from cerebro.application.definitions.record_inventory import RecordReadView, _read_private_file
-from cerebro.application.definitions.record_pilot import _contracts
+from cerebro.application.definitions.record_pilot import _CATALOG_ACCESS, _contracts
 from cerebro.application.definitions.record_publication import _active, _validate_image, _workflow_operation
 from cerebro.application.definitions.record_storage import encode, reject
 from cerebro.application.definitions.store import DefinitionStore
@@ -27,6 +28,30 @@ from cerebro.modules.forge.storage import transaction
 from cerebro.modules.workflows import service
 from cerebro.modules.workflows.plan import ToolPin, describe_tool
 from cerebro.mutation import current_scope, mutation_scope
+
+
+_CONTACTS_LIST = "builtin.contacts_list"
+_CONTACTS_SELECTION = {"module": _CONTACTS, "revision": 1, "operation": "record.list", "version": 1}
+
+
+def _contacts_catalog():
+    """Validate packaged metadata once, without a workspace, client or execution context."""
+    package = compose_declarative_contacts(registry=registry, access=_CATALOG_ACCESS)
+    module = package.describe("module", _CONTACTS, 1, access=_CATALOG_ACCESS)
+    node = package.describe("node", _CONTACTS_LIST, 1, access=_CATALOG_ACCESS)
+    # DefinitionStore checks every pin on every lookup. Project only the list
+    # dependency so a live caller never needs individual read or search rights.
+    if (node["module"] != {"id": _CONTACTS, "revision": 1}
+            or node["operation"] != {"id": "record.list", "contract_version": 1}):
+        raise DefinitionError("dependency_unavailable")
+    catalog = DefinitionStore(registry)
+    catalog.register(encode({**module, "operations": [node["operation"]]}).encode(), access=_CATALOG_ACCESS)
+    catalog.register(encode(node).encode(), access=_CATALOG_ACCESS)
+    return catalog
+
+
+with registry._packaged_list_binding():
+    _CONTACTS_CATALOG = _contacts_catalog()
 
 
 def _positive(value):
@@ -93,7 +118,7 @@ class WorkflowHost:
         self.nodes, self.tools, self.plans = {}, {}, {}
         self.access = ContractAccess("internal", self.allows)
         self.store = DefinitionStore(registry, script_exists=self.script_exists, profile_id=self.profile)
-        self.metadata = PlanHost(self.profile, registry, self.access, lambda *_: self.store,
+        self.metadata = PlanHost(self.profile, registry, self.access, self.catalog,
                                  self.enabled, self.active, self.tool)
         self.documents, pilots = {}, {}
         with _active(checkpoint.inventory) as (files, pinned, _, directory, mount, expected):
@@ -124,8 +149,21 @@ class WorkflowHost:
     def permits(self, module, *rights):
         return set(rights) <= set(self.grants.get(module, {}).get("rights", ()))
 
+    def catalog(self, name, revision):
+        return _CONTACTS_CATALOG if name == _CONTACTS_LIST else self.store
+
+    def contacts_list(self):
+        _require(self.enabled(_CONTACTS))
+        node = _CONTACTS_CATALOG.describe("node", _CONTACTS_LIST, 1, access=self.access)
+        _require(node is not None)
+        return node
+
     def enabled(self, name):
-        if name in ("workflows", "forge"):
+        if name == _CONTACTS:
+            if not self.permits(_CONTACTS, "definition.read", "effect.read", "record.list"):
+                return False
+            name = "contacts"
+        if name in ("workflows", "forge", "contacts"):
             try:
                 modules.ensure_module_enabled(self.root, name, require_receipt=True)
                 return True
@@ -135,6 +173,10 @@ class WorkflowHost:
 
     def allows(self, scope, right):
         require_local_owner()
+        if scope == _CONTACTS_LIST:
+            return right == "definition.read" and self.permits(_CONTACTS, right)
+        if scope == "contacts":
+            return right in {"effect.read", "record.list"} and self.permits(_CONTACTS, right)
         if scope in self.nodes or scope in self.plans:
             return right == "definition.read"
         if scope in self.tools:
@@ -147,6 +189,12 @@ class WorkflowHost:
                              "record.update", "record.delete", "effect.read", "effect.write"}
         return self.permits(scope, right)
 
+    def contacts_context(self):
+        self.check()
+        _require(self.enabled(_CONTACTS))
+        return WorkspaceContext(self.root, frozenset({Effect.READ}), frozenset({"workflows", "contacts"}),
+                                expected_profile_id=self.profile)
+
     def context(self):
         self.check()
         names = {"workflows", *self.documents}
@@ -155,6 +203,8 @@ class WorkflowHost:
         return WorkspaceContext(self.root, frozenset(Effect), frozenset(names), expected_profile_id=self.profile)
 
     def active(self, name):
+        if name == _CONTACTS:
+            return 1 if self.enabled(name) else None
         if name in self.nodes:
             return 1
         if name in self.documents:
@@ -199,6 +249,12 @@ class WorkflowHost:
     def choices(self):
         """Project the same E1 contract metadata used to validate each link."""
         result = []
+        if self.enabled(_CONTACTS):
+            node = self.contacts_list()
+            card, inputs, outputs = _operation(self.metadata, _CONTACTS_CATALOG, "step", node, {})
+            result.append({"selection": dict(_CONTACTS_SELECTION), "name": node["name"], "effect": card["effect"],
+                           "inputs": _port_schema(inputs), "outputs": _port_schema(outputs),
+                           "constraints": {"limit": {"minimum": 1, "maximum": 100}, "offset": {"const": 0}}})
         for name, document in sorted(self.documents.items()):
             for contract, _ in _contracts(document):
                 if contract.id not in {"record.read", "record.list", "record.create"}:
@@ -269,6 +325,11 @@ class WorkflowHost:
             elif kind in ("record.read", "record.list", "record.create"):
                 if set(spec) != {"operation", "version", "module", "revision"} or not _positive(spec["revision"]):
                     reject("invalid_arguments")
+                if spec["module"] == _CONTACTS:
+                    _require(spec == _CONTACTS_SELECTION)
+                    self.nodes[_CONTACTS_LIST] = self.contacts_list()
+                    nodes.append({"id": step, "node": {"id": _CONTACTS_LIST, "revision": 1}})
+                    continue
                 document = self.documents.get(spec["module"])
                 _require(document is not None and document["revision"] == spec["revision"])
                 node = _record_node(spec, document["name"])
@@ -300,9 +361,11 @@ class Compiled:
                 "definition": definition, "plan_digest": plan["fingerprint"], "workspace": host.profile}
         self.saved = {**data, "fingerprint": forge.digest(data)}
         self.trace = []
-        self.run = RunHost(host.metadata, host.root, host.context, self.approval, self.trace.append)
         self.write = plan["cards"][-1]["kind"] == "record.create"
         check_sequence(plan, create=self.write)
+        source = plan["cards"][0]["module"]["id"]
+        context = host.contacts_context if source == _CONTACTS else host.context
+        self.run = RunHost(host.metadata, host.root, context, self.approval, self.trace.append)
 
     def approval(self, identity):
         current, approved = service.saved_plan(self.host.root, identity)
@@ -325,6 +388,10 @@ class Compiled:
     def reader(self):
         card = self.plan["cards"][0]
         module = card["module"]
+        if module["id"] == _CONTACTS:
+            # E2 dispatches the packaged binding directly. No declarative image exists.
+            _require(card["kind"] == "record.list")
+            return self.run
         registry._bind_workflow_read(card["kind"], module=(module["id"], module["revision"]),
                                      access=self.host.access, context=self.host.context(), records=self.host.records)
         return self.run

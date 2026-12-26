@@ -11,7 +11,9 @@ import sys
 
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.format import DefinitionError, MAX_BYTES, load_definition
-from cerebro.application.definitions.record_host import RecordHost, _RIGHTS, _identity, _load, _module_id
+from cerebro.application.definitions.record_host import (
+    RecordHost, _RIGHTS, _identity, _load, _module_id, _supported_rights,
+)
 from cerebro.application.definitions.record_pilot import (
     Confirmation, ModuleAvailabilityConfirmation, _OPERATIONS, _check_compatible,
 )
@@ -121,10 +123,10 @@ def _validate(root, identity, source):
     return _summary(*_read(source))
 
 
-def _host(root, identity, module):
+def _host(root, identity, module, *, rights_only=False):
     host = RecordHost(identity)
     # The selected registration and the immutable catalog entry must describe the same path.
-    with host._locked(module) as locked:
+    with host._locked(module, rights_only=rights_only) as locked:
         if locked[1].inventory.workspace != root:
             raise ProfileError("The workspace does not match its Recovery catalog.", "profile_mismatch")
     return host
@@ -244,9 +246,10 @@ def _list_rights(root, identity):
 
 
 def _rights(root, identity, module, expected=None, names=None, *, revoke=False):
-    if not _module_id(module):
+    supported = _supported_rights(module)
+    if not supported:
         raise ProfileError("Invalid module ID.", "invalid_module_identity")
-    host = _host(root, identity, module)
+    host = _host(root, identity, module, rights_only=True)
     revision, current = host.rights(module)
     if expected is None:
         return {"module_id": module, "rights_revision": revision, "rights": sorted(current)}
@@ -257,7 +260,7 @@ def _rights(root, identity, module, expected=None, names=None, *, revoke=False):
             raise ProfileError("No rights to revoke.", "rights_already_empty")
         proposed = frozenset()
     else:
-        if not names or len(set(names)) != len(names) or not _RIGHTS.issuperset(names):
+        if not names or len(set(names)) != len(names) or not supported.issuperset(names):
             raise ProfileError("Invalid rights.", "invalid_arguments")
         proposed = frozenset(names)
     changes = {

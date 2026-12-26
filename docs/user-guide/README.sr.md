@@ -299,6 +299,145 @@ na 5.000 redova i 256 stranica. Podržani su linearni planovi, skalarni
 Forge portovi i najviše jedan završni upis u drugi korisnički modul.
 Nema grananja, petlji, rasporeda ni pozadinskog izvršavanja.
 
+## E4.3 — brojanje aktivnih kontakata iz terminala
+
+Razvojni izvor `1.0.0a5` na grani `feature/bts-schema-core` čeka nezavisnu
+proveru. U ovom primeru `cerebro` označava CLI iz tog izvora. Plan čita
+aktivne kontakte preko `builtin.contacts` i vraća samo broj. Kontakti u
+korpi se preskaču. Plan ne prima ručno sastavljen spisak, ne prikazuje
+pojedinačne kontakte i ne može da ih menja. Nema filtera, Forge alata,
+Web interfejsa ili servera u ovom primeru.
+
+### Priprema i prava
+
+Pokrenite Bash u **novom, praznom, privatnom probnom direktorijumu** sa
+izolovanim korisničkim okruženjem. Koristite samo probne podatke. Neka
+`TMPDIR` bude privatan direktorijum izvan radnog prostora. Za obradu JSON
+odgovora potreban je Python 3. Ako neki korak ne uspe, stanite i proverite
+stanje. Pripremu, promenu prava i odobrenje plana potvrdite zasebno na
+lokalnom terminalu posle provere prostora i predložene radnje.
+
+```sh
+umask 077
+D=$(mktemp -d "${TMPDIR:?}/contacts.XXXXXXXX")
+cerebro init
+cerebro definitions prepare-recovery
+cerebro definitions rights show builtin.contacts --json
+```
+
+U novom prostoru očekujte `rights_revision` 0 i prazan niz `rights`.
+Potreban je lokalni vlasnik registrovanog prostora sa pripremljenom
+zaštitom Recovery i omogućenim modulima Workflows i Contacts. Vlasništvo
+samo po sebi ne daje prava. Za otkrivanje izvora, proveru plana, čitanje i
+prikaz novog rezultata potrebna su sva tri prava `definition.read`,
+`effect.read` i `record.list`. Za ponavljanje istog zahteva i pregled
+sačuvanog ishoda potrebno je i `record.history`. To su jedina dozvoljena
+prava za ovaj ID. Ne daju pristup uređivanju definicije Contacts.
+
+```sh
+cerebro definitions rights replace builtin.contacts 0 definition.read effect.read record.list record.history
+V='{"representation_version":1}'
+cerebro workflows plan-operations --request "$V" --json
+```
+
+Proverite da je revizija prava sada 1 i da među ponuđenim operacijama
+vidite `record.list` za `builtin.contacts` i zaseban korak `count`.
+
+### Jedan plan, dva obračuna
+
+```sh
+cat > "$D/plan.json" <<'JSON'
+{"representation_version":1,"definition":{
+  "id":"flow.contacts","revision":1,"name":"Active contacts",
+  "trigger":{"kind":"manual","fields":{"size":{"type":"integer"}}},
+  "steps":[{"id":"rows","module":"builtin.contacts","revision":1,"operation":"record.list","version":1},
+           {"id":"total","operation":"count","version":1}],
+  "links":[{"from":{"source":"trigger","port":"size"},"to":{"step":"rows","port":"limit"}},
+           {"from":{"source":"rows","port":"items"},"to":{"step":"total","port":"items"}}],
+  "outputs":{"active":{"source":"total","port":"count"}}}}
+JSON
+cerebro workflows plan-check --request "@$D/plan.json" --json
+cerebro workflows plan-save --request "@$D/plan.json" --json > "$D/saved.json"
+cat "$D/saved.json"
+review=$(python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps({k:d[k] for k in ("representation_version","id","revision","fingerprint")}))' < "$D/saved.json")
+cerebro workflows plan-approve --request "$review"
+```
+
+Pre odobrenja proverite ID, reviziju, otisak i vezu `rows.items → total.items`.
+U narednom primeru `size` određuje veličinu stranice. Svako novo računanje
+koristi drugi `request_id`. Komande `contacts create` dodaju probne kontakte
+direktno, izvan plana.
+
+```sh
+first='{"representation_version":1,"id":"flow.contacts","revision":1,"inputs":{"size":5},"request_id":"first"}'
+second='{"representation_version":1,"id":"flow.contacts","revision":1,"inputs":{"size":5},"request_id":"second"}'
+for i in {1..10}; do
+  cerebro contacts create --name "PrivatePerson$i" --json || break
+done
+cerebro workflows plan-run --request "$first" --json > "$D/first.json"
+cat "$D/first.json"
+cerebro contacts create --name PrivatePerson11 --json
+cerebro workflows plan-run --request "$second" --json > "$D/second.json"
+cat "$D/second.json"
+old=$(python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps({k:d[k] for k in ("representation_version","reference")}))' < "$D/first.json")
+new=$(python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps({k:d[k] for k in ("representation_version","reference")}))' < "$D/second.json")
+cerebro workflows plan-outcome --request "$old" --json
+cerebro workflows plan-outcome --request "$new" --json
+cerebro workflows plan-run --request "$first" --json
+```
+
+Prvi `data.result.active` je **10** posle dve pune stranice. Drugi je **11**
+posle tri stranice od 5, 5 i 1 kontakta. Prazan izvor daje 0. Stara referenca
+i ponovljeni prvi zahtev vraćaju prvobitnih 10 i isti `execution_id`, bez
+novog čitanja. Drugi obračun ima svoju referencu. Izmena ulaza uz već
+iskorišćen ključ izaziva grešku.
+
+Isti zahtev može da pošalje i nezavisan lokalni klijent. Iz istog probnog
+prostora, uz Python okruženje koje učitava isti izvor kao CLI, sledeći
+primer poredi ceo objekat `data` i ispisuje `10`.
+
+```sh
+python3 - "$first" "$D/first.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+from cerebro.application.workflow_service import LocalWorkflows
+
+client = LocalWorkflows.select(directory=Path.cwd())
+response = client.call("plan-run", json.loads(sys.argv[1]))
+saved = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+if response["status"] != "ok" or response["data"] != saved["data"]:
+    raise SystemExit("The original result is unavailable or differs.")
+print(response["data"]["result"]["active"])
+PY
+```
+
+Brojanje počinje od pomeraja 0 i prati sve stranice. `limit` je od 1 do 100,
+podrazumevano 25 kada port nije povezan. Granice su 256 stranica, 5.000
+redova, 2 MiB po stranici i 30 sekundi za obradu. Sa veličinom stranice 5
+može se obraditi najviše 1.280 kontakata. Pri prekoračenju ili otkrivenoj
+nedoslednosti nema delimičnog rezultata. Stranice nemaju zajednički snimak,
+pa izbegavajte istovremene izmene.
+
+### Opoziv i stari ishodi
+
+Za isti primer proverite reviziju prava, zatim lično potvrdite opoziv.
+Poslednje četiri komande namerno proveravaju odbijanje pristupa.
+
+```sh
+cerebro definitions rights show builtin.contacts --json
+cerebro definitions rights revoke builtin.contacts 1
+cerebro workflows plan-run --request '{"representation_version":1,"id":"flow.contacts","revision":1,"inputs":{"size":5},"request_id":"third"}' --json
+cerebro workflows plan-run --request "$first" --json
+cerebro workflows plan-outcome --request "$old" --json
+cerebro workflows plan-outcome --request "$new" --json
+```
+
+Očekujte `operation_unavailable` bez broja kontakata za novi zahtev,
+ponavljanje i oba stara ishoda. Isključivanje modula Contacts takođe
+blokira pristup. Opoziv čuva podatke i ne menja direktne komande Contacts.
+Ranije sačuvani izlazni fajlovi ostaju kod vas.
+
 ## Čista instalacija internog BTS paketa
 
 Interni kandidat `1.0.0a5` je u fazi pregleda izvornog koda. Priprema

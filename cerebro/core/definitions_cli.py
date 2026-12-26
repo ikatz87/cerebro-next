@@ -19,15 +19,19 @@ app = typer.Typer(
          "and working with records require one-time Recovery setup with prepare-recovery. "
          "Setup, each rights change, activation, disable or enable needs a fresh owner response.",
 )
+_CONTACTS_HELP = ("For builtin.contacts only definition.read, effect.read, record.list and record.history "
+                  "are supported for Workflow counts.")
 rights_app = typer.Typer(
     cls=JsonGroup,
     help="Manage rights as the local owner of a registered workspace. Use list for supported names and show "
          "for the current set and rights revision. Use replace for the entire new set or revoke to remove all "
-         "rights. Both require that revision and a fresh response. Neither activates or enables a module.",
+         "rights. Both require that revision and a fresh response. Neither activates or enables a module. "
+         + _CONTACTS_HELP,
 )
 app.add_typer(rights_app, name="rights")
 app.add_typer(records_app, name="records")
 Module = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID.")]
+RightsModule = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID, or builtin.contacts.")]
 Source = Annotated[Path, typer.Argument(help="Existing UTF-8 JSON definition.")]
 Destination = Annotated[Path, typer.Argument(help="New .json file. Existing paths are never replaced.")]
 Revision = Annotated[int, typer.Argument(min=1, max=2147483647, help="Known current definition revision.")]
@@ -60,9 +64,9 @@ def _rights_error(code):
         "workspace_not_registered": "Select a registered workspace.",
         "workspace_not_found": "Select an existing workspace by exact name or UUID.",
         "profile_mismatch": "The workspace does not match its registered identity.",
-        "invalid_module_identity": "Supply an exact user.* or demo.* module ID.",
+        "invalid_module_identity": "Supply an exact user.* or demo.* module ID, or builtin.contacts.",
         "invalid_arguments": "Use one or more exact names from cerebro definitions rights list without duplicates. "
-                             "Use revoke to remove all rights.",
+                             "Use revoke to remove all rights. " + _CONTACTS_HELP,
         "declarative_policy_conflict": "Rights changed. Run definitions rights show and review a new proposal.",
         "invalid_declarative_policy": "The saved rights could not be validated.",
         "confirmation_required": "Workspace changed. Select the workspace again and review a new proposal.",
@@ -132,21 +136,21 @@ def list_rights(json_output: JsonOption = False):
 
 
 @rights_app.command("show", cls=JsonCommand)
-def show_rights(module: Module, json_output: JsonOption = False):
+def show_rights(module: RightsModule, json_output: JsonOption = False):
     """Inspect one exact ID's rights and rights revision, even before activation."""
     _run("rights.show", module)
 
 
 @rights_app.command("replace", cls=JsonCommand)
-def replace_rights(module: Module, rights_revision: RightsRevision,
-                   rights: Annotated[list[str], typer.Argument(help="Complete nonempty set of exact right names.")],
+def replace_rights(module: RightsModule, rights_revision: RightsRevision,
+                   rights: Annotated[list[str], typer.Argument(help="Complete nonempty set. " + _CONTACTS_HELP)],
                    json_output: JsonOption = False):
     """Replace the entire set after review. Omitted rights are removed. Use revoke to remove all."""
     _run("rights.replace", module, rights_revision, rights)
 
 
 @rights_app.command("revoke", cls=JsonCommand)
-def revoke_rights(module: Module, rights_revision: RightsRevision, json_output: JsonOption = False):
+def revoke_rights(module: RightsModule, rights_revision: RightsRevision, json_output: JsonOption = False):
     """Revoke all rights after review. Keep the definition and data."""
     _run("rights.revoke", module, rights_revision)
 

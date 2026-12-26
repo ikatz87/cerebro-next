@@ -23,6 +23,8 @@ from cerebro.workspace_recovery import _check_locked_path
 
 
 _POLICY = "record-policy.json"
+_CONTACTS = "builtin.contacts"
+_CONTACTS_RIGHTS = frozenset({"definition.read", "effect.read", "record.list", "record.history"})
 _RIGHTS = frozenset(_OPERATIONS) | {
     "definition.read", "definition.use", "definition.edit", "definition.activate", "definition.history",
     "record.history", "module.lifecycle", "effect.read", "effect.write",
@@ -43,6 +45,13 @@ def _module_id(value):
             and value.split(".", 1)[0] in {"user", "demo"})
 
 
+def _supported_rights(module):
+    """The Contacts exception applies only to policy evidence and its management."""
+    if type(module) is str and module == _CONTACTS:
+        return _CONTACTS_RIGHTS
+    return _RIGHTS if _module_id(module) else frozenset()
+
+
 def _identity(host):
     catalog, initial, _, _, _, registration, _ = host
     return {
@@ -59,11 +68,12 @@ def _validate_grants(grants):
     if type(grants) is not dict:
         reject("invalid_declarative_policy")
     for module, grant in grants.items():
-        if (not _module_id(module) or type(grant) is not dict or set(grant) != {"revision", "token", "rights"}
+        supported = _supported_rights(module)
+        if (not supported or type(grant) is not dict or set(grant) != {"revision", "token", "rights"}
                 or type(grant["revision"]) is not int or grant["revision"] < 1
                 or type(grant["token"]) is not str or re.fullmatch("[0-9a-f]{32}", grant["token"]) is None
                 or type(grant["rights"]) is not list
-                or any(type(right) is not str or right not in _RIGHTS for right in grant["rights"])
+                or any(type(right) is not str or right not in supported for right in grant["rights"])
                 or grant["rights"] != sorted(set(grant["rights"]))):
             reject("invalid_declarative_policy")
 
@@ -146,9 +156,9 @@ class RecordHost:
         self._issuer = object()
 
     @contextmanager
-    def _locked(self, module_id):
+    def _locked(self, module_id, *, rights_only=False):
         require_local_owner()
-        if not _module_id(module_id):
+        if not _module_id(module_id) and not (rights_only and _supported_rights(module_id)):
             reject("operation_unavailable")
         # Reuse the registered catalog, which is external to all workspace generations.
         with record_recovery._locked_host(self._storage, self._workspace_id) as host:
@@ -158,11 +168,13 @@ class RecordHost:
         """Replace one explicit module grant, including revocation with an empty set."""
         if approved is not True:
             reject("confirmation_required")
-        if (type(expected_revision) is not int or expected_revision < 0
-                or type(rights) not in (set, frozenset)
-                or any(type(right) is not str or right not in _RIGHTS for right in rights)):
+        if type(expected_revision) is not int or expected_revision < 0 or type(rights) not in (set, frozenset):
             reject("invalid_arguments")
-        with self._locked(module_id) as host:
+        rights = frozenset(rights)
+        supported = _supported_rights(module_id)
+        if any(type(right) is not str or right not in supported for right in rights):
+            reject("invalid_arguments")
+        with self._locked(module_id, rights_only=True) as host:
             previous, grants = _load(host)
             current = grants.get(module_id, {}).get("revision", 0)
             if current != expected_revision:
@@ -174,7 +186,7 @@ class RecordHost:
 
     def rights(self, module_id):
         """Inspect one module's grant without materializing defaults."""
-        with self._locked(module_id) as host:
+        with self._locked(module_id, rights_only=True) as host:
             _, grants = _load(host)
             grant = grants.get(module_id)
             if grant is None:

@@ -279,9 +279,29 @@ class OperationRegistry:
     """Register trusted Python operations and discover them in name order."""
 
     def __init__(self):
-        self._operations: dict[str | tuple[str, int], Operation | tuple[OperationContract, Callable]] = {}
+        self._entries = ContextVar("operations", default={})
         self._bindings = ContextVar("module_contracts", default={})
         self._lock = Lock()
+
+    @property
+    def _operations(self) -> dict[str | tuple[str, int], Operation | tuple[OperationContract, Callable]]:
+        return self._entries.get()
+
+    @contextmanager
+    def _packaged_list_binding(self):
+        """Validate the full Contacts package privately. Publish only its pinned list binding."""
+        from cerebro.application.contacts import _WorkflowContactsRead
+
+        token = self._entries.set({})
+        try:
+            yield
+            contract, binding = self._operations["record.list", 1]
+            if (type(binding) is not _WorkflowContactsRead or binding.module != ("builtin.contacts", 1)
+                    or contract.area != "contacts" or contract.effect is not Effect.READ):
+                raise ValueError("Invalid Contacts list binding.")
+        finally:
+            self._entries.reset(token)
+        self.register_contract(contract, binding)
 
     @property
     def _module_contracts(self):
