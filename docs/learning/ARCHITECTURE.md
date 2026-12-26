@@ -138,11 +138,11 @@ Other concept commands return a concept record in `data`. `learning status --jso
 continues to use the flat status fields above. Consumers should select an output
 schema by command. These command-specific shapes are retained for compatibility.
 
-`cerebro learning concepts delete ID` prompts for `y` or `yes` on stderr.
+`cerebro learning concepts delete ID` runs directly in the local terminal.
 For headless execution use `cerebro learning concepts delete ID --yes`.
 Both paths move the existing record to recoverable Trash and synchronize its
-Graph lifecycle. A declined prompt returns `status: "cancelled"` on stdout with
-exit 0. Missing confirmation returns `confirmation_required` with exit 1.
+Graph lifecycle. Without `--yes`, a pipe returns `confirmation_required` with
+exit 1. Removing an existing membership requires `yes` at the terminal.
 Repeating a successful delete returns the retained record. `restore ID` reuses
 the local ID, `entity_uid` and Graph node UID. A conflicting active name yields
 `name_conflict` with `conflicting_id`. `restore ID --name NAME` supplies a free

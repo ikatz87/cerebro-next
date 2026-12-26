@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from cli_terminal import terminal_run
 
 from cerebro.application import operations, workflow_service
 from cerebro.application.definitions import record_host, workflow_host
@@ -44,8 +45,13 @@ def run(key, size=5):
     return {**V1, **PLAN, "request_id": key, "inputs": {"size": size}}
 
 
-def public(root, *args):
-    response = _run(root, *args)
+def public(root, *args, answer=None):
+    if answer is None:
+        response = _run(root, *args)
+    else:
+        response, prompt = terminal_run(root, *args, "--json", answer=answer)
+        assert "contacts" in prompt.lower()
+        assert_no_contact_data(prompt)
     assert response.returncode == 0, response.stderr
     data = json.loads(response.stdout)
     assert data["status"] == "success"
@@ -87,6 +93,12 @@ def denied(root, command, request):
 
 def test_contacts_count_public_cli_and_json_history(workspace, monkeypatch):
     root, identity = workspace
+    created = public(root, "notes", "create", "--title", "Control", "--content", "Unrelated")["data"]
+    assert created["title"] == "Control" and created["content_preview"] == "Unrelated"
+    assert created["content_truncated"] is False and "content" not in created
+    control_before = public(root, "notes", "get", created["id"])["data"]
+    shared = {key: value for key, value in created.items() if key not in {"content_preview", "content_truncated"}}
+    assert control_before == {**shared, "content": "Unrelated"}
     client = LocalWorkflows.select(directory=root)
     assert selections(cli(root, "plan-operations", V1)) == []
     check = {**V1, "definition": definition()}
@@ -106,7 +118,7 @@ def test_contacts_count_public_cli_and_json_history(workspace, monkeypatch):
     cli(root, "plan-run", run("empty"), error="approval_required")
     approval = {**V1, **PLAN, "fingerprint": saved["fingerprint"]}
     cli(root, "plan-approve", approval, error="confirmation_required")
-    assert cli(root, "plan-approve", approval, answer="yes")["approved"]
+    assert cli(root, "plan-approve", approval, direct=True)["approved"]
     assert cli(root, "plan-run", run("empty"))["result"] == {"active": 0}
 
     for number in range(1, 11):
@@ -150,7 +162,9 @@ def test_contacts_count_public_cli_and_json_history(workspace, monkeypatch):
     denied(root, "plan-run", run("first"))
     denied(root, "plan-outcome", {**V1, "reference": second["reference"]})
     assert selections(ok(root, "plan-operations")) == [LIST]
-    _change(workspace, CONTACTS, 2, set())
+    prompt = _change(workspace, CONTACTS, 2, set())
+    assert "Workflow loses contact counts" in prompt and "Contacts remain unchanged" in prompt
+    assert_no_contact_data(prompt)
     assert _ok(root, "rights", "show", CONTACTS) == _grant(CONTACTS, 3, set())
     assert not selections(cli(root, "plan-operations", V1))
     assert not ok(root, "plan-list")["items"]
@@ -162,6 +176,30 @@ def test_contacts_count_public_cli_and_json_history(workspace, monkeypatch):
         assert client.call("plan-outcome", lookup)["status"] == "rejected"
     assert not pages and service.plan_run(root, request_id="new") is None
     assert public(root, "contacts", "list", "full")["contacts"] == before
+    assert public(root, "notes", "get", created["id"])["data"] == control_before
+
+
+def test_manual_approval_is_exact_and_never_inherited(workspace):
+    root, _ = workspace
+    _change(workspace, CONTACTS, 0, RIGHTS)
+    saved = cli(root, "plan-save", {**V1, "definition": definition()}, direct=True)
+    assert saved["approved"] is False
+    approval = {**V1, **PLAN, "fingerprint": saved["fingerprint"]}
+    cli(root, "plan-approve", {**approval, "fingerprint": "0" * 64}, direct=True, error="operation_unavailable")
+    cli(root, "plan-run", run("early"), direct=True, error="approval_required")
+    assert cli(root, "plan-approve", approval, direct=True)["approved"]
+    old = cli(root, "plan-run", run("approved"), direct=True)
+    cli(root, "plan-revoke", {**V1, **PLAN}, error="confirmation_required")
+    assert cli(root, "plan-revoke", {**V1, **PLAN}, direct=True)["approved"] is False
+    cli(root, "plan-run", run("late"), error="approval_required")
+    cli(root, "plan-outcome", {**V1, "reference": old["reference"]}, error="operation_unavailable")
+    assert cli(root, "plan-approve", approval, direct=True)["approved"]
+    assert cli(root, "plan-outcome", {**V1, "reference": old["reference"]}, direct=True) == old
+    updated = {**definition(), "revision": 2, "name": "New contacts count"}
+    new = cli(root, "plan-save", {**V1, "definition": updated}, direct=True)
+    assert not new["approved"] and new["fingerprint"] != saved["fingerprint"]
+    cli(root, "plan-approve", approval, direct=True, error="operation_unavailable")
+    cli(root, "plan-run", {**run("revised"), "revision": 2}, error="approval_required")
 
 
 def test_contacts_live_rights_workspace_and_availability(workspace):
@@ -180,12 +218,12 @@ def test_contacts_live_rights_workspace_and_availability(workspace):
         denied(root, "plan-outcome", lookup)
     _change(workspace, CONTACTS, 4, RIGHTS)
     assert cli(root, "plan-outcome", lookup)["result"] == result["result"]
-    public(root, "modules", "disable", "contacts")
+    public(root, "modules", "disable", "contacts", answer="yes")
     assert not selections(ok(root, "plan-operations"))
     denied(root, "plan-run", run("blocked"))
     denied(root, "plan-run", run("initial"))
     denied(root, "plan-outcome", lookup)
-    public(root, "modules", "enable", "contacts")
+    public(root, "modules", "enable", "contacts", answer="yes")
     assert cli(root, "plan-outcome", lookup)["execution_id"] == result["execution_id"]
     other = root.parent / "other"
     other.mkdir(mode=0o700)

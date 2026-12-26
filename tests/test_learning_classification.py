@@ -6,6 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -15,7 +16,11 @@ from test_learning_areas import error, install, snapshot, success
 
 
 def run(root, group, operation, *args):
-    return CliRunner().invoke(app, ["learning", "-d", str(root), group, operation, *args], input="")
+    args = ["learning", "-d", str(root), group, operation, *args]
+    if operation in {"remove-area", "remove-concept"}:
+        with local_terminal("yes"):
+            return CliRunner().invoke(app, args)
+    return CliRunner().invoke(app, args, input="")
 
 
 def command(root, group, operation, *args):

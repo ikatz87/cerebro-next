@@ -233,10 +233,10 @@ def test_record_and_parent_lifecycles_are_independent(memory, projects, cli, tmp
     third = create(run, project_id)
     key = first["id"]
     run("restore", key, error="record_not_deleted")
-    run("delete", key, input="N\n", status="cancelled")
+    run("delete", key, input="yes\n", error="confirmation_required")
     run("delete", key, error="confirmation_required")
     assert run("get", key)["data"] == first
-    deleted = run("delete", key, input="yes\n")["data"]
+    deleted = run("delete", key, "--yes")["data"]
     assert record_fields(deleted) == record_fields(first) | {"updated_at": deleted["deleted_at"], "deleted_at": deleted["deleted_at"]}
     run("delete", key, "--yes", error="record_deleted")
     run("get", key, error="record_deleted")

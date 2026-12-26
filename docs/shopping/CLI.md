@@ -19,8 +19,8 @@ current directory. Module help is available before installation.
 | `edit ITEM_UUID` | Same mutable item fields as add, excluding list. Repeat `--clear unit\|category\|note\|brand\|target-price\|url` to clear optional fields. Returns the full item plus `changed`. |
 | `buy --list LIST --item ITEM_UUID` | `--price`, `--currency`, `--purchased-at`. Records the entire requested quantity and returns the full item plus `changed`. |
 | `history` | `--list LIST`, `--query`, `--category`, `--type`, inclusive UTC `--from` and `--to`, paging and views. |
-| `remove ITEM_UUID` | Soft-delete a pending item. Confirm with `--yes`/`-y` or manual y/yes input. |
-| `delete LIST_UUID` | Soft-delete the list with the same confirmation policy. |
+| `remove ITEM_UUID` | Soft-delete a pending item. Runs directly at the local terminal. |
+| `delete LIST_UUID` | Type `yes` when the list hides items or purchase history. An empty list runs directly. |
 | `restore UUID` | Restore a list. Use `restore UUID --item` to restore an independently removed item. |
 | `trash list` | Page through deleted lists. Use `--items` for independently removed items, even under deleted lists. Default view is standard. |
 | `skill` | Returns the editable workspace skill as `data.markdown`. |
@@ -32,7 +32,8 @@ Writes return the record in `data`. All result pages use the standard
 structured errors with `status=error`, `message`, and `code` on stderr.
 Errors exit 1. A negative Trash confirmation returns `status=cancelled`
 with exit 0. Missing confirmation returns `confirmation_required`.
-Interactive previews are JSON lines on stderr before the result.
+Review the question on the input terminal. For authorized non-interactive
+Trash commands use `--yes` or `-y`. A pipe cannot supply a personal answer.
 
 ## Identity, search and duplicates
 

@@ -2,12 +2,10 @@
 
 from hashlib import sha256
 import json
-import select
-import signal
-import subprocess
-import sys
 
 import pytest
+
+from cli_terminal import terminal_run
 
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.record_host import RecordHost, _RIGHTS
@@ -15,7 +13,7 @@ from cerebro.application.definitions.record_pilot import Confirmation
 from cerebro.core import profiles, workspaces
 from cerebro.recovery_storage import RecoveryStorage
 from test_declarative_definitions_cli import (
-    CARS, ENTRY, FIXTURES, _deny, _ok, _prompt, _run, _state, workspace as workspace,
+    CARS, FIXTURES, _deny, _ok, _prompt, _run, _state, workspace as workspace,
 )
 
 
@@ -43,14 +41,13 @@ def _change(workspace, module, revision, proposed, *, during=None, error=None):
     action = "replace" if proposed else "revoke"
     prompt, data = _prompt(root, "rights", action, module, str(revision), *sorted(proposed),
                            during=during, error=error)
-    assert prompt["workspace"] == {"root": str(root), "profile_id": identity}
-    assert prompt["changes"] == {
-        "module_id": module, "rights_revision": revision,
-        "old_rights": sorted(old), "new_rights": sorted(proposed),
-        "additions": sorted(proposed - old), "removals": sorted(old - proposed),
-    }
-    assert set(prompt) == {"status", "message", "workspace", "action", "changes", "response"}
-    assert str(RecoveryStorage().root) not in json.dumps(prompt)
+    assert str(root) in prompt and identity in prompt and module in prompt
+    assert f"rights revision {revision}" in prompt
+    if proposed - old:
+        assert "Grant permission" in prompt
+    if old - proposed:
+        assert "Remove permission" in prompt
+    assert str(RecoveryStorage().root) not in prompt and "record-policy" not in prompt
     if not error:
         assert data == _grant(module, revision + 1, proposed)
         assert RecordHost(identity).rights(module) == (revision + 1, proposed)
@@ -120,37 +117,26 @@ def test_invalid_ids_sets_and_no_implicit_approval(workspace):
 def test_cancellation_interrupt_and_replay_write_nothing(workspace):
     root, identity = workspace
     args = ("definitions", "rights", "replace", VEHICLES, "0", "effect.read")
-    replay = ""
-    for answer in ("", "\n", "yes\n", "no\n", None):
-        result = _run(root, *args, stdin=replay if answer is None else answer)
+    for answer in ("", "\n", "yes\n", "no\n", "REPLACE 0123456789ab\n"):
+        result = _run(root, *args, stdin=answer)
         assert result.returncode == 1 and json.loads(result.stdout)["status"] == "cancelled"
-        prompt = json.loads(result.stderr)
-        assert prompt["status"] == "confirmation_required"
-        assert prompt["response"] + "\n" != replay
-        replay = prompt["response"] + "\n"
-    with subprocess.Popen([sys.executable, "-c", ENTRY, *args, "--json"], cwd=root,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
-        try:
-            assert select.select([child.stderr], [], [], 90)[0]
-            assert json.loads(child.stderr.readline())["status"] == "confirmation_required"
-            child.send_signal(signal.SIGINT)
-            child.wait(timeout=90)
-            stdout, stderr = child.communicate(timeout=90)
-            assert child.returncode == 1 and not stderr and json.loads(stdout)["status"] == "cancelled"
-        finally:
-            if child.poll() is None:
-                child.kill()
+        assert not result.stderr
+    for answer in ("", "y", "Y", "YES", " yes", "yes ", "yes\t", "other", "EOF", "INTERRUPT"):
+        result, prompt = terminal_run(root, *args, "--json", answer=answer)
+        assert result.returncode == 1 and not result.stderr and json.loads(result.stdout)["status"] == "cancelled"
+        assert VEHICLES in prompt and "perform reads" in prompt
+        assert RecordHost(identity).rights(VEHICLES) == (0, frozenset())
     assert not (RecoveryStorage().root / identity / "record-policy.json").exists()
     approved = _change(workspace, VEHICLES, 0, READ)
     policy = RecoveryStorage().root / identity / "record-policy.json"
     before = policy.stat()
     revoke = ("definitions", "rights", "revoke", VEHICLES, "1")
-    result = _run(root, *revoke, stdin=approved["response"] + "\n")
+    result = _run(root, *revoke, stdin=approved + "yes\n")
     assert result.returncode == 1 and json.loads(result.stdout)["status"] == "cancelled"
-    human = _run(root, *revoke, human=True)
-    assert human.returncode == 1 and "cancelled" in human.stdout
-    for text in (VEHICLES, "Rights revision: 1", "Old rights", "New rights", "Additions", "Removals", "effect.read"):
-        assert text in human.stderr
+    human, prompt = terminal_run(root, *revoke, answer="")
+    assert human.returncode == 1 and "cancelled" in human.stdout and not human.stderr
+    for text in (VEHICLES, "rights revision 1", "Remove permission", "perform reads"):
+        assert text in prompt
     assert policy.stat().st_ino == before.st_ino and policy.stat().st_mtime_ns == before.st_mtime_ns
     assert RecordHost(identity).rights(VEHICLES) == (1, READ)
 

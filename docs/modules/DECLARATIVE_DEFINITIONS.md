@@ -17,17 +17,18 @@ revision and a saved request ID. Update and delete also require the record
 version. Graph delivery and historical restore remain internal interfaces.
 
 **R1 — confirmations and help.** Review the exact workspace, module,
-record reference and version for each move to Trash. A response for another
-module cannot authorize it. `records delete` preserves history. See
+record reference and version before issuing the command. A local terminal
+invocation authorizes this exact move to Trash directly. The scoped host
+confirmation and version checks still apply. `records delete` preserves history. See
 `cerebro definitions records --help` and the
 [record examples](../user-guide/TUTORIAL.sr.md#unos-izmena-i-premeštanje-u-korpu).
 
 **R2 — shared Recovery.** After `cerebro init`, the local owner must
-manually confirm `cerebro definitions prepare-recovery` once per workspace
+run `cerebro definitions prepare-recovery` once per workspace at a local terminal
 before comparing or activating definitions or using records. Review the path
-and profile ID and enter the fresh response shown. Setup grants no rights,
+and profile ID first. This direct command grants no rights,
 activates no module and cannot be repeated to repair or adopt existing
-storage. Confirm each rights change separately. Review and confirm the
+storage. Type exactly `yes` for each rights change. Review and confirm the
 exact activation proposal, then grant only the record operations needed.
 
 After enrollment, ordinary mutations require automatic backup even with no

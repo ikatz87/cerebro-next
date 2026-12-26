@@ -2,11 +2,11 @@
 
 import json
 import re
-import sys
 from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide, remove_membership
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
 from cerebro.module_sdk import ModuleError
@@ -100,7 +100,9 @@ def add_concept(session_id: str, concept_id: str):
 @app.command("remove-concept", cls=JsonCommand)
 def remove_concept(session_id: str, concept_id: str):
     """Soft-delete a concept membership."""
-    _result("remove-concept", lambda root: sessions.change_membership(root, session_id, concept_id, add=False))
+    _result("remove-concept", lambda root: remove_membership(
+        root, f"session {session_id}", f"concept {concept_id}", lambda: sessions.change_membership(root, session_id, concept_id, add=False),
+    ))
 
 
 @app.command("concepts", cls=JsonCommand)
@@ -112,21 +114,11 @@ def list_concepts(session_id: str, limit: Limit = 50, offset: Offset = 0):
 @app.command("delete", cls=JsonCommand)
 def delete(
     session_id: str,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm moving this session to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Move the session to recoverable Trash after confirmation."""
+    """Move the session to recoverable Trash."""
     def operation(root):
-        from cerebro.core.main_router import confirm_operation
-
-        if not yes:
-            if not sys.stdin.isatty():
-                raise ModuleError("Non-interactive session deletion requires --yes.", "confirmation_required")
-            current = sessions.show_session(root, session_id)
-            if current["deleted_at"] is None and not confirm_operation(
-                "Move this session to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-                require_input=True, session={field: current[field] for field in ("id", "title")},
-            ):
-                return None
+        decide(root, None, automation=yes)
         return sessions.set_session_deleted(root, session_id, deleted=True)
 
     _result("delete", operation)

@@ -4,14 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
-import pty
 import subprocess
 import sys
 from threading import Barrier, Event
 
 import pytest
+
+from cli_terminal import terminal_run
 
 from cerebro import recovery_snapshots
 from cerebro.application import workflow_service
@@ -36,21 +36,20 @@ RIGHTS = {"definition.read", "definition.edit", "definition.activate", "definiti
           "module.lifecycle"}
 
 
-def cli(root, command, request, *, answer=None, error=None, group="workflows"):
+def cli(root, command, request, *, answer=None, direct=False, error=None, group="workflows"):
     argv = [sys.executable, "-c", ENTRY, group, command, "--request", json.dumps(request), "--json"]
-    if answer is None:
+    if answer is None and not direct:
         proc = subprocess.run(argv, cwd=root, capture_output=True, stdin=subprocess.DEVNULL, timeout=180)
         code, out, err = proc.returncode, proc.stdout, proc.stderr
     else:
-        master, slave = pty.openpty()
-        try:
-            with subprocess.Popen(argv, cwd=root, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-                os.write(master, answer.encode() + b"\n")
-                out, err = proc.communicate(timeout=180)
-                code = proc.returncode
-        finally:
-            os.close(master)
-            os.close(slave)
+        proc, prompt = terminal_run(root, *argv[3:], answer=answer)
+        code, out, err = proc.returncode, proc.stdout, proc.stderr
+        if direct:
+            assert not prompt
+        else:
+            assert str(root) in prompt and "def run(" not in prompt
+            if command == "plan-confirm":
+                assert request["reference"] in prompt
     if error:
         assert code == 1 and not out, (out, err)
         message = json.loads(err.splitlines()[-1])
@@ -404,7 +403,7 @@ def test_wrong_workspace_missing_evidence_and_legacy_separation(proposed, monkey
     other.mkdir(mode=0o700)
     _init(other)
     _prompt(other, "prepare-recovery")
-    cli(other, "plan-confirm", {**V1, "reference": reference}, answer="yes", error="operation_unavailable")
+    cli(other, "plan-confirm", {**V1, "reference": reference}, direct=True, error="operation_unavailable")
     assert "data" not in LocalWorkflows(other, owner._workspace_id).call("plan-list", V1)
     with monkeypatch.context() as patch:
         patch.setattr(workflow_service, "evidence_parent", lambda *_: (_ for _ in ()).throw(ValueError()))

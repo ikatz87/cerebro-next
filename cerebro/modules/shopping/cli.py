@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_result
 from cerebro.module_sdk import ModuleError
 
@@ -62,7 +63,7 @@ Category = Annotated[str | None, typer.Option(help="User-defined category.")]
 Query = Annotated[str | None, typer.Option(help="Literal Unicode substring in product names, brands or notes.")]
 ListFilter = Annotated[str | None, typer.Option("--list", help="Restrict to an active list UUID or name.")]
 TypeFilter = Annotated[ListType | None, typer.Option("--type", help="Restrict to shopping lists or wishlists.")]
-Yes = Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")]
+Yes = Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)]
 
 
 def _update(root, action, identifier, clear, fields):
@@ -193,18 +194,27 @@ def history(
 def _move_to_trash(operation, kind, identifier, yes):
     preview = partial(service.trash_preview, kind=kind)
     delete_record = partial(service.change_trash, kind=kind, delete=True)
-    module_result(operation, confirmed_trash, identifier, yes, preview, delete_record, f"Shopping {kind}", "name")
+
+    def dependents(root, record):
+        page = queries.items(root, mode="find", selector="id:" + record["id"], status="all", limit=1)
+        count = page["matching_count"]
+        if count:
+            return (f"Move Shopping list {record['id']} to Trash. Its {count} items, including purchases, "
+                    "will be hidden from active lists and history until restore.")
+
+    module_result(operation, confirmed_trash, identifier, yes, preview, delete_record,
+                  dependents=dependents if kind == "list" else None)
 
 
 @app.command("remove", cls=JsonCommand)
 def remove(item_id: ItemID, yes: Yes = False):
-    """Move a pending item to recoverable Trash after confirmation."""
+    """Move a pending item to recoverable Trash."""
     _move_to_trash("remove", "item", item_id, yes)
 
 
 @app.command("delete", cls=JsonCommand)
 def delete(list_id: Annotated[str, typer.Argument(help="Exact Shopping list UUID.")], yes: Yes = False):
-    """Move a list to recoverable Trash after confirmation."""
+    """Move a list to recoverable Trash."""
     _move_to_trash("delete", "list", list_id, yes)
 
 

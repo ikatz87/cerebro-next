@@ -10,6 +10,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -115,7 +116,8 @@ def test_init_authorization_help_and_exact_workspace(tmp_path, monkeypatch):
     refused = init(root, input="")
     assert refused.exit_code == 1 and json.loads(refused.stderr)["code"] == "confirmation_required"
     assert not list(root.iterdir())
-    accepted = init(root, input="Y\n")
+    with local_terminal():
+        accepted = init(root)
     assert accepted.exit_code == 0 and json.loads(accepted.stdout)["workspace"]["initialization"]["ready"]
     with storage.database(root) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 1
@@ -368,8 +370,9 @@ def test_confirmation_trash_and_graph_relationship_survive_restore(workspace):
     expected = notes(workspace, "get", note_id)
     edge = graph.relate(reference, f"tasks:task:{task_id}", "RELATED_TO")
     error(workspace, "confirmation_required", "notes", "delete", note_id, input="")
-    assert ok(workspace, "notes", "delete", note_id, input="no\n")["status"] == "cancelled"
-    deleted = notes(workspace, "delete", note_id, input="yes\n")
+    error(workspace, "confirmation_required", "notes", "delete", note_id, input="yes\n")
+    with local_terminal():
+        deleted = notes(workspace, "delete", note_id)
     assert deleted["deleted_at"] and deleted["deleted_at"] == deleted["updated_at"]
     assert not notes(workspace, "delete", note_id, "-y")["changed"]
     error(workspace, "note_deleted", "notes", "get", note_id)
@@ -450,11 +453,13 @@ def test_module_availability_preserves_source_trash_pending_and_workspace_isolat
     expected = notes(workspace, "get", active["id"])
     source = workspace / ".cerebro/notes/notes.sqlite3"
     before = source.read_bytes()
-    assert ok(workspace, "modules", "disable", "notes")["enabled"] is False
+    with local_terminal("yes"):
+        assert ok(workspace, "modules", "disable", "notes")["enabled"] is False
     assert source.read_bytes() == before
     error(workspace, "module_disabled", "notes", "list")
     assert notes_status(workspace) == "disabled"
-    assert ok(workspace, "modules", "enable", "notes")["enabled"] is True
+    with local_terminal("yes"):
+        assert ok(workspace, "modules", "enable", "notes")["enabled"] is True
     assert notes_status(workspace) == "installed"
     assert notes(workspace, "get", active["id"]) == expected
     assert ids(items(workspace, "find", "--query", "pending text")) == [active["id"]]

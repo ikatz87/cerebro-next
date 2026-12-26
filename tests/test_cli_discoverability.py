@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
 from cerebro.module_sdk import Graph, ModuleError
+from cerebro.modules.registration import get_module_registrations
 from test_projects import DATABASE, cli as cli
 from test_project_records import create
 
@@ -24,7 +25,7 @@ def test_public_discovery_and_primary_operations(cli, tmp_path):
         assert result.stdout == files("cerebro").joinpath("skills", f"{skill}.md").read_text()
     catalog = cli("capabilities")
     assert catalog["workspace"] == {"directory": str(tmp_path), "registered": False}
-    assert len(catalog["modules"]) == 13
+    assert {item["name"] for item in catalog["modules"]} == set(get_module_registrations())
     for module in catalog["modules"]:
         assert module["status"] == "available" and not module["skill"]["available"]
         details, = cli(*module["details_command"])["modules"]

@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from cli_terminal import local_terminal
 
 from cerebro.core import operation_requests
 from cerebro.core.profiles import ProfileError
@@ -143,9 +144,11 @@ def test_authorization_disabled_modules_and_recovery_reauthorization(root, monke
     monkeypatch.setattr(Graph, "relate", lambda *a: (_ for _ in ()).throw(RuntimeError("link failed")))
     pending = execute(root, **args)["data"]
     monkeypatch.setattr(Graph, "relate", original)
-    cli(root, "modules", "disable", "contacts")
+    with local_terminal("yes"):
+        cli(root, "modules", "disable", "contacts")
     assert execute(root, **args)["error"]["code"] == "module_disabled"
-    cli(root, "modules", "enable", "contacts")
+    with local_terminal("yes"):
+        cli(root, "modules", "enable", "contacts")
     owner_id = args["context_ref"].split(":")[-1]
     from tests.test_timeline import call
     current = call(root, "get", entity_id=owner_id)
@@ -264,12 +267,14 @@ def test_direct_source_request_replay_returns_original_result(root):
 def test_disabled_module_blocks_creation_and_replay(root, module):
     args = request(root)
     created = execute(root, **args)["data"]
-    cli(root, "modules", "disable", module)
+    with local_terminal("yes"):
+        cli(root, "modules", "disable", module)
     before = snapshot(root)
     for operation in (args, {**args, "request_id": "disabled-new"}):
         assert execute(root, **operation)["status"] != "ok"
     assert snapshot(root) == before
-    cli(root, "modules", "enable", module)
+    with local_terminal("yes"):
+        cli(root, "modules", "enable", module)
     assert execute(root, **args)["data"]["entity_ref"] == created["entity_ref"]
     assert len(records(root)) == 1
 

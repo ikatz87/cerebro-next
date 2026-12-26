@@ -19,7 +19,7 @@ membership.
 | `get ASSET_UUID [--include-deleted]` | Return complete asset fields and saved custom properties. |
 | `list`, `find`, `search` | Apply any combination of `--query` (or legacy `--name`), `--manufacturer`, `--model`, `--location`, `--type`, `--property`, `--status`, and one of `--group GROUP` or `--ungrouped`. All three accept paging and views. |
 | `update ASSET_UUID` | Edit fields and custom properties, assign with `--group GROUP`, or remove membership with `--clear-group`. |
-| `delete ASSET_UUID [-y]` | Move an asset to recoverable Trash after confirmation. |
+| `delete ASSET_UUID [-y]` | Move an asset to recoverable Trash. |
 | `restore ASSET_UUID` | Restore the asset, including its historical membership when its group is active. |
 | `types create NAME`, `types list`, `types get TYPE_UUID` | Define and inspect workspace-local types. |
 | `types fields add TYPE NAME --type DATA_TYPE`, `types fields list TYPE`, `types fields get TYPE NAME` | Define or inspect typed custom properties. |
@@ -49,7 +49,7 @@ historical assignment to a deleted group.
 | `get GROUP` | Return complete group metadata and its active asset count. |
 | `find --query TEXT` | Search active names and descriptions by literal Unicode-aware substring, with paging and views. |
 | `update GROUP [--name NAME] [--description TEXT]` | Edit a name or description. `-n` is shorthand for `--name`. Pass an empty description to clear it. |
-| `delete GROUP [-y]` | Move an empty group to recoverable Trash after confirmation. |
+| `delete GROUP [-y]` | Move an empty group to recoverable Trash. |
 | `restore GROUP` | Restore the original group if its name is available. |
 | `trash list` | Page through deleted groups with the selected view. |
 | `stats [--group GROUP]` | Compute current totals or a per-type breakdown for one group. Use `--limit` and `--offset` to page through the breakdown. |
@@ -119,7 +119,9 @@ deleting a member, or moving it between groups updates the affected group
 timestamps in the same transaction as the asset change. Changes to unrelated
 asset fields leave the group timestamp intact.
 
-Group deletion requires `--yes`/`-y` or manual confirmation. A group with active
+Single-record Trash commands run directly at the local terminal and require
+`--yes`/`-y` for authorized non-interactive use. Removing or replacing an
+asset's group membership requires typing `yes` at the terminal. A group with active
 members returns `asset_group_not_empty` with its identity and active asset count.
 Move those assets or clear their assignments explicitly, then retry. Deleted
 assets retain group IDs. If asset restore returns `asset_group_deleted`, use the

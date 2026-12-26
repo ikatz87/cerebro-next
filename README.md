@@ -131,7 +131,8 @@ left by failed activation.
 After success, expect `cerebro --version` to report `1.0.0a5` and
 `cerebro-manage status --human` to report `Application installed.`
 Only with separate workspace approval, run `cerebro init` in the chosen
-private directory. Verify the absolute path before confirming with `Y`.
+private directory. Verify the absolute path first. In BTS-UX-004 source, a new
+empty private directory runs directly. For existing contents, type `yes` at the terminal.
 Its files enter Recovery. See [workspace initialization](docs/WORKSPACE_INIT.md)
 and the [Serbian guide](docs/user-guide/README.sr.md#čista-instalacija-internog-bts-paketa).
 
@@ -327,7 +328,7 @@ See also the separate [Native Tools integration](docs/NATIVE_TOOLS_NG62.md).
 ### Shared Recovery in internal 1.0.0a5
 
 The local owner can manage [user-defined modules](docs/modules/DECLARATIVE_DEFINITIONS.md)
-with `cerebro definitions`. After initialization, manually confirm
+with `cerebro definitions`. After initialization, run the local terminal command
 `cerebro definitions prepare-recovery` once per workspace. Grant rights
 for each module and confirm activation separately. Keep automatic backup
 enabled. Ordinary writes, including Notes edits, are refused without it

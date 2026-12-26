@@ -5,6 +5,7 @@ import json
 import sqlite3
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core import main_router as cli
@@ -18,9 +19,8 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
     root = tmp_path / "synthetic"
     root.mkdir(mode=0o700)
-    register_profile(root)
-    install_module(root, "contacts")
     monkeypatch.chdir(root)
+    assert CliRunner().invoke(cli.app, ["init", "--yes"]).exit_code == 0
     return root
 
 
@@ -85,15 +85,14 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
                 connection.execute(statement)
 
 
-@pytest.mark.parametrize("answer", ["n\n", "\n", "yes please\n", " y\n", "DELETE\n"])
-def test_cancel_or_invalid_confirmation_never_modifies_data(workspace, answer):
+@pytest.mark.parametrize("answer", ["n\n", "\n", "yes\n", "yes please\n", " y\n", "DELETE\n"])
+def test_nonterminal_answers_never_modify_or_disclose_data(workspace, answer):
     contact = c.create_contact(workspace, "Exact", phone="123")
     before = (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes()
     result = invoke("delete", str(contact["id"]), input=answer)
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["status"] == "cancelled"
-    preview = json.loads(result.stderr)
-    assert preview["contact"] == {"id": contact["id"], "name": "Exact", "surname": None, "phone": "123"}
+    assert result.exit_code == 1 and not result.stdout
+    assert json.loads(result.stderr)["code"] == "confirmation_required"
+    assert "Exact" not in result.stderr and "123" not in result.stderr
     assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
 
 
@@ -101,7 +100,8 @@ def test_eof_repeated_operations_nonexistent_and_cli_restore(workspace):
     c.create_contact(workspace, "Exact")
     result = invoke("delete", "1")
     assert result.exit_code == 1 and "confirmation_required" in result.stderr
-    assert invoke("delete", "1", input="y\n").exit_code == 0
+    with local_terminal():
+        assert invoke("delete", "1").exit_code == 0
     assert json.loads(invoke("trash", "list").stdout)["contacts"][0]["id"] == 1
     assert invoke("delete", "1", input="y\n").exit_code == 1
     assert len(c.contacts_audit(workspace)) == 1
@@ -236,7 +236,7 @@ def test_cli_target_change_after_confirmation_is_rejected(workspace, monkeypatch
         c.update_contact(workspace, 1, name="After")
         return True
 
-    monkeypatch.setattr(cli, "contacts_confirmation", changed_target)
+    monkeypatch.setattr(cli, "decide", changed_target)
     result = invoke("delete", "1")
     assert result.exit_code == 1 and "contact_changed" in result.stderr
     assert c.get_contact(workspace, 1)["name"] == "After"

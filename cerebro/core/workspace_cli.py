@@ -1,14 +1,17 @@
 """Explicit workspace lifecycle commands with authorized production initialization."""
 
 import json
+import os
+import stat
 from pathlib import Path
 from typing import Annotated
 
 import click
 import typer
 
-from . import workspaces
+from . import cli_decisions, workspaces
 from .cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, workspace_selection, workspace_selectors
+from .cli_decisions import FLAG_HELP, changed, decide
 from .profiles import ProfileError, require_registration
 
 
@@ -23,8 +26,63 @@ def _result(action):
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
+def _directory_state(root, *, create):
+    """A missing create destination and an inspected private empty directory are distinct."""
+    from cerebro.mutation import _fingerprint
+    from cerebro.workspace_recovery import RecoveryError, _absolute, _check_locked_path, _open_dir
+
+    try:
+        _absolute(root, missing=create)
+        try:
+            info = root.lstat()
+        except FileNotFoundError:
+            if not create:
+                raise
+            parent = root.parent
+            while True:
+                try:
+                    info = parent.lstat()
+                    break
+                except FileNotFoundError:
+                    parent = parent.parent
+            return (True, parent, info.st_dev, info.st_ino)
+        with _open_dir(root) as fd:
+            current = os.fstat(fd)
+            if not os.path.samestat(info, current):
+                changed()
+            empty = not os.listdir(fd)
+            private = info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700
+            digest = None if empty else _fingerprint(root)
+            _check_locked_path(root, fd)
+        return (empty and private, info.st_dev, info.st_ino, info.st_ctime_ns, digest)
+    except (OSError, RecoveryError, ValueError) as exc:
+        raise ProfileError("Cannot verify the workspace directory or its contents.", "unsafe_path") from exc
+
+
+def _authorize_directory(root, yes, *, create=False, name=None, register=False, initialize=False):
+    root = root.absolute()
+    if cli_decisions._terminal() is None:
+        # Preserve existing non-interactive authorization and Core path diagnostics.
+        result = decide(root, None, automation=yes, registration=False)
+        if cli_decisions._terminal() is not None:
+            changed()
+        return result
+    before = _directory_state(root, create=create)
+    if register:
+        message = "Register this directory and its contents. Existing data stays in place. No modules are initialized."
+    elif initialize or not before[0]:
+        message = ("Initialize built-in modules here. Existing contents enter workspace Recovery. "
+                   "Existing data and access settings are retained.")
+    else:
+        message = None
+    if not decide(root, message, registration=False, name=name):
+        return False
+    if before != _directory_state(root, create=create):
+        changed()
+    return True
+
+
 def _register(name, directory, yes, *, create):
-    from .main_router import confirm_operation
 
     def action():
         workspaces.validate_name(name)
@@ -32,11 +90,7 @@ def _register(name, directory, yes, *, create):
         if selector is not None:
             raise ProfileError("Creation and registration require a directory, not --workspace.", "workspace_selector_conflict")
         root = selected_directory if selected_directory is not None else (workspaces.default_directory(name) if create else Path.cwd())
-        if not yes and not confirm_operation(
-            "Create, register and initialize production modules in this workspace? [y/N]" if create else "Register this workspace? [y/N]",
-            {"Y", "y", "yes", "YES"}, require_input=True, nonblocking=True,
-            workspace={"name": name, "root": str(root.absolute())},
-        ):
+        if not _authorize_directory(root, yes, name=name, create=create, register=not create):
             return {"status": "cancelled"}
         entry = workspaces.register(name, root, create=create, initialize=create)
         return {"workspace": entry}
@@ -63,21 +117,16 @@ def _init_path_hint(exc, root):
 
 
 def init(
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Initialize the displayed current directory.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Initialize the exact current directory as a Cerebro workspace."""
-    from .main_router import confirm_operation
+    """Initialize the current directory. A new, empty private workspace needs no terminal confirmation."""
     from .initialization import initialize_directory
 
     def action():
         if workspace_selectors() != (None, None):
             raise ProfileError("Run cerebro init in the intended directory without a selector.", "workspace_selector_conflict")
         root = Path.cwd()
-        if not yes and not confirm_operation(
-            "Initialize this directory and include its contents in workspace Recovery? [y/N]",
-            {"Y", "y", "yes", "YES"}, require_input=True, nonblocking=True, prompt_on_empty=False,
-            workspace={"root": str(root)},
-        ):
+        if not _authorize_directory(root, yes):
             return {"status": "cancelled", "root": str(root)}
         context = click.get_current_context().find_root()
         try:
@@ -99,7 +148,7 @@ def init(
 def create(
     name: str,
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="New workspace location; defaults to XDG data storage.")] = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Authorize creation, registration and production module initialization.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
     """Create and initialize the production modules without activating the workspace."""
     _register(name, directory, yes, create=True)
@@ -109,7 +158,7 @@ def create(
 def register(
     name: str,
     directory: Annotated[Path | None, typer.Option("--directory", "-d", help="Existing canonical directory; defaults to exact CWD.")] = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Authorize registration without changing existing identity.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
     """Name an existing directory; retain its valid registration and data."""
     _register(name, directory, yes, create=False)
@@ -151,18 +200,16 @@ def status():
 @app.command("initialize", cls=JsonCommand)
 def initialize(
     directory: Annotated[Path | None, typer.Option("--directory", "-d")] = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Authorize production module initialization or retry.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
     """Explicitly initialize missing production modules; preserve existing identities."""
     def action():
         from .initialization import initialize_workspace
-        from .main_router import confirm_operation
         root = resolve_workspace(directory, allow_incomplete=True)
-        if not yes and not confirm_operation(
-            "Initialize production modules in this workspace? [y/N]", {"Y", "y", "yes", "YES"},
-            require_input=True, nonblocking=True, workspace={"root": str(root)},
-        ):
+        profile = require_registration(root)
+        if not _authorize_directory(root, yes, initialize=True, name=profile["profile_id"]):
             return {"status": "cancelled"}
-        require_registration(root)
+        if require_registration(root) != profile or workspaces.select(*workspace_selectors(directory), allow_incomplete=True) != root:
+            changed()
         return {"initialization": initialize_workspace(root)}
     _result(action)

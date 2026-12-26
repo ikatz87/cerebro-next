@@ -1,14 +1,12 @@
 """D2d.4 CLI acceptance in isolated synthetic VM workspaces, one process per command."""
 
 import json
-import os
-import re
-import select
-import signal
 import subprocess
 import sys
 
 import pytest
+
+from cli_terminal import ordinary_definition, terminal_run
 
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.record_host import RecordHost
@@ -46,36 +44,13 @@ def cars(workspace):
     return host
 
 
-def _trash(workspace, args, *, during=None, error=None, interrupt=False):
-    root, identity = workspace
-    command = [sys.executable, "-c", ENTRY, "definitions", "records", *args, "--json"]
-    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as child:
-        try:
-            assert select.select([child.stderr], [], [], 90)[0], "Missing live Trash prompt"
-            prompt = json.loads(child.stderr.readline())
-            assert prompt["status"] == "confirmation_required" and prompt["action"] == "record.delete"
-            assert prompt["workspace"] == {"root": str(root), "profile_id": identity}
-            assert prompt["changes"] == {
-                "module_id": args[1].partition(":")[0], "reference": args[1], "destination": "Trash",
-                "revision": int(args[3]), "version": int(args[5]), "request_id": args[7],
-            }
-            assert set(prompt) == {"status", "message", "action", "workspace", "changes", "response"}
-            assert "Private" not in json.dumps(prompt)
-            if during:
-                during()
-            if interrupt:
-                child.send_signal(signal.SIGINT)
-                child.wait(timeout=90)
-            stdout, stderr = child.communicate(None if interrupt else prompt["response"] + "\n", timeout=90)
-        finally:
-            if child.poll() is None:
-                child.kill()
+def _trash(workspace, args, *, during=None, error=None):
+    root, _ = workspace
+    child = ordinary_definition(root, ("records", *args), during)
+    stdout, stderr = child.stdout, child.stderr
     assert "Private" not in stdout + stderr
     if error:
         assert child.returncode == 1 and not stdout and json.loads(stderr)["code"] == error, (stdout, stderr)
-    elif interrupt:
-        assert child.returncode == 1 and not stderr and json.loads(stdout)["status"] == "cancelled"
     else:
         assert child.returncode == 0 and not stderr, (stdout, stderr)
         assert json.loads(stdout) == {
@@ -83,7 +58,7 @@ def _trash(workspace, args, *, during=None, error=None, interrupt=False):
             "data": {"module_id": args[1].partition(":")[0], "revision": int(args[3]), "request_id": args[7],
                      "reference": args[1], "expected_version": int(args[5]), "destination": "Trash", "deleted": True},
         }
-    return prompt["response"]
+    return json.loads(stdout)["data"] if stdout else None
 
 
 def _successor(identity, prior):
@@ -167,7 +142,7 @@ def test_protected_versions_replay_conflicts_and_trash_visibility(workspace, car
     delete = _delete(ref, version="2")
     first = _trash(workspace, delete)
     after_delete = _successor(identity, after_update)
-    assert _trash(workspace, delete) != first
+    assert _trash(workspace, delete) == first
     _trash(workspace, _delete(ref), error="request_conflict")
     _trash(workspace, _delete(ref, version="2", request="again"), error="record_not_found")
     for args in (("read", ref), CREATE, _update(ref)):
@@ -298,16 +273,15 @@ def test_current_rights_required_even_for_replay_and_after_disable(workspace, ca
     _unavailable(root, *delete)
 
 
-def test_cancel_interrupt_old_response_and_changed_state(workspace, cars):
+def test_nonterminal_trash_and_changed_state(workspace, cars):
     root, identity = workspace
     ref = _records(root, *CREATE)["record"]["reference"]
     delete = _delete(ref)
     before = _evidence(workspace)
-    old = _trash(workspace, delete, interrupt=True)
-    for answer in ("", "\n", "yes\n", "no\n", old + "\n"):
+    for answer in ("", "\n", "yes\n", "no\n", "RECORD.DELETE 0123456789ab\n"):
         result = _run(root, "definitions", "records", *delete, stdin=answer)
         assert result.returncode == 1 and json.loads(result.stdout)["status"] == "cancelled"
-        assert json.loads(result.stderr)["response"] != old
+        assert not result.stderr
     assert _evidence(workspace) == before
 
     def revoke_and_restore():
@@ -389,28 +363,13 @@ def test_guide_commands_human_and_json(workspace, tmp_path, monkeypatch):
             "record.delete")
     human = _run(root, "definitions", "records", *delete, human=True)
     assert human.returncode == 1 and "cancelled" in human.stdout
-    for word in (identity, ref, "Trash", "Revision: 1", "Version: 2", "garaza-03"):
-        assert word in human.stderr
-    assert "Kombi" not in human.stderr
+    assert not human.stderr
     _trash(workspace, delete)
     before = _state(identity)
-    command = [sys.executable, "-c", ENTRY, "definitions", "records", *delete]
-    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as child:
-        try:
-            preview = b""
-            while not (match := re.search(rb"Response: (RECORD\.DELETE [0-9a-f]{12})", preview)):
-                assert select.select([child.stderr], [], [], 90)[0], preview
-                chunk = os.read(child.stderr.fileno(), 4096)
-                assert chunk, preview
-                preview += chunk
-            assert ref.encode() in preview and b"Trash" in preview and b"Kombi" not in preview
-            stdout, stderr = child.communicate(match[1] + b"\n", timeout=90)
-        finally:
-            if child.poll() is None:
-                child.kill()
-    assert child.returncode == 0 and ref.encode() in stdout and b"Moved version 2 to Trash." in stdout
-    assert b"Kombi" not in stdout + stderr and _state(identity) == before
+    replay, prompt = terminal_run(root, "definitions", "records", *delete)
+    assert not prompt and not replay.stderr
+    assert replay.returncode == 0 and ref in replay.stdout and "Moved version 2 to Trash." in replay.stdout
+    assert "Kombi" not in replay.stdout and _state(identity) == before
     _prompt(root, "rights", "replace", module, "3", "definition.read", "definition.use", "effect.read", "record.read")
     _deny(root, "record_not_found", "records", "read", ref)
 

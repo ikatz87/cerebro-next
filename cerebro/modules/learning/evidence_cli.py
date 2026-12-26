@@ -1,14 +1,13 @@
 """Structured CLI for Learning Evidence."""
 
 import json
-import sys
 from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide, remove_membership, replace_link
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
-from cerebro.module_sdk import ModuleError
 
 from . import evidence
 
@@ -63,10 +62,19 @@ def update(
     session: Annotated[str | None, typer.Option(help="Active session UUID. Pass empty text to clear.")] = None,
 ):
     """Edit active evidence while preserving its UUID, provenance and memberships."""
-    _result("update", lambda root: evidence.update_evidence(
-        root, evidence_id, title=title, evidence_type=evidence_type, occurred_at=at, result=result,
-        description=description, artifact_ref=artifact_ref, session_id=session,
-    ))
+    def change(root):
+        def apply():
+            return evidence.update_evidence(
+                root, evidence_id, title=title, evidence_type=evidence_type, occurred_at=at, result=result,
+                description=description, artifact_ref=artifact_ref, session_id=session,
+            )
+
+        if session is None:
+            return apply()
+        return replace_link(root, f"evidence {evidence_id}", lambda: evidence.show_evidence(root, evidence_id),
+                            "session_id", lambda: session or None, apply)
+
+    _result("update", change)
 
 
 @app.command("list", cls=JsonCommand)
@@ -97,7 +105,9 @@ def add_concept(evidence_id: str, concept_id: str):
 @app.command("remove-concept", cls=JsonCommand)
 def remove_concept(evidence_id: str, concept_id: str):
     """Soft-delete a concept membership."""
-    _result("remove-concept", lambda root: evidence.change_membership(root, evidence_id, concept_id, add=False))
+    _result("remove-concept", lambda root: remove_membership(
+        root, f"evidence {evidence_id}", f"concept {concept_id}", lambda: evidence.change_membership(root, evidence_id, concept_id, add=False),
+    ))
 
 
 @app.command("concepts", cls=JsonCommand)
@@ -109,21 +119,11 @@ def list_concepts(evidence_id: str, limit: Limit = 50, offset: Offset = 0):
 @app.command("delete", cls=JsonCommand)
 def delete(
     evidence_id: str,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm moving this evidence to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Move evidence to recoverable Trash after confirmation."""
+    """Move evidence to recoverable Trash."""
     def operation(root):
-        from cerebro.core.main_router import confirm_operation
-
-        if not yes:
-            if not sys.stdin.isatty():
-                raise ModuleError("Non-interactive evidence deletion requires --yes.", "confirmation_required")
-            current = evidence.show_evidence(root, evidence_id)
-            if current["deleted_at"] is None and not confirm_operation(
-                "Move this evidence to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-                require_input=True, evidence={field: current[field] for field in ("id", "title")},
-            ):
-                return None
+        decide(root, None, automation=yes)
         return evidence.set_deleted(root, evidence_id, deleted=True)
 
     _result("delete", operation)

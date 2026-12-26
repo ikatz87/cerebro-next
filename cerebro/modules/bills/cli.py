@@ -8,6 +8,7 @@ from typing import Annotated
 from click.core import ParameterSource
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name, select_query
 from cerebro.module_sdk import ModuleError
 
@@ -222,24 +223,17 @@ def bills_list(
             due_to=due_to, amount_kind=amount_kind, status=status, name=name, include_balances=True)
 
 
-def _delete(root, record_id, yes, get_record, change_lifecycle, *, record_fields=("id", "name")):
-    from cerebro.core.main_router import confirm_operation
-
-    if yes:
-        return change_lifecycle(root, record_id, deleted=True)
+def _delete(root, record_id, yes, get_record, change_lifecycle):
     record = get_record(root, record_id)
     if record["deleted_at"] is not None:
         return record
-    if confirm_operation("Move this record to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-                         require_input=True, nonblocking=True,
-                         record={field: record[field] for field in record_fields}):
-        return change_lifecycle(root, record_id, deleted=True, expected_updated_at=record["updated_at"])
-    return None
+    decide(root, None, automation=yes)
+    return change_lifecycle(root, record_id, deleted=True, expected_updated_at=record["updated_at"])
 
 
 @app.command("delete", cls=JsonCommand)
-def bills_delete(bill_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
-    """Move a bill to recoverable Trash after confirmation."""
+def bills_delete(bill_id: str, yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
+    """Move a bill to recoverable Trash."""
     def get_bill(root, record_id):
         return service.get_bill(root, record_id, include_deleted=True)
 
@@ -281,10 +275,9 @@ def payments_summary(bill_id: str):
 
 
 @payment_commands.command("delete", cls=JsonCommand)
-def payments_delete(payment_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
-    """Move a payment to recoverable Trash after confirmation."""
-    _result("delete_payment", _delete, payment_id, yes, payments.get_payment, payments.change_payment_lifecycle,
-            record_fields=("id", "bill_id", "amount", "currency", "payment_date"))
+def payments_delete(payment_id: str, yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
+    """Move a payment to recoverable Trash."""
+    _result("delete_payment", _delete, payment_id, yes, payments.get_payment, payments.change_payment_lifecycle)
 
 
 @payment_commands.command("restore", cls=JsonCommand)
@@ -312,7 +305,7 @@ def categories_update(category_id: str, name: Annotated[str, typer.Option("--nam
 
 
 @categories.command("delete", cls=JsonCommand)
-def categories_delete(category_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
+def categories_delete(category_id: str, yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
     """Move a category to Trash while retaining bill assignments."""
     _result("delete_category", _delete, category_id, yes, service.get_category, service.change_category_lifecycle)
 
@@ -352,8 +345,8 @@ def providers_update(
 
 
 @provider_commands.command("delete", cls=JsonCommand)
-def providers_delete(provider_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
-    """Move a provider to Trash after confirmation and retain its associations."""
+def providers_delete(provider_id: str, yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
+    """Move a provider to Trash and retain its associations."""
     _result("delete_provider", _delete, provider_id, yes, providers.get_provider, providers.change_provider_lifecycle)
 
 
@@ -429,8 +422,8 @@ def templates_resume(template_id: str, effective_date: Annotated[str, typer.Opti
 
 
 @templates.command("delete", cls=JsonCommand)
-def templates_delete(template_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
-    """Move a template to Trash after confirmation and retain its bills."""
+def templates_delete(template_id: str, yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
+    """Move a template to Trash and retain its bills."""
     def get_template(root, record_id):
         return recurring.get_template(root, record_id, include_deleted=True)
 

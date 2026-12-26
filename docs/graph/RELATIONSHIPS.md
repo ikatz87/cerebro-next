@@ -273,17 +273,15 @@ for historical `--node` filtering: resolving its module-local reference correctl
 reports that the module is unavailable. Known unusable relationship UIDs without
 the history flag return `inactive_relationship`.
 
-Relationship deletion uses the existing recoverable-deletion confirmation:
-`y`, `Y`, `yes` or `YES`. No input returns `confirmation_required` without a write;
-other input cancels with exit 0. A stale preview is rejected. Already deleted
-relationships return their retained row without another prompt/write. Restoration
-requires no deletion confirmation, matching Contacts restore conventions.
+For an active relationship check the workspace, endpoints, direction and
+relationship UID. Type exactly `yes` at the terminal to end the link.
+A pipe or file returns `confirmation_required`. Enter cancels with exit 0.
+A stale preview is rejected. An already deleted relationship returns
+its retained row directly. Restoration keeps the same identity.
 
-Contacts confirmation is unchanged: **Contacts delete uses y/yes, not DELETE**.
-Module uninstall continues using its existing **DELETE** confirmation. Likewise,
-`nodes get` continues using Graph UIDs, not local numeric IDs. A prior external
-report's contrary assumptions were not treated as defects; these actual contracts
-are covered by independent local workflow tests.
+An exact Contacts move to Trash retains relationships and runs directly at
+a local terminal. Removing the relationship itself requires `yes`.
+Module uninstall has its own confirmation contract.
 
 ## Workspace and module extension boundaries
 

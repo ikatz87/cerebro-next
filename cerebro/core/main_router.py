@@ -18,6 +18,7 @@ from rich.table import Table
 
 if __package__:
     from .cli_common import JsonCommand, JsonGroup, argument_error, module_error, resolve_workspace, select_query
+    from .cli_decisions import decide, reviewed_change
     from .cli_uninstall import (
         CliUninstallError, build_plan as build_cli_plan,
         execute_plan as execute_cli_plan,
@@ -150,6 +151,9 @@ def _groups_result(operation, *args, **kwargs):
         result = operation(resolve_workspace(), *args, **kwargs)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
+    if result is None:
+        typer.echo(json.dumps({"status": "cancelled"}))
+        return
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
 
 
@@ -176,9 +180,21 @@ def contacts_groups_add(name: str, contact_id: Annotated[int, typer.Argument(min
 
 @contacts_groups_app.command("remove", cls=ContactsCommand)
 def contacts_groups_remove(name: str, contact_id: Annotated[int, typer.Argument(min=1)]):
-    from cerebro.modules.contacts_groups import change_membership
+    from cerebro.modules.contacts_groups import change_membership, group_deletion_preview
 
-    _groups_result(change_membership, name, contact_id, remove=True)
+    def remove(root):
+        def inspect():
+            preview = group_deletion_preview(root, name)
+            return preview["group"], get_contact(root, contact_id, readonly=True)["groups"]
+
+        return reviewed_change(
+            root, inspect,
+            lambda state: (f"Remove contact {contact_id} from group {state[0]['name']}. The contact remains."
+                           if state[0]["name"] in state[1] else None),
+            lambda _: change_membership(root, name, contact_id, remove=True), direct=True,
+        )
+
+    _groups_result(remove)
 
 
 @contacts_groups_app.command("members", cls=ContactsCommand)
@@ -195,8 +211,8 @@ def contacts_groups_delete(name: str):
     try:
         root = resolve_workspace()
         preview = group_deletion_preview(root, name)
-        if not contacts_confirmation("Delete this group and its memberships, including Trash? [y/N]",
-                                     group=preview["group"]["name"], affected_contacts=preview["affected_contacts"]):
+        if not decide(root, f"Permanently delete group {preview['group']['name']} and remove "
+                      f"{preview['affected_contacts']} memberships, including those in Trash. Contacts remain."):
             typer.echo(json.dumps({"status": "cancelled", "operation": "delete_group"}))
             return
         result = delete_group(root, name, expected=preview)
@@ -339,11 +355,31 @@ def disable_module(
 
 
 def _module_availability(module, directory, enabled):
-    from cerebro.modules.names import module_owner
-    module = module_owner(module)
+    from cerebro.modules.names import module_owner, public_name
     from .modules import set_module_enabled
+
+    module = module_owner(module)
     try:
-        result = set_module_enabled(resolve_workspace(directory), module, enabled)
+        root = resolve_workspace(directory)
+        module_info(module)
+
+        def inspect():
+            entry = next(entry for entry in list_modules(root) if entry["name"] == module)
+            if entry["status"] not in {"installed", "disabled"}:
+                raise ProfileError("Module is not initialized. Inspect modules list.", "module_not_installed")
+            return entry["status"] == "installed"
+
+        def describe(current):
+            if current == enabled:
+                return None
+            action = "Enable access under existing grants to" if enabled else "Disable access to"
+            return f"{action} {public_name(module)}, including for integrations. Data and grants remain."
+
+        result = reviewed_change(root, inspect, describe,
+                                 lambda _: set_module_enabled(root, module, enabled), direct=True)
+        if result is None:
+            typer.echo(json.dumps({"status": "cancelled"}))
+            return
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
@@ -545,7 +581,22 @@ def contacts_remove_relation(
 ) -> None:
     """Uklanja vezu nezavisno od strane sa koje je prvobitno dodata."""
     try:
-        result = remove_relation(resolve_workspace(), id_a, id_b)
+        root = resolve_workspace()
+
+        def inspect():
+            first = get_contact(root, id_a, include_deleted=True, readonly=True)
+            second = get_contact(root, id_b, include_deleted=True, readonly=True)
+            return first, second
+
+        def describe(pair):
+            count = sum(item["target_id"] == id_b for item in pair[0]["relations"])
+            if count:
+                return f"Remove all {count} relationships between contacts {id_a} and {id_b}. Both contacts remain."
+
+        result = reviewed_change(root, inspect, describe, lambda _: remove_relation(root, id_a, id_b), direct=True)
+        if result is None:
+            typer.echo(json.dumps({"status": "cancelled"}))
+            return
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
@@ -647,7 +698,34 @@ def contacts_update(
             if field in fields:
                 raise ProfileError(f"Cannot set and clear the same field: {field}.", "invalid_contact")
             fields[field] = None
-        contact = update_contact(resolve_workspace(), contact_id, **fields)
+        root = resolve_workspace()
+        if {"relations", "groups"} & fields.keys():
+            from cerebro.modules.contacts import _group_key, _values
+
+            normalized = _values(fields)
+
+            def describe(current):
+                removed = []
+                if "relations" in normalized:
+                    desired = json.loads(normalized["relations"])
+                    removed.extend(f"{item['type']} with contact {item['target_id']}"
+                                   for item in current["relations"] if item not in desired)
+                if "groups" in normalized:
+                    wanted = {_group_key(name) for name in json.loads(normalized["groups"])}
+                    removed.extend(f"group {name}" for name in current["groups"] if _group_key(name) not in wanted)
+                if len(removed) > 5:
+                    return (f"Update contact {contact_id} and remove {len(removed)} connections. "
+                            "Inspect contacts get for the complete current list.")
+                if removed:
+                    return f"Update contact {contact_id} and remove these connections: {', '.join(removed)}."
+
+            contact = reviewed_change(root, lambda: get_contact(root, contact_id, readonly=True), describe,
+                                      lambda _: update_contact(root, contact_id, **fields), direct=True)
+            if contact is None:
+                typer.echo(json.dumps({"status": "cancelled", "operation": "update"}))
+                return
+        else:
+            contact = update_contact(root, contact_id, **fields)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
@@ -699,20 +777,12 @@ def confirmation_line():
     return "invalid confirmation"
 
 
-def contacts_confirmation(message, **details):
-    return confirm_operation(message, {"y", "Y", "yes", "YES"}, require_input=True,
-                             nonblocking=True, **details)
-
-
-@contacts_app.command("delete", cls=ContactsCommand, help="Move one exact contact ID to recoverable Trash after explicit confirmation.")
+@contacts_app.command("delete", cls=ContactsCommand, help="Move one exact contact ID to recoverable Trash directly at the local terminal.")
 def contacts_delete(contact_id: Annotated[int, typer.Argument(min=1, help="Exact contact ID; names are not accepted.")]):
     try:
         root = resolve_workspace()
         preview = deletion_preview(root, contact_id)
-        if not contacts_confirmation("Move this contact to Trash? [y/N]", action="Move to Trash",
-                                     contact={key: preview[key] for key in ("id", "name", "surname", "phone")}):
-            typer.echo(json.dumps({"status": "cancelled", "operation": "delete"}))
-            return
+        decide(root, None)
         contact = change_trash_state(root, contact_id, delete=True, expected=preview)
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))

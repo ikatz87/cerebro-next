@@ -40,26 +40,26 @@ record UUID. Errors write structured JSON to stderr with exit code 1.
 
 ### Confirmation and non-interactive use
 
-All commands below use the `cerebro` prefix. Direct execution works in a
-terminal or with closed stdin. A valid mutation that requests confirmation
-accepts `y` or `yes` at the prompt. After obtaining owner authorization,
-agents can supply `--yes` or `-y` for non-interactive confirmation.
+All commands below use the `cerebro` prefix. At the local terminal type
+exactly `yes` when a change affects multiple records or replaces current
+content. Press Enter to cancel. Only explicitly authorized non-interactive
+calls can use existing `--yes` or `-y` flags instead of a terminal decision.
 
 | Command | Confirmation | Interactive execution | Non-interactive execution | If confirmation input is unavailable |
 | --- | --- | --- | --- | --- |
 | `projects create` | No | Runs directly | Run directly | No confirmation input needed |
 | `projects update` | No | Runs directly | Run directly | No confirmation input needed |
-| `projects delete` | Yes | Answer the prompt | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
+| `projects delete` | With dependent records | Review the affected records and type `yes` | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
 | `projects restore` | No | Runs directly | Run directly | No confirmation input needed |
 | `projects records create` | No | Runs directly | Run directly | No confirmation input needed |
 | `projects records update` | No | Runs directly | Run directly | No confirmation input needed |
-| `projects records delete` | Yes | Answer the prompt | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
+| `projects records delete` | No | Runs directly | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
 | `projects records restore` | No | Runs directly | Run directly | No confirmation input needed |
-| `projects records rollback` execution | Yes | Answer the prompt | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
+| `projects records rollback` execution | For changed content | Type `yes` | Use `--yes` or `-y` | `confirmation_required`, exit 1 |
 
 An unsupported argument returns `invalid_arguments` on stderr with exit
 code 1 before any mutation. This includes `--yes` and `-y` on commands
-that run directly. For a prompt, an explicit decline returns
+that do not declare those flags. For a prompt, an explicit decline returns
 `{"status":"cancelled","operation":"delete"}` or the corresponding rollback
 response on stdout with exit code 0. Check the JSON status as well as the
 exit code. Missing or declined confirmation leaves data and history unchanged.
@@ -207,10 +207,9 @@ Read the current record again and reassess the change after a conflict.
    target revision identifiers, changed fields, proposed values,
    truncation flags, and no-change and execution eligibility flags.
 5. Obtain authorization for the chosen rollback. Use `--yes` or `-y`
-   only with explicit authorization to bypass the confirmation prompt.
+   only in previously authorized non-interactive automation.
 6. Execute with the current revision number from the reviewed state and
-   a nonblank `--change-reason`. Without a bypass, answer the explicit
-   confirmation prompt.
+   a nonblank `--change-reason`. Type `yes` at the terminal for a change.
 7. Verify the new current record and inspect its history to check the
    recorded rollback source.
 
@@ -398,7 +397,7 @@ and preserves customized skills.
 | `revision_conflict` | The supplied expected revision differs from the current revision. |
 | `project_deleted` | The parent project is in Trash. |
 | `record_deleted` / `record_not_deleted` | The operation requires the opposite record lifecycle state. |
-| `record_changed` | The record changed during delete confirmation. Review and retry. |
+| `record_changed` | The record changed during deletion. Review and retry. |
 | `confirmation_required` | Input was absent for an operation requiring explicit confirmation. |
 | `workspace_not_registered` / `module_not_installed` | The workspace or module must be installed before use. |
 | `unsafe_path` / `unsafe_permissions` / `unsafe_database` | Workspace or storage safety validation failed. |

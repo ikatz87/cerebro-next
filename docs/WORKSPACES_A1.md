@@ -48,8 +48,11 @@ cerebro -w Personal notes list
 cerebro -d /absolute/existing notes list
 ```
 
-Create/register require `--yes`/`-y` or an explicit `Y`/`yes` response (also `y`
-and `YES`). Decline cancels; EOF/unavailable input returns `confirmation_required`.
+At a local terminal, explicit creation at a new path or in a verified
+empty private directory runs directly. Registering an existing directory
+or initializing an existing workspace requires literal `yes`. Enter cancels.
+Only authorized non-interactive calls can use `--yes`/`-y` in place of input.
+Without it, non-terminal input returns `confirmation_required`.
 Before consent, no directories, registration, database or activation are written.
 Create requires a new or empty directory. Register uses an existing directory,
 creating local registration only when absent. Existing Cerebro data without a
@@ -144,7 +147,8 @@ positional name/UUID, root `-w`, or directory; conflicting inputs fail.
 CLI selection is pinned for the operation. Activation from another process does
 not redirect a running command. Destructive interactive confirmation identifies
 the selected canonical workspace root and UUID. Existing explicitly authorized
-`--yes` operations retain their semantics.
+non-interactive `--yes` operations retain their semantics. A terminal question
+still requires typing `yes` even when the command includes `--yes`.
 
 MCP, Native Tools and Hermes Notes startup continue to use their existing managed
 workspace and grants. They read neither CLI activation nor CWD fallback. The tools

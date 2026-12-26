@@ -3,7 +3,6 @@
 from hashlib import sha256
 import json
 from pathlib import Path
-import select
 import stat
 import subprocess
 import sys
@@ -11,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from cli_terminal import ENTRY, ordinary_definition, terminal_run
 from cerebro import recovery_snapshots
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.record_host import RecordHost
@@ -21,7 +21,7 @@ from cerebro.recovery_storage import RecoveryStorage
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures/definitions/record-pilot"
-ENTRY = "import sys; from cerebro.next_cli import main; main(None, sys.argv[1:])"
+
 CARS, APIARY = "demo.cars", "demo.apiary"
 RIGHTS = {
     "definition.read", "definition.edit", "definition.activate", "definition.history",
@@ -45,8 +45,8 @@ def _empty_workspace(tmp_path, monkeypatch):
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     root = _empty_workspace(tmp_path, monkeypatch)
-    identity = profiles.register_profile(root)["profile_id"]
-    record_recovery._initialize_record_checkpoint(RecoveryStorage(), identity, approved=True)
+    identity = _init(root)
+    _prompt(root, "prepare-recovery")
     return root, identity
 
 
@@ -58,7 +58,8 @@ def _run(root, *args, human=False, entry=ENTRY, stdin=""):
 
 
 def _init(root):
-    result = _run(root, "init", stdin="Y\n")
+    result, prompt = terminal_run(root, "init", "--json")
+    assert not prompt and not result.stderr
     assert result.returncode == 0, (result.stdout, result.stderr)
     workspace = json.loads(result.stdout)["workspace"]
     assert workspace["root"] == str(root) and workspace["initialization"]["ready"]
@@ -81,22 +82,13 @@ def _deny(root, code, *args):
 
 
 def _prompt(root, *args, during=None, error=None):
-    command = [sys.executable, "-c", ENTRY, "definitions", *args, "--json"]
-    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as process:
-        try:
-            assert select.select([process.stderr], [], [], 90)[0], "Missing live confirmation"
-            prompt = json.loads(process.stderr.readline())
-            assert prompt["status"] == "confirmation_required", prompt
-            assert prompt["workspace"]["root"] == str(root)
-            assert prompt["action"] == ("rights." + args[1] if args[0] == "rights" else args[0])
-            assert not {"grant_token", "checkpoint", "issuer", "approval", "rights"} & prompt.keys()
-            if during:
-                during()
-            stdout, stderr = process.communicate(prompt["response"] + "\n", timeout=90)
-        finally:
-            if process.poll() is None:
-                process.kill()
+    if args[0] == "prepare-recovery":
+        process, prompt = ordinary_definition(root, args, during), ""
+    else:
+        process, prompt = terminal_run(root, "definitions", *args, "--json", answer="yes", during=during)
+        assert str(root) in prompt and "Response:" not in prompt
+        assert not any(word in prompt for word in ("grant_token", "checkpoint", "issuer", "sha256", "schema_version"))
+    stdout, stderr = process.stdout, process.stderr
     if error:
         assert process.returncode == 1 and not stdout, (stdout, stderr)
         assert json.loads(stderr)["code"] == error
@@ -133,20 +125,12 @@ def test_prepare_recovery_requires_live_local_owner(tmp_path, monkeypatch):
     assert denied.returncode == 1 and json.loads(denied.stderr)["code"] == "not_authorized"
     for flag in ("--yes", "-y", "--confirm"):
         _deny(root, "invalid_arguments", "prepare-recovery", flag)
-    previous = ""
-    for answer in ("", "\n", "no\n", "yes\n", '{"approved":true}\n', None):
-        result = _run(root, *command, stdin=previous if answer is None else answer)
+    for answer in ("", "\n", "no\n", "yes\n", '{"approved":true}\n'):
+        result = _run(root, *command, stdin=answer)
         assert result.returncode == 1 and json.loads(result.stdout)["status"] == "cancelled"
-        prompt = json.loads(result.stderr)
-        assert prompt["status"] == "confirmation_required"
-        assert prompt["workspace"] == {"root": str(root), "profile_id": identity}
-        assert prompt["action"] == "prepare-recovery" and prompt["changes"]["rights_granted"] is False
-        assert str(catalog) not in result.stderr
-        previous = prompt["response"] + "\n"
+        assert not result.stderr
     human = _run(tmp_path, "-d", root, *command, human=True)
-    assert human.returncode == 1 and "cancelled" in human.stdout
-    for text in (identity, "prepare-recovery", "Rights granted: no", "Shared snapshots", "user records"):
-        assert text in human.stderr
+    assert human.returncode == 1 and "cancelled" in human.stdout and not human.stderr
     assert (_fingerprint(root), _fingerprint(catalog)) == before
 
 
@@ -160,7 +144,7 @@ def test_prepare_recovery_rejects_wrong_or_replaced_target(tmp_path, monkeypatch
     assert wrong.returncode == 1 and json.loads(wrong.stderr)["code"] == "workspace_not_registered"
     assert not list(other.iterdir())
     # A second local registration with a copied UUID cannot enroll the original catalog.
-    registered = _run(other, "workspace", "register", "Other", stdin="Y\n")
+    registered = _run(other, "workspace", "register", "Other", "--yes")
     assert registered.returncode == 0, registered.stderr
     profile = other / ".cerebro/profile.json"
     profile.write_text(json.dumps({**json.loads(profile.read_bytes()), "profile_id": identity}))
@@ -182,7 +166,7 @@ def test_prepare_recovery_rejects_wrong_or_replaced_target(tmp_path, monkeypatch
     assert _fingerprint(tmp_path / "original-catalog") == before[1]
 
 
-def test_prepare_recovery_rechecks_workspace_during_confirmation(tmp_path, monkeypatch):
+def test_prepare_recovery_rechecks_workspace_before_effect(tmp_path, monkeypatch):
     root = _empty_workspace(tmp_path, monkeypatch)
     identity = _init(root)
     catalog = RecoveryStorage().root / identity
@@ -201,7 +185,7 @@ def test_prepare_recovery_rechecks_workspace_during_confirmation(tmp_path, monke
     assert {path.name for path in private.iterdir()} == {"profile.json"}
 
 
-def test_prepare_recovery_preserves_prior_rights_but_requires_separate_consent(tmp_path, monkeypatch):
+def test_prepare_recovery_is_direct_and_preserves_prior_rights(tmp_path, monkeypatch):
     root = _empty_workspace(tmp_path, monkeypatch)
     identity = _init(root)
     catalog = RecoveryStorage().root / identity
@@ -340,7 +324,8 @@ def test_two_modules_edit_export_links_and_disabled_visibility(workspace):
         assert diff["previous_revision"] is None and diff["module_id"] == module
         assert _state(identity) == before
         prompt, active = _prompt(root, "activate", source)
-        assert prompt["changes"] == diff and active["revision"] == 1
+        assert module in prompt and str(source) in prompt and active["revision"] == 1
+        assert diff["diff"] not in prompt and active["sha256"] == diff["sha256"]
         assert RecordHost(identity).export(module) == source.read_bytes()
         after = _state(identity)
         assert len(after) == len(before) + 1 and after[1:] == before
@@ -414,10 +399,10 @@ def test_confirmation_is_live_and_bound_to_preview(workspace):
     for answer in ("", "\n", "yes\n", "NO\n"):
         declined = _run(root, "definitions", "activate", source, stdin=answer)
         assert declined.returncode == 1 and json.loads(declined.stdout)["status"] == "cancelled"
-        assert json.loads(declined.stderr)["status"] == "confirmation_required"
+        assert not declined.stderr
     stale, _ = _prompt(root, "activate", source, during=lambda: source.write_bytes(original + b" "),
                        error="confirmation_required")
-    replay = _run(root, "definitions", "activate", source, stdin=stale["response"] + "\n")
+    replay = _run(root, "definitions", "activate", source, stdin=stale + "yes\n")
     assert replay.returncode == 1 and json.loads(replay.stdout)["status"] == "cancelled"
     _prompt(root, "activate", source, error="confirmation_required",
             during=lambda: host.set_rights(CARS, RIGHTS, expected_revision=1, approved=True))

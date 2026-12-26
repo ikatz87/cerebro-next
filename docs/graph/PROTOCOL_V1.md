@@ -311,7 +311,7 @@ Common response records:
 | `relate create` | `--from REFERENCE_OR_NODE_UID --to REFERENCE_OR_NODE_UID --type NAME` | Relationship |
 | `relations list` | Optional `--node REFERENCE_OR_NODE_UID`, `--type NAME`, `--include-inactive`, `--limit 1..500` (50), `--offset INTEGER>=0` (0) | Relationship array |
 | `relations get RELATIONSHIP_UID` | Relationship UID; optional `--include-inactive` | Relationship |
-| `relations delete RELATIONSHIP_UID` | Relationship UID; existing y/yes confirmation unless already deleted | Retained soft-deleted Relationship, or cancellation envelope |
+| `relations delete RELATIONSHIP_UID` | Relationship UID; type `yes` at the local terminal unless already deleted | Retained soft-deleted Relationship, or cancellation envelope |
 | `relations restore RELATIONSHIP_UID` | Relationship UID; endpoints must be active | Original Relationship with active state |
 | `context` | `--node REFERENCE_OR_NODE_UID`; optional `--depth 0..5` (1), `--direction out|in|both` (both), `--type NAME`, `--limit 1..500` (50), `--include-inactive` | Bounded BFS result described below |
 

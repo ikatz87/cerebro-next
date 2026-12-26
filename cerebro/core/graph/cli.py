@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from cerebro.core.cli_common import JsonCommand, JsonGroup, recovery_hint, resolve_workspace
+from cerebro.core.cli_decisions import decide, relationship_message
 from cerebro.core.profiles import ProfileError, _workspace_directory
 from .cli_context import register_context
 from .cli_navigation import node_navigation
@@ -235,18 +236,15 @@ def relations_get(
 
 @relations_app.command("delete", cls=JsonCommand)
 def relations_delete(relationship_uid: str):
-    """Soft delete after the existing y/yes recoverable-deletion confirmation."""
+    """Type yes at the local terminal to end this relationship. It remains recoverable."""
     def operation(root):
-        from cerebro.core.main_router import confirm_operation
         available = available_modules(root)
         preview = get_relationship(root, relationship_uid, include_inactive=True, available_modules=available)
         if preview["status"] == "soft_deleted":
             return preview
-        if not confirm_operation("Move this Graph relationship to recoverable Trash? [y/N]",
-                                 {"y", "Y", "yes", "YES"}, require_input=True, nonblocking=True,
-                                 relationship=preview):
+        if not decide(root, relationship_message(preview)):
             return _CANCELLED
-        return delete_relationship(root, relationship_uid, expected=preview, available_modules=available)
+        return delete_relationship(root, relationship_uid, expected=preview, available_modules=available_modules(root))
     _report(operation, write=True)
 
 

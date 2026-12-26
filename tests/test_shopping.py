@@ -7,6 +7,7 @@ import sqlite3
 from uuid import UUID, uuid4
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -219,16 +220,21 @@ def test_trash_graph_relationships_and_reinstall(root):
     list_node = graph.resolve(list_ref)
     edge = graph.relate(item_ref, list_ref, "RELATED_TO")
     assert shop(root, "remove", removed["id"], input="", error="confirmation_required")
-    assert shop(root, "remove", removed["id"], input="n\n")["status"] == "cancelled"
-    removed_entry = shop(root, "remove", removed["id"], input="Y\n")
+    shop(root, "remove", removed["id"], input="yes\n", error="confirmation_required")
+    with local_terminal():
+        removed_entry = shop(root, "remove", removed["id"])
     assert removed_entry["deleted_at"]
     replacement = add(root, "Cookie")
     assert shop(root, "restore", removed["id"], "--item", error="duplicate_item")
     shop(root, "remove", replacement["id"], "-y")
     shop(root, "buy", "--list", "Lidl", "--item", purchased["id"])
     assert graph.resolve(item_ref)["node_uid"] == node["node_uid"]
-    assert shop(root, "delete", listing["id"], input="n\n")["status"] == "cancelled"
-    shop(root, "delete", listing["id"], "-y")
+    with local_terminal("n") as question:
+        assert shop(root, "delete", listing["id"], "-y")["status"] == "cancelled"
+    assert "history" in question.call_args.args[1] and shop(root, "history")["items"]
+    with local_terminal("yes") as question:
+        shop(root, "delete", listing["id"], "-y")
+    assert question.call_count == 1
     assert shop(root, "history")["items"] == []
     assert shop(root, "trash", "list")["items"][0]["id"] == listing["id"]
     item_trash = shop(root, "trash", "list", "--items")["items"]

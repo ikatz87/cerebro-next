@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide, replace_link
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace
 from cerebro.core.profiles import ProfileError
 
@@ -81,25 +82,22 @@ def update(area_id: str, name: str | None = None, description: str | None = None
 def move(area_id: str, parent: Parent = None, root: ToRoot = False):
     """Move an active area and its subtree using --parent UUID or --root."""
     parent_id = _destination(parent, root, required=True)
-    _result("move", lambda path: areas.move_area(path, area_id, parent_id=parent_id))
+    _result("move", lambda path: replace_link(
+        path, f"area {area_id} and its subtree", lambda: areas.show_area(path, area_id),
+        "parent_id", lambda: parent_id, lambda: areas.move_area(path, area_id, parent_id=parent_id),
+    ))
 
 
 @app.command("delete", cls=JsonCommand)
 def delete(
     area_id: str,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm moving the area to recoverable Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Move an area with no active children or direct concepts to Trash after confirmation."""
+    """Move an area with no active children or direct concepts to Trash."""
     def operation(root):
-        from cerebro.core.main_router import confirm_operation
-
         current = areas.show_area(root, area_id)
-        if not yes and current["deleted_at"] is None and not confirm_operation(
-            "Move this area to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-            require_input=True, nonblocking=True,
-            area={field: current[field] for field in ("id", "name", "parent_id")},
-        ):
-            return None
+        if current["deleted_at"] is None:
+            decide(root, None, automation=yes)
         return areas.delete_area(root, area_id, expected_version=current["record_version"])
 
     _result("delete", operation)
@@ -109,4 +107,14 @@ def delete(
 def restore(area_id: str, name: str | None = None, parent: Parent = None, root: ToRoot = False):
     """Restore a retained UUID, optionally supplying a name or destination."""
     parent_id = _destination(parent, root, required=False)
-    _result("restore", lambda path: areas.restore_area(path, area_id, name=name, parent_id=parent_id))
+
+    def restore_at(path):
+        def apply():
+            return areas.restore_area(path, area_id, name=name, parent_id=parent_id)
+
+        if parent_id is areas.KEEP_PARENT:
+            return apply()
+        return replace_link(path, f"restored area {area_id}", lambda: areas.show_area(path, area_id),
+                            "parent_id", lambda: parent_id, apply)
+
+    _result("restore", restore_at)

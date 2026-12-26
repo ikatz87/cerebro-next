@@ -52,7 +52,7 @@ def test_public_first_enrollment_to_exact_record(tmp_path, monkeypatch):
 
     prompt, result = _prompt(root, "prepare-recovery")
     selected = {"root": str(root), "profile_id": identity}
-    assert prompt["workspace"] == selected and prompt["changes"]["rights_granted"] is False
+    assert not prompt
     assert result == {"workspace": selected, "recovery_prepared": True,
                       "rights_granted": False, "modules_activated": False}
     assert set(catalog.iterdir()) == initial | {catalog / "record-checkpoint.json", catalog / "record-journal"}
@@ -141,7 +141,7 @@ def test_other_module_write_invalidates_open_trash_review(workspace):
     updated = _assert_generation(identity, before, APIARY)
     assert _records(root, "read", car["reference"])["record"] == car
 
-    assert _trash(workspace, delete) != stale
+    assert stale is None and _trash(workspace, delete)["deleted"] is True
     trashed = _assert_generation(identity, updated, CARS)
     _deny(root, "record_not_found", "records", "read", car["reference"])
     assert _records(root, "list", CARS)["items"] == []

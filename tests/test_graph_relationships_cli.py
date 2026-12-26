@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.graph import cli as graph_cli
@@ -30,7 +31,13 @@ def root(tmp_path, monkeypatch):
 
 
 def invoke(root, *args, code=0, response=None):
-    result = CliRunner().invoke(app, ["graph", "-d", str(root), *args], input=response)
+    command = ["graph", "-d", str(root), *args]
+    if response is None:
+        result = CliRunner().invoke(app, command)
+    else:
+        with local_terminal(response.removesuffix("\n")) as question:
+            result = CliRunner().invoke(app, command)
+        assert question.call_count == 1 and args[-1] in question.call_args.args[1]
     assert result.exit_code == code, (args, result.output, result.exception)
     text = result.stdout if result.stdout else result.stderr
     return json.loads(text.splitlines()[-1])
@@ -155,9 +162,10 @@ def test_contacts_delete_restore_preserves_link_and_confirmation_contract(root):
     runner = CliRunner()
     args = ["contacts", "-d", str(root), "delete", "1"]
     cancelled = runner.invoke(app, args, input="DELETE\n")
-    assert cancelled.exit_code == 0 and json.loads(cancelled.stdout)["status"] == "cancelled"
+    assert cancelled.exit_code == 1 and json.loads(cancelled.stderr)["code"] == "confirmation_required"
     assert invoke(root, "relations", "list")["data"] == [relationship]
-    deleted = runner.invoke(app, args, input="yes\n")
+    with local_terminal():
+        deleted = runner.invoke(app, args)
     assert deleted.exit_code == 0, deleted.output
     assert invoke(root, "relations", "list")["data"] == []
     history = invoke(root, "relations", "get", uid, "--include-inactive")["data"]
@@ -179,7 +187,8 @@ def test_relationship_soft_delete_confirmation_idempotency_and_restore(root):
     assert invoke(root, "relations", "delete", uid, response="n\n")["status"] == "cancelled"
     assert invoke(root, "relations", "delete", uid, response="DELETE\n")["status"] == "cancelled"
     assert graph_bytes(root) == before
-    deleted = invoke(root, "relations", "delete", uid, response="y\n")["data"]
+    assert invoke(root, "relations", "delete", uid, response="y\n")["status"] == "cancelled"
+    deleted = invoke(root, "relations", "delete", uid, response="yes\n")["data"]
     assert deleted["relationship_uid"] == uid and deleted["status"] == "soft_deleted" and deleted["deleted_at"]
     before = graph_bytes(root)
     assert invoke(root, "relations", "delete", uid)["data"] == deleted

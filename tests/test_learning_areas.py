@@ -7,6 +7,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -15,7 +16,11 @@ from cerebro.modules.learning import areas, concepts, migrations, storage
 
 
 def invoke(root, *args, input=None):
-    return CliRunner().invoke(app, ["learning", "-d", str(root), "areas", *args], input=input)
+    command = ["learning", "-d", str(root), "areas", *args]
+    if args[0] in {"move", "restore"}:
+        with local_terminal("yes"):
+            return CliRunner().invoke(app, command)
+    return CliRunner().invoke(app, command, input=input)
 
 
 def success(result, operation):
@@ -134,10 +139,11 @@ def test_soft_delete_confirmation_and_restore_with_conflict(root):
     error(invoke(root, "delete", parent["id"], "--yes"), "area_has_active_children")
     error(invoke(root, "delete", child["id"], input=""), "confirmation_required")
     declined = invoke(root, "delete", child["id"], input="n\n")
-    assert declined.exit_code == 0 and json.loads(declined.stdout) == {"status": "cancelled", "operation": "delete"}
+    error(declined, "confirmation_required")
     assert snapshot(root) == before
 
-    deleted = success(invoke(root, "delete", child["id"], input="yes\n"), "delete")
+    with local_terminal():
+        deleted = success(invoke(root, "delete", child["id"]), "delete")
     assert deleted["deleted_at"] and deleted["record_version"] == 2
     for field in ("id", "name", "name_key", "description", "created_at", "parent_id"):
         assert deleted[field] == child[field]
@@ -314,7 +320,7 @@ def test_concurrent_moves_revalidate_and_delete_checks_preview_version(root, mon
         areas.update_area(root, leaf["id"], name="Renamed")
         return True
 
-    monkeypatch.setattr("cerebro.core.main_router.confirm_operation", modify_before_confirmation)
+    monkeypatch.setattr("cerebro.modules.learning.areas_cli.decide", modify_before_confirmation)
     error(invoke(root, "delete", leaf["id"]), "area_changed")
     assert success(invoke(root, "show", leaf["id"]), "show")["deleted_at"] is None
 

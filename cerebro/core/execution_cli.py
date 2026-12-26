@@ -1,7 +1,6 @@
 """JSON CLI for the local execution operation registry."""
 
 import json
-import sys
 from typing import Annotated
 
 import typer
@@ -11,7 +10,9 @@ from cerebro.application.operations import Effect, WorkspaceContext, execute
 from cerebro.modules.forge.executor import MAX_MESSAGE
 from cerebro.modules.forge.values import read_selected
 from .cli_common import JsonCommand, JsonGroup, module_error, module_result, resolve_workspace
-from .profiles import ProfileError
+from .access import require_local_owner
+from .cli_decisions import decide
+from .profiles import ProfileError, require_registration
 
 
 def unique_pairs(items):
@@ -36,16 +37,29 @@ def invoke(operation, request):
         return invoke_plan(operation, arguments)
     try:
         root = resolve_workspace()
+        context = WorkspaceContext(root, frozenset(Effect))
         if operation.name == "forge_approve":
+            require_local_owner()
             if problem := operation.validate(arguments):
                 module_error(problem, "invalid_arguments")
-            from .main_router import confirm_operation
-            if not sys.stdin.isatty() or not confirm_operation(
-                f"Approve Forge version {arguments['version']} with fingerprint {arguments['fingerprint']}? [y/N]",
-                {"y", "Y", "yes"}, require_input=True,
-            ):
-                module_error("Approval requires confirmation at the owner's local terminal.", "confirmation_required")
-        response = execute(WorkspaceContext(root, frozenset(Effect)), operation, arguments)
+            identity = require_registration(root)["profile_id"]
+            context = WorkspaceContext(root, frozenset(Effect), expected_profile_id=identity)
+            query = {key: arguments[key] for key in ("target", "version")}
+            reviewed = execute(context, registry.get("forge_show"), query, require_active_module=True)
+            if reviewed["status"] != "ok":
+                module_error(reviewed["error"]["message"], reviewed["error"]["code"])
+            tool = reviewed["data"]
+            if tool["version"] != arguments["version"] or tool["fingerprint"] != arguments["fingerprint"]:
+                module_error("Tool version or fingerprint changed. Review it again.", "definition_changed")
+            message = (f"Approve Forge code {tool['name']} ({tool['id']}) version {tool['version']} "
+                       "for execution under existing permissions. Nothing runs now.")
+            if not decide(root, message, identity=identity):
+                module_error("Forge approval cancelled.", "confirmation_required")
+            # Re-resolve names as well as versions. The service verifies the exact digest under lock.
+            if execute(context, registry.get("forge_show"), query, require_active_module=True) != reviewed:
+                module_error("Tool changed. Review it again.", "definition_changed")
+            arguments["target"] = tool["id"]
+        response = execute(context, operation, arguments, require_active_module=operation.name == "forge_approve")
     except ProfileError as exc:
         module_error(str(exc), exc.code)
     if response["status"] != "ok":
@@ -87,6 +101,11 @@ def register_execution_cli(app):
         for operation in registry.list(group=group):
             name = operation.name.removeprefix(group + "_").replace("_", "-")
             help_text = operation.description
+            if operation.name in {"workflows_plan_approve", "workflows_plan_revoke"}:
+                help_text += (" A personal terminal command is sufficient for a manual read/count plan. "
+                              "For code or a write proposal, type yes at the terminal.")
+            elif operation.name in {"forge_approve", "workflows_plan_confirm"}:
+                help_text += " Type yes at the local terminal. Enter cancels."
             if operation.local_owner:
                 help_text += ' Use --request @file.json or JSON with "representation_version": 1. '
                 help_text += "Required keys: " + ", ".join(operation.required) + "."

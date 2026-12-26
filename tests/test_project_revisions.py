@@ -8,6 +8,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from cli_terminal import local_terminal
 
 from cerebro.module_sdk import ModuleError
 from cerebro.modules.projects import records, storage
@@ -287,7 +288,8 @@ def test_preview_then_rollback_restores_exact_content_and_keeps_history(memory, 
         assert noop["current_revision_id"] == noop["previous_revision_id"] == restored["current_revision_id"]
         assert path.read_bytes() == before
     run(*rollback_args(key, second["current_revision_id"], 4), "--yes")
-    again = run(*rollback_args(key, restored["current_revision_id"], 5), input="yes\n")["data"]
+    with local_terminal("yes"):
+        again = run(*rollback_args(key, restored["current_revision_id"], 5))["data"]
     assert current_version(again["record"])[0] == 6
     assert again["record"]["content"] == original_text
     assert revision(run, again["current_revision_id"])["restored_from_revision_id"] == restored["current_revision_id"]
@@ -308,7 +310,9 @@ def test_rollback_requires_complete_authorization_and_valid_target(memory, tmp_p
     run(*base, "--yes", "--change-reason", "Reason", error="invalid_arguments")
     run(*base, "--yes", "--expected-revision", 2, "--change-reason", " \t", error="invalid_arguments")
     run(*rollback_args(key, target, 2), error="confirmation_required")
-    run(*rollback_args(key, target, 2), input="n\n", status="cancelled")
+    with local_terminal("n") as question:
+        run(*rollback_args(key, target, 2), "--yes", status="cancelled")
+    assert question.call_count == 1
     run(*rollback_args(key, other["current_revision_id"], 2), "--yes", error="revision_record_mismatch")
     run(*rollback_args(key, uuid4(), 2), "--yes", error="revision_not_found")
     run(*rollback_args(key, "not-a-uuid", 2), "--yes", error="invalid_uuid")
@@ -344,7 +348,8 @@ def test_stale_update_delete_restore_and_rollback_are_rejected(memory, tmp_path)
     assert path.read_bytes() == before
     assert history(run, key)["total"] == 2
 
-    deleted = run("delete", key, "--expected-revision", 2, input="Y\n")["data"]
+    with local_terminal():
+        deleted = run("delete", key, "--expected-revision", 2)["data"]
     before = path.read_bytes()
     for args in (("restore", key), ("update", key, "--content", "Stale after deletion")):
         error = run(*args, "--expected-revision", 2, error="revision_conflict")
@@ -608,14 +613,14 @@ def test_rollback_revalidates_revision_after_interactive_confirmation(memory, tm
     target = first["current_revision_id"]
     second = run("update", key, "--content", "Review before restoring")["data"]
 
-    def confirm(message, answers, *, require_input, nonblocking, preview):
-        assert preview["record_id"] == key and preview["target_revision_id"] == target
-        assert preview["current_revision_id"] == second["current_revision_id"]
-        assert preview["can_execute"] is True
+    def confirm(fd, message):
+        assert key in message and target in message and "content" in message
+        assert f"revision {second['current_revision_number']}" in message
         records.update_record(tmp_path, key, expected_revision=2, content="Concurrent edit during confirmation")
         return True
 
-    monkeypatch.setattr("cerebro.core.main_router.confirm_operation", confirm)
+    monkeypatch.setattr("cerebro.core.cli_decisions._terminal", lambda: 0)
+    monkeypatch.setattr("cerebro.core.cli_decisions._ask", confirm)
     failure = run(*rollback_args(key, target, 2), error="revision_conflict")
     assert failure["actual_revision"] == 3
     versions = history(run, key, "--view", "full")["items"]

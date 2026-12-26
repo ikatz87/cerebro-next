@@ -172,7 +172,7 @@ def test_crud_replaces_and_clears_values_and_retains_uuid(companies):
     cleared = companies("update", company_id, "--clear", "roles", "--clear", "phones", "--clear", "emails")["data"]
     assert cleared == {**updated, "phones": [], "roles": [], "emails": [], "updated_at": cleared["updated_at"]}
     assert companies("delete", company_id, error="confirmation_required")["code"] == "confirmation_required"
-    companies("delete", company_id, input="N\n", status="cancelled")
+    companies("delete", company_id, input="yes\n", error="confirmation_required")
     deleted = companies("delete", company_id, "--yes")["data"]
     assert deleted == {**cleared, "deleted_at": deleted["updated_at"], "updated_at": deleted["updated_at"]}
     assert deleted["deleted_at"] > cleared["updated_at"]

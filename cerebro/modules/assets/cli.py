@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide, replace_link
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name, select_query
 from cerebro.module_sdk import ModuleError
 
@@ -36,7 +37,7 @@ Ungrouped = Annotated[bool, typer.Option("--ungrouped", help="Only assets withou
 Limit = Annotated[int | None, typer.Option(help="Maximum items to return (default 20, maximum 100).")]
 Offset = Annotated[int | None, typer.Option(help="Skip this many matching items.")]
 Last = Annotated[int | None, typer.Option(help="Return the N most recently updated matches.")]
-Confirm = Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")]
+Confirm = Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)]
 Manufacturer = Annotated[str | None, typer.Option(help="Manufacturer or brand.")]
 Model = Annotated[str | None, typer.Option(help="Model name or number.")]
 SerialNumber = Annotated[str | None, typer.Option(help="Serial number printed on this item.")]
@@ -225,24 +226,30 @@ def asset_update(
         if field in changes:
             module_error(f"Cannot set and clear {option.value} in the same update.", "invalid_arguments")
         changes[field] = None
-    _result("update", service.update_asset, asset_id, property_options=property_values or (),
-            clear_properties=clear_property or (), group=group, clear_group=clear_group, **changes)
+
+    def change(root):
+        def apply():
+            return service.update_asset(root, asset_id, property_options=property_values or (),
+                                        clear_properties=clear_property or (), group=group,
+                                        clear_group=clear_group, **changes)
+
+        if group is not None and clear_group:
+            module_error("--group cannot be combined with --clear-group.", "invalid_arguments")
+        if group is None and not clear_group:
+            return apply()
+        return replace_link(
+            root, f"asset {asset_id}", lambda: service.get_asset(root, asset_id), "group_id",
+            lambda: group_service.get_group(root, group)["id"] if group is not None else None, apply,
+        )
+
+    _result("update", change)
 
 
 def _delete(root, asset_id, yes):
-    from cerebro.core.main_router import confirm_operation
-
-    if yes:
-        return service.delete_asset(root, asset_id)
     record = service.get_asset(root, asset_id, include_deleted=True)
-    if record["deleted_at"] is not None:
-        return service.delete_asset(root, asset_id, expected_updated_at=record["updated_at"])
-    if confirm_operation(
-        "Move this asset to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-        require_input=True, nonblocking=True, record={"id": record["id"], "name": record["name"]},
-    ):
-        return service.delete_asset(root, asset_id, expected_updated_at=record["updated_at"])
-    return None
+    if record["deleted_at"] is None:
+        decide(root, None, automation=yes)
+    return service.delete_asset(root, asset_id, expected_updated_at=record["updated_at"])
 
 
 @app.command("delete", cls=JsonCommand)
@@ -250,7 +257,7 @@ def asset_delete(
     asset_id: AssetID,
     yes: Confirm = False,
 ):
-    """Move an asset to recoverable Trash after confirmation."""
+    """Move an asset to recoverable Trash."""
     _result("delete", _delete, asset_id, yes)
 
 
@@ -311,22 +318,15 @@ def group_update(
 
 
 def _group_delete(root, reference, yes):
-    from cerebro.core.main_router import confirm_operation
-
-    if yes:
-        return group_service.delete_group(root, reference)
     group = group_service.deletion_preview(root, reference)
-    if group["deleted_at"] is not None or confirm_operation(
-        "Move this group to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-        require_input=True, nonblocking=True, record={"id": group["id"], "name": group["name"]},
-    ):
-        return group_service.delete_group(root, group["id"], expected_updated_at=group["updated_at"])
-    return None
+    if group["deleted_at"] is None:
+        decide(root, None, automation=yes)
+    return group_service.delete_group(root, group["id"], expected_updated_at=group["updated_at"])
 
 
 @groups.command("delete", cls=JsonCommand)
 def group_delete(reference: ExactGroupReference, yes: Confirm = False):
-    """Move a group to recoverable Trash after confirmation. Move its active assets first."""
+    """Move a group to recoverable Trash. Move its active assets first."""
     _result("group_delete", _group_delete, reference, yes)
 
 

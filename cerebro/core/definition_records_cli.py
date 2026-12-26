@@ -17,7 +17,7 @@ app = typer.Typer(
          "Each operation requires an enabled module, a matching declaration and current rights. "
          "The default draft omits search, update and delete. Copy Reference from create, list or search. "
          "Save a request ID before each write. Use the active definition revision and, for update or delete, "
-         "the current record version. Delete requires fresh confirmation to move the record to Trash.",
+         "the current record version. Delete moves one exact version to Trash directly at the owner's terminal.",
 )
 Module = Annotated[str, typer.Argument(help="Exact user.* or demo.* module ID.")]
 Reference = Annotated[str, typer.Argument(help="Full MODULE:RECORD_ID from Reference in this workspace.")]
@@ -65,7 +65,7 @@ def _error(code, *, write=False):
                                  "Supply each option once.",
             "record_revision_conflict": "The record changed. Read it again before making a new decision.",
             "request_conflict": "This request ID conflicts with an earlier request or a restore. Check current state.",
-            "confirmation_required": "The proposal changed. Review the target again and give a fresh response.",
+            "confirmation_required": "The proposal changed. Review the current target and retry.",
         })
     fallback = ("Write outcome unconfirmed. Check Recovery before retrying the exact request with the same ID."
                 if write else "Cannot read records safely. Check the workspace and Recovery catalog.")
@@ -232,6 +232,6 @@ def update_record(reference: Reference, fields: Fields, revision: WriteRevision,
 @app.command("delete", cls=JsonCommand)
 def delete_record(reference: Reference, revision: WriteRevision, version: Version, request_id: RequestId,
                   json_output: JsonOption = False):
-    """Move this exact record version to Trash. Review and confirm each attempt. No permanent deletion."""
+    """Move this exact record version to Trash. Run directly at the owner's terminal. No permanent deletion."""
     module, _, record_id = reference.partition(":")
     _run("delete", module, revision, json_output, record_id=record_id, version=version, request_id=request_id)

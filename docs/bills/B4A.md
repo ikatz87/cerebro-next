@@ -15,7 +15,7 @@ alias also supports these commands.
 | `providers get UUID` | Read the provider, including one in Trash. |
 | `providers list [--status active\|soft_deleted\|all]` | List providers by normalized name and UUID. Defaults to active. |
 | `providers update UUID [--name NAME] [--description TEXT] [--notes TEXT]` | Update only supplied fields. Use `--clear description` or `--clear notes` to remove optional text. |
-| `providers delete UUID [--yes\|-y]` | Move a provider to Trash after confirmation. |
+| `providers delete UUID [--yes\|-y]` | Move a provider to Trash directly at the local terminal. |
 | `providers restore UUID` | Restore the same provider UUID and associations. |
 
 The operation values are `create_provider`, `get_provider`, `list_providers`,

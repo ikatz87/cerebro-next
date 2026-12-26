@@ -77,6 +77,47 @@ Ako izvorni plan, odgovarajuće definicije, alati ili dokazi nisu dostupni
 za proveru, nema prikaza rezultata. Podržan je jedan završni upis u drugi
 korisnički modul. Nema spiska svih pokušaja ni servisa za odobravanje.
 
+## Kada komanda traži potvrdu
+
+Ovo uputstvo važi za izvorni kod BTS-UX-004. Ponašanje instaliranog paketa
+zavisi od njegove verzije. Pre rada proverite putanju komandom `pwd -P`,
+a za registrovan prostor i `cerebro workspace status`.
+
+U ličnom lokalnom terminalu čitanje, pregled, računanje, čuvanje nacrta
+i pojedinačna izmena u okviru postojećih prava izvršavaju se odmah.
+Na primer, `cerebro contacts delete 7` odmah premešta samo kontakt 7 u
+korpu ako postoji i dostupan je. Proverite ID pre komande. Veze ostaju
+sačuvane. `cerebro contacts restore 7` vraća isti kontakt. Za projekat sa
+zapisima ili listu sa stavkama prvo dobijate upozorenje o tome šta će još
+biti sakriveno. Za uklanjanje veze, trajno brisanje grupe ili vraćanje
+stare revizije preko trenutnog sadržaja potrebna je potvrda.
+
+Cerebro prikazuje prostor, cilj i posledice osetljive radnje. Na primer,
+pri opozivu prava za brojanje kontakata i čitanje istorije, Workflow gubi
+pristup brojanju i starim rezultatima. Kontakti ostaju sačuvani. Poslednji
+red je uvek isti.
+
+```text
+Type yes to confirm or press Enter to cancel:
+```
+
+Za potvrdu otkucajte tačno `yes` malim slovima bez razmaka i pritisnite
+Enter. Sam Enter, `y`, `YES`, drugi tekst, Ctrl+C ili kraj unosa otkazuju
+radnju. Ako se cilj, prava ili revizija promene, proverite trenutno stanje
+pre novog pokušaja. Za detalje koristite `definitions rights show`,
+`definitions diff`, `workflows plan-show` ili odgovarajući pregled pre izmene.
+Promena prava, aktivacija definicije, uključivanje ili isključivanje modula
+i odobrenje Forge koda traže zasebnu odluku za svaku komandu.
+
+`--json` menja prikaz. Pitanje se ispisuje na ulaznom terminalu, rezultat
+na standardnom izlazu, a greške na izlazu za greške. Cev, fajl, promenljiva
+okruženja, JSON polje i MCP ne mogu da daju lični odgovor. Samo komande
+koje već podržavaju `--yes` ili `-y` zadržavaju taj način ovlašćenog rada
+bez terminala. Ove opcije ne preskaču pitanje na terminalu. Terminal ne
+dokazuje ko kuca. Procesi pod istim sistemskim nalogom nisu međusobno
+izolovani. Instalacija i njeno održavanje, administracija Recovery i MCP
+imaju zasebna pravila.
+
 ## E4.2 — sačuvani planovi u terminalu
 
 Izvorni kod `1.0.0a5`, grana `feature/bts-schema-core`, čeka nezavisnu
@@ -123,7 +164,7 @@ cerebro user.materials create --revision 1 --request-id mat-2 --fields '{"mass":
 cerebro user.melts list
 ```
 
-Svaku pripremu, promenu prava i aktivaciju pregledajte i potvrdite zasebno.
+Prva priprema zaštite je neposredna. Svaku promenu prava i aktivaciju potvrdite sa `yes`.
 Ako neki korak ne uspe, stanite i proverite stanje. Očekujte dva materijala i
 prazna Topljenja. Prava za vidljivost cele definicije moraju pokrivati sve
 deklarisane operacije. Za naknadni pregled ishoda treba i `record.history`
@@ -214,6 +255,8 @@ cerebro workflows plan-approve --request "$review"
 
 `plan-check` proverava strukturu bez obračuna ili upisa. Posle čuvanja
 očekujte `approval_required`. Pregledajte kartice, veze, odredište i otisak.
+Za ovaj plan sa kodom i predlogom upisa unesite `yes` uz `plan-approve`.
+Odobrenje plana ništa ne upisuje u Topljenja.
 Odobrenje važi samo za tu reviziju do opoziva ili izmene. Za svako novo
 čuvanje povećajte reviziju za jedan, čak i za promenu imena, opisa ili
 povratak na raniji sadržaj. Ponovo pregledajte i odobrite. Raspored pripada
@@ -314,8 +357,8 @@ Pokrenite Bash u **novom, praznom, privatnom probnom direktorijumu** sa
 izolovanim korisničkim okruženjem. Koristite samo probne podatke. Neka
 `TMPDIR` bude privatan direktorijum izvan radnog prostora. Za obradu JSON
 odgovora potreban je Python 3. Ako neki korak ne uspe, stanite i proverite
-stanje. Pripremu, promenu prava i odobrenje plana potvrdite zasebno na
-lokalnom terminalu posle provere prostora i predložene radnje.
+stanje. U praznom privatnom prostoru `init` i prva priprema zaštite prolaze
+bez pitanja. Promenu prava potvrdite sa `yes` posle provere prostora i prava.
 
 ```sh
 umask 077
@@ -364,6 +407,11 @@ cerebro workflows plan-approve --request "$review"
 ```
 
 Pre odobrenja proverite ID, reviziju, otisak i vezu `rows.items → total.items`.
+Za ručni plan koji samo čita i broji, lična komanda `plan-approve` sa tačnom
+revizijom i otiskom predstavlja odobrenje. Nema dodatnog pitanja.
+`plan-save` samo čuva plan, a `plan-run` pre odobrenja vraća `approval_required`.
+Izmena definicije zahteva novo odobrenje. Opoziv pojedinačnog odobrenja
+komandom `plan-revoke` sa ID-em i revizijom ovog plana takođe je neposredan.
 U narednom primeru `size` određuje veličinu stranice. Svako novo računanje
 koristi drugi `request_id`. Komande `contacts create` dodaju probne kontakte
 direktno, izvan plana.
@@ -476,8 +524,11 @@ Posle uspešne instalacije očekujte da `cerebro --version` prikaže
 ### Zasebna inicijalizacija prostora
 
 Tek po odobrenju, u izabranom privatnom probnom direktorijumu pokrenite
-`cerebro init`. Proverite apsolutnu putanju i potvrdite sa `Y` samo ako
-ceo sadržaj sme da uđe u Recovery. Očekujte ID prostora i pripremljene
+`cerebro init`. Za BTS-UX-004 novi prazan privatan direktorijum (0700)
+i `cerebro workspace create Proba` na novoj putanji ne traže odgovor.
+Za postojeći sadržaj, `workspace register` i `workspace initialize` proverite
+putanju i unesite `yes` samo ako odobravate prikazanu radnju. Pri inicijalizaciji
+ceo sadržaj ulazi u Recovery. Ako sadržaj ne može da se proveri, postupak staje. Očekujte ID prostora i pripremljene
 ugrađene module. Zaštitu korisničkih modula pripremate posebno.
 Pogledajte [uputstvo za inicijalizaciju](../WORKSPACE_INIT.md).
 
@@ -525,7 +576,7 @@ traži zasebnu potvrdu. Opoziv čuva podatke.
 
 U zasebnom probnom prostoru posle `cerebro init` pokrenite
 `cerebro definitions prepare-recovery` pre pregleda razlike i aktivacije.
-Proverite putanju i ID prostora i lično potvrdite prvu pripremu. Recovery
+Proverite putanju i ID prostora pre prve pripreme. Komanda ne traži odgovor. Recovery
 će štititi korisničke module bez dodele prava ili aktivacije. Za svaku
 promenu prava i za aktivaciju definicije potrebna je nova potvrda vlasnika.
 Posle pripreme automatska zaštita je obavezna za redovne izmene, čak i pre
@@ -559,7 +610,7 @@ korpu (Trash). Na primer, u pripremljenom modulu iz vodiča pokrenite
 `cerebro definitions records create user.garaza --revision 1 --request-id garaza-01 --fields '{"label":"Kombi","boja":"bela"}'`.
 Očekujte `Reference` i verziju 1. Pre slanja sačuvajte ID zahteva za slučaj
 prekida. Izmena i premeštanje zahtevaju i verziju zapisa. Za korpu posebno
-odobrite pravo i potvrdite cilj u terminalu. Pogledajte
+odobrite pravo. Proverite tačan cilj pre izvršavanja komande u terminalu. Pogledajte
 [deklaracije, prava i primer od unosa do korpe](TUTORIAL.sr.md#unos-izmena-i-premeštanje-u-korpu).
 
 #### Direktne komande korisničkih modula (E4.1)
@@ -616,8 +667,9 @@ Ako komanda nedostaje, proverite prostor, aktivnu reviziju i
 operacije i odgovarajuća prava. Za `create` i `update` potrebna su i prava
 `record.read` i `effect.read` jer rezultat sadrži zapis. Opoziv `record.create`
 odmah uklanja `create` iz ponude i sprečava upis starom komandom. Pomoć ne
-odobrava izvršavanje. Ako je dostupan `delete`, premeštanje u korpu zahteva
-novu potvrdu tačnog zapisa i verzije. Bez potvrde zapis ostaje nepromenjen.
+odobrava izvršavanje. Ako je dostupan `delete`, lična komanda za tačnu
+referencu, reviziju i verziju premešta zapis u korpu bez dodatnog pitanja.
+Komanda za samostalno vraćanje ovog korisničkog zapisa još nije dostupna.
 
 Isključen modul ili modul bez dozvoljenih komandi za zapise izostaje iz pregleda.
 Za upravljanje koristite `cerebro definitions --help`. Ovlašćeni vlasnik može

@@ -17,8 +17,9 @@ cerebro graph check --json
 
 Structured commands retain their existing JSON keys, values, error codes,
 exit statuses, and output streams. Successful JSON results go to stdout.
-Explicit JSON output has no decorative text or color. Interactive
-confirmation prompts and command-line diagnostics use stderr. Workspace
+Explicit JSON output has no decorative text or color. BTS-UX-004
+questions use the input terminal directly, even with redirected stdout and
+stderr. Command-line diagnostics use stderr. Workspace
 backup and restore retain the recovery parser's stderr diagnostics and
 exit codes.
 

@@ -62,7 +62,7 @@ both activity timestamps and represents elapsed clock time.
 | `start ID [--started-at TIME]` | Active task only. Defaults to current UTC. A repeated start retains the recorded start. |
 | `finish ID [--completed-at TIME]` | Defaults to current UTC. Finishing works with an unknown start. A repeated finish retains the recorded completion. |
 | `reopen ID` | Clears both activity timestamps, preserving UUID, creation time and task metadata. Reopening removes the former completion from statistics. T1 keeps the current execution cycle, so create another task to record a separate real-world occurrence. |
-| `delete ID --yes` | Move a task to Trash. Use `--yes` or `-y` for authorized unattended deletion, or answer the confirmation prompt. |
+| `delete ID --yes` | Move a task to Trash. Use `--yes` or `-y` for authorized unattended deletion. A local terminal command runs directly. |
 | `restore ID` | Restore directly with closed stdin. Preserves activity timestamps, metadata and the previous active or finished state. |
 | `trash list` | Same filters and page options as list, with status defaulting to all. |
 | `stats` | Query current task statistics. Date and grouping options are described below. |

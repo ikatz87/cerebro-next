@@ -143,9 +143,7 @@ def test_crud_timestamps_and_trash(links):
                        "category": "Electronics", "tags": ["ref"], "updated_at": updated["updated_at"]}
     assert updated["updated_at"] > original["updated_at"]
     assert links("update", original["id"])["data"] == updated
-    assert links("delete", original["id"], input="N\n", status="cancelled") == {
-        "status": "cancelled", "operation": "delete",
-    }
+    links("delete", original["id"], input="yes\n", error="confirmation_required")
     deleted = links("delete", original["id"], "--yes")["data"]
     assert deleted == {**updated, "updated_at": deleted["deleted_at"], "deleted_at": deleted["deleted_at"]}
     assert deleted["deleted_at"] > updated["updated_at"]
@@ -443,8 +441,8 @@ def test_observation_cli_crud_and_persistence(cli, links):
     assert updated["updated_at"] > original["updated_at"]
     assert run("update", observation_id, "--observed-at", "2026-11-22T10:30:00.3-05:00")["data"] == updated
     run("update", observation_id, "--link", link_id, error="invalid_arguments")
-    run("delete", observation_id, input="N\n", status="cancelled")
-    deleted = run("delete", observation_id, input="Y\n")["data"]
+    run("delete", observation_id, input="yes\n", error="confirmation_required")
+    deleted = run("delete", observation_id, "--yes")["data"]
     assert deleted == {**updated, "deleted_at": deleted["updated_at"], "updated_at": deleted["updated_at"]}
     assert deleted["updated_at"] > updated["updated_at"]
     assert run("delete", observation_id)["data"] == deleted

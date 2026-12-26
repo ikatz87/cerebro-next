@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core import modules, profiles
@@ -67,11 +68,11 @@ def test_every_builtin_refuses_individual_install_even_with_consent(workspace, m
     assert not list(workspace.iterdir()) and not list(Path.home().iterdir())
 
 
-@pytest.mark.parametrize("answer", ["Y", "y", "yes", "YES"])
-def test_first_init_confirms_and_registers_exact_cwd(workspace, answer):
-    result = CliRunner().invoke(app, ["init"], input=answer + "\n")
+def test_first_init_registers_exact_private_cwd_without_input(workspace):
+    with local_terminal():
+        result = CliRunner().invoke(app, ["init"])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stderr)["workspace"]["root"] == str(workspace)
+    assert not result.stderr
     record = json.loads(result.stdout)
     assert record["workspace"]["root"] == str(Path.cwd().resolve())
     assert record["status"] == "success"
@@ -84,8 +85,8 @@ def test_first_init_confirms_and_registers_exact_cwd(workspace, answer):
 @pytest.mark.parametrize("module", sorted(get_module_registrations()))
 def test_cancel_defaults_to_no_and_creates_nothing(workspace, answer, module):
     result = CliRunner().invoke(app, ["init"], input=answer + "\n")
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["status"] == "cancelled"
+    assert result.exit_code == 1 and not result.stdout
+    assert json.loads(result.stderr)["code"] == "confirmation_required"
     removal = CliRunner().invoke(app, ["modules", "uninstall", module], input=answer + "\n")
     assert removal.exit_code != 0 and json.loads(removal.stderr)["code"] == "builtin_module"
     assert list(workspace.iterdir()) == []
@@ -97,11 +98,12 @@ def test_init_never_selects_another_directory_from_input(workspace, tmp_path, an
     selected = tmp_path / "different directory"
     selected.mkdir(mode=0o700)
     result = CliRunner().invoke(app, ["init"], input=f"{answer}\n{selected}\nyes\n")
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["status"] == "cancelled"
+    assert result.exit_code == 1 and not result.stdout
+    assert json.loads(result.stderr)["code"] == "confirmation_required"
     assert not list(selected.iterdir())
     monkeypatch.chdir(selected)
-    assert CliRunner().invoke(app, ["init"], input="yes\n").exit_code == 0
+    with local_terminal():
+        assert CliRunner().invoke(app, ["init"]).exit_code == 0
     assert list(workspace.iterdir()) == []
     assert (selected / ".cerebro/contacts/contacts.sqlite3").is_file()
 
@@ -117,7 +119,8 @@ def test_explicit_directory_inspects_only_the_requested_target(workspace, tmp_pa
     assert list(selected.iterdir()) == []
     with monkeypatch.context() as change:
         change.chdir(selected)
-        installed = CliRunner().invoke(app, ["init"], input="y\n")
+        with local_terminal():
+            installed = CliRunner().invoke(app, ["init"])
     assert installed.exit_code == 0, installed.output
     assert json.loads(installed.stdout)["workspace"]["root"] == str(selected)
     assert list(workspace.iterdir()) == []
@@ -149,12 +152,14 @@ def test_registered_disable_enable_and_repeat_init_preserve_data(workspace):
     assert '"code": "builtin_module"' in missing_confirmation.stderr
     removed = runner.invoke(app, ["modules", "uninstall", "contacts"], input="DELETE\n")
     assert removed.exit_code != 0 and json.loads(removed.stderr)["code"] == "builtin_module"
-    assert runner.invoke(app, ["modules", "disable", "contacts"]).exit_code == 0
+    with local_terminal("yes"):
+        assert runner.invoke(app, ["modules", "disable", "contacts"]).exit_code == 0
     assert (workspace / ".cerebro/contacts/contacts.sqlite3").read_bytes() == before
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_profile
     assert runner.invoke(app, ["modules", "contacts", "list"]).exit_code == 1
     assert "contacts" in CliRunner().invoke(app, ["modules", "--help"]).stdout.split("Commands")[1]
-    assert runner.invoke(app, ["modules", "enable", "contacts"]).exit_code == 0
+    with local_terminal("yes"):
+        assert runner.invoke(app, ["modules", "enable", "contacts"]).exit_code == 0
     assert contacts.list_contacts(workspace) == [contact]
 
 

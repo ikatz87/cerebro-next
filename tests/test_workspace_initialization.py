@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core import initialization, modules, profiles, workspaces
@@ -71,15 +72,18 @@ def test_disable_enable_retains_bytes_graph_and_isolation(isolated):
     nodes = list_entities(first, module_key="notes")
     edge = create_relationship(first, nodes[0]["node_uid"], nodes[1]["node_uid"], "RELATED_TO")
     before, other = snapshot(first), snapshot(second)
-    invoke("-d", str(first), "modules", "disable", "notes")
+    with local_terminal("yes"):
+        invoke("-d", str(first), "modules", "disable", "notes")
     assert {key: value for key, value in snapshot(first).items() if not key.endswith("notes.inactive")} == before
     assert not get_relationship(first, edge["relationship_uid"], include_inactive=True)["usable"]
     denied = CliRunner().invoke(app, ["-d", str(first), "notes", "get", a["id"]])
     assert denied.exit_code == 1 and "module_disabled" in denied.output
     entry = next(item for item in modules.list_modules(first) if item["name"] == "notes")
     assert entry["initialized"] and not entry["available"] and entry["status"] == "disabled"
-    invoke("-d", str(first), "modules", "enable", "notes")
-    invoke("-d", str(first), "modules", "enable", "notes")
+    with local_terminal("yes"):
+        invoke("-d", str(first), "modules", "enable", "notes")
+    with local_terminal("yes"):
+        invoke("-d", str(first), "modules", "enable", "notes")
     assert snapshot(first) == before
     assert snapshot(second) == other
     assert list_entities(first, module_key="notes") == nodes

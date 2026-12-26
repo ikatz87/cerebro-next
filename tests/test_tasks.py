@@ -288,7 +288,7 @@ def test_statistical_eligibility_for_delete_restore_and_reopen(tasks):
     identifier = row["id"]
     assert tasks("stats")["finished_count"] == 1
     tasks("delete", identifier, error="confirmation_required")
-    assert tasks("delete", identifier, input="n\n", status="cancelled")["operation"] == "delete"
+    tasks("delete", identifier, input="yes\n", error="confirmation_required")
     assert tasks("get", identifier) == row
     deleted = tasks("delete", identifier, "-y")
     assert deleted["deleted_at"] is not None and deleted["status"] == "finished"
@@ -441,7 +441,7 @@ def test_graph_identity_lifecycle_and_relationship_persistence(cli, tasks, tmp_p
         assert cli("graph", "relations", "list", "--node", ref)["data"] == [relation]
 
     finished = tasks("get", identifier)
-    tasks("delete", identifier, input="yes\n")
+    tasks("delete", identifier, "--yes")
     assert resolve()["status"] == "soft_deleted"
     assert cli("graph", "relations", "list", "--node", ref)["data"] == []
     retained, = cli("graph", "relations", "list", "--node", ref, "--include-inactive")["data"]

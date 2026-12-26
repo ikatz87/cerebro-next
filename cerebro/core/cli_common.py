@@ -157,18 +157,29 @@ def module_result(operation, action, *args, items=False, workspace_required=True
     typer.echo(json.dumps(payload, ensure_ascii=False))
 
 
-def confirmed_trash(root, record_id, yes, get_record, delete_record, label, preview_field):
-    from cerebro.core.main_router import confirm_operation
+def confirmed_trash(root, record_id, yes, get_record, delete_record, *, dependents=None):
+    """Keep optimistic concurrency for one exact record and review any wider effect."""
+    from .cli_decisions import decide, reviewed_change, workspace_evidence
 
-    if yes:
-        return delete_record(root, record_id)
-    record = get_record(root, record_id, include_deleted=True)
-    if record["deleted_at"] is not None or confirm_operation(
-        f"Move this {label} to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-        require_input=True, nonblocking=True, record={"id": record["id"], preview_field: record[preview_field]},
-    ):
+    def read():
+        return get_record(root, record_id, include_deleted=True)
+
+    def delete(record):
         return delete_record(root, record_id, expected_updated_at=record["updated_at"])
-    return None
+
+    if dependents is None:
+        record = read()
+        if record["deleted_at"] is None:
+            decide(root, None, automation=yes)
+        return delete(record)
+
+    def inspect():
+        record = read()
+        consequence = None if record["deleted_at"] else dependents(root, record)
+        return record, consequence, workspace_evidence(root) if consequence else None
+
+    return reviewed_change(root, inspect, lambda state: state[1], lambda state: delete(state[0]),
+                           automation=yes, direct=lambda state: state[0]["deleted_at"] is not None)
 
 
 class JsonCommand(TyperCommand):

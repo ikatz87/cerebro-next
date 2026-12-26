@@ -1,6 +1,7 @@
 """Contextual LINK boundary: no domain mutation, no name-only identity inference."""
 
 import pytest
+from cli_terminal import local_terminal
 
 from cerebro.module_sdk import Graph
 from cerebro.native_tools import Effect, NativeToolEngine
@@ -137,16 +138,20 @@ def test_commit_then_failure_retries_and_unavailable_summaries(root, monkeypatch
     call(root, "overview", entity_id=owner["id"], output_budget=2048)
     call(root, "context", entity_id=owner["id"], output_budget=2048)
     assert snapshot(root) == before
-    cli(root, "modules", "disable", "contacts")
+    with local_terminal("yes"):
+        cli(root, "modules", "disable", "contacts")
     unavailable = call(root, "context", entity_id=owner["id"])
     assert unavailable["entities"][unavailable["items"][0]["entity_key"]]["availability"] == "unavailable"
     assert execute(root, **args)["error"]["code"] == "module_disabled"
-    cli(root, "modules", "enable", "contacts")
+    with local_terminal("yes"):
+        cli(root, "modules", "enable", "contacts")
     assert execute(root, **args)["data"]["outcome"] == "linked"
-    cli(root, "modules", "disable", "timeline")
+    with local_terminal("yes"):
+        cli(root, "modules", "disable", "timeline")
     result = NativeToolEngine(root, allowed_effects=(Effect.READ,)).execute("cerebro_timeline_get", {"entity_id": owner["id"]})
     assert result["error"]["code"] == "module_disabled"
-    cli(root, "modules", "enable", "timeline")
+    with local_terminal("yes"):
+        cli(root, "modules", "enable", "timeline")
     assert call(root, "get", entity_id=owner["id"])["entity_ref"] == owner["entity_ref"]
 
 

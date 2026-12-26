@@ -14,6 +14,7 @@ import sys
 from uuid import UUID, uuid4
 
 import pytest
+from cli_terminal import terminal_run
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -40,11 +41,14 @@ def source_environment():
 
 @pytest.fixture
 def cli(tmp_path):
-    def run(*args, cwd=tmp_path, input="", error=None, status="success", plain=False):
-        result = subprocess.run(
-            [sys.executable, "-m", "cerebro", *(str(arg) for arg in args)],
-            cwd=cwd, env=source_environment(), input=input, text=True, capture_output=True, timeout=30,
-        )
+    def run(*args, cwd=tmp_path, input="", error=None, status="success", plain=False, answer=None):
+        if answer is None:
+            result = subprocess.run(
+                [sys.executable, "-m", "cerebro", *(str(arg) for arg in args)],
+                cwd=cwd, env=source_environment(), input=input, text=True, capture_output=True, timeout=30,
+            )
+        else:
+            result, _ = terminal_run(cwd, *map(str, args), "--json", env=source_environment(), answer=answer)
         assert result.returncode == (1 if error else 0), result.stdout + result.stderr
         if plain:
             assert result.stderr == ""
@@ -241,7 +245,7 @@ def test_type_and_asset_lifecycle_survives_process_restarts(assets):
                        "serial_number": None, "description": None, "updated_at": updated["updated_at"]}
     assert updated["updated_at"] > asset["updated_at"]
     assets("delete", asset["id"], error="confirmation_required")
-    assets("delete", asset["id"], input="n\n", status="cancelled")
+    assets("delete", asset["id"], input="yes\n", error="confirmation_required")
     assert assets("get", asset["id"]) == updated
 
     deleted = assets("delete", asset["id"], "--yes")

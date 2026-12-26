@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
 from . import records, retrieval, service, storage
@@ -146,11 +147,17 @@ def update(
 @app.command("delete", cls=JsonCommand)
 def delete(
     project_id: ProjectID,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Move a project to recoverable Trash after confirmation."""
-    module_result("delete", confirmed_trash, project_id, yes,
-                  service.get_project, service.delete_project, "project", "name")
+    """Move a project to recoverable Trash."""
+    def dependents(root, record):
+        count = retrieval.stats(root, record["id"])["total_records"]
+        if count:
+            return (f"Move project {record['id']} to Trash. Its {count} records and their history "
+                    "will be hidden until the project is restored.")
+
+    module_result("delete", confirmed_trash, project_id, yes, service.get_project, service.delete_project,
+                  dependents=dependents)
 
 
 @app.command("restore", cls=JsonCommand)

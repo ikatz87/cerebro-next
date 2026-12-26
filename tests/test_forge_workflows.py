@@ -4,12 +4,12 @@ import errno
 import json
 import os
 from pathlib import Path
-import pty
 import sqlite3
 import subprocess
 import sys
 
 import pytest
+from cli_terminal import terminal_run
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from cerebro.core import initialization, modules, profiles
@@ -59,18 +59,12 @@ class CLI:
         if request is not None:
             command.extend(("--request", json.dumps(request, ensure_ascii=False)))
         if tty:
-            master, slave = pty.openpty()
-            try:
-                with subprocess.Popen(command, cwd=self.root, env=self.env, stdin=slave,
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-                    os.write(master, b"yes\n")
-                    output, diagnostics = process.communicate(timeout=20)
-                    status = process.returncode
-            finally:
-                os.close(master)
-                os.close(slave)
+            result, prompt = terminal_run(self.root, *command[len(self.argv):], answer="yes", env=self.env,
+                                          entry="from cerebro.core.main_router import main; main()")
+            assert str(self.root) in prompt and "def run(" not in prompt
+            status, output, diagnostics = result.returncode, result.stdout.encode(), result.stderr.encode()
         else:
-            result = subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, timeout=30)
+            result = subprocess.run(command, cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
             status, output, diagnostics = result.returncode, result.stdout, result.stderr
         if error:
             assert status == 1, (output, diagnostics)
@@ -164,10 +158,10 @@ def test_meme_saved_flow_and_artifacts(tmp_path):
     other.call("workflows", "download", request={"reference": old_flow["result"]["meme"],
                                                   "destination": str(tmp_path / "forbidden.png")},
                error="invalid_artifact")
-    cli.call("modules", "disable", "forge")
+    cli.call("modules", "disable", "forge", tty=True)
     cli.call("workflows", "run", request={"target": "Meme", "inputs": {"image": str(image)}},
              error="module_disabled")
-    cli.call("modules", "enable", "forge")
+    cli.call("modules", "enable", "forge", tty=True)
 
 
 def test_text_and_six_port_values(tmp_path):

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import sqlite3
 
 import pytest
+from cli_terminal import local_terminal
 
 from cerebro.module_sdk import Graph
 from cerebro.modules.learning import evidence, migrations, storage
@@ -108,8 +109,10 @@ def test_create_show_update_and_clear(root):
     assert updated == {**full, "title": "Revised", "evidence_type": "project", "result": "Complete",
                        "artifact_ref": "./lab.txt", "description": "Edited", "updated_at": updated["updated_at"],
                        "occurred_at": "2026-11-21T09:00:00.000000+00:00"}
-    cleared = invoke(root, "update", identifier, "--session", "", "--artifact-ref", "", "--result", "",
-                     "--description", "")
+    with local_terminal("yes") as question:
+        cleared = invoke(root, "update", identifier, "--session", "", "--artifact-ref", "", "--result", "",
+                         "--description", "")
+    assert question.call_count == 1
     assert cleared == {**updated, "session_id": None, "session_state": None, "artifact_ref": None, "result": None,
                        "description": None, "updated_at": cleared["updated_at"]}
     assert invoke(root, "update", identifier) == cleared

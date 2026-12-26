@@ -5,6 +5,7 @@ import re
 import sqlite3
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -71,19 +72,22 @@ def test_help_is_stable_while_inventory_tracks_module_availability(workspace):
     success("contacts", "create", "--name", "Synthetic")
     contacts = json.loads(success("contacts", "list"))["contacts"]
     assert len(contacts) == 1
-    success("modules", "enable", "tasks")
+    with local_terminal():
+        success("modules", "enable", "tasks")
     assert command_rows(success("--help")) == GLOBAL
     assert json.loads(success("tasks", "list"))["status"] == "success"
     database = workspace / ".cerebro/contacts/contacts.sqlite3"
     before = database.read_bytes()
-    success("modules", "disable", "contacts")
+    with local_terminal("yes"):
+        success("modules", "disable", "contacts")
     assert database.read_bytes() == before
     assert inventory()["contacts"] == "disabled"
     assert command_rows(success("--help")) == GLOBAL
     result = invoke("contacts", "list")
     assert result.exit_code == 1
     assert json.loads(result.stderr)["code"] == "module_disabled"
-    success("modules", "enable", "contacts")
+    with local_terminal("yes"):
+        success("modules", "enable", "contacts")
     assert command_rows(success("--help")) == GLOBAL
     assert inventory()["contacts"] == "installed"
     assert json.loads(success("contacts", "list"))["contacts"] == contacts
@@ -92,9 +96,11 @@ def test_help_is_stable_while_inventory_tracks_module_availability(workspace):
 def test_help_is_independent_of_graph_storage(workspace):
     success("init", "--yes")
     assert command_rows(success("--help")) == GLOBAL
-    success("modules", "enable", "projects")
+    with local_terminal():
+        success("modules", "enable", "projects")
     assert command_rows(success("--help")) == GLOBAL
-    success("modules", "disable", "projects")
+    with local_terminal("yes"):
+        success("modules", "disable", "projects")
     assert command_rows(success("--help")) == GLOBAL
     assert json.loads(success("graph", "status"))["data"]["available"] is True
     (workspace / ".cerebro/graph.sqlite3").chmod(0o644)
@@ -110,7 +116,8 @@ def test_selection_is_isolated_and_nested_directories_are_exact(workspace, tmp_p
     with monkeypatch.context() as change:
         change.chdir(second)
         success("init", "--yes")
-    success("modules", "disable", "calendar")
+    with local_terminal("yes"):
+        success("modules", "disable", "calendar")
     assert command_rows(success("--help")) == GLOBAL
     assert command_rows(success("-d", str(second), "--help")) == GLOBAL
     assert inventory("-d", str(second))["calendar"] == "installed"

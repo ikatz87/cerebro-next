@@ -3,6 +3,7 @@
 import unicodedata
 
 import pytest
+from cli_terminal import local_terminal
 
 from test_forge_workflows import CLI
 from test_projects import cli as cli
@@ -94,7 +95,8 @@ def test_human_text_search_pages_and_visibility(workspace, tmp_path_factory, mon
         if module == "notes":
             assert original in matches[1]["preview"]
         if module == "contacts":
-            workspace(module, "delete", tolerant, input="Y\n")
+            with local_terminal():
+                workspace(module, "delete", tolerant)
         else:
             workspace(module, "delete", tolerant, "--yes")
         assert [row["id"] for row in local("find", plain)] == [exact]

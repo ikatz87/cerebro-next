@@ -107,12 +107,14 @@ def test_asset_assignment_filtering_views_and_group_timestamps(assets, server_fi
     after_property = assets("update", pi["id"], "--property", "hostname=new")
     assert group_get(assets, home["id"]) == source
     assets("update", pi["id"], "--group", "homelab", "--clear-group", error="invalid_arguments")
-    assets("update", pi["id"], "--group", "homelab", "--property", "ram_gb=not-int", error="invalid_property_value")
+    assets("update", pi["id"], "--group", "homelab", "--property", "ram_gb=not-int", answer="yes", error="invalid_property_value")
     assert assets("get", pi["id"]) == after_property
     assert group_get(assets, home["id"]) == source
     assert group_get(assets, lab["id"])["updated_at"] == lab["updated_at"]
 
-    moved = assets("update", pi["id"], "--group", lab["id"])
+    assets("update", pi["id"], "--group", lab["id"], answer="n", status="cancelled")
+    assert assets("get", pi["id"]) == after_property
+    moved = assets("update", pi["id"], "--group", lab["id"], answer="yes")
     assert moved == {
         **after_property, "group_id": lab["id"], "group_name": lab["name"], "updated_at": moved["updated_at"],
     }
@@ -123,7 +125,7 @@ def test_asset_assignment_filtering_views_and_group_timestamps(assets, server_fi
     destination = group_get(assets, lab["id"])
     assert assets("update", pi["id"], "--group", "HOMELAB") == moved
     assert group_get(assets, lab["id"]) == destination
-    cleared = assets("update", pi["id"], "--clear-group")
+    cleared = assets("update", pi["id"], "--clear-group", answer="yes")
     assert cleared["group_id"] is None and cleared["group_name"] is None
     assert assets("update", pi["id"], "--clear-group") == cleared
     assert group_get(assets, lab["id"])["updated_at"] > destination["updated_at"]
@@ -203,7 +205,7 @@ def test_group_statistics_trash_safety_and_restore_conflicts(cli, assets, server
     assert response["id"] == garage["id"] and response["name"] == garage["name"]
     assert response["active_asset_count"] == 2
     assets("groups", "delete", "gara", "-y", error="asset_group_not_found")
-    assets("update", router["id"], "--clear-group")
+    assets("update", router["id"], "--clear-group", answer="yes")
     stable = group_get(assets, garage["id"])
     deleted_asset = assets("delete", pi["id"], "-y")
     assert deleted_asset["group_id"] == garage["id"]
@@ -215,7 +217,7 @@ def test_group_statistics_trash_safety_and_restore_conflicts(cli, assets, server
     assets("delete", pi["id"], "-y")
 
     assets("groups", "delete", garage["id"], error="confirmation_required")
-    assets("groups", "delete", garage["id"], input="n\n", status="cancelled")
+    assets("groups", "delete", garage["id"], input="yes\n", error="confirmation_required")
     gone = assets("groups", "delete", "GARAŽA", "-y")
     assert gone["id"] == garage["id"] and gone["updated_at"] == gone["deleted_at"]
     assert [item["id"] for item in assets("groups", "trash", "list", "--last", 1)["items"]] == [garage["id"]]

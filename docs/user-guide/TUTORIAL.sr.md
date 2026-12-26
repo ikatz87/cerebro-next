@@ -76,8 +76,8 @@ Pratite primere samostalno, kao lokalni vlasnik u registrovanom probnom prostoru
 sa izmišljenim podacima. Za izbor drugog prostora stavite
 `-d /putanja/do/prostora` ili `--workspace IME` ispred
 `definitions`. Relativna imena fajlova odnose se na direktorijum terminala.
-Dodajte `--json` na kraj komande za strukturisan odgovor. Zahtev za potvrdu
-i greške tada stižu na standardni izlaz za greške, a rezultat na standardni izlaz.
+Dodajte `--json` na kraj komande za strukturisan odgovor. U BTS-UX-004 pitanje
+stiže na terminal, greške na izlaz za greške, a rezultat na standardni izlaz.
 
 Za rad sa nacrtom dovoljna je registracija. Za `diff`, aktivaciju i rad sa
 aktivnim definicijama prvo pripremite Recovery za korisničke module u tom
@@ -104,7 +104,8 @@ i nema opciju za poništavanje. Beleške i korisnički zapisi dele isti snimak.
 
 Kao lokalni vlasnik uđite u probni direktorijum i ostanite u njemu tokom
 celog primera. Pokrenite komande jednu po jednu. Za `init` proverite putanju
-i potvrdite inicijalizaciju sa `Y`. Ona ne priprema zaštitu korisničkih modula.
+pre izvršavanja. Nov prazan privatan prostor ne traži dodatno pitanje.
+Inicijalizacija ne priprema zaštitu korisničkih modula.
 
 ```sh
 cerebro init
@@ -128,16 +129,13 @@ Nacrt postoji, ali modul nije aktivan. Sada pokrenite prvu pripremu.
 cerebro definitions prepare-recovery
 ```
 
-Uporedite putanju i `Profile ID` sa rezultatom inicijalizacije. Proverite
-radnju `prepare-recovery`, upozorenje i `Rights granted: no`. Ako se slažete,
-lično prepišite ceo odgovor iz polja `Response` dok komanda čeka. Bez odgovora,
-uz pogrešan ili ranije korišćen odgovor postupak se otkazuje. Opcija
-`--yes` nije podržana. Opcija `--json` menja samo prikaz. Potvrda je deo
-postupka i ne izoluje procese pod istim nalogom operativnog sistema.
+Pre komande proverite putanju i ID registrovanog prostora. Prva priprema
+zaštite je neposredna. Zahteva lokalni terminal i ne prihvata `--yes`.
+Za pravila potvrde pogledajte [korisnički priručnik](README.sr.md#kada-komanda-traži-potvrdu).
 
 Očekujte `Recovery prepared: yes` ili `data.recovery_prepared` sa vrednošću
 `true` uz `--json`. Priprema ne menja prava, definicije ni zapise. Ako se
-cilj promeni tokom potvrde, zaustavite se i ponovo proverite izbor prostora.
+cilj promeni tokom pripreme, zaustavite se i ponovo proverite izbor prostora.
 Komanda odbija započetu ili završenu pripremu, nedovršenu Recovery operaciju
 i postojeće skladište zapisa bez potvrđene veze sa prostorom. Ne popravlja,
 ne preuzima i ne briše podatke. Ako je stanje nejasno, sačuvajte ga za
@@ -244,10 +242,9 @@ cerebro definitions rights show user.vozila
 cerebro definitions diff predlog.json
 ```
 
-Pre svake promene prava proverite prostor, tačan ID, reviziju prava, stari
-i novi skup, dodata i uklonjena prava. Ako se slažete, prepišite tačan
-odgovor iz tog pregleda dok komanda čeka. Prazan unos, prekid ili pogrešan
-odgovor otkazuju promenu. Raniji odgovor ne važi. Ako dobijete
+Pre svake promene proverite postojeća prava pomoću `rights show`.
+Terminal prikazuje prostor, ID, reviziju prava, šta dodajete i šta uklanjate.
+Za potvrdu unesite `yes`. Sam Enter otkazuje promenu. Ako dobijete
 `declarative_policy_conflict`, ponovo pokrenite `rights show` i odlučite
 koja prava želite da zadržite.
 
@@ -268,7 +265,7 @@ cerebro definitions rights show user.vozila --json
 ```
 
 Aktivacija traži zasebnu potvrdu. Proverite prostor, ID, reviziju definicije,
-razliku i SHA-256. Posle izmene predloga, prava ili zaštićenog stanja ponovite
+razliku i SHA-256 pomoću `diff` pre aktivacije. Posle izmene predloga, prava ili zaštićenog stanja ponovite
 pregled i potvrdu. Po uspehu je aktivna definicija 1, a revizija prava je 2
 sa pet prava. Nijedno pravo za rad sa zapisima nije potrebno za ovaj postupak.
 
@@ -487,7 +484,7 @@ taj modul odobrena sva prava iz njenog reda.
 | --- | --- | --- |
 | `create` | `record.create` | `definition.read`, `definition.use`, `effect.write`, `record.create`, `effect.read`, `record.read` |
 | `update` | `record.update` | `definition.read`, `definition.use`, `effect.write`, `record.update`, `effect.read`, `record.read` |
-| `delete` | `record.delete` | `definition.read`, `definition.use`, `effect.write`, `record.delete` i posebna potvrda vlasnika |
+| `delete` | `record.delete` | `definition.read`, `definition.use`, `effect.write`, `record.delete` i lična komanda u terminalu |
 
 Unos i izmena vraćaju sadržaj zapisa i zato zahtevaju i prava čitanja.
 Za samostalnu komandu `read` potrebna je i deklaracija `record.read`.
@@ -547,17 +544,12 @@ cerebro definitions rights replace user.garaza 2 definition.read definition.use 
 cerebro definitions records delete "$ref" --revision 1 --version 2 --request-id garaza-03 --json
 ```
 
-Komanda za korpu zasebno traži potvrdu. Proverite prostor i njegov ID,
-radnju `record.delete`, odredište `Trash`, modul, referencu, reviziju,
-verziju i ID zahteva. Pregled ne prikazuje sadržaj zapisa. Ako se slažete,
-unesite tačan odgovor iz trenutnog pregleda dok komanda čeka. Uz `--json`
-pregled stiže na standardni izlaz za greške, a rezultat na standardni izlaz.
-Prazan, pogrešan ili raniji odgovor i prekid tokom potvrde otkazuju zahtev.
-Nema opcije `--yes`. Promena prava ovog modula ili zaštićenog stanja prostora
-tokom pregleda zahteva novu odluku. Na primer, ako neko uspešno izmeni zapis
-u drugom korisničkom modulu istog prostora dok čekate, odgovor na otvoreni
-zahtev daje `confirmation_required`. Vaš zapis ostaje na verziji 2. Ponovo
-proverite cilj, pokrenite komandu i odgovorite na novi zahtev za potvrdu.
+Promenu prava potvrdite sa `yes`. Pre komande za korpu proverite prostor,
+referencu, reviziju modula, verziju zapisa i ID zahteva. Tačna lična komanda
+odmah premešta jedan zapis u korpu. Nema dodatnog pitanja ni opcije `--yes`.
+Promena prava ili zaštićenog stanja tokom provere može da izazove
+`confirmation_required`. Prvo ponovo proverite cilj. Za ponavljanje istog
+zahteva koristite isti ID i iste argumente.
 
 Pri uspehu očekujte `data.deleted` jednako `true`, `data.destination`
 jednako `Trash` i `data.expected_version` 2. Zapis se više ne prikazuje u
@@ -589,7 +581,7 @@ potvrditi `cerebro definitions rights revoke user.garaza 4`.
   i Recovery katalog za stručni pregled. Ne menjajte interne fajlove.
 - Tek posle provere zaštite, za potvrdu ishoda zahteva za korisnički zapis
   koristite istu komandu sa istim ID-em, modulom, revizijom, poljima i
-  prvobitnom verzijom. Za korpu ponovo potvrdite cilj. Ovo pravilo ne važi
+  prvobitnom verzijom. Za korpu ponovo proverite cilj pre izvršavanja. Ovo pravilo ne važi
   za pravljenje beleške. Prvo proverite da li ona već postoji.
   Posle vraćanja starije generacije, ID-evi zahteva iz odbačenih promena
   ostaju blokirani. Za `request_conflict` proverite raniji zahtev i sadašnje

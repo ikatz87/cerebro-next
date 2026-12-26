@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
 from . import directory_cli, service, storage
@@ -129,11 +130,11 @@ def update(
 @app.command("delete", cls=JsonCommand)
 def delete(
     company_id: CompanyID,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Move a company to recoverable Trash after confirmation."""
+    """Move a company to recoverable Trash."""
     module_result("delete", confirmed_trash, company_id, yes,
-                  service.get_company, service.delete_company, "company", "name")
+                  service.get_company, service.delete_company)
 
 
 @app.command("restore", cls=JsonCommand)

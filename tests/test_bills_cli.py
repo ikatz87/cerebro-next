@@ -115,8 +115,8 @@ def test_public_bill_and_category_workflow(cli, tmp_path):
     assert all(cleared[field] is None for field in ("category_id", "notes", "period_end", "amount"))
     assert cleared["period_start"] == late["period_start"] and cleared["currency"] == "RSD"
     bills("delete", late["id"], error="confirmation_required")
-    bills("delete", late["id"], input="n\n", status="cancelled")
-    deleted = bills("delete", late["id"], input="yes\n")
+    bills("delete", late["id"], input="yes\n", error="confirmation_required")
+    deleted = bills("delete", late["id"], "--yes")
     assert deleted["deleted_at"] is not None
     assert bills("delete", late["id"], "--yes") == deleted
     bills("get", late["id"], error="bill_deleted")
@@ -228,7 +228,7 @@ def test_public_payment_commands(cli, tmp_path):
     assert payments("add", bill_id, "--amount", "2500", "--date", "2027-01-10", "--note", "First receipt",
                     error="duplicate_payment")["payment_id"] == payment_id
     payments("delete", payment_id, error="confirmation_required")
-    payments("delete", payment_id, input="n\n", status="cancelled")
+    payments("delete", payment_id, input="yes\n", error="confirmation_required")
     assert payments("list", bill_id)["data"]["items"] == [payment]
     deleted = payments("delete", payment_id, "-y")["data"]
     assert deleted["deleted_at"]

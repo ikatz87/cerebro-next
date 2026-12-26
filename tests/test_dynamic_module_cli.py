@@ -4,6 +4,8 @@ import json
 import re
 
 import pytest
+
+from cli_terminal import terminal_run
 from typer.testing import CliRunner
 
 from cerebro.application.definitions.record_host import RecordHost
@@ -239,10 +241,17 @@ def test_rejection_and_workspace_isolation(space, tmp_path):
     # EOF never approves a move to Trash.
     cancelled = _run(root, FIRST, "delete", local, "--version", "1", "--revision", "2", "--request-id", "cancel")
     assert cancelled.returncode == 1 and json.loads(cancelled.stdout)["status"] == "cancelled"
-    assert json.loads(cancelled.stderr)["status"] == "confirmation_required"
+    assert not cancelled.stderr
     assert "Private oak" not in cancelled.stdout + cancelled.stderr
     assert (_evidence(space), _evidence((other, other_id))) == before
     assert _success(root, FIRST, "read", local)["data"]["record"] == record
+    args = ("delete", local, "--version", "1", "--revision", "2", "--request-id", "trash")
+    direct, prompt = terminal_run(root, FIRST, *args, "--json")
+    assert not prompt and not direct.stderr and direct.returncode == 0
+    assert json.loads(direct.stdout)["data"]["deleted"]
+    replay, prompt = terminal_run(root, "definitions", "records", "delete", record["reference"], *args[2:], "--json")
+    assert not prompt and replay.stdout == direct.stdout
+    assert _success(root, FIRST, "list")["data"]["items"] == []
 
 
 def test_no_record_calls_and_exact_response_rights(space, tmp_path, monkeypatch):

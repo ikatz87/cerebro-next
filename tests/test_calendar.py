@@ -493,7 +493,7 @@ def test_confirmed_delete_restore_and_reinstall_preserve_graph_relationship(cli,
     assert cli("graph", "relations", "list", "--node", contact_reference)["data"] == [relationship]
 
     calendar("delete", identifier, error="confirmation_required")
-    calendar("delete", identifier, input="no\n", status="cancelled")
+    calendar("delete", identifier, input="yes\n", error="confirmation_required")
     assert calendar("get", identifier) == scheduled
     deleted = calendar("delete", identifier, "-y")
     trash_record = calendar("get", identifier, "--include-deleted")

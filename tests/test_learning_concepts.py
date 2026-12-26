@@ -10,6 +10,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.graph import registry
@@ -89,9 +90,10 @@ def test_crud_relationship_lifecycle_and_reinstall(root):
     assert success(command(root, "update", concept_id))["data"] == edited
     before = database_bytes(root)
     error(command(root, "delete", concept_id), "confirmation_required")
-    assert success(command(root, "delete", concept_id, input="n\n"))["status"] == "cancelled"
+    error(command(root, "delete", concept_id, input="yes\n"), "confirmation_required")
     assert database_bytes(root) == before
-    deleted = success(command(root, "delete", concept_id, input="yes\n"))["data"]
+    with local_terminal():
+        deleted = success(command(root, "delete", concept_id))["data"]
     assert deleted["deleted_at"] is not None and deleted["version"] == 3
     assert graph.resolve(reference(concept_id))["status"] == "soft_deleted"
     assert [item["id"] for item in success(command(root, "list"))["data"]["items"]] == [other["id"]]
@@ -160,7 +162,8 @@ def test_normalized_active_uniqueness_restore_conflict_and_pagination(root, tmp_
     assert conflict["conflicting_id"] == old["id"]
     scoped = create(root, equivalent, "--namespace", "iot")
     assert scoped["name_key"] == old["name_key"]
-    success(command(root, "delete", old["id"], input="Y\n"))
+    with local_terminal():
+        success(command(root, "delete", old["id"]))
     new = create(root, equivalent)
     assert new["entity_uid"] != old["entity_uid"]
     before = database_bytes(root)

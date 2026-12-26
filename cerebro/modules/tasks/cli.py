@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 
 from . import service, stats, storage
@@ -197,10 +198,10 @@ def reopen(task_id: TaskID):
 @app.command("delete", cls=JsonCommand)
 def delete(
     task_id: TaskID,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
-    """Move one task to recoverable Trash after confirmation."""
-    module_result("delete", confirmed_trash, task_id, yes, service.get_task, service.delete_task, "task", "title")
+    """Move one task to recoverable Trash."""
+    module_result("delete", confirmed_trash, task_id, yes, service.get_task, service.delete_task)
 
 
 @app.command("restore", cls=JsonCommand)

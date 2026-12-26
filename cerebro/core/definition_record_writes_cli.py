@@ -37,9 +37,9 @@ def _fields(values):
     return fields
 
 
-def _trash_approval(host, root, identity, module, revision, record_id, version, request_id):
+def _trash_approval(host, root, identity, module, revision, record_id, version):
     snapshot = _snapshot(host, module, {"record.delete"})
-    # Check the declared operation in a scoped read view before prompting. Do not require
+    # Check the declared operation in a scoped read view before approval. Do not require
     # record.read or fetch the record. A retry may already have moved it to Trash.
     with host._operation(module, mode="read") as (view, authority):
         pilot = view._module(module, authority)
@@ -48,11 +48,8 @@ def _trash_approval(host, root, identity, module, revision, record_id, version, 
         pilot._bind(revision, "record.delete")
 
     request = Confirmation(identity, module, "record.delete", revision, record_id, version)
-    changes = {
-        "destination": "Trash", "module_id": module, "revision": revision,
-        "reference": f"{module}:{record_id}", "version": version, "request_id": request_id,
-    }
-    return _confirm(host, root, request, snapshot, "record.delete", changes)
+    # The exact CLI invocation is the decision. Keep the host's scoped approval.
+    return _confirm(host, root, request, snapshot, None)
 
 
 def write_record(host, root, identity, operation, module, revision, record_id, *, request_id, fields=None, version=None):
@@ -69,7 +66,7 @@ def write_record(host, root, identity, operation, module, revision, record_id, *
 
     approval = None
     if operation == "delete":
-        approval = _trash_approval(host, root, identity, module, revision, record_id, version, request_id)
+        approval = _trash_approval(host, root, identity, module, revision, record_id, version)
         if approval is None:
             return None
     else:

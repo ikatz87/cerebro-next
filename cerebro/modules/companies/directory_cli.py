@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, relationship_message, reviewed_change
 from cerebro.core.cli_common import JsonCommand, module_result, module_error
 from . import directory
 
@@ -73,8 +74,34 @@ def register(app):
                 value: Annotated[str, typer.Option()], relationship_uid: str | None = None,
                 remove: bool = False, confirm_legacy: bool = False):
         """Add or remove one confirmed central channel or one selected branch channel."""
-        module_result("channel", directory.set_channel, company_id, relationship_uid=relationship_uid,
-                      purpose=purpose, kind=kind.value, value=value, remove=remove, confirm_legacy=confirm_legacy)
+        def change(root):
+            def apply(_):
+                return directory.set_channel(root, company_id, relationship_uid=relationship_uid,
+                                             purpose=purpose, kind=kind.value, value=value, remove=remove,
+                                             confirm_legacy=confirm_legacy)
+
+            if not remove:
+                return apply(None)
+
+            def inspect():
+                if relationship_uid is None:
+                    return directory.central_channels(root, company_id)
+                return directory.get_branch(root, company_id, relationship_uid)
+
+            def describe(state):
+                target = f"organization {company_id}"
+                key = "central_channels"
+                if relationship_uid is not None:
+                    target += f", branch {relationship_uid}"
+                    key = "channels"
+                channel = {"purpose": purpose.strip(), "kind": kind.value, "value": value.strip()}
+                if channel in state[key]:
+                    return (f"Permanently remove {channel['purpose']} {channel['kind']} "
+                            f"{channel['value']} from {target}. The organization remains.")
+
+            return reviewed_change(root, inspect, describe, apply, direct=True)
+
+        module_result("channel", change)
 
     @app.command("confirm-legacy", cls=JsonCommand)
     def legacy(company_id: str, relationship_uid: str, field: LegacyField, expected_value: str):
@@ -106,14 +133,17 @@ def register(app):
 
     @app.command("link-lifecycle", cls=JsonCommand)
     def link_lifecycle(company_id: str, relationship_uid: str, kind: Kind, action: Action,
-                       yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
+                       yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
         """End or restore the same relationship UID."""
         def change(root):
-            if action == Action.END and not yes:
-                from cerebro.core.main_router import confirm_operation
-                preview = directory.directory_edge(root, company_id, relationship_uid, kind.value, include_inactive=True)
-                if not confirm_operation("End this relationship? [y/N]", {"y", "Y", "yes", "YES"},
-                                         require_input=True, nonblocking=True, relationship=preview):
-                    return None
-            return directory.link_lifecycle(root, company_id, relationship_uid, kind=kind.value, action=action.value)
+            def apply(_):
+                return directory.link_lifecycle(root, company_id, relationship_uid, kind=kind.value, action=action.value)
+
+            if action != Action.END:
+                return apply(None)
+            return reviewed_change(
+                root, lambda: directory.directory_edge(root, company_id, relationship_uid, kind.value, include_inactive=True),
+                lambda edge: relationship_message(edge) if edge["status"] != "soft_deleted" else None,
+                apply, automation=yes,
+            )
         module_result("link-lifecycle", change)

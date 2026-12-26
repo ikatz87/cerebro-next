@@ -5,9 +5,7 @@ from difflib import unified_diff
 from hashlib import sha256
 import json
 import os
-from secrets import token_hex
 import stat
-import sys
 
 from cerebro.application.definitions import record_recovery
 from cerebro.application.definitions.format import DefinitionError, MAX_BYTES, load_definition
@@ -22,7 +20,8 @@ from cerebro.workspace_recovery import RecoveryError, _absolute, _check_locked_p
 
 from .access import require_local_owner
 from .cli_common import workspace_selectors
-from .profiles import ProfileError, require_registration
+from .cli_decisions import TerminalRequired, decide
+from .profiles import ProfileError
 from .workspaces import select
 
 
@@ -153,33 +152,17 @@ def _snapshot(host, module, required):
         return revision, host._checkpoint(locked)
 
 
-def _review(root, identity, action, changes):
-    from .main_router import confirm_operation
-
-    # A response copied from an earlier prompt cannot approve a different invocation.
-    response = f"{action.upper()} {token_hex(6)}"
-    if sys.stdin is None or sys.stdin.closed:
-        return False
+def _review(root, identity, consequence):
     try:
-        accepted = confirm_operation(
-            f"Review the change below. To proceed type {response}", {response},
-            workspace={"root": str(root), "profile_id": identity},
-            action=action, changes=changes, response=response,
-        )
-    except KeyboardInterrupt:
+        return decide(root, consequence, identity=identity)
+    except TerminalRequired:
         return False
-    if not accepted:
-        return False
-    if require_registration(root)["profile_id"] != identity:
-        raise ProfileError("Workspace changed.", "confirmation_required")
-    return True
 
 
-def _confirm(host, root, request, snapshot, action, changes):
-    if not _review(root, request.profile_id, action, changes):
+def _confirm(host, root, request, snapshot, consequence):
+    if not _review(root, request.profile_id, consequence):
         return None
-    # Issue only after consent. Check both sides of the prompt, then let RecordHost
-    # atomically recheck the approval's grant token, checkpoint and exact request.
+    # RecordHost atomically rechecks the grant token, checkpoint and exact request.
     approval = host.confirm(request, approved=True)
     grant_revision, checkpoint = snapshot
     if approval.checkpoint != checkpoint or host.rights(request.module_id)[0] != grant_revision:
@@ -225,12 +208,8 @@ def _prepare_recovery(root, identity):
     storage = RecoveryStorage()
     with record_recovery._locked_host(storage, identity) as locked:
         target = _enrollment_target(locked, root)
-    changes = {
-        "purpose": "First Recovery setup for user modules",
-        "rights_granted": False, "modules_activated": False,
-        "warning": "One-time setup. Shared snapshots protect built-in module writes and user records together.",
-    }
-    if not _review(root, identity, "prepare-recovery", changes):
+    # The locked initializer creates only an empty checkpoint. It cannot adopt data.
+    if not _review(root, identity, None):
         return None
     # Re-resolve the original selector without following a new name binding.
     if select(*workspace_selectors()) != root:
@@ -243,6 +222,42 @@ def _prepare_recovery(root, identity):
 
 def _list_rights(root, identity):
     return {"supported_rights": sorted(_RIGHTS)}
+
+
+_RIGHT_NAMES = {
+    "definition.read": "inspect definitions", "definition.use": "use the module",
+    "definition.edit": "edit definitions", "definition.activate": "activate definitions",
+    "definition.history": "read definition history", "module.lifecycle": "enable or disable the module",
+    "effect.read": "perform reads", "effect.write": "perform writes", "record.history": "read previous results",
+    "record.read": "read a record", "record.list": "list records", "record.search": "search records",
+    "record.create": "create records", "record.update": "edit records", "record.delete": "move records to Trash",
+    "graph.sync": "synchronize Graph", "graph.link": "link Graph entities",
+}
+
+
+def _rights_message(module, revision, current, proposed):
+    contacts = module == "builtin.contacts"
+    target = "Contacts (builtin.contacts) for Workflow" if contacts else module
+    parts = [f"{target}, rights revision {revision}."]
+    for verb, delta in (("Grant", proposed - current), ("Remove", current - proposed)):
+        if delta:
+            names = [_RIGHT_NAMES[right] for right in sorted(delta)]
+            parts.append(f"{verb} permission to {', '.join(names)}.")
+    if proposed == current:
+        parts.append("Renew the same rights at a new revision. Earlier authorizations may expire.")
+    if contacts:
+        needed = {"definition.read", "effect.read", "record.list"}
+        if needed <= current and not needed <= proposed:
+            history = " and access to previous results" if "record.history" in current else ""
+            parts.append(f"Workflow loses contact counts{history}.")
+        elif needed <= proposed and not needed <= current:
+            parts.append("Workflow can count contacts under an approved plan.")
+        elif needed <= proposed and "record.history" in current - proposed:
+            parts.append("Workflow can still count contacts but cannot read earlier results.")
+        parts.append("Contacts remain unchanged.")
+    else:
+        parts.append("Stored records remain. Module availability is unchanged.")
+    return " ".join(parts)
 
 
 def _rights(root, identity, module, expected=None, names=None, *, revoke=False):
@@ -263,13 +278,8 @@ def _rights(root, identity, module, expected=None, names=None, *, revoke=False):
         if not names or len(set(names)) != len(names) or not supported.issuperset(names):
             raise ProfileError("Invalid rights.", "invalid_arguments")
         proposed = frozenset(names)
-    changes = {
-        "module_id": module, "rights_revision": revision,
-        "old_rights": sorted(current), "new_rights": sorted(proposed),
-        "additions": sorted(proposed - current), "removals": sorted(current - proposed),
-    }
-    action = "rights.revoke" if revoke else "rights.replace"
-    if not _review(root, identity, action, changes):
+    message = _rights_message(module, revision, current, proposed)
+    if not _review(root, identity, message):
         return None
     # RecordHost revalidates the registered workspace and compares the revision under lock.
     revision = host.set_rights(module, proposed, expected_revision=revision, approved=True)
@@ -310,22 +320,25 @@ def _proposal(root, identity, source, *, activate):
     previous = _previous(host, module, revision)
     _check_compatible(load_definition(previous) if previous else None, document)
     expected = revision - 1 if previous else None
-    changes = {
-        **_summary(payload, document), "previous_revision": expected,
-        "diff": "\n".join(unified_diff(_lines(previous) if previous else [], _lines(payload),
-                                      fromfile=f"revision {expected}" if previous else "new module",
-                                      tofile=f"revision {revision}", lineterm="")),
-    }
+    summary = _summary(payload, document)
     if not activate:
-        return changes
-    request = Confirmation(identity, module, "definition.activate", expected, changes["sha256"])
-    approval = _confirm(host, root, request, snapshot, "activate", changes)
+        return {
+            **summary, "previous_revision": expected,
+            "diff": "\n".join(unified_diff(_lines(previous) if previous else [], _lines(payload),
+                                          fromfile=f"revision {expected}" if previous else "new module",
+                                          tofile=f"revision {revision}", lineterm="")),
+        }
+    request = Confirmation(identity, module, "definition.activate", expected, summary["sha256"])
+    operations = ", ".join(_RIGHT_NAMES[item["id"]] for item in document["operations"])
+    message = (f"Activate {module} revision {revision} from {source}. "
+               f"Available under existing rights: {operations}. No rights granted.")
+    approval = _confirm(host, root, request, snapshot, message)
     if approval is None:
         return None
     if _read(source)[0] != payload:
         raise ProfileError("Draft changed.", "confirmation_required")
     active = host.activate(module, payload, expected=expected, approval=approval)
-    return {"module_id": module, "revision": active, "sha256": changes["sha256"]}
+    return {"module_id": module, "revision": active, "sha256": summary["sha256"]}
 
 
 def _availability(root, identity, module, revision, *, enabled):
@@ -339,8 +352,9 @@ def _availability(root, identity, module, revision, *, enabled):
     if state["enabled"] == enabled:
         raise ProfileError("Unexpected module state.", "module_availability_conflict")
     request = ModuleAvailabilityConfirmation(identity, module, revision, not enabled, enabled, parent)
-    changes = {"module_id": module, "revision": revision, "expected_enabled": not enabled, "enabled": enabled}
-    approval = _confirm(host, root, request, snapshot, "enable" if enabled else "disable", changes)
+    action = "Enable access under existing rights to" if enabled else "Disable access to"
+    approval = _confirm(host, root, request, snapshot,
+                        f"{action} {module} revision {revision}. Records, links and grants remain.")
     if approval is None:
         return None
     return host.set_availability(module, revision=revision, expected_enabled=not enabled, enabled=enabled,

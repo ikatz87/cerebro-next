@@ -125,9 +125,9 @@ atomically adds two newline characters followed by the supplied text. Each
 invocation appends again. After an uncertain response, read the stored note before
 retrying create or append. No-op updates and repeated pin/unpin keep `updated_at`.
 
-Delete requires `--yes`/`-y` or an affirmative `y`/`yes` at the preview prompt.
-The prompt accepts a piped response, for example
-`printf 'yes\n' | cerebro notes delete "$NOTE_UUID"`. Deleted notes are excluded
+At the local terminal, delete moves one exact note UUID to Trash directly.
+Use `--yes`/`-y` for authorized non-interactive use. A piped answer alone
+returns `confirmation_required`. Deleted notes are excluded
 from ordinary reads and reject edits and appends. `trash list` and
 `get --include-deleted` inspect retained records. Restore requires only the UUID
 and preserves the note, Graph identity and existing relationships. Trash has no

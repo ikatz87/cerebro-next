@@ -10,6 +10,7 @@ import sys
 
 from click.testing import CliRunner
 import pytest
+from cli_terminal import local_terminal
 from rich.cells import cell_len
 from typer.main import get_command
 
@@ -22,7 +23,7 @@ from scripts import next_install
 
 MODULES = {
     "contacts", "companies", "bills", "calendar", "tasks", "shopping",
-    "assets", "projects", "learning", "notes", "links", "timeline",
+    "assets", "projects", "learning", "notes", "links", "timeline", "places", "forge", "workflows",
 }
 
 
@@ -116,7 +117,8 @@ def test_managed_workspace_selection_and_legacy_destination(workspace, tmp_path,
     assert {path: path.read_bytes() for path in legacy.rglob("*") if path.is_file()} == before
 
     monkeypatch.chdir(workspace)
-    success(workspace, "init", stdin="Y\n")
+    with local_terminal():
+        success(workspace, "init")
     monkeypatch.chdir(tmp_path)
     assert success(workspace, "workspace").strip() == str(tmp_path)
     assert invoke(workspace, "notes", "list")[0] != 0
@@ -366,14 +368,14 @@ def test_interactive_confirmation_keeps_json_stdout_clean(workspace):
         "error", "confirmation_required", str(workspace))
     assert not list(workspace.iterdir()) and not (Path.home() / ".cerebro").exists()
 
-    code, stdout, stderr = invoke(workspace, *args, stdin="n\n")
-    assert code == 0 and json.loads(stdout) == {"status": "cancelled", "root": str(workspace)}
-    assert json.loads(stderr)["workspace"]["root"] == str(workspace)
-    assert not list(workspace.iterdir()) and not (Path.home() / ".cerebro").exists()
+    for answer in ("n\n", "Y\n", "yes\n"):
+        code, stdout, stderr = invoke(workspace, *args, stdin=answer)
+        assert code == 1 and not stdout and json.loads(stderr)["code"] == "confirmation_required"
+        assert not list(workspace.iterdir()) and not (Path.home() / ".cerebro").exists()
 
-    code, stdout, stderr = invoke(workspace, *args, stdin="Y\n")
-    assert code == 0 and json.loads(stdout)["status"] == "success"
-    assert "Initialize this directory" in stderr
+    with local_terminal():
+        code, stdout, stderr = invoke(workspace, *args)
+    assert code == 0 and not stderr and json.loads(stdout)["status"] == "success"
     assert "\x1b" not in stdout
 
 

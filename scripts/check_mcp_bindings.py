@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Verify A3 through an installed launcher with disposable HOME/XDG/workspaces.
 
-Run with the installed candidate interpreter outside the checkout. No source
-Cerebro imports, live services, personal profiles or network access are used.
+Run with the installed candidate interpreter outside the checkout. Only the
+disposable Notes fixture uses the runtime's module API. No source Cerebro
+imports, live services, personal profiles or network access are used.
 """
 
 import argparse
@@ -14,12 +15,73 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from unittest.mock import patch
 
-from mcp import Client
-from mcp.client.stdio import StdioServerParameters
+
+def _set_fixture_notes(scratch, env, profile_id, binding, enabled):
+    """Prepare only the First workspace created by this run, never a caller-selected path."""
+    first = scratch / "First"
+    if (first.resolve(strict=True) != first or binding["workspace_path"] != str(first)
+            or binding["workspace_uuid"] != profile_id):
+        raise RuntimeError("Notes fixture does not match the newly created workspace.")
+
+    # Synchronous, before the concurrent writers. Use the launcher's private
+    # registry and Recovery storage for the entire protected mutation.
+    with patch.dict(os.environ, env, clear=True):
+        from cerebro.core import modules, profiles
+        from cerebro.mutation import mutation_scope
+
+        if profiles.require_registration(first)["profile_id"] != profile_id:
+            raise RuntimeError("Notes fixture registration changed.")
+        with mutation_scope(first) as scope:
+            if scope.identity != profile_id:
+                raise RuntimeError("Notes fixture identity changed.")
+            was_enabled = not modules.module_is_disabled(first, "notes")
+            if was_enabled == enabled:
+                raise RuntimeError("Unexpected initial Notes availability.")
+            modules.set_module_enabled(first, "notes", enabled)
+            if modules.module_is_disabled(first, "notes") == enabled:
+                raise RuntimeError("Notes availability did not change.")
+
+
+def result(response):
+    if len(response.content) != 1 or json.loads(response.content[0].text) != response.structured_content:
+        raise RuntimeError("Inconsistent MCP response.")
+    return response.structured_content
+
+
+async def _check_notes_availability(client, note_id, set_enabled):
+    async def tools():
+        return {tool.name for tool in (await client.list_tools()).tools}
+
+    async def get_note():
+        return result(await client.call_tool("cerebro_notes_get", {"note_id": note_id}))
+
+    before = await tools()
+    if not {"cerebro_notes_get", "cerebro_notes_create"} <= before:
+        raise RuntimeError("Expected Notes tools are missing before disable.")
+    set_enabled(False)
+    if await tools() != {"cerebro_capabilities", "cerebro_search", "cerebro_entity_get", "cerebro_graph_context"}:
+        raise RuntimeError("Unexpected tool discovery with Notes disabled.")
+    denied = await get_note()
+    if denied["status"] != "rejected" or denied["error"]["code"] != "module_not_authorized":
+        raise RuntimeError("Disabled Notes call was not rejected as required.")
+
+    set_enabled(True)
+    if await tools() != before:
+        raise RuntimeError("Re-enabling Notes changed the granted tools.")
+    restored = await get_note()
+    if restored["status"] != "ok" or restored["data"]["id"] != note_id:
+        raise RuntimeError("Original Notes access was not restored.")
+    denied = result(await client.call_tool("cerebro_tasks_search"))
+    if denied["status"] != "rejected" or denied["error"]["code"] != "module_not_authorized":
+        raise RuntimeError("Tasks must remain outside the binding grant.")
 
 
 def verify(launcher):
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+
     checks = []
     with tempfile.TemporaryDirectory(prefix="cerebro-a3-") as scratch:
         root = Path(scratch)
@@ -39,10 +101,12 @@ def verify(launcher):
 
         def create(name):
             path = root / name
-            cli("workspace", "create", name, "--directory", path, "--yes", "--json")
-            return path
+            created = cli("workspace", "create", name, "--directory", path, "--yes", "--json")["workspace"]
+            if created["root"] != str(path):
+                raise RuntimeError("Unexpected workspace creation path.")
+            return path, created["profile_id"]
 
-        first, second = create("First"), create("Second")
+        (first, first_id), (second, _) = create("First"), create("Second")
         checks.append("one installation, two independently initialized workspaces")
 
         def grant(path, client, *extra, success=True):
@@ -67,10 +131,8 @@ def verify(launcher):
         configurations = [config(binding) for binding in (a, b, reader)]
         cli("workspace", "activate", "Second", "--json")
 
-        def result(response):
-            assert len(response.content) == 1
-            assert json.loads(response.content[0].text) == response.structured_content
-            return response.structured_content
+        def set_notes_enabled(enabled):
+            _set_fixture_notes(root, env, first_id, a, enabled)
 
         async def exercise():
             async with asyncio.timeout(90):
@@ -93,11 +155,7 @@ def verify(launcher):
                     cli("workspace", "activate", "First", "--json")
                     assert result(await two.call_tool("cerebro_notes_search", {"query": "Second"}))["data"]["matching_count"] == 1
                     checks.append("actual generic stdio startup, workspace/CWD/activation isolation, read/write and module grants")
-                    cli("-d", first, "modules", "disable", "notes", "--json")
-                    assert {t.name for t in (await one.list_tools()).tools} == {"cerebro_capabilities", "cerebro_search", "cerebro_entity_get", "cerebro_graph_context"}
-                    assert result(await one.call_tool("cerebro_notes_get", {"note_id": note_a["data"]["id"]}))["error"]["code"] == "module_not_authorized"
-                    cli("-d", first, "modules", "enable", "notes", "--json")
-                    assert result(await one.call_tool("cerebro_tasks_search"))["error"]["code"] == "module_not_authorized"
+                    await _check_notes_availability(one, note_a["data"]["id"], set_notes_enabled)
                     checks.append("disabled modules hidden and rejected; enable preserves fixed grants")
 
                     def cli_writes():

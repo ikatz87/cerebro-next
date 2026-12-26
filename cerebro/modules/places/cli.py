@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 
 from . import service, storage
@@ -70,10 +71,10 @@ def update(place_id: str, name: str | None = None, address: str | None = None, c
 
 
 @app.command(cls=JsonCommand)
-def delete(place_id: str, yes: Annotated[bool, typer.Option("--yes", "-y")] = False):
+def delete(place_id: str, yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
     """Move a Place to recoverable Trash."""
     module_result("delete", confirmed_trash, place_id, yes, service.get_place,
-                  partial(service.set_deleted, deleted=True), "place", "name")
+                  partial(service.set_deleted, deleted=True))
 
 
 @app.command(cls=JsonCommand)

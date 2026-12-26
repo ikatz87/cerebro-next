@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, reviewed_change
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result
 
 from . import records, retrieval, revisions
@@ -160,12 +161,12 @@ def update(
 @app.command("delete", cls=JsonCommand)
 def delete(
     record_id: RecordID,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
     expected_revision: ExpectedRevision = None,
     changed_by: ChangedBy = None,
     change_reason: ChangeReason = None,
 ):
-    """Move a project record to recoverable Trash after confirmation."""
+    """Move a project record to recoverable Trash."""
     def get_for_confirmation(root, identifier, *, include_deleted):
         record = records.get_record(root, identifier, include_deleted=include_deleted)
         records.check_expected_revision(record, expected_revision)
@@ -174,7 +175,7 @@ def delete(
     delete_record = partial(records.delete_record, expected_revision=expected_revision,
                             changed_by=changed_by, change_reason=change_reason)
     module_result("delete", confirmed_trash, record_id, yes,
-                  get_for_confirmation, delete_record, "project record", "title")
+                  get_for_confirmation, delete_record)
 
 
 @app.command("restore", cls=JsonCommand)
@@ -190,22 +191,25 @@ def restore(
 
 
 def _confirmed_rollback(root, record_id, *, dry_run, yes, to_revision, expected_revision, changed_by, change_reason):
-    from cerebro.core.main_router import confirm_operation
-
     options = dict(to_revision=to_revision, expected_revision=expected_revision,
                    changed_by=changed_by, change_reason=change_reason)
     if dry_run:
         return revisions.preview_rollback(root, record_id, **options)
     revisions.validate_rollback_arguments(expected_revision, change_reason)
-    if not yes:
+
+    def inspect():
         preview = revisions.preview_rollback(root, record_id, **options)
         records.check_expected_revision(preview, expected_revision)
-        if not confirm_operation(
-            "Restore this record's historical content? [y/N]", {"y", "Y", "yes", "YES"},
-            require_input=True, nonblocking=True, preview=preview,
-        ):
-            return None
-    return revisions.rollback(root, record_id, **options)
+        return preview
+
+    def describe(preview):
+        fields = ", ".join(preview["changes"])
+        if fields:
+            return (f"Replace {fields} of project record {record_id} at revision {expected_revision} "
+                    f"with revision {preview['target_revision_number']} ({to_revision}). History remains.")
+
+    return reviewed_change(root, inspect, describe, lambda _: revisions.rollback(root, record_id, **options),
+                           automation=yes)
 
 
 @app.command("rollback", cls=JsonCommand)
@@ -216,7 +220,7 @@ def rollback(
     expected_revision: ExpectedRevision = None,
     changed_by: ChangedBy = None,
     change_reason: ChangeReason = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm execution and skip the prompt.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False,
 ):
     """Preview or restore historical content. Execution requires an expected revision, reason, and confirmation."""
     module_result("rollback", _confirmed_rollback, record_id, dry_run=dry_run, yes=yes, to_revision=to_revision,

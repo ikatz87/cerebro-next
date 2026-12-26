@@ -3,6 +3,7 @@
 import os
 
 import pytest
+from cli_terminal import local_terminal
 
 from cerebro.core import profiles, workspaces
 from cerebro.integrations import mcp_bindings
@@ -181,15 +182,14 @@ def cli(*args, answer=""):
     return CliRunner().invoke(app, list(args), input=answer)
 
 
-@pytest.mark.parametrize("answer, expected", [("", "confirmation_required"), ("n\n", "cancelled"),
-                                             ("yes please\n", "cancelled")])
-def test_init_consent_shows_cwd_and_writes_nothing(home, monkeypatch, answer, expected):
+@pytest.mark.parametrize("answer", ["", "n\n", "yes please\n", "yes\n"])
+def test_init_rejects_nonterminal_answers_and_writes_nothing(home, monkeypatch, answer):
     target = home / "Résumé 1"
     target.mkdir(mode=0o700)
     (target / "existing.txt").write_text("unrelated")
     monkeypatch.chdir(target)
     result = cli("init", answer=answer)
-    assert expected in result.output and str(target) in result.output
+    assert "confirmation_required" in result.output and str(target) in result.output
     assert list(target.iterdir()) == [target / "existing.txt"]
     assert not (home / ".cerebro").exists()
 
@@ -229,7 +229,9 @@ def test_init_selects_exact_cwd_and_never_redirects(home, monkeypatch):
     target.mkdir(mode=0o700)
     (target / "unrelated.txt").write_bytes(b"original")
     monkeypatch.chdir(target)
-    result = cli("init", answer="Y\n")
+    with local_terminal("yes") as question:
+        result = cli("init")
+    assert question.call_count == 1 and str(target) in question.call_args.args[1]
     assert result.exit_code == 0, result.output
     profile = profiles.require_registration(target)
     assert profile["root"] == str(target)
@@ -263,7 +265,8 @@ def test_all_builtin_modules_and_repeat_init_preserve_disabled_data(home, monkey
     assert {entry["name"] for entry in entries if entry["initialized"]} == expected
     create_note(root, title="Local record", content="Synthetic data")
     for name in ("learning", "notes", "timeline"):
-        response = cli("modules", "disable", name)
+        with local_terminal("yes"):
+            response = cli("modules", "disable", name)
         assert response.exit_code == 0, response.output
     before = {p: p.read_bytes() for p in (root / ".cerebro").rglob("*") if p.is_file()}
     assert cli("init", "--yes").exit_code == 0
@@ -430,7 +433,8 @@ def test_init_refuses_a_missing_disabled_database_after_interruption(home, monke
     root.mkdir(mode=0o700)
     monkeypatch.chdir(root)
     assert cli("init", "--yes").exit_code == 0
-    assert cli("modules", "disable", "notes").exit_code == 0
+    with local_terminal("yes"):
+        assert cli("modules", "disable", "notes").exit_code == 0
     private = root / ".cerebro"
     marker = private / "initialization.json"
     state = json.loads(marker.read_text())

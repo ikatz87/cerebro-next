@@ -1,15 +1,19 @@
 # Local workspace initialization
 
-Run `cerebro init` from the exact directory that will hold the data. It shows
-the absolute target and asks for confirmation. To authorize the same operation
-noninteractively, use `cerebro init --yes`. When using a private launcher,
-replace `cerebro` with the absolute executable printed by the installer.
+Run `cerebro init` in the exact directory that will hold the data. In the
+BTS-UX-004 source CLI a verified empty, private (0700) directory needs no
+second decision at a local terminal. For existing contents, review the
+absolute path and Recovery scope. Type exactly `yes` and press Enter once.
+Enter alone, any other answer, EOF or an interrupt cancels the operation.
+An unverifiable directory stops the command before initialization.
 
-With `init --json`, EOF on noninteractive stdin returns exit 1, empty stdout
-and one JSON error on stderr with `code: "confirmation_required"` and the
-absolute target in `workspace.root`. An explicit `n` returns exit 0 with a
-confirmation prompt on stderr and `{"status":"cancelled","root":"…"}` on
-stdout. Both outcomes leave workspace and per-user storage untouched.
+Use `cerebro init --yes` for previously authorized non-interactive use.
+The flag cannot skip a terminal question. Without it a pipe or file,
+including one containing `yes`, returns exit 1 and `confirmation_required`.
+With `--json`, that error includes `workspace.root` on stderr. A terminal
+decline returns `{"status":"cancelled","root":"…"}` on stdout with exit 0.
+Neither case initializes the workspace. The question goes to the input
+terminal separately from both output streams.
 
 The directory may already contain ordinary user files. They stay in place and
 are included in full-workspace Recovery snapshots. Unsupported entries such as
@@ -50,10 +54,16 @@ cerebro modules disable notes
 cerebro modules enable notes
 ```
 
+For a change in module availability, check the displayed module and
+workspace and type exactly `yes` once. Disabling hides the module from
+existing integrations. Enabling restores access under existing grants.
+Both actions preserve data. There is no non-interactive approval flag.
+
 CLI data commands use the current directory, or an explicit `-d DIRECTORY`
 or `-w REGISTERED_NAME_OR_UUID`. They do not search parents, a child named
 `workspace`, or a globally active space. An optional name can be assigned in
-the initialized directory with `cerebro workspace register NAME --yes`.
+the initialized directory with `cerebro workspace register NAME`. Confirm
+registration with `yes` after checking the selected directory.
 The owner can access a retained Alpha 4 workspace at its original path.
 
 New per-user resources are under the private directory `~/.cerebro/`:

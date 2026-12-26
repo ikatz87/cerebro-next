@@ -6,6 +6,7 @@ import sqlite3
 from uuid import uuid4
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -19,14 +20,16 @@ from cerebro.modules import contacts_groups as groups
 def workspace(tmp_path, monkeypatch):
     root = tmp_path / "workspace"
     root.mkdir(mode=0o700)
-    register_profile(root)
-    install_module(root, "contacts")
     monkeypatch.chdir(root)
+    assert CliRunner().invoke(app, ["init", "--yes"]).exit_code == 0
     return root
 
 
 def invoke(*args, answer=None):
-    result = CliRunner().invoke(app, list(args), input=answer)
+    with local_terminal(answer) as question:
+        result = CliRunner().invoke(app, list(args))
+    if answer is not None:
+        assert question.call_count == 1
     assert result.exit_code == 0, result.output
     return json.loads(result.stdout)
 
@@ -43,11 +46,11 @@ def test_agent_groups_scenario_preserves_contact(workspace):
     assert invoke("contacts", "groups", "members", "TESTCLIENTS")["total"] == 1
     assert [row["id"] for row in c.find_contacts(workspace, group="testclients")] == [contact["id"]]
     for changed in (True, False):
-        assert invoke("contacts", "groups", "remove", "TestClients", identifier)["removed"] is changed
+        assert invoke("contacts", "groups", "remove", "TestClients", identifier, answer="yes" if changed else None)["removed"] is changed
     invoke("contacts", "groups", "add", "TestClients", identifier)
-    assert invoke("contacts", "groups", "delete", "TestClients", answer="n\n")["status"] == "cancelled"
+    assert invoke("contacts", "groups", "delete", "TestClients", answer="n")["status"] == "cancelled"
     assert c.get_contact(workspace, contact["id"])["groups"] == ["TestClients"]
-    invoke("contacts", "groups", "delete", "TestClients", answer="y\n")
+    invoke("contacts", "groups", "delete", "TestClients", answer="yes")
     assert groups.list_groups(workspace) == []
     assert c.get_contact(workspace, contact["id"])["name"] == "TestAna"
     assert c.get_contact(workspace, contact["id"])["groups"] == []
@@ -63,7 +66,7 @@ def test_agent_bidirectional_relations_and_search(workspace):
     assert [row["id"] for row in c.find_contacts(workspace, "TestBoris")] == [second["id"], first["id"]]
     assert [row["id"] for row in c.find_contacts(workspace, relation=second["id"], relation_type="FRIEND")] == [first["id"]]
     assert c.find_contacts(workspace, relation=second["id"], relation_type="colleague") == []
-    assert invoke("contacts", "remove-relation", b, a)["removed"] == 1
+    assert invoke("contacts", "remove-relation", b, a, answer="yes")["removed"] == 1
     assert invoke("contacts", "remove-relation", a, b)["removed"] == 0
     assert c.get_contact(workspace, first["id"])["relations"] == []
     assert c.get_contact(workspace, second["id"])["relations"] == []

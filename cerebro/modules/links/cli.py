@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP
 from cerebro.core.cli_common import JsonCommand, JsonGroup, confirmed_trash, module_error, module_result, select_query
 
 from . import observations, service, storage
@@ -22,7 +23,7 @@ ObservationID = Annotated[str, typer.Argument(help="Full UUID of the observation
 ParentLink = Annotated[str, typer.Option("--link", help="Full UUID of the parent Link.")]
 Content = Annotated[str, typer.Option(help="Finding in UTF-8 text, up to 16 KiB. Line breaks are supported.")]
 ObservedAt = Annotated[str | None, typer.Option(help="ISO 8601 time with Z or an offset, e.g. 2026-11-22T15:30:00Z.")]
-ConfirmTrash = Annotated[bool, typer.Option("--yes", "-y", help="Explicitly confirm the move to Trash.")]
+ConfirmTrash = Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)]
 URL = Annotated[str, typer.Option(help="HTTP or HTTPS URL, saved exactly as supplied.")]
 Title = Annotated[str, typer.Option(help="Display title for the Link.")]
 Description = Annotated[str | None, typer.Option(help="Optional description.")]
@@ -112,8 +113,13 @@ def link_delete(
     link_id: LinkID,
     yes: ConfirmTrash = False,
 ):
-    """Move a Link to recoverable Trash after confirmation."""
-    module_result("delete", confirmed_trash, link_id, yes, service.get_link, service.delete_link, "Link", "title")
+    """Move a Link to recoverable Trash."""
+    def dependents(root, record):
+        count = len(observations.list_observations(root, link_id=record["id"]))
+        if count:
+            return f"Move Link {record['id']} to Trash. Its {count} active observations will be hidden until restore."
+
+    module_result("delete", confirmed_trash, link_id, yes, service.get_link, service.delete_link, dependents=dependents)
 
 
 @app.command("restore", cls=JsonCommand)
@@ -161,9 +167,9 @@ def observation_update(
 
 @observations_app.command("delete", cls=JsonCommand)
 def observation_delete(observation_id: ObservationID, yes: ConfirmTrash = False):
-    """Move an observation to recoverable Trash after confirmation."""
+    """Move an observation to recoverable Trash."""
     module_result("delete", confirmed_trash, observation_id, yes,
-            observations.get_observation, observations.delete_observation, "observation", "link_id")
+            observations.get_observation, observations.delete_observation)
 
 
 @observations_app.command("restore", cls=JsonCommand)

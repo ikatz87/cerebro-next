@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide, replace_link
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, module_result
 from cerebro.native_tools import Effect, NativeToolEngine
 
@@ -60,13 +61,24 @@ def context_options(directory: Directory = None):
 
 
 def invoke(group, operation_name, **arguments):
-    def action(root):
+    def execute(root):
         engine = NativeToolEngine(root, allowed_effects=(Effect.READ, Effect.WRITE))
         result = engine.execute(f"cerebro_{group}_{operation_name}", arguments)
         if result["status"] != "ok":
             error = result["error"]
             module_error(error["message"], error["code"], details={"result": result})
         return result["data"]
+
+    def action(root):
+        if group == "timeline" and operation_name == "update" and {"branch_id", "parent_id"} & arguments.keys():
+            from .service import get_entity
+
+            key = arguments["entity_id"]
+            field = "branch_id" if "branch_id" in arguments else "parent_id"
+            return replace_link(root, f"Timeline record {key}", lambda: {field: None, **get_entity(root, key)},
+                                field, lambda: arguments[field], lambda: execute(root))
+        return execute(root)
+
     module_result(operation_name, action)
 
 
@@ -147,10 +159,15 @@ def overview(entity_id: str, descendants: bool = True, output_budget: Budget = 1
 
 @app.command("delete", cls=JsonCommand)
 def delete(entity_id: str, expected_updated_at: str,
-           yes: Annotated[bool, typer.Option("--yes", "-y", help="Confirm recoverable deletion.")] = False):
-    """Soft delete an empty entity after explicit confirmation and revision check."""
-    if not yes:
-        module_error("Review the entity and supply --yes to delete.", "confirmation_required")
+           yes: Annotated[bool, typer.Option("--yes", "-y", help=FLAG_HELP)] = False):
+    """Move one empty entity to Trash after checking its revision."""
+    from cerebro.core.cli_common import resolve_workspace
+    from cerebro.core.profiles import ProfileError
+
+    try:
+        decide(resolve_workspace(), None, automation=yes)
+    except ProfileError as exc:
+        module_error(str(exc), exc.code)
     invoke("timeline", "lifecycle", entity_id=entity_id, action="delete", expected_updated_at=expected_updated_at)
 
 

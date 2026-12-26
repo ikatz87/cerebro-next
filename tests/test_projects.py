@@ -139,11 +139,9 @@ def test_partial_update_clear_and_status(projects):
 def test_soft_delete_trash_restore_and_reinstall(cli, projects, tmp_path):
     record = projects("create", "--name", "Hardware", "--type", "hardware", "--status", "paused")["data"]
     identifier = record["id"]
-    assert projects("delete", identifier, input="n\n", status="cancelled") == {
-        "status": "cancelled", "operation": "delete",
-    }
+    projects("delete", identifier, input="yes\n", error="confirmation_required")
     assert projects("get", identifier)["data"] == record
-    deleted = projects("delete", identifier, input="yes\n")["data"]
+    deleted = projects("delete", identifier, "--yes")["data"]
     assert deleted == record | {"updated_at": deleted["deleted_at"], "deleted_at": deleted["deleted_at"]}
     assert deleted["updated_at"] > record["updated_at"]
     assert projects("delete", identifier, "--yes")["data"] == deleted

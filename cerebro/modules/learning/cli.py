@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 
+from cerebro.core.cli_decisions import FLAG_HELP, decide, remove_membership
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, resolve_workspace, select_name, select_query
 from cerebro.core.profiles import ProfileError
 from . import classification, concepts, progress, queries
@@ -127,7 +128,9 @@ def add_area(concept_id: str, area_id: str):
 @concepts_app.command("remove-area", cls=JsonCommand)
 def remove_area(concept_id: str, area_id: str):
     """Soft-delete a direct Knowledge Area membership."""
-    _concept_result("remove-area", lambda root: classification.remove_area(root, concept_id, area_id))
+    _concept_result("remove-area", lambda root: remove_membership(
+        root, f"concept {concept_id}", f"area {area_id}", lambda: classification.remove_area(root, concept_id, area_id),
+    ))
 
 
 @concepts_app.command("areas", cls=JsonCommand)
@@ -223,21 +226,14 @@ def verification_history(
 @concepts_app.command("delete", cls=JsonCommand)
 def delete(
     concept_id: str,
-    yes: Annotated[bool, typer.Option("--yes", help="Explicitly confirm moving this concept to Trash.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", help=FLAG_HELP)] = False,
 ):
-    """Move a concept to recoverable Trash after confirmation."""
+    """Move a concept to recoverable Trash."""
     def operation(root):
-        from cerebro.core.main_router import confirm_operation
-
         current = concepts.show_concept(root, concept_id)
         if current["deleted_at"] is not None:
             return current
-        if not yes and not confirm_operation(
-            "Move this concept to recoverable Trash? [y/N]", {"y", "Y", "yes", "YES"},
-            require_input=True, nonblocking=True,
-            concept={field: current[field] for field in ("id", "name", "namespace")},
-        ):
-            return None
+        decide(root, None, automation=yes)
         return concepts.change_concept(root, concept_id, operation="delete", expected_version=current["version"])
 
     _concept_result("delete", operation)

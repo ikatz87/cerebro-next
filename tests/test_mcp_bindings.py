@@ -420,10 +420,22 @@ def test_installed_verification_harness_uses_real_launcher(managed, tmp_path):
     import subprocess
     import sys
     script = Path(__file__).resolve().parents[1] / "scripts/check_mcp_bindings.py"
-    result = subprocess.run([sys.executable, "-I", str(script), "--launcher", str(managed[0])],
+    # The synthetic managed launcher uses this checkout, not an installed wheel.
+    # Expose the same package to the Notes fixture only in this source test.
+    bootstrap = (
+        "import runpy, sys\n"
+        "sys.path.insert(0, sys.argv.pop(1))\n"
+        "import cerebro\n"
+        "sys.path.pop(0)\n"
+        "runpy.run_path(sys.argv.pop(1), run_name='__main__')\n"
+    )
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap, str(script.parents[1]),
+                             str(script), "--launcher", str(managed[0])],
                             cwd=tmp_path, text=True, capture_output=True, timeout=120)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    assert json.loads(result.stdout)["status"] == "ok"
+    report = json.loads(result.stdout)
+    assert report["status"] == "ok"
+    assert "disabled modules hidden and rejected; enable preserves fixed grants" in report["checks"]
 
 
 def test_server_rejects_mismatched_trusted_workspace(environment):

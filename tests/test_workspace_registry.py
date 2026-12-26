@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import pytest
+from cli_terminal import local_terminal
 from typer.testing import CliRunner
 
 from cerebro.core import profiles, workspaces
@@ -101,10 +102,7 @@ def test_consent_and_read_only_discovery(isolated):
     for command in ("create", "register"):
         for answer in ("", "N\n", "Y \n", "yes please\n"):
             result = CliRunner().invoke(app, ["workspace", command, "Example", "-d", str(root)], input=answer)
-            if not answer:
-                assert result.exit_code == 1 and '"code": "confirmation_required"' in result.output
-            else:
-                assert result.exit_code == 0 and json.loads(result.stdout)["status"] == "cancelled"
+            assert result.exit_code == 1 and '"code": "confirmation_required"' in result.output
             assert not root.exists()
             assert not workspaces.registry_path().exists()
     assert run("workspace", "list")["workspaces"] == []
@@ -121,7 +119,8 @@ def test_default_custom_and_preserved_legacy_identity(isolated):
     assert (Path(created["root"]) / ".cerebro/profile.json").is_file()
     assert json.loads(workspaces.registry_path().read_text())["active"] is None
     custom = isolated / "custom"
-    run("workspace", "create", "Office", "-d", str(custom), input="yes\n")
+    with local_terminal():
+        run("workspace", "create", "Office", "-d", str(custom))
     profile_file = custom / ".cerebro/profile.json"
     profile = json.loads(profile_file.read_text())
     profile.pop("workspace_root")
@@ -299,8 +298,8 @@ def test_bound_cli_operation_and_destructive_confirmation(isolated, monkeypatch)
     run("-w", "Second", "workspace", "initialize", "-y")
     note = run("-w", "First", "notes", "create", "--title", "Private first", "--content", "Synthetic content")["data"]
     result = CliRunner().invoke(app, ["-w", "First", "notes", "delete", note["id"]], input="n\n")
-    assert result.exit_code == 0, result.output
-    assert first["root"] in result.stderr and first["profile_id"] in result.stderr
+    assert result.exit_code == 1 and "confirmation_required" in result.stderr
+    assert "Private first" not in result.stderr
     assert "Private first" in json.dumps(run("-w", "First", "notes", "list"))
     assert "Private first" not in json.dumps(run("-w", "Second", "notes", "list"))
 

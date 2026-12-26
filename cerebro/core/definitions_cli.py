@@ -17,7 +17,7 @@ app = typer.Typer(
     help="Manage user-defined modules as the local owner of a registered workspace. "
          "Drafts are JSON files. Review access with rights show. Comparing or activating a definition "
          "and working with records require one-time Recovery setup with prepare-recovery. "
-         "Setup, each rights change, activation, disable or enable needs a fresh owner response.",
+         "Use the local terminal. Type yes for rights changes, activation, disable or enable.",
 )
 _CONTACTS_HELP = ("For builtin.contacts only definition.read, effect.read, record.list and record.history "
                   "are supported for Workflow counts.")
@@ -25,7 +25,7 @@ rights_app = typer.Typer(
     cls=JsonGroup,
     help="Manage rights as the local owner of a registered workspace. Use list for supported names and show "
          "for the current set and rights revision. Use replace for the entire new set or revoke to remove all "
-         "rights. Both require that revision and a fresh response. Neither activates or enables a module. "
+         "rights. Both require that revision and terminal confirmation with yes. Neither activates or enables a module. "
          + _CONTACTS_HELP,
 )
 app.add_typer(rights_app, name="rights")
@@ -45,7 +45,7 @@ def _recovery_error(code):
         "workspace_not_registered": "Select a registered workspace.",
         "workspace_not_found": "Select an existing workspace by exact name or UUID.",
         "profile_mismatch": "The selected workspace does not match its Recovery registration.",
-        "confirmation_required": "The target changed. Review the workspace again before confirming.",
+        "confirmation_required": "The target changed. Review the workspace again before retrying.",
         "declarative_publication_pending": "Recovery setup has already started or finished. "
                                            "This command cannot repeat or repair it.",
         "invalid_declarative_publication": "Recovery evidence is missing or inconsistent. Check the workspace binding.",
@@ -122,7 +122,7 @@ def _run(action, *args, **options):
 def prepare_recovery(json_output: JsonOption = False):
     """Prepare Recovery once for user modules in this registered workspace.
 
-    Requires a fresh local owner response. Grants no rights and activates no modules.
+    Run directly at the owner's terminal. Grants no rights and activates no modules.
     Built-in writes and Recovery snapshots continue before and after activation.
     Existing or partial setup cannot be replaced or repaired here.
     """
