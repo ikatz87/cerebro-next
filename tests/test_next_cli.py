@@ -221,6 +221,8 @@ def assert_json_parity(workspace, monkeypatch, *arguments, legacy_options=()):
     ("shopping", (), ("--name", "Žar")),
     ("assets", (), ("--name", "Žar", "--type", "Device")),
     ("projects", (), ("--name", "Žar")),
+    ("places", (), ("--name", "Žar")),
+    ("timeline", (), ("Žar",)),
     ("learning", ("concepts",), ("--name", "Žar")),
     ("notes", (), ("--title", "Žar", "--content", "First line\nSecond line")),
     ("links", (), ("--title", "Žar", "--url", "https://example.org")),
@@ -236,11 +238,21 @@ def test_module_lists_have_human_output_and_frozen_json(workspace, monkeypatch, 
     created = json.loads(success(workspace, module, *subgroup, "create", *create_options, "--json"))
     entity_id = str((created.get("contact") or created["data"])["id"])
 
-    assert_json_parity(workspace, monkeypatch, *listing)
+    frozen = assert_json_parity(workspace, monkeypatch, *listing)
+    assert invoke(workspace, "--details", *listing, "--json") == frozen
+    payload = json.loads(frozen[1])
+    rows = payload["contacts"] if module == "contacts" else payload["data"]["items"]
+    assert [str(row["id"]) for row in rows] == [entity_id]
     human = success(workspace, *listing)
+    detailed = success(workspace, *listing, "--details")
     assert not human.lstrip().startswith("{")
-    assert "\x1b" not in human
-    assert "Žar" in human and entity_id in human
+    assert "\x1b" not in human + detailed
+    assert "Žar" in human and "Žar" in detailed and entity_id in detailed
+    if module == "contacts":
+        assert f"ID: {entity_id}" in human
+    else:
+        assert entity_id not in human
+        assert len("".join(human.split())) < len("".join(detailed.split()))
 
 
 def test_search_retrieval_and_inventory_output(workspace, monkeypatch):
@@ -259,7 +271,8 @@ def test_search_retrieval_and_inventory_output(workspace, monkeypatch):
 
     assert_json_parity(workspace, monkeypatch, "modules", "list", legacy_options=("--json",))
     modules = success(workspace, "modules", "list")
-    assert "installed" in modules and all(name in modules for name in MODULES)
+    human_modules = frozenset((MODULES - {"companies"}) | {"organizations"})
+    assert "installed" in modules and all(name in modules for name in human_modules)
     assert not modules.lstrip().startswith("{")
     assert success(workspace, "workspace").strip() == str(workspace)
     workspace_json = json.loads(success(workspace, "workspace", "--json"))

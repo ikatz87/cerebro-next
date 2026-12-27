@@ -77,6 +77,30 @@ Ako izvorni plan, odgovarajuće definicije, alati ili dokazi nisu dostupni
 za proveru, nema prikaza rezultata. Podržan je jedan završni upis u drugi
 korisnički modul. Nema spiska svih pokušaja ni servisa za odobravanje.
 
+## Kratak prikaz i detalji
+
+Ovo važi za izvorni kod Next CLI, verziju `1.0.0a5` sa izmenom BTS-UX-005.
+U registrovanom prostoru pokrenite `cerebro tasks list`. Uz naziv zadatka
+vidite stanje, prioritet i rok ako je zadat. Za pun ID i dostupna tehnička
+polja koristite `cerebro tasks list --details`. Isti prikaz dobijate i uz
+`cerebro --details tasks list` ili `cerebro tasks --details list`.
+Pri izboru istoimenih zapisa proverite ceo ID. Za kontakte koristite lokalni
+broj iz izabranog prostora.
+
+`--details` prikazuje podatke koje je komanda već vratila. Na primer,
+`cerebro contacts list full --details` traži puni prikaz kontakata, dok
+`cerebro contacts list --details` ostaje u kratkom prikazu. Za ceo tekst
+beleške upotrebite `cerebro notes get ID` sa njenim punim ID-jem. Proverite
+`Next offset`, broj rezultata i upozorenja o skraćenju ili nedostupnosti.
+Za skripte koristite `--json`. Uz obe opcije rezultat je i dalje isti JSON.
+Izbor prikaza ne ponavlja radnju, ne menja prava i ne daje potvrdu.
+
+U spiskovima kalendara početak i kraj termina prate vremensku zonu prikaza.
+Za pojedinačni događaj važi njegova poznata zona, a ako nedostaje, sistemska
+zona ili UTC kada sistemska nije dostupna. Celodnevni datumi ostaju isti.
+[Primer pripreme za sastanak](TUTORIAL.sr.md#priprema-za-sastanak) pokazuje
+kako da proverite termin i pročitate odluke projekta.
+
 ## Kada komanda traži potvrdu
 
 Ovo uputstvo važi za izvorni kod BTS-UX-004. Ponašanje instaliranog paketa

@@ -282,6 +282,63 @@ def test_projects_coexists_with_contacts_and_graph(cli, projects, tmp_path):
     assert (tmp_path / ".cerebro/contacts/contacts.sqlite3").exists()
 
 
+def test_context_two_decisions_rank_counts_and_budget(cli):
+    # Use public initialization, independent of the legacy module-install fixture.
+    cli("init", "--yes")
+    pid = cli("projects", "create", "--name", "Workshop")["data"]["id"]
+
+    def record(kind, title, content):
+        return cli("projects", "records", "create", "--project-id", pid, "--type", kind,
+                   "--title", title, "--content", content)["data"]
+
+    def context(*options):
+        return cli("projects", "context", pid, *options)["data"]
+
+    first = record("decision", "Cvor", "Use the first design.")
+    second = record("decision", "Čvor", "Keep the alternative.")
+    result = context()
+    expected = sorted((first, second), key=lambda row: row["id"])
+    expected.sort(key=lambda row: row["updated_at"], reverse=True)
+    assert [(r["id"], r["content_preview"]) for r in result["records"]] == [
+        (r["id"], r["content"]) for r in expected
+    ]
+    assert result["project"]["id"] == pid
+    assert result["memory"]["active_counts_by_type"]["decision"] == 2
+    assert result["matching_count"] == result["returned_count"] == 2
+    assert not any(result["truncation"].values())
+
+    finding = record("finding", "Cvor", "Outside the selected type. " * 24 + "Tail")
+    preview = context("--type", "finding", "--from", finding["created_at"], "--to", finding["created_at"])
+    assert preview["matching_count"] == preview["returned_count"] == 1
+    assert preview["records"][0]["id"] == finding["id"]
+    assert preview["records"][0]["content_preview"] == finding["content"][:512]
+    assert preview["records"][0]["content_truncated"] is True
+    assert preview["truncation"]["previews_truncated"] == 1
+    options = ("--query", "cvor", "--type", "decision", "--view", "full", "--sort", "created")
+    ranked = context(*options)
+    assert [(r["id"], r["content"]) for r in ranked["records"]] == [
+        (first["id"], first["content"]), (second["id"], second["content"]),
+    ]
+    assert ranked["memory"]["active_records"] == 3
+    size = len(first["title"] + first["content"])
+    limited = context(*options, "--limit", 1, "--max-chars", size)
+    assert limited["records"] == ranked["records"][:1]
+    assert (limited["matching_count"], limited["returned_count"], limited["used_chars"]) == (2, 1, size)
+    assert limited["truncation"] == {
+        "omitted_count": 1, "omitted_by_limit": 1, "omitted_by_budget": 0, "previews_truncated": 0,
+    }
+    over = context(*options, "--limit", 1, "--max-chars", size - 1)
+    assert over["records"] == [] and over["matching_count"] == 2
+    assert over["returned_count"] == over["used_chars"] == 0
+    assert over["truncation"] == {
+        "omitted_count": 2, "omitted_by_limit": 1, "omitted_by_budget": 1, "previews_truncated": 0,
+    }
+    empty = context("--query", "absent")
+    assert empty["records"] == []
+    assert empty["matching_count"] == empty["returned_count"] == empty["used_chars"] == 0
+    assert not any(empty["truncation"].values())
+
+
 def test_retrieval_counts_and_empty_project(projects):
     from cerebro.modules.projects.fields import RecordType
 

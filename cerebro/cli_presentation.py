@@ -1,11 +1,13 @@
 """Render Next CLI results without changing the frozen CLI's output contract."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
 from shutil import get_terminal_size
 
 from rich import box
+from rich.cells import cell_len
 from rich.console import Console
 from rich.padding import Padding
 from rich.table import Table
@@ -22,6 +24,31 @@ _PROMINENT_FIELDS = (
     "title", "first_name", "last_name", "label", "module", "module_name", "entity_type", "type", "code",
     "severity", "status", "description", "preview",
 )
+# Only summarize record views. Administrative results, approval prompts and
+# arbitrary tool outputs must retain their own fields and context.
+_RECORD_DOMAINS = {
+    "assets", "bills", "calendar", "companies", "contacts", "inbox", "learning", "links", "notes",
+    "organizations", "places", "projects", "shopping", "tasks", "timeline",
+}
+_PAGE_ACTIONS = {"list", "recent", "find", "search", "today", "tomorrow", "week", "month", "upcoming", "past",
+                 "events", "structure", "context", "overview", "summary", "history"}
+_RECORD_ACTIONS = {"get", "show", "create", "update", "add", "start", "finish", "reopen"}
+_NAME_FIELDS = ("title", "name", "first_name", "label", "url")
+_LEADING_FIELDS = (
+    "title", "name", "first_name", "middle_name", "surname", "last_name", "label",
+    "status", "availability", "progress_status", "record_type", "priority", "due_date", "due_at", "occurred_at",
+    "observed_at", "activity_at", "purchased_at",
+    "start_at", "end_at", "start_date", "end_date", "end_date_exclusive", "started_at", "ended_at", "completed_at",
+    "all_day", "timezone", "location", "payment_date", "amount", "currency", "amount_kind", "total_paid",
+    "remaining_amount", "quantity", "unit", "target_price", "purchase_price", "phone", "email", "company", "city", "url",
+)
+_TECHNICAL_FIELDS = {
+    "created_at", "updated_at", "entity_uid", "node_uid", "relationship_uid", "current_revision_id",
+    "current_revision_number", "content_revision", "version", "name_key", "project_id", "timeline_id", "branch_id",
+    "parent_id", "type_id", "group_id", "provider_id", "category_id", "template_id", "list_id", "link_id", "bill_id",
+}
+_IDENTIFIERS = {"id", "local_id", "record_id", "entity_id", "entity_ref", "reference"}
+_ALIASES = {"mobile_phone": "phone", "personal_email": "email", "path": "title", "preview": "title"}
 _CONTROL = {code: f"\\x{code:02x}" for code in (*range(32), *range(127, 160)) if code not in (9, 10)}
 
 
@@ -31,7 +58,7 @@ def _text(value):
 
 def _label(key):
     return " ".join(
-        "SQLite" if part == "sqlite" else part.upper() if part in {"id", "uid", "url", "uuid"}
+        "SQLite" if part == "sqlite" else part.upper() if part in {"id", "uid", "url", "uuid", "utc"}
         else part.capitalize() if index == 0 else part
         for index, part in enumerate(key.split("_"))
     )
@@ -61,16 +88,201 @@ def _cell(value):
     return _scalar(value)
 
 
+def _row_key(record):
+    for key in (*_NAME_FIELDS, "payment_date", "observed_at"):
+        if isinstance(record.get(key), str) and record[key]:
+            return record[key]
+    return ""
+
+
+def _brief_record(record, *, identity):
+    """Project a named record without shortening IDs or fetching more data."""
+    if not _row_key(record) or record.get("error") or record.get("status") in (
+        "invalid", "failed", "denied", "confirmation_required", "unavailable",
+    ):
+        return record
+    result = {}
+    for key in dict.fromkeys((*_LEADING_FIELDS, *record)):
+        value = record.get(key)
+        if key in ("amount", "total_paid", "remaining_amount") and key in record and value is None:
+            # A missing bill balance is meaningful and must not look like zero.
+            result[key] = _scalar(None)
+            continue
+        if not _present(value) or key in _TECHNICAL_FIELDS:
+            continue
+        if key in _ALIASES and value == record.get(_ALIASES[key]):
+            continue
+        if key in _IDENTIFIERS and not identity and type(value) is not int and not (
+            key == "reference" and "payment_date" in record
+        ):
+            continue
+        if key == "id" and identity and str(record.get("entity_ref", "")).endswith(f":{value}"):
+            continue
+        if value is False and key in {"all_day", "pinned", "is_favorite", "content_truncated", "description_truncated"}:
+            continue
+        if key == "list" and isinstance(value, dict):
+            value = _brief_record(value, identity=identity)
+        result[key] = value
+    return result
+
+
+def _brief_rows(rows, *, identities):
+    if not all(isinstance(row, dict) for row in rows):
+        return rows
+    names = [" ".join(_row_key(row).casefold().split()) for row in rows]
+    counts = Counter(names)
+    return [_brief_record(row, identity=identities or counts[name] > 1) for row, name in zip(rows, names)]
+
+
+def _timeline_connections(page):
+    """Put each already-authorized summary next to its edge, keeping provenance and unavailable peers."""
+    entities = page["entities"]
+    if any(edge.get("entity_key") not in entities for edge in page["items"]):
+        return
+    rows = []
+    for edge in page["items"]:
+        peer = entities[edge["entity_key"]]
+        relation = {key: value for key, value in edge.items() if key not in {"relationship_uid", "entity_key"}}
+        if relation.get("provenance") == "direct":
+            relation.pop("source_ref", None)
+        rows.append({**peer, **relation})
+    page["items"] = rows
+    del page["entities"]
+
+
+def _brief_page(data, command):
+    """Keep continuation, coverage and warning fields adjacent to the returned rows."""
+    page = data.copy()
+    if command.startswith("timeline ") and "entities" in page and "items" in page:
+        _timeline_connections(page)
+    identities = command.split()[-1] in {"search", "find", "structure"}
+    for key in ("items", "records", "contacts"):
+        if isinstance(page.get(key), list):
+            page[key] = _brief_rows(page[key], identities=identities)
+    if command == "search" and "modules" in page:
+        # Keep every skipped or failed provider visible.
+        outcomes = [item for item in page["modules"] if item.get("status") != "searched" or item.get("warnings")]
+        if outcomes:
+            page["modules"] = outcomes
+        else:
+            del page["modules"]
+    if command in {"projects context", "projects summary"}:
+        memory = page.get("memory", {})
+        page["memory"] = {key: value for key, value in memory.items() if not key.endswith("_at")}
+        if "active_counts_by_type" in memory:
+            page["memory"]["active_counts_by_type"] = {
+                kind: count for kind, count in memory["active_counts_by_type"].items() if count
+            }
+        if "records" in page:
+            page = {"project": page["project"], "records": page["records"], **page}
+            for key in ("limit", "max_chars"):
+                if key in page.get("filters", {}):
+                    page[key] = page["filters"][key]
+    if command.startswith("timeline "):
+        for key in ("branches", "recent_events", "connections", "history"):
+            if isinstance(page.get(key), dict):
+                page[key] = _brief_page(page[key], command)
+        page.pop("budget_bytes", None)
+    for key in ("project", "entity", "timeline", "list"):
+        if isinstance(page.get(key), dict):
+            page[key] = _brief_record(page[key], identity=False)
+    page.pop("filters", None)
+    return page
+
+
+def _calendar_view(data, details):
+    """Use the response zone for a page and the event's zone or host policy for one event."""
+    from cerebro.module_sdk import ModuleError
+    from cerebro.modules.calendar import temporal
+
+    page = "items" in data
+
+    def all_day(event):
+        if event.get("end_date") is None:
+            return event
+        return {"end_date_exclusive" if key == "end_date" else key: value for key, value in event.items()}
+
+    if not page and data.get("all_day"):
+        return all_day(data)
+    if not page and not data.get("start_at"):
+        return data
+    try:
+        if page:
+            zone = temporal.parse_timezone(data.get("timezone"))
+        else:
+            zone, source = temporal.effective_timezone(data.get("timezone"))
+    except ModuleError:
+        return {**data, "timezone_warning": "View timezone unavailable. Showing original timestamps."}
+
+    def local(event):
+        if event.get("all_day"):
+            return all_day(event)
+        result = event.copy()
+        if page and "timezone" in result:
+            event_zone = result.pop("timezone")
+            if details:
+                result["event_timezone"] = event_zone
+        converted = {}
+        for key in ("start_at", "end_at"):
+            if event.get(key) is None:
+                continue
+            try:
+                instant = datetime.fromisoformat(event[key])
+                if instant.tzinfo is None:
+                    raise ValueError
+                converted[key] = instant.astimezone(zone).isoformat()
+            except (TypeError, ValueError, OverflowError):
+                result["timezone_warning"] = "Cannot localize the event. Showing original timestamps."
+                return result
+            if details:
+                converted[f"{key}_utc"] = event[key]
+        return {**result, **converted}
+
+    if not page:
+        result = local(data)
+        result["timezone"] = temporal.timezone_name(zone)
+        if details:
+            result["timezone_source"] = source
+        return result
+    result = {"timezone": data["timezone"], **data, "items": [local(item) for item in data["items"]]}
+    if not details:
+        result.pop("timezone_source", None)
+        result.pop("reference_datetime", None)
+        if isinstance(result.get("period"), dict):
+            result["period"] = {key: value for key, value in data["period"].items()
+                                if key in {"start_date", "end_date_exclusive"} and value is not None}
+    return result
+
+
 class ResultRenderer:
     """Render one result with literal user text and a width-aware layout."""
 
-    def __init__(self, stream):
+    def __init__(self, stream, *, details=False):
         width = get_terminal_size((100, 24)).columns
         self.console = Console(file=stream, width=max(width, 20), force_terminal=False,
                                color_system=None, highlight=False)
+        self.details = details
+        self.brief = False
 
     def line(self, value, depth=0):
         self.console.print(_text("  " * depth + value), overflow="fold")
+
+    def brief_row(self, row, depth):
+        """Keep short fields together without splitting dates or IDs across table columns."""
+        line = ""
+        prefix = "• "
+        for key, value in row.items():
+            if not _present(value):
+                continue
+            field = _cell(value) if not line and key in _NAME_FIELDS else f"{_label(key)}: {_cell(value)}"
+            if line and ("\n" in line or "\n" in field or
+                         cell_len(line + " · " + field) + depth * 2 > self.console.width):
+                self.line(line, depth)
+                line = ""
+                prefix = "  "
+            line = f"{line} · {field}" if line else prefix + field
+        if line:
+            self.line(line, depth)
 
     def records(self, items, depth):
         if not items:
@@ -84,13 +296,17 @@ class ResultRenderer:
                     self.line(f"• {_scalar(value)}", depth)
             return
 
+        if self.brief and all(_row_key(row) or row.get("availability") for row in items):
+            for row in items:
+                self.brief_row(row, depth)
+            return
         keys = dict.fromkeys(key for row in items for key, value in row.items() if _present(value))
         columns = [key for key in _PROMINENT_FIELDS if key in keys][:4]
         if not columns:
             columns = list(keys)[:4]
         remaining = [key for key in keys if key not in columns]
 
-        if not columns or self.console.width - depth * 2 < 55:
+        if self.details or not columns or self.console.width - depth * 2 < 55:
             for index, row in enumerate(items):
                 if index:
                     self.line("")
@@ -114,10 +330,14 @@ class ResultRenderer:
     def fields(self, record, depth):
         pages = record.keys() & set(_PAGE_FIELDS) if "items" in record else ()
         for key, value in record.items():
-            if key in pages or not _present(value) and value != []:
+            if key in pages or not self.details and not _present(value) and value != []:
                 continue
-            if key == "items":
+            if key == "records" and value == [] and record.get("matching_count"):
+                self.line("No records returned.", depth)
+            elif key == "items" and isinstance(value, list):
                 self.records(value, depth)
+            elif self.details and not _present(value):
+                self.line(f"{_label(key)}: {_scalar(value)}", depth)
             elif isinstance(value, dict) or isinstance(value, list) and not _plain_list(value):
                 self.line(_label(key), depth)
                 self.value(value, depth + 1)
@@ -127,7 +347,7 @@ class ResultRenderer:
                 self.line(f"{_label(key)}: {_cell(value)}", depth)
         if pages:
             fields = [f"{_label(key)}: {_scalar(record[key])}" for key in _PAGE_FIELDS
-                      if key in pages and record[key] is not None]
+                      if key in pages and (self.details or record[key] is not None)]
             self.line("Page — " + " · ".join(fields), depth)
 
     def value(self, value, depth=0):
@@ -140,23 +360,28 @@ class ResultRenderer:
 
     def render(self, payload, command):
         status = payload["status"]
-        if status == "cancelled":
-            self.line("Operation cancelled.")
-            return
-
         error = payload.get("error")
         details = {key: value for key, value in payload.items()
                    if key not in {"status", "operation", "error", "code", "message", "data"}}
         details = {key: value for key, value in details.items() if key != "warnings" or value}
-        if status in {"error", "confirmation_required"}:
+        if status in {"success", "preview", "cancelled"}:
+            for key in ("error", "code"):
+                if key in payload:
+                    details[key] = payload[key]
+        if status == "cancelled":
+            self.line("Operation cancelled.")
+            if message := payload.get("message"):
+                self.line(message)
+        elif status in {"error", "confirmation_required", "failed", "interrupted"}:
             if isinstance(error, dict):
-                code, message = error.get("code"), error.get("message")
+                code = error.get("code") or payload.get("code")
+                message = error.get("message") or payload.get("message")
                 details = {**error, **details}
                 details.pop("code", None)
                 details.pop("message", None)
             else:
                 code, message = payload.get("code"), payload.get("message", error)
-            label = "Error" if status == "error" else "Confirmation required"
+            label = status.replace("_", " ").capitalize()
             suffix = f" [{code}]" if code else ""
             self.line(f"{label}{suffix}: {message or 'The operation did not complete.'}")
         else:
@@ -167,26 +392,33 @@ class ResultRenderer:
                 self.line(message)
 
         data = payload.get("data")
-        if command == "calendar today" and status == "success":
-            from cerebro.modules.calendar.temporal import parse_timezone
-
-            zone = parse_timezone(data["timezone"])
-            items = []
-            for event in data["items"]:
-                event = event.copy()
-                for key in ("start_at", "end_at"):
-                    if event.get(key) is not None:
-                        event[key] = datetime.fromisoformat(event[key]).astimezone(zone).isoformat()
-                items.append(event)
-            data = {**data, "items": items}
-        if command == "bills list" and status == "success":
-            items = []
-            for bill in data["items"]:
-                missing = {key: _scalar(None) for key in ("amount", "total_paid", "remaining_amount")
-                           if bill[key] is None}
-                items.append({**bill, **missing})
-            data = {**data, "items": items}
-        if command == "modules list" and "modules" in details:
+        route = command.removeprefix("modules ")
+        domain = route.partition(" ")[0]
+        action = route.rpartition(" ")[2]
+        self.brief = status == "success" and not self.details and (
+            (domain in _RECORD_DOMAINS and action in _PAGE_ACTIONS | _RECORD_ACTIONS)
+            or route in {"search", "entity get"}
+        )
+        if status == "success" and isinstance(data, dict):
+            if domain == "calendar":
+                data = _calendar_view(data, self.details)
+            elif route == "entity get" and data.get("module") == "calendar":
+                data = {**data, "record": _calendar_view(data["record"], self.details)}
+        if self.brief:
+            if domain == "contacts":
+                if "contact" in details:
+                    details["contact"] = _brief_record(details["contact"], identity=True)
+                if "contacts" in details:
+                    details["contacts"] = _brief_rows(details["contacts"], identities=True)
+            if isinstance(data, dict):
+                if route == "entity get":
+                    data = {"record": _brief_record(data["record"], identity=False),
+                            **{key: value for key, value in data.items() if key != "record"}}
+                elif "items" in data or route in {"projects context", "projects summary", "timeline overview"}:
+                    data = _brief_page(data, route)
+                elif action in _RECORD_ACTIONS:
+                    data = _brief_record(data, identity=True)
+        if command == "modules list" and status == "success" and not self.details and "modules" in details:
             data = []
             for entry in details.pop("modules"):
                 item = {key: entry[key] for key in _INVENTORY_FIELDS if key in entry}
@@ -219,6 +451,7 @@ class OutputMode:
     raw: list[str] = field(default_factory=list)
     literal_document: bool = False
     workspace_shown: bool = False
+    details: bool = False
 
 
 class OutputStream:
@@ -255,7 +488,7 @@ class OutputStream:
                 if payload.get("operation") == "skill" and isinstance(data, dict) and "markdown" in data:
                     self.stream.write(data["markdown"])
                 else:
-                    renderer = ResultRenderer(self.stream)
+                    renderer = ResultRenderer(self.stream, details=self.mode.details)
                     from cerebro.core.cli_common import workspace_selection
                     selection = workspace_selection()
                     if selection is not None and not self.mode.workspace_shown:

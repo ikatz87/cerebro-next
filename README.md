@@ -276,6 +276,32 @@ Use `--directory` for explicit path selection and `--json` for machine-readable
 operation results. See [workspace resolution](docs/WORKSPACES_A1.md) and
 [Graph relationships](docs/graph/RELATIONSHIPS.md).
 
+### Read results in the Next CLI
+
+In BTS-UX-005 source (1.0.0a5), ordinary lists put names, status, deadlines
+and amounts first. For example, check the next appointment in a registered
+workspace, then obtain its full ID if you need to open the record.
+
+```sh
+cerebro calendar upcoming --timezone Europe/Belgrade
+cerebro calendar upcoming --timezone Europe/Belgrade --details
+cerebro calendar upcoming --timezone Europe/Belgrade --json
+```
+
+Both timed endpoints use the view timezone. A winter start at 07:30 UTC
+appears at 08:30 in Belgrade. All-day dates stay fixed. A single event uses
+its known zone or the existing system/UTC fallback. Stored instants and JSON
+stay in UTC. `--details` shows IDs and technical fields supplied by that
+command and view. It does not fetch more records, repeat the action or grant
+permission. You can also put it before the module or subcommand. `--json`
+takes precedence when both flags are present.
+
+Use the complete ID from creation, search or a detailed list. For example,
+`cerebro projects context PROJECT_UUID --type decision` reports matching and
+returned counts, omissions by limit or character budget, and truncated
+previews. Use `--view full` for full record text within the same budget.
+Timeline remains the history view. See the [user guide](docs/user-guide/README.sr.md).
+
 ### Local Inbox
 
 Use the Inbox in a registered workspace to leave a message for a later CLI

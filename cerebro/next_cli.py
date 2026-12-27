@@ -71,6 +71,14 @@ def _workspace_command(command, mode):
 
 
 def _configure_output(command, mode):
+    def show_details(ctx, param, value):
+        if value and not ctx.resilient_parsing:
+            mode.details = True
+
+    command.params.append(click.Option(
+        ["--details"], is_flag=True, expose_value=False, callback=show_details,
+        help="Show available IDs and technical fields in human output. --json takes precedence.",
+    ))
     for param in command.params:
         if isinstance(param, click.Option) and "--json" in param.opts:
             # Use the existing structured result as input to either presentation.

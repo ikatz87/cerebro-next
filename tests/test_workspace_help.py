@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 from cli_terminal import local_terminal
+from test_next_cli import success as next_success
 from typer.testing import CliRunner
 
 from cerebro.core.main_router import app
@@ -56,6 +57,19 @@ def test_unregistered_help_shows_global_commands_and_discovery(workspace):
     commands = command_rows(success("modules", "--help"))
     assert commands == {"list", "enable", "disable", "info"}
     assert list(workspace.iterdir()) == []
+
+
+def test_next_presentation_options_preserve_root_inventory(workspace, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "120")
+    expected = GLOBAL - {"service", "uninstall", "ps"} | {"mcp"}
+    for flags in ((), ("--details",), ("--details", "--json")):
+        output = next_success(workspace, *flags, "--help")
+        assert command_rows(output) == expected
+        assert "--details" in output and "--json" in output
+    for path in (("contacts",), ("projects", "records"), ("projects", "records", "list")):
+        help_text = next_success(workspace, *path, "--help")
+        assert "--details" in help_text and "--json" in help_text
+    assert not list(workspace.iterdir())
 
 
 def test_empty_registered_workspace(workspace):

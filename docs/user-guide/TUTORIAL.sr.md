@@ -64,6 +64,40 @@ ovlašćenja tog naloga, pa ta potvrda sama po sebi ne izoluje vlasnika od
 agenta. Budući Web UI zahteva izričit klik korisnika za zaštićene radnje,
 uključujući pravljenje aplikacija.
 
+## Priprema za sastanak
+
+U razvojnom Next CLI sa izmenom BTS-UX-005 (`1.0.0a5`) želite da proverite
+termin sastanka i pročitate dosadašnje odluke. Izaberite registrovani prostor
+koji već sadrži događaj i projekat. Sledeće komande samo čitaju podatke.
+
+```sh
+cerebro calendar list --from 2026-12-17 --to 2026-12-17 --timezone Europe/Belgrade
+cerebro projects search --query "Radionica"
+```
+
+Ako je sastanak zakazan za 07:30 UTC, tog dana u Beogradu videćete 08:30.
+Ako se završava posle lokalne ponoći, uz kraj stoji datum sledećeg dana.
+Za celodnevni događaj krajnji datum je prvi dan van događaja. Dodajte
+`--details` za pune identifikatore i izvorna vremena ili `--json` za obradu
+u skripti. Izbor prikaza ne pomera događaje.
+
+U rezultatima pretrage izaberite pravi projekat i zamenite `PROJECT_UUID`
+njegovim punim ID-jem.
+
+```sh
+cerebro projects context PROJECT_UUID --type decision
+cerebro projects context PROJECT_UUID --type decision --view full --details
+```
+
+Ako postoje dve kratke odluke koje staju u rezultat, očekujte oba naslova,
+tekst i vrednost 2 uz `Matching count` i `Returned count`. Proverite
+`Omitted by limit`, `Omitted by budget` i `Previews truncated`. Vrednost
+veća od nule znači da nedostaju zapisi ili deo teksta. Sužite izbor pomoću
+`--query` ili prilagodite `--limit` i `--max-chars`. Samo `--details` ne
+proširuje izbor. Za hronološki pregled ostaje Timeline. Veze sa drugim
+zapisima vidljive su samo ako su uspostavljene i dostupne. Ove provere ne
+zahtevaju odobrenje izmene i ne zamenjuju potvrdu za kasniju radnju.
+
 ## Korisnički moduli iz terminala
 
 **Razvojni izvorni kod na grani `feature/bts-schema-core`.** U ovom odeljku

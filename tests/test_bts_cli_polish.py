@@ -100,6 +100,12 @@ def test_calendar_today_uses_view_timezone(tmp_path, day, start, end, local_star
     assert "All day" in human.stdout and "Excluded" not in human.stdout
     assert "Europe/Belgrade" in human.stdout
     assert local_start in human.stdout and local_end in human.stdout, human.stdout
+    details = invoke(cli, *args, "--details", now=now)
+    assert details.returncode == 0, details.stderr
+    assert all(token in details.stdout for token in (
+        local_start, local_end, event["id"], event["start_at"], event["end_at"], all_day["id"], day,
+    ))
+    assert successful_json(cli, "--details", *args, now=now) == machine
 
 
 def test_bills_list_matches_payment_summary(tmp_path):
@@ -127,6 +133,11 @@ def test_bills_list_matches_payment_summary(tmp_path):
     human = invoke(cli, *args, "--query", "Partial")
     assert human.returncode == 0
     assert all(value in human.stdout for value in ("4850.00", "2000.00", "2850.00", "RSD")), human.stdout
+    assert "confirmed" in human.stdout and "2026-12-21" in human.stdout
+    assert "Created at" not in human.stdout and "Updated at" not in human.stdout
+    details = invoke(cli, "bills", "--details", "list", "--due-to", "2026-12-21")
+    assert details.returncode == 0 and all(key in details.stdout for key in expected)
+    assert successful_json(cli, *args, "--details") == output
     unknown = invoke(cli, *args, "--query", "Unknown")
     assert unknown.returncode == 0
     assert all(f"{label}: —" in unknown.stdout for label in ("Amount", "Total paid", "Remaining amount")), unknown.stdout

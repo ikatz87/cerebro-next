@@ -87,7 +87,7 @@ def context(root, project_id, *, record_type=None, types=None, query=None, from_
         project = _get(db, project_id)
         memory = _summary(_statistics(db, project_id))
         selection = _selection(db, project_id, filters)
-        where, parameters = selection
+        where, parameters, _, _ = selection
         matching = db.execute(f"SELECT COUNT(*) FROM project_records WHERE {where}", parameters).fetchone()[0]
         items = []
         used = 0
