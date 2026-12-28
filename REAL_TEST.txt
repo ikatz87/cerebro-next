@@ -1,4 +1,27 @@
-# UX007 — private workspace user (1.0.0a5, pending Hermes review)
+# UX008 — complete requests and targeted discovery (1.0.0a5)
+
+Pending independent Hermes review. Only UX008 applies. Ilija decides, Hermes
+owns VM planning, evidence, all tests and independent package checks. Earlier
+trials below grant no authority. No installation or replacement.
+
+- [ ] Verify the unstaged inventory including new files and SHA-256 digests
+  against feature/bts-schema-core at 655c44811c567b739769af622b477f819e6c742c.
+  Review the changes and test bodies before using the VM source.
+- [ ] Follow the UX008 section of docs/testing/NEXT_TESTER_README.md. Use
+  only the VM project source and new private /home/ilija/.cerebro-ux008
+  (0700) for all synthetic state. Use normal init on empty workspaces only.
+- [ ] Check delivered skills, help, old JSON, new targeted schemas against
+  actual invocations, authorization, dynamic grants, MCP compatibility and
+  read-only discovery. Record before/after discovery calls and output bytes.
+- [ ] Separately observe the agent on two synthetic contacts, a colleague
+  link, a literal note and missing business email. Include follow-up, replay,
+  ambiguity, cancellation and a blocked item. Record incomplete outcomes.
+- [ ] Stop for fixes before staging. After positive source review, use separate
+  approvals for staging, index review, commit, push and remote confirmation.
+  In a fresh session prepare the internal BTS candidate from that commit.
+  Independently check the transferred candidate and stop before installation.
+
+## Earlier UX007 — private workspace user (1.0.0a5)
 
 This checklist takes precedence over the earlier trial below. No installation,
 profile replacement, reset or real workspace access is authorized. Hermes

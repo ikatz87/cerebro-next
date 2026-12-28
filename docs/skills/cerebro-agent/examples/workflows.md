@@ -18,7 +18,7 @@ Permission is established before the synthetic writes. Read only relevant cases.
 | Timeline summary | Overview with selected `entity_id`, `descendants:true`; answer and stop if sufficient. | Always add structure, events and Graph traversal after a sufficient overview. |
 | Explicit Graph link | Discover types, use selected canonical endpoints and `RELATED_TO` only if its registered meaning fits. Company writer direction is company → target. | Guess employment types or link merely similar search results. |
 | Correct validation | Missing Branch `timeline_id`: read named field and supply selected Timeline ID once. | Repeat malformed write or guess alternate parameter names. |
-| Important mutation | Bills payment summary can verify the financial outcome when payment response is insufficient. | Claim “paid in full” from a partial payment, or repeatedly reread unchanged state. |
+| Payment | Read the exact payment in the bill's history and verify the resulting balance in its summary. | Claim “paid in full” from a partial payment, or repeatedly reread unchanged state. |
 | Efficient termination | If a returned record already answers the question, answer now. | Run capabilities, more searches or extra reads without a remaining information need. |
 
 ## Refusal and stopping cases
@@ -58,6 +58,6 @@ owner to synchronize; no MCP sync tool exists.
 
 “Record a meeting with Mira and remind me to prepare”: reuse Mira in Contacts,
 record the scheduled meeting in Calendar and create a distinct preparation Task
-only as requested and authorized. “The meeting happened during the migration” can
-add a historical Timeline Event and explicit requested links. Do not copy the
+only as requested and authorized. “The meeting happened during the migration”
+is background unless the user requests a Timeline Event or link. Do not copy the
 person, payment ledger or project decision into multiple domain stores.

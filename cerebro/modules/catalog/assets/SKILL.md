@@ -10,7 +10,10 @@ Run `cerebro init` in that directory with owner authorization. Upgrading to sche
 Graph identities. Existing assets start ungrouped. In `cerebro modules list -d PATH --json`, the `assets`
 entry gives the running module version in `integration.module_version` and
 the selected workspace's installation state in `status`.
-Use `cerebro assets --help` and subcommand help for option syntax.
+For a known item use `assets get ASSET_UUID` directly. Otherwise match the
+physical item, using its serial number when known. A shared model alone is
+ambiguous. Creation needs a name and an existing type. Group and properties
+are optional. Verify the type, group and each supplied property on the exact ID.
 
 ## Organize physical items
 
@@ -91,7 +94,8 @@ cerebro assets update ASSET_UUID --property flashed_on=2026-11-23
 cerebro assets update ASSET_UUID --clear-property flashed_on
 ```
 
-To change a type, clear all its saved custom values in a separate update first.
+Changing type can require clearing saved custom values in a separate update.
+Stop for explicit approval of that loss first.
 Definitions cannot be renamed, converted, or deleted. Keep credentials in a
 dedicated secret store.
 

@@ -464,14 +464,17 @@ def test_pending_delete_hides_relationship_and_graph_repair_backs_up_outbox(cli,
     assert cli("graph", "relations", "get", edge["relationship_uid"])["data"] == edge
 
 
-def test_cli_help_and_workspace_skill(cli, companies):
-    help_text = cli("companies", "--help", help_text=True)
-    assert all(command in help_text for command in COMMANDS)
-    for command in COMMANDS:
-        assert "Usage" in cli("companies", command, "--help", help_text=True)
-    update_help = cli("companies", "update", "--help", help_text=True)
-    assert "--clear" in update_help and "--role" in update_help and "--phone" in update_help
-    markdown = companies("skill")["data"]["markdown"]
+def test_cli_help_and_workspace_skill(cli):
+    cli("init", "--yes")
+    for name in ("organizations", "companies"):
+        help_text = cli(name, "--help", help_text=True)
+        assert all(command in help_text for command in COMMANDS)
+        for command in COMMANDS:
+            assert "Usage" in cli(name, command, "--help", help_text=True)
+        update_help = cli(name, "update", "--help", help_text=True)
+        assert "--clear" in update_help and "--role" in update_help and "--phone" in update_help
+    markdown = cli("organizations", "skill")["data"]["markdown"]
+    assert cli("companies", "skill")["data"]["markdown"] == markdown
     commands = markdown.replace(' -d "$WORKSPACE"', "")
-    assert all(f"cerebro companies {command}" in commands for command in COMMANDS if command != "skill")
+    assert all(f"cerebro organizations {command}" in commands for command in COMMANDS if command != "skill")
     assert "companies:company:" in commands and "cerebro graph sync" in commands

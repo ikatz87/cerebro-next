@@ -14,6 +14,9 @@ and `--city`. Page with `--limit` and `--offset` until `truncated` is false.
 Select a returned UUID or reference. Shared names and addresses do not identify
 the same place. Use `get UUID`, `update UUID`, `delete UUID` and `restore UUID`.
 Trash retains the identity and its explicit relationships.
+On update, supply only requested fields. Read back the selected UUID and check
+the exact address, city and coordinate pair. Resolve a coordinate conflict
+with the user. A birthplace alone never authorizes a residence link.
 
 Use `cerebro places -d "$WORKSPACE" get "$PLACE_ID"` for an exact read.
 `cerebro organizations branch-link COMPANY_ID PLACE_ID` creates a branch with

@@ -21,8 +21,12 @@ Past events represent scheduled time without confirming an activity happened.
 
 1. Use only the intended workspace. Select it with `cerebro calendar -d WORKSPACE`.
    With owner authorization, run `cerebro init` inside that directory.
-   Use `cerebro calendar --help` and command help for options.
-2. Record a scheduled occurrence with one command.
+   Read a known event by UUID or check the relevant date and title first.
+   Distinguish recurring occurrences and ask about ambiguous times.
+2. Record a scheduled occurrence with a title and one timing mode. Type,
+   location and description are optional. Verify the returned UUID using
+   `calendar get EVENT_UUID`, comparing the intended instants or date range,
+   timezone and supplied details.
 
    ```bash
    cerebro calendar -d WORKSPACE create --title "Birthday" --type birthday --all-day --start-date 2026-12-15
@@ -46,7 +50,7 @@ Past events represent scheduled time without confirming an activity happened.
    supply new start and end as needed. A timezone-only change preserves the
    scheduled UTC instants. After an uncertain create, check for the record
    before retrying.
-5. Optional Graph relationships connect existing independently meaningful
+5. Explicitly requested Graph relationships connect existing independently meaningful
    records. For example:
 
    ```bash

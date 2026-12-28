@@ -14,16 +14,22 @@ def _records(ctx):
     return ctx.find_root().command.commands["definitions"].commands["records"]
 
 
-def available_commands(ctx, *, expected_root=None):
+def available_commands(ctx, *, expected_root=None, expected_profile_id=None):
     """Return only unambiguous, executable CLI names for this workspace selection."""
     from cerebro.workspace_recovery import RecoveryError
 
     try:
         require_local_owner()
-        root = resolve_workspace()
+        # Capabilities has already checked the initialization marker and receipts.
+        # Revalidate its pinned selection without opening domain databases.
+        if expected_profile_id is not None and expected_root is None:
+            return {}
+        root = resolve_workspace(allow_incomplete=expected_profile_id is not None)
         if expected_root is not None and root != expected_root:
             return {}
         identity = require_registration(root)["profile_id"]
+        if expected_profile_id is not None and identity != expected_profile_id:
+            return {}
         from cerebro.application.definitions.record_host import RecordHost
         from cerebro.application.definitions.types import QUALIFIED_ID
 

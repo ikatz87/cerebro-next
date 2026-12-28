@@ -7,7 +7,9 @@ description: Find, record, update, and link workspace-local organizations in Cer
 
 Use `cerebro organizations -d PATH COMMAND` with the exact workspace directory.
 The default is the current directory. In a new workspace, run `cerebro init` there with owner authorization.
-Use `cerebro organizations --help` and subcommand help for available options.
+Creation requires a name. Type, roles and channels are optional. Read a known
+UUID directly. Resolve namesakes before writing and verify the selected
+organization's own fields with `organizations get COMPANY_ID`.
 
 Organizations uses the existing Companies database. Contacts stores people. Use Graph to record
 relationships between them or with other installed entities. Organization type
@@ -87,11 +89,13 @@ the relationship are active.
 Discover registered types for the selected organization with `link-types COMPANY_ID`.
 `EMPLOYS` points from an organization to a Contact. Use `employ COMPANY_ID contacts:contact:ID`
 for an explicitly selected person. Read `employments COMPANY_ID` to obtain the relationship UID.
-To change employer, end the chosen old employment and create the new employment using the
-same Contact reference. Other employment and personal Contact details remain independent.
+Verify with `link-get COMPANY_ID EDGE_UID EMPLOYS` and compare both endpoints.
+End an old employment only when that separate change is requested and approved.
+Other employment and personal Contact details remain independent.
 
 `HAS_BRANCH_AT` points from an organization to a Place. First select or create the
-Place by UUID through `cerebro places`. Branch identity is unique to the exact organization
+Place by UUID through `cerebro places` if authorized. Verify the pair and local
+details using `branch-get COMPANY_ID EDGE_UID`. Branch identity is unique to the exact organization
 and Place pair. Two organizations can use the same Place, and multiple Places can share
 an address. Online organizations and independent Places need no link.
 

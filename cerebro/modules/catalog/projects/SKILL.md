@@ -1,6 +1,6 @@
 # Cerebro Projects
 
-Run `cerebro projects -d WORKSPACE --help` for command options. Run `cerebro init` in the working
+Run `cerebro init` in the working
 directory when the owner authorizes initialization. Without explicit directory selection,
 Cerebro uses the exact current directory.
 
@@ -15,7 +15,7 @@ Before deletion, confirm the target UUID with the owner. After approval, run
 `delete UUID --yes`. Use `trash list`, `get UUID --include-deleted`, and
 `restore UUID` to inspect and recover deleted projects. Work status is preserved.
 
-Successful commands write JSON to stdout. `list`, `find`, and `trash list`
+With `--json`, successful commands write JSON to stdout. `list`, `find`, and `trash list`
 return records in `data.items`. Single-project commands return the project in `data`.
 Errors write JSON to stderr and exit with code 1.
 
@@ -67,7 +67,7 @@ fetching the referenced data.
 Use the selected workspace for every command. Inspect and retrieve only the
 project memory needed for the current task.
 
-1. Start with `cerebro projects -d WORKSPACE summary PROJECT_UUID` to read
+1. For an overview use `cerebro projects -d WORKSPACE summary PROJECT_UUID` to read
    metadata, active counts by type and the latest active timestamps. Use
    `cerebro projects -d WORKSPACE stats PROJECT_UUID` for totals, active/deleted
    counts and timestamp ranges across all records.
@@ -84,7 +84,8 @@ project memory needed for the current task.
    context. Both UTC boundaries are inclusive and dates span the whole day.
    Exact timestamps such as `2026-11-24T10:30:00Z` also work. The date field
    defaults to `created`.
-4. Read a full record only when needed with
+4. For a known record or to verify a write, read the exact content, parent
+   project, type and current revision with
    `cerebro projects -d WORKSPACE records get RECORD_UUID`. Standard view
    returns a 512-character preview with a truncation flag. Full view retains
    the complete record and remains the default for get, list and find.
@@ -129,8 +130,8 @@ versions are unavailable. Uninstall and reinstall preserve all revisions.
    deleted record must be restored before executing a content rollback.
 5. Obtain owner authorization. Execute with
    `cerebro projects -d WORKSPACE records rollback RECORD_UUID --to-revision REVISION_UUID --expected-revision N --change-reason "Restore the verified decision"`.
-   Use the number from the reviewed current record. Answer the confirmation
-   prompt, or add `--yes` only with explicit authorization to bypass it.
+   Use the number from the reviewed current record. Leave terminal decisions
+   to the owner. Use `--yes` only for explicitly authorized automation.
    Optionally declare `--changed-by`. A stale revision blocks execution.
 6. Verify with `records get RECORD_UUID` and inspect the new history entry.
    An effective rollback restores type, title, content and source into a

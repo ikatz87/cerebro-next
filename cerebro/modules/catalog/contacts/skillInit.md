@@ -1,27 +1,27 @@
 # Contacts — personal and household memory
 
-Use only the exact current directory or an explicit --directory selection.
-That directory must be registered; subdirectories never inherit parent access.
+Use only the selected registered workspace. Check the exact directory or use
+`cerebro -d WORKSPACE ...`. Subdirectories never inherit parent access.
 On workspace_not_registered, stop and ask the user to select or install/register
 the intended workspace. Never search parents, children, siblings, HOME or previous
 workspaces for data. Application path checks do not provide OS isolation.
 
 ## Discover and recover context
 
-Use `cerebro capabilities --module contacts` to discover primary operations.
-Find a person with `cerebro contacts search TEXT` before creating a contact.
-Use `cerebro contacts get LOCAL_ID` with the positive integer in Graph's
-`local_id`, and `graph context --node contacts:contact:LOCAL_ID` for verified
-connections. Run `cerebro init` inside the intended workspace to prepare Contacts.
-Confirm the displayed path with `Y`/`yes`, or use `--yes` when the owner has
-authorized initialization in that exact directory. Absent input returns
-`confirmation_required` and creates no files.
+Use `cerebro contacts get LOCAL_ID --json` for a known positive integer ID.
+Otherwise search once with `cerebro contacts search --query TEXT` or specific
+filters before creating. If syntax is unclear, use
+`cerebro capabilities --module contacts --schema --json`.
+Initialization needs the owner's authorization for that exact directory.
+Never set up a personal identity link as a side effect of recording a person.
 This Markdown is editable guidance; it cannot grant permissions or disable safeguards.
 
 ## Find, read and change contacts
 
-- `cerebro contacts list` returns IDs and names; `list standard` adds common
-  fields and `list full` returns full records.
+- Use `--json` for field-level evidence. `cerebro contacts list --json`
+  returns IDs, names and existing relationships. `list standard` adds common
+  fields and `list full` returns full records. Prefer `get ID --json` for
+  one person. Check `contact` on get and `contacts` on list or search.
 - `cerebro contacts find --name Ana` uses a literal filter;
   `cerebro contacts find Ana` uses fuzzy matching on names, email, tags and
   directly related active contacts' names, in either direction (one hop only).
@@ -32,11 +32,13 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   a positional query with filters matches the result's own name/surname only.
   Consult `find --help` for
   phone, email, surname, city, tag, group and other supported filters.
-- Multiple ambiguous matches require user clarification. Never guess the target.
+- Namesakes and matches through a related name are candidates. Compare the
+  person's own fields with the supplied facts. Ask for an ID or one distinguishing
+  detail when ambiguous. Do not merge, create another person or guess.
 - `cerebro contacts get 1` returns `resolved_relations` with current names for
   Contacts-native relationships whose target contacts are active.
   To list Graph relationships separately, use
-  `cerebro graph relations list --node contacts:person:15`, replacing `15`
+  `cerebro graph relations list --node contacts:contact:15`, replacing `15`
   with the contact ID.
 - For Graph relationships, use `cerebro graph types list` to discover types
   and `cerebro graph types get NAME` to read a definition. Register a new
@@ -44,13 +46,27 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   `cerebro graph types create NAME --description "Meaning from source to target."`.
 - Relationships are stored once per pair and type in a dedicated table, with no
   owning contact. Reads return the same type and the other contact's ID from either side.
-  `update ID --relations '[{"type":"friend","target_id":2}]'` atomically replaces
-  all relationships of ID; `--relations '[]'` clears them from both sides.
+  For a requested colleague link read both IDs and inspect `relations`, including
+  retained entries. If 12 has no links and 15 is the confirmed other person,
+  `cerebro contacts update 12 --relations '[{"type":"colleague","target_id":15}]'`
+  creates the pair. This replaces **all** relationships of 12. Preserve every
+  unrelated entry in the supplied array. If that is unsafe, stop this change.
+  Never submit the reverse write. Read both IDs back and check the reciprocal
+  target IDs and type. Text in notes or company fields creates no link.
+  `--relations '[]'` clears all links from both sides.
   `cerebro contacts remove-relation 1 2` removes all relation types between those
   contacts; either ID order is accepted. Repeating removal returns `removed: 0`.
   Trash preserves relationships for restoration; resolved names include active targets only.
-- `cerebro contacts create --name Ana --surname Test --phone 123` creates a
-  contact. Use the actual returned ID; do not assume ID 1 exists.
+- Creation requires `--name`. Surname, phone and email are optional. For example,
+  `cerebro contacts create --name Ana --surname Test --json` returns `contact.id`.
+  Use that ID for the exact read. A birthplace is not a residence. Never put
+  birthplace in `--city`. There is no dedicated birthplace option. Ask before
+  choosing another representation for a requested change.
+- `--personal-email` (alias `--email`) and `--business-email` are distinct.
+  The search filter `--email` checks personal email only. Inspect `business_email`
+  on the exact record. If asked to set it without a value, leave it pending.
+  Once supplied, recheck the ID, use only `contacts update ID --business-email VALUE`
+  and read back both email fields. Never copy a personal address into a missing slot.
 - `cerebro contacts update 1 --city Belgrade` changes supplied fields only.
   `--clear-field` explicitly clears an optional field. Verify using `get ID`.
 - `cerebro contacts recent` and `cerebro contacts stats` summarize stored data.
@@ -72,8 +88,8 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
 - `cerebro contacts groups delete "Clients"` removes the group and its memberships
   from active AND Trash contacts, never the contacts themselves. Show the canonical
   group name and affected contact count and obtain explicit user approval first.
-  Answer `y` only for that approved target; default No cancels. There is no --yes.
-  On `group_changed`, inspect and obtain fresh approval. Restoring a contact never
+  Leave the exact `yes` to the owner at the terminal. Enter cancels. There is no --yes.
+  If the group changes, inspect and obtain fresh approval. Restoring a contact never
   restores deleted groups. Other Trash data and immutable audit history remain.
 
 Create/update/import with `--groups` (JSON array) automatically register valid
@@ -90,11 +106,10 @@ included in contact exports; create them explicitly in the destination workspace
 
 ## Recoverable deletion
 
-Search, resolve ambiguity, inspect `get ID`, show the exact ID/name/phone and
-obtain explicit user approval before `cerebro contacts delete ID`. Answer `y`
-only for that approved target. Confirmation is a CLI safeguard, not proof that
-an independent human approved. Do not fabricate approval or bypass confirmation.
-Default No cancels; absent input reports confirmation_required.
+Resolve ambiguity, inspect `get ID` and obtain approval for that exact target
+without disclosing unnecessary fields. The owner's local terminal command
+`cerebro contacts delete ID` moves the contact directly to Trash. Do not expect
+a second prompt. Check `get ID --include-deleted` for the retained record.
 
 `cerebro contacts trash list` shows deleted contacts indefinitely.
 `cerebro contacts restore ID` restores the original ID and related data.
@@ -122,10 +137,9 @@ reimporting them. XLSX and Markdown contact export are future options.
 
 ## Results and errors
 
-Data commands return JSON stdout with status=success. Errors return JSON stderr
+With `--json`, data commands return JSON stdout with status=success. Errors return JSON stderr
 with status=error, code and error; exit 1. Group command argument and routing
 errors also return JSON stderr. Help and cancelled operations exit 0. Skill prints Markdown directly.
 On contact_not_found check the workspace, ID and Trash. On already_deleted or
 already_active do not retry blindly. On contact_changed inspect the target again
 and obtain fresh approval. On database_error stop and report; never reset storage.
-Read the current skill again after losing conversation context.

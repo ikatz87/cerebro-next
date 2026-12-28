@@ -1,4 +1,103 @@
-# UX007 source review and candidate handoff — 1.0.0a5
+# UX008 source and internal BTS handoff — 1.0.0a5
+
+Only this section and the UX008 checklist in `REAL_TEST.txt` apply. All checks
+are pending. Ilija owns decisions. Hermes plans and records independent VM
+evidence. Stop on drift or unexpected effects. Do not install, replace or
+remove Cerebro, touch personal data, activate guidance or use an existing
+profile. Keep evidence outside the source and sealed candidate.
+
+## Source boundary
+
+Compare the host inventory, including untracked files, and each SHA-256 digest
+against the unstaged changes on `feature/bts-schema-core` from
+`655c44811c567b739769af622b477f819e6c742c`. Review the complete diff.
+Use the VM project directory and existing interpreter and dependencies.
+Create a **new** private `/home/ilija/.cerebro-ux008` (0700, umask 077).
+Keep synthetic HOME, XDG directories, registry, temporary files, pytest
+scratch space, workspaces and Recovery there. Check effective paths first.
+Use fresh empty workspaces and normal `init` only. For init, use that exact
+directory as CWD with the reviewed source on PYTHONPATH and no selector.
+For other calls from the source project, use an explicit selection, for example
+
+```sh
+python -c 'import sys; from cerebro.next_cli import main; main(None, sys.argv[1:])' -d "$LAB_WORKSPACE" capabilities --module contacts --schema --json
+```
+
+Review fixtures before choosing tests. Start with
+`tests/test_capabilities_schema.py`, the discovery and grant cases in
+`tests/test_dynamic_module_cli.py`, public discovery in
+`tests/test_cli_discoverability.py`, public and alias guide coverage in
+`tests/test_companies.py::test_cli_help_and_workspace_skill`, help in `tests/test_workspace_help.py`
+and skill parity in `tests/test_next_cli.py`. Inspect
+`tests/test_contacts_skill.py` and the MCP discovery, binding and denial
+checks for impact. Use only cases compatible with this boundary. Some older
+fixtures install modules directly, alter schemas or install a runtime. Keep
+those out of this trial. Check the equivalent behavior on normally initialized
+fixtures and identify omissions. Include Ruff on the changed Python files.
+
+## CLI evidence
+
+- Capture actual human and JSON output for `skill`, `graph skill`, applicable
+  module skills and help. Compare fresh seeds with the package resources.
+  Contacts uses `skillInit.md`. Check that discovery never reads customized
+  instructions or changes them. Confirm root inventory and default, module
+  and `--details` output remain compatible, including existing JSON shapes.
+- Compare `cerebro capabilities --module MODULE --schema --json` with public
+  parsers, command help and representative real calls. Check nested commands,
+  positional order, aliases, required and optional flags, types, choices,
+  ranges, JSON support, conditional inputs, request schemas and exact readers.
+  Include Organizations and its stable owner key, Calendar's independent clock,
+  a disabled module, missing skill, unavailable dependency, unknown module,
+  both workspace selectors, selection conflicts and a second isolated workspace.
+  Check option errors. Discovery describes registration and availability.
+  Full database health, record validation and approvals remain execution checks.
+- Verify built-in discovery opens no domain database or operation. Compare
+  workspace, registry and Recovery inventories, modes and hashes before/after.
+  Dynamic discovery may inspect protected definition metadata. Verify no row,
+  page, receipt or handler invocation. Vary live rights including no read,
+  disabled definitions and revoked access. Check for denied commands, hints,
+  private values or hidden IDs in all outputs. Verify the local command schema
+  is denied in transport scope and MCP's existing tool list, schemas, effects
+  and grants remain unchanged.
+- For identical discovery questions on the base and edited source, use separate
+  fresh fixtures with the same synthetic setup. Record exact command sequences,
+  call counts and UTF-8 stdout/stderr byte totals per route. Compare obtaining
+  Contacts update flags and exact readback, Notes body options and full read,
+  and a nested operation. Include a known-ID case needing no discovery.
+  Count necessary help calls, separate data reads and writes, and report
+  size trade-offs. Do not infer speed from call counts or bytes.
+
+## Agent observations
+
+Separately run the scenario in `docs/user-guide/REQUEST_COMPLETION.sr.md`
+with the reviewed guidance in session context. Record observable behavior,
+without private reasoning. Check one private user lookup, no automatic setup,
+the numbered plan and corresponding reply, a final-only checklist and a
+brief simple lookup. Check both IDs and reciprocal colleague type, unrelated
+links preserved, exact note content and no inferred residence or extra records.
+Keep the business email pending while independent work finishes. A missing
+value satisfies only an absence lookup. Supply the address, check only that
+field changes, and repeat the entire request without duplicates. Include
+namesakes, a changed target, lost reply, missing history, denied or disabled
+step, cancellation and an independent permitted step. Check follow-up linkage
+only where case records already exist. Keep Learning drafts inert. Separate
+CLI evidence from model behavior. Record failed, skipped and unavailable
+checks and return mismatches for fixes in the same thread.
+
+## Later handoff
+
+Stop before staging until Hermes review and tests succeed. Require individual
+Git approvals, an index review pause, content and parent checks and remote
+SHA confirmation on the same branch. In a fresh session use only the agreed
+offline `scripts/multiarch_bundle.py` internal BTS Linux x86_64 procedure.
+Retain all previous candidates. Hermes transfers to a new
+`review-tests/artifacts/` directory, checks the manifest, locked inputs,
+commit and wheel, compares packaged resources and tester context against the
+reviewed source and verifies the independently hashed `SHA256SUMS` with
+`verify --internal-bts --bundle <bundle> --sha256 <digest>`. Stop before
+installation. No Next selector, DIST-1, publication or production action.
+
+## Earlier UX007 source review and candidate handoff — 1.0.0a5
 
 Start with `REAL_TEST.txt`. All UX007 results are pending independent Hermes
 verification. The earlier installation instructions below are outside this

@@ -11,7 +11,9 @@ UUIDs for subsequent writes.
 
 ## Everyday shopping
 
-1. Discover lists with `shopping list --type shopping` or `shopping list --last 5`.
+1. Read a known list by UUID or discover lists with `shopping list --type shopping`.
+   Only for a requested new list use `shopping create --name NAME`. Type,
+   category and description are optional.
 2. Select the intended list. Use `shopping get LIST` or
    `shopping find --list LIST --query PRODUCT` to check pending products.
 3. Add a missing product with `shopping add --list LIST -n PRODUCT`.
@@ -23,14 +25,16 @@ UUIDs for subsequent writes.
 5. After purchase is confirmed, run `shopping buy --list LIST --item ITEM_UUID`.
    Supply `--price` and `--currency` when the actual total is known. A sensor
    reading alone cannot confirm a purchase.
-6. Use `shopping history --list LIST --last 10` to inspect past purchases.
+6. Verify the list, quantity and purchase state with `shopping items get ITEM_UUID`.
+   Check `shopping history --list LIST --last 10` and page further if needed
+   before retrying an uncertain purchase.
 
 ## Wishlists
 
 Discover with `shopping list --type wishlist`. Add the desired product to an
 existing wishlist with any known `--target-price` and `--currency`, plus
-requirements such as brand, note or a passive URL. Use explicit Graph
-relationships to relevant Links or Notes when useful. A wishlist purchase uses
+requirements such as brand, note or a passive URL. Add Graph relationships
+to relevant Links or Notes only when requested. A wishlist purchase uses
 the same confirmation and recording workflow.
 
 ## Safe automation

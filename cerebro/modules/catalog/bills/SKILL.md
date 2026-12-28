@@ -5,12 +5,13 @@ description: Manage workspace-local obligations, categories, providers, recurrin
 
 # Cerebro Bills
 
-Use the exact workspace directory with `cerebro bills -d PATH`. Run
-`cerebro bills -d PATH status` to check the installation. In a new workspace,
+Use the exact workspace directory with `cerebro bills -d PATH`. In a new workspace,
 run `cerebro init` in the intended directory only with explicit authorization. Record confirmed transactions through
 `payments add` and verify with `payments summary`.
 
-- Search before creating an obligation with `search --name TEXT`.
+- Use `get UUID` or locate the obligation with `search --name TEXT`. Distinguish
+  provider, period and due date. Creation needs a name. Supply both amount
+  and currency for confirmed or estimated amounts. Verify the saved bill by UUID.
 - `create --name "Electricity" --amount 8500.00 --currency RSD --amount-kind confirmed --due-date 2026-11-25`
 - `get UUID` or `get UUID --include-deleted`
 - `update UUID --amount 9340.00` preserves omitted fields.
@@ -81,11 +82,15 @@ template's provider is in Trash. Restore, replace or clear that provider to resu
 - `payments delete PAYMENT_UUID --yes` puts the payment in Trash and excludes it from totals.
 - `payments restore PAYMENT_UUID` restores the original payment if its currency and amount still fit the bill.
 
-Record actual payments in the bill's currency. For estimated or unknown bills
+Check the selected bill and its payments before adding a transaction. Supply
+the bill UUID, actual amount and date. Stop if the currency is unknown or differs.
+Match the returned payment UUID and every supplied field in `payments list BILL_UUID`,
+then check `payments summary BILL_UUID`. A total alone cannot identify a payment.
+For estimated or unknown bills
 with a known currency, record actual payments and leave the balance and status
 undetermined until the amount is confirmed. Save an idempotency key and the
-exact payment arguments before recording evidence. Retry unexpected outcomes
-with both. A retry of an active payment returns its UUID and `replayed: true`.
+exact payment arguments before recording evidence. Reconcile uncertain state
+before any retry with both. A replay of an active payment returns its UUID and `replayed: true`.
 A deleted payment returns `payment_inactive` with its original UUID. A changed
 request using the same key returns `idempotency_conflict`. Use new keys only
 for distinct payments. Keys are case-sensitive, workspace-local and permanent.

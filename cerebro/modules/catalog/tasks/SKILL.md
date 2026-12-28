@@ -7,7 +7,10 @@ description: Manage workspace-local tasks and record confirmed completed activit
 
 Select the workspace explicitly with `cerebro tasks -d WORKSPACE` or run inside
 it. Run `cerebro init` there when the owner authorizes workspace initialization.
-Use `cerebro tasks --help` and command help for the CLI syntax.
+Use `tasks get TASK_UUID` directly or search with `--query TEXT --status all`
+to distinguish an existing task from a new occurrence. Creation requires a
+title. Priority, due time and activity key are optional. After each change,
+verify the exact ID, status, supplied fields and applicable timestamps with get.
 
 1. Plan work with `cerebro tasks -d WORKSPACE create --title "Buy yogurt" --activity-key shopping.yogurt`.
 2. Read the active queue with `cerebro tasks -d WORKSPACE list`. Use `get TASK_UUID`
@@ -42,7 +45,7 @@ Use `cerebro tasks --help` and command help for the CLI syntax.
    The agent interprets the results, taking missing durations, filters, and coverage
    into account. Period filters cover completion dates, while the active count
    describes the current queue. Default timezone is UTC.
-8. Connect a task to another existing Graph entity in the same workspace.
+8. When requested, connect a task to another existing Graph entity in the same workspace.
 
    ```bash
    cerebro graph -d WORKSPACE nodes resolve tasks:task:TASK_UUID
@@ -61,7 +64,6 @@ after authorization to move the task to Trash. Use `trash list`,
 `get TASK_UUID --include-deleted`, or `restore TASK_UUID` to recover it.
 
 
-Find tasks and check `--status finished` or `--status all` before creating a
-duplicate or concluding work is missing. For related records, use
+For related records, use
 `cerebro graph context --node tasks:task:TASK_UUID` and follow each owner’s
 retrieval metadata. Completion leaves the Task as an active Graph entity.

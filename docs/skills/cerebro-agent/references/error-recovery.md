@@ -21,7 +21,7 @@ historical `occurred_at`. Unknown arguments are rejected; inspect the schema
 instead of inventing aliases.
 
 For `graph_sync_pending` with committed source data, preserve the returned ID/ref,
-read the source if necessary and report pending Graph delivery separately. MCP has
+read the exact source and report pending Graph delivery separately. MCP has
 no Graph sync tool. Request owner synchronization through trusted administration;
 do not run CLI as a workaround for a denied operation. Do not repeat the create.
 
@@ -47,5 +47,4 @@ reassess the intended edit; do not merely replace the guard and overwrite new
 work. Use `expected_revision` for Projects records based on a previous read,
 `expected_updated_at` where required, and exact reviewed revisions for Learning
 verification. An atomic Notes append uses `append` alone alongside `note_id`;
-never emulate it with read/replace. Avoid verification loops: one sufficient
-readback or clear mutation response ends the operation.
+never emulate it with read/replace. Stop after a conclusive readback.

@@ -13,10 +13,18 @@ fields. `groups`/`tags` collections replace prior values. Group deletion uses
 `cerebro_contacts_group_update` with `confirm: true`; membership uses `name`,
 `contact_id`, `action: "add"` or `"remove"`.
 
+Read namesakes by ID and compare only the necessary distinguishing facts.
+Birthplace does not establish residence. Never put it in `city`. Personal
+`email` and `business_email` are separate. A brief result may omit the latter.
+Check the exact record. If the requested value is missing, wait for it and
+then update only that field on the rechecked ID.
+
 Contact lifecycle delete requires current `expected_updated_at`; restore preserves
 identity. Contact-to-Contact relations are domain-owned symmetric free text;
 `cerebro_contacts_relations_replace` uses parallel `target_ids` and
-`relation_types` arrays and replaces the collection. Graph types are separate.
+`relation_types` arrays and replaces the collection. Preserve unrelated
+pairs. For a colleague relationship write once and verify reciprocal IDs
+and type with two exact reads. Graph types are separate.
 For contextual reuse use `cerebro_context_contacts` with `mode: "link"`, selected
 `entity_ref`, `context_ref`, no `query`. Creation modes require a stable
 `request_id`; see error recovery. Do not interpret `company` text as an explicit

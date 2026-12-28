@@ -4,7 +4,9 @@ Save and retrieve bookmarks in a workspace, entirely offline. Use the exact
 workspace directory as the working directory or pass it with
 `cerebro links -d PATH COMMAND`. In a new workspace, run `cerebro init` in the intended
 directory with explicit authorization.
-Run `cerebro links --help` or `cerebro links COMMAND --help` for options.
+Use `links get LINK_UUID` or find by URL first. Compare the exact URL before
+creating. Both URL and title are required. Description, category and tags
+are optional. Read back the UUID and check the full URL and saved metadata.
 
 ## Save and search
 
@@ -110,7 +112,7 @@ for the stable Graph node UID, lifecycle and timestamps. Use
 Graph owns relationships. Links owns bookmarks and observations in its own
 SQLite database. Individual observations have no Graph references.
 
-Use `graph types list` before creating a relationship and `graph types get NAME`
+For a requested relationship, use `graph types list` if needed and `graph types get NAME`
 to read a definition. To register a new type when authorized, run
 `graph types create NAME --description "Meaning from source to target."` in
 the same workspace. Custom types are directed by default.
@@ -121,7 +123,6 @@ cerebro graph relate create --from links:link:PI_UUID --to assets:asset:ASSET_UU
 cerebro graph relate create --from links:link:DOCKER_UUID --to learning:concept:CONCEPT_UUID --type RELATED_TO
 cerebro graph relate create --from links:link:ESP32_UUID --to links:link:PI_UUID --type RELATED_TO
 cerebro graph relations list --node links:link:PI_UUID
-cerebro graph sync
 ```
 
 Use IDs of active endpoints in the selected workspace. Updates keep the same

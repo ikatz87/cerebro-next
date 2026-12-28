@@ -46,6 +46,9 @@ recreating an active logical edge reuses it. Never infer a relation from co-occu
 names, search ranking or similar descriptions. Contact-to-Contact domain relations
 use separate free-text symmetric types; they are not Graph relationship types.
 Contact company text does not prove an explicit employment edge.
+After writing, read the edge through an authorized relationship reader or
+bounded Graph context. Verify the returned pair, direction, type and usability.
+If a truncated result omits the edge, verification remains open.
 
 Ordinary deletion is soft deletion. Entity and edge lifecycle are independent;
 restoring a source does not restore an explicitly deleted edge. Default retrieval

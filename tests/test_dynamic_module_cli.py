@@ -85,6 +85,16 @@ def _surface(root, module, expected):
     assert details["record_commands"] == sorted(expected)
     operations = details["entities"]["record"]["operations"]
     assert [op["command"] for op in operations] == [[module, op] for op in sorted(expected)]
+    projection, = _success(root, "capabilities", "--module", module, "--schema")["modules"]
+    assert [op["command"] for op in projection["commands"]] == [op["command"] for op in operations]
+    for operation, detailed in zip(operations, projection["commands"], strict=True):
+        assert detailed["json"]
+        assert [p["name"] for p in detailed["parameters"] if p["required"]] == [
+            p["name"] for p in operation["parameters"] if p["required"]
+        ]
+        if operation["command"][-1] in {"create", "update"}:
+            fields = next(p for p in detailed["parameters"] if p["name"] == "--fields")
+            assert fields["metavar"] == "JSON" and fields["max_occurrences"] == 1
     help_text = _human(root, module, "--help")
     assert "Private" not in help_text
     assert set(re.findall(r"^│\s+([a-z]+)\s{2,}", help_text, re.MULTILINE)) == expected
@@ -96,6 +106,7 @@ def _hidden(root, module):
     assert module not in _human(root, "modules", "list")
     assert module not in json.dumps(_success(root, "capabilities"))
     _denied(root, "capabilities", "--module", module, code="unknown_module")
+    _denied(root, "capabilities", "--module", module, "--schema", code="unknown_module")
     _denied(root, module, "--help")
     _denied(root, module, "create", "--help")
     _denied(root, module, *CREATE)
@@ -255,6 +266,8 @@ def test_rejection_and_workspace_isolation(space, tmp_path):
 
 
 def test_no_record_calls_and_exact_response_rights(space, tmp_path, monkeypatch):
+    from test_next_cli import invoke
+
     root, identity = space
     host = RecordHost(identity)
     _grant(host, FIRST, GRANTS)
@@ -265,6 +278,7 @@ def test_no_record_calls_and_exact_response_rights(space, tmp_path, monkeypatch)
 
     for method in ("record", "page", "change", "create_receipt"):
         monkeypatch.setattr(RecordStorage, method, unexpected)
+    monkeypatch.setattr(RecordHost, "call", unexpected)
     with invocation_scope(None, {"read", "write"}), pytest.raises(ProfileError, match="local owner"):
         host.discover_modules(root)
     with pytest.raises(ProfileError) as error:
@@ -277,6 +291,25 @@ def test_no_record_calls_and_exact_response_rights(space, tmp_path, monkeypatch)
         _grant(host, FIRST, GRANTS - {missing})
         operations = tuple(sorted(f"record.{name}" for name in expected))
         assert host.discover_modules(root) == ({FIRST: operations} if expected else {})
+        before = _evidence(space)
+        code, out, err = invoke(root, "-d", str(root), "capabilities", "--module", FIRST, "--schema", "--json")
+        assert _evidence(space) == before
+        if not expected:
+            assert code == 1 and not out and json.loads(err)["code"] == "unknown_module"
+            continue
+        assert code == 0 and not err and "Private draft" not in out
+        entry, = json.loads(out)["modules"]
+        assert entry["record_commands"] == sorted(expected)
+        assert [op["command"] for op in entry["commands"]] == [[FIRST, op] for op in sorted(expected)]
+        assert ("retrieval" in entry) == ("read" in expected)
+        for op in entry["commands"]:
+            assert op["json"] and "MODULE:" not in op["usage"]
+            assert all(p["name"] not in {"module", "reference"} for p in op["parameters"])
+            if op["command"][-1] == "delete":
+                assert {p["name"] for p in op["parameters"] if p["required"]} == {
+                    "record_id", "--revision", "--version", "--request-id",
+                }
+                assert "RECORD_ID" in op["usage"]
     _grant(host, FIRST, set())
     _hidden(root, FIRST)
 

@@ -5,6 +5,10 @@ referencu komandi pogledajte [glavni README](../../README.md).
 
 - [Kome se asistent obraća](USER.sr.md) objašnjava opcioni izbor kontakta
   posle inicijalizacije, način obraćanja i granice privatnog konteksta.
+- [Kako asistent proverava ceo zahtev](REQUEST_COMPLETION.sr.md) prati primer
+  sa dva kontakta, vezom i beleškom. U razvojnoj verziji 1.0.0a5 sa izmenom
+  UX008, `cerebro capabilities --module contacts --schema --json` prikazuje
+  dostupne komande, njihove parametre i način provere. Prikaz ne daje dozvole.
 - [Forge i Workflows](TUTORIAL.sr.md) objašnjavaju kako da odaberete alat,
   složite tok i pregledate njegove efekte pre potvrde. Tutorijal označava
   razliku između v1, lokalnog prototipa i plana za v2.
