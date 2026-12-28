@@ -1,4 +1,46 @@
-# Internal BTS clean-install candidate — 1.0.0a5
+# UX007 source review and candidate handoff — 1.0.0a5
+
+Start with `REAL_TEST.txt`. All UX007 results are pending independent Hermes
+verification. The earlier installation instructions below are outside this
+review. Do not install, replace or remove Cerebro or access an active profile.
+
+Hermes runs source checks from the VM project directory with existing
+dependencies. Keep the entire synthetic HOME, XDG paths, registry, temporary
+files, Recovery and workspaces under `/home/ilija/.cerebro-ux007` (0700).
+Use private fresh directories and a restrictive umask. Check the effective
+paths and interpreter before running commands. Stop on conflicting state
+or accidental selection of an existing workspace. Use only new databases
+created through normal initialization. Never import personal data.
+
+Review the test bodies before selecting cases. Start with
+`tests/test_workspace_user.py`, the UX007 checks in
+`tests/test_workspace_cli.py` and `tests/test_workspace_initialization.py`,
+and the global and derived inventories in `tests/test_workspace_help.py`.
+Keep legacy schema, installation, restore and unrelated scenarios out of
+this trial. Check changed Python files with Ruff. For manual checks, use
+the source entry point from the project directory with an explicit workspace
+selector, for example
+
+```sh
+python -c 'import sys; from cerebro.next_cli import main; main(None, sys.argv[1:])' -d "$LAB_WORKSPACE" user --details --json
+```
+
+For `init`, use the exact empty synthetic directory as the working directory
+with the reviewed source on PYTHONPATH and no selector. Repeat from a new
+process. Follow `docs/user-guide/USER.sr.md` with synthetic
+data. Use a real private terminal for setup. Verify that only the exact
+personal `yes` commits a reviewed choice. Try Enter, EOF, a pipe, a stale
+selection and a denied module. Confirm no automatic link, duplicate contact,
+write on read, disclosure of hidden fields or change in the other workspace.
+Check that a relationship grants nothing and the CLI starts no agent session.
+
+Stop for Hermes source review before staging. Later, verify the reviewed Git
+revision and transferred `ng-<full-commit>` candidate independently under
+`review-tests/artifacts/` against the expected SHA-256, manifest, tester
+context and selection from `scripts/next_candidate.py`. Record evidence
+outside the sealed candidate. No installation is part of UX007.
+
+## Earlier internal BTS clean-install candidate — 1.0.0a5
 
 Start with `REAL_TEST.txt` at the repository or bundle root. It contains the
 current checklist and pending verification status. In the repository, this

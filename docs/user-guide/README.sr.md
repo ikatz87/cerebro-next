@@ -3,6 +3,8 @@
 Ovde počinje korisnički priručnik za rad sa Cerebrom. Za postavljanje i
 referencu komandi pogledajte [glavni README](../../README.md).
 
+- [Kome se asistent obraća](USER.sr.md) objašnjava opcioni izbor kontakta
+  posle inicijalizacije, način obraćanja i granice privatnog konteksta.
 - [Forge i Workflows](TUTORIAL.sr.md) objašnjavaju kako da odaberete alat,
   složite tok i pregledate njegove efekte pre potvrde. Tutorijal označava
   razliku između v1, lokalnog prototipa i plana za v2.

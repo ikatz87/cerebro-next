@@ -500,12 +500,16 @@ def _contact(row, connection):
 
 
 @contextmanager
-def _database(root, *, sync_graph=True):
+def _database(root, *, sync_graph=True, migrate=True):
     from cerebro.core.modules import ensure_module_enabled
 
     ensure_module_enabled(root, "contacts")
     with contacts_database(root) as (connection, canonical, _):
-        _profile(connection, canonical)
+        if migrate:
+            _profile(connection, canonical)
+        else:
+            _validate_profile(connection, canonical, SCHEMA, SCHEMA_VERSION)
+            _validate_entity_ids(connection)
         before = connection.total_changes
         yield connection
         if sync_graph and connection.total_changes != before:
@@ -671,6 +675,55 @@ def _insert_contact(connection, values):
         raise ProfileError("This exact contact already exists.", "duplicate_contact") from exc
     _replace_relations(connection, cursor.lastrowid, relations)
     return _contact(_row(connection, cursor.lastrowid), connection)
+
+
+def require_user_contacts(root):
+    """Limit private user context to the local owner and an enabled Contacts installation."""
+    from cerebro.core.access import require_local_owner, require_module
+    from cerebro.core.modules import ensure_module_enabled
+
+    require_local_owner()
+    require_module("contacts")
+    ensure_module_enabled(root, "contacts", require_receipt=True)
+
+
+@contextmanager
+def user_contact_creation(root, name, surname):
+    """Let Core enlist its settings before inserting through the normal Contacts writer."""
+    from cerebro.core.access import require_write
+
+    require_user_contacts(root)
+    require_write()
+    values = _values({"name": name, "surname": surname})
+    with _database(root, migrate=False) as db:
+        def insert():
+            if not db.in_transaction:
+                raise ProfileError("A binding transaction is required.", "invalid_user_binding")
+            contact = _insert_contact(db, values)
+            row = _row(db, contact["id"])
+            return row["id"], row["entity_uid"]
+
+        yield db, insert
+
+
+def user_contact(root, contact_id, *, details=True):
+    """Resolve an exact local ID and its immutable identity without reading private notes or relations."""
+    require_user_contacts(root)
+    _identifier(contact_id)
+    with _read_database(root) as db:
+        fields = ("name", "surname", "nickname", "city", "company") if details else ("name", "surname")
+        row = db.execute(
+            f"SELECT id, entity_uid, deleted_at, updated_at, {', '.join(fields)} FROM contacts WHERE id = ?",
+            (contact_id,),
+        ).fetchone()
+        if row is None:
+            raise ProfileError("Contact unavailable.", "contact_not_found")
+        if row["deleted_at"] is not None:
+            return {"id": row["id"], "entity_uid": row["entity_uid"], "deleted": True}
+        for key in fields:
+            if row[key] is not None and (not isinstance(row[key], str) or not row[key].isprintable()):
+                raise ProfileError("Invalid contact display fields.", "invalid_contact")
+        return {**dict(row), "deleted": False}
 
 
 def list_contacts(root):

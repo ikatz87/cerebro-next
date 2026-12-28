@@ -1,4 +1,28 @@
-# Internal BTS 1.0.0a5 — source, bundle and clean VM trial
+# UX007 — private workspace user (1.0.0a5, pending Hermes review)
+
+This checklist takes precedence over the earlier trial below. No installation,
+profile replacement, reset or real workspace access is authorized. Hermes
+owns all source tests, transfer and independent verification. Ilija makes
+product decisions. Keep plans, evidence and results on the VM.
+
+- [ ] Compare all unstaged files, including new files, with the host inventory
+  and SHA-256 values. Base branch feature/bts-schema-core, commit
+  f000176d6425faabb5f9a2fea79e48d771df7066. Review the full changes first.
+- [ ] Follow the UX007 section in docs/testing/NEXT_TESTER_README.md. Use
+  source in the VM project directory, an isolated private test home, registry,
+  Recovery and workspaces. Use normal initialization of empty workspaces only.
+- [ ] Check human init guidance, unchanged scripted init, root and user help,
+  exact selection, namesakes, creation, reopen, live rename, preference edits,
+  replacement, both views and JSON, masking, cancellation, errors, denial,
+  synthetic Trash, two-workspace isolation and docs/user-guide/USER.sr.md.
+  Record commands, results and omissions. Stop for correction on any mismatch.
+- [ ] Only after positive Hermes review and tests, review the proposed index
+  separately. Verify the resulting commit, parent, remote branch and clean
+  state. Independently verify the selected offline candidate after transfer
+  under review-tests/artifacts/. Keep previous bundles and installations.
+  Fresh use with Ilija requires a separate decision.
+
+## Earlier internal BTS 1.0.0a5 — source, bundle and clean VM trial
 
 Scope: one offline installation on clean Linux x86_64 with glibc 2.34
 or newer. Ilija decides each approval. Hermes performs all testing and

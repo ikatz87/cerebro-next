@@ -14,7 +14,7 @@ from cerebro.core.profiles import register_profile
 from cerebro.modules.registration import get_module_registrations
 
 
-GLOBAL = {"init", "workspace", "context", "modules", "definitions", "recovery", "uninstall", "ps", "service", "skill",
+GLOBAL = {"init", "workspace", "user", "context", "modules", "definitions", "recovery", "uninstall", "ps", "service", "skill",
           "capabilities", "entity", "search", "inbox", "organizations"} | (set(get_module_registrations()) - {"companies"})
 
 
@@ -50,12 +50,16 @@ def inventory(*args):
 def test_unregistered_help_shows_global_commands_and_discovery(workspace):
     output = success("--help")
     assert command_rows(output) == GLOBAL
-    for item in ("workspace availability", "--version", "--help", "Engine administration",
+    assert "--version" in output and "--help" in output
+    prose = " ".join(output.split())
+    for item in ("workspace availability", "Engine administration",
                  "cerebro skill", "cerebro capabilities", "cerebro calendar now"):
-        assert item in output
+        assert item in prose
     assert inventory() == dict.fromkeys(get_module_registrations(), "available")
     commands = command_rows(success("modules", "--help"))
     assert commands == {"list", "enable", "disable", "info"}
+    assert command_rows(success("user", "--help")) == {"setup"}
+    assert "yes" in success("user", "setup", "--help")
     assert list(workspace.iterdir()) == []
 
 
@@ -66,7 +70,7 @@ def test_next_presentation_options_preserve_root_inventory(workspace, monkeypatc
         output = next_success(workspace, *flags, "--help")
         assert command_rows(output) == expected
         assert "--details" in output and "--json" in output
-    for path in (("contacts",), ("projects", "records"), ("projects", "records", "list")):
+    for path in (("user",), ("user", "setup"), ("contacts",), ("projects", "records"), ("projects", "records", "list")):
         help_text = next_success(workspace, *path, "--help")
         assert "--details" in help_text and "--json" in help_text
     assert not list(workspace.iterdir())
@@ -195,4 +199,6 @@ def test_help_leaves_workspace_unchanged_and_opens_no_database(workspace, monkey
 
     monkeypatch.setattr(sqlite3, "connect", unexpected_connect)
     assert command_rows(success("--help")) == GLOBAL
+    assert command_rows(success("user", "--help")) == {"setup"}
+    success("user", "setup", "--help")
     assert snapshot() == before

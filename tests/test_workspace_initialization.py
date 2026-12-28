@@ -60,6 +60,8 @@ def test_complete_default_set_cli_and_retry(isolated):
     skill.write_text("Customized instructions\n")
     before = snapshot(root)
     invoke("workspace", "create", "Personal", "--yes")
+    assert invoke("-d", str(root), "user", "--json")["data"] == {"state": "unconfigured"}
+    assert not (root / ".cerebro/user.sqlite3").exists()
     assert snapshot(root) == before
     assert profiles.require_registration(root) == identity
     assert invoke("-d", str(root), "notes", "get", note["id"])["data"]["id"] == note["id"]

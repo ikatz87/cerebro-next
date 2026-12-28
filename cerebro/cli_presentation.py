@@ -426,6 +426,26 @@ class ResultRenderer:
                 self.line(message)
 
         data = payload.get("data")
+        if status == "success" and command == "init":
+            self.line("Run cerebro user setup to choose a contact and preferences (optional, private workspaces only).")
+        if status == "success" and command == "user":
+            messages = {
+                "unconfigured": "No contact selected. Run cerebro user setup in a private workspace.",
+                "inaccessible": "User settings or Contacts are inaccessible. Check workspace access and module status.",
+                "deleted": "The linked contact is deleted. Run cerebro user setup to choose another contact.",
+            }
+            if data["state"] in messages:
+                self.line(messages[data["state"]])
+            else:
+                self.line("Local preferences only. Sender identity is unverified.")
+                for key, value in data.items():
+                    if key == "state":
+                        continue
+                    if key == "contact":
+                        self.fields(value, 0)
+                    else:
+                        self.line(f"{_label(key)}: {_scalar(value)}")
+            return
         route = command.removeprefix("modules ")
         domain = route.partition(" ")[0]
         action = route.rpartition(" ")[2]

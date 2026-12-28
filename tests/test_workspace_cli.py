@@ -76,9 +76,23 @@ def test_first_init_registers_exact_private_cwd_without_input(workspace):
     record = json.loads(result.stdout)
     assert record["workspace"]["root"] == str(Path.cwd().resolve())
     assert record["status"] == "success"
+    assert "cerebro user setup" not in result.stdout
+    assert not (workspace / ".cerebro/user.sqlite3").exists()
     assert profiles.require_registration(workspace)["root"] == str(workspace)
     assert not (workspace / "skills/cerebro-contacts/SKILL.md").exists()
     assert contacts.list_contacts(workspace) == []
+
+
+def test_optional_user_hint_is_human_only_and_init_never_starts_setup(workspace):
+    from test_next_cli import success
+
+    with local_terminal():
+        output = success(workspace, "init")
+    assert "cerebro user setup" in output
+    structured = success(workspace, "init", "--yes", "--json")
+    assert "cerebro user setup" not in structured
+    assert json.loads(structured)["workspace"]["initialization"]["ready"]
+    assert not (workspace / ".cerebro/user.sqlite3").exists()
 
 
 @pytest.mark.parametrize("answer", ["N", "n", "no", "NO", "", "invalid"])
