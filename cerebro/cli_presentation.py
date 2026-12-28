@@ -6,6 +6,7 @@ from datetime import datetime
 import json
 from shutil import get_terminal_size
 
+import click
 from rich import box
 from rich.cells import cell_len
 from rich.console import Console
@@ -50,6 +51,11 @@ _TECHNICAL_FIELDS = {
 _IDENTIFIERS = {"id", "local_id", "record_id", "entity_id", "entity_ref", "reference"}
 _ALIASES = {"mobile_phone": "phone", "personal_email": "email", "path": "title", "preview": "title"}
 _CONTROL = {code: f"\\x{code:02x}" for code in (*range(32), *range(127, 160)) if code not in (9, 10)}
+# Keep line breaks, tabs and directional controls from changing the contact table layout.
+_CONTACT_CONTROL = {
+    **_CONTROL, 9: r"\x09", 10: r"\x0a",
+    **{code: f"\\u{code:04x}" for code in (0x061C, 0x200E, 0x200F, *range(0x2028, 0x202F), *range(0x2066, 0x206A))},
+}
 
 
 def _text(value):
@@ -132,6 +138,19 @@ def _brief_rows(rows, *, identities):
     names = [" ".join(_row_key(row).casefold().split()) for row in rows]
     counts = Counter(names)
     return [_brief_record(row, identity=identities or counts[name] > 1) for row, name in zip(rows, names)]
+
+
+def _short_contact_list(rows):
+    # The positional list level isn't part of the command path or the result envelope.
+    context = click.get_current_context(silent=True)
+    if context and context.params.get("detail") in ("standard", "full"):
+        return False
+    return isinstance(rows, list) and bool(rows) and all(
+        isinstance(row, dict) and type(row.get("id")) is int and isinstance(row.get("name"), str)
+        and (row.get("surname") is None or isinstance(row["surname"], str))
+        and row.get("status", "success") == "success" and not row.get("error") and not row.get("warnings")
+        for row in rows
+    )
 
 
 def _timeline_connections(page):
@@ -266,6 +285,21 @@ class ResultRenderer:
 
     def line(self, value, depth=0):
         self.console.print(_text("  " * depth + value), overflow="fold")
+
+    def contact_table(self, rows):
+        gap = 2
+        table = Table(box=None, pad_edge=False, padding=(0, gap, 0, 0))
+        # Keep IDs intact while leaving both flexible columns room for their headers.
+        id_limit = self.console.width - gap - 2 * max(len("Name") + gap, len("Surname"))
+        id_width = max(len("ID"), max(len(str(row["id"])) for row in rows))
+        table.add_column("ID", width=min(id_width, id_limit), overflow="fold")
+        table.add_column("Name", overflow="fold")
+        table.add_column("Surname", overflow="fold")
+        for row in rows:
+            name = Text(row["name"].translate(_CONTACT_CONTROL))
+            surname = Text((row.get("surname") or "—").translate(_CONTACT_CONTROL))
+            table.add_row(_text(row["id"]), name, surname)
+        self.console.print(table)
 
     def brief_row(self, row, depth):
         """Keep short fields together without splitting dates or IDs across table columns."""
@@ -408,7 +442,9 @@ class ResultRenderer:
             if domain == "contacts":
                 if "contact" in details:
                     details["contact"] = _brief_record(details["contact"], identity=True)
-                if "contacts" in details:
+                if route == "contacts list" and _short_contact_list(details.get("contacts")):
+                    self.contact_table(details.pop("contacts"))
+                elif "contacts" in details:
                     details["contacts"] = _brief_rows(details["contacts"], identities=True)
             if isinstance(data, dict):
                 if route == "entity get":

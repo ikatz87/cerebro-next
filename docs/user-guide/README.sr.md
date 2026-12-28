@@ -84,12 +84,19 @@ U registrovanom prostoru pokrenite `cerebro tasks list`. Uz naziv zadatka
 vidite stanje, prioritet i rok ako je zadat. Za pun ID i dostupna tehnička
 polja koristite `cerebro tasks list --details`. Isti prikaz dobijate i uz
 `cerebro --details tasks list` ili `cerebro tasks --details list`.
-Pri izboru istoimenih zapisa proverite ceo ID. Za kontakte koristite lokalni
-broj iz izabranog prostora.
+Pri izboru istoimenih zapisa proverite ceo ID.
 
-`--details` prikazuje podatke koje je komanda već vratila. Na primer,
-`cerebro contacts list full --details` traži puni prikaz kontakata, dok
-`cerebro contacts list --details` ostaje u kratkom prikazu. Za ceo tekst
+U razvojnoj verziji `1.0.0a5` sa izmenom BTS-UX-006 komanda
+`cerebro contacts list` prikazuje samo kolone `ID`, `Name` i `Surname`.
+Svaki kontakt ima svoj red. Istoimene kontakte razlikujte po punom
+lokalnom broju u izabranom prostoru. Ako prezime nedostaje,
+u koloni `Surname` stoji `—`. Duga imena i prezimena prelamaju se unutar
+kolona. Za praznu listu vidite `Contacts: No results.`
+
+`--details` prikazuje podatke koje je komanda već vratila. Komandom
+`cerebro contacts list --details` vidite i veze iz kratkog odgovora ako
+postoje. Za sve dostupne podatke, uključujući telefone, adrese e-pošte
+i beleške, koristite `cerebro contacts list full --details`. Za ceo tekst
 beleške upotrebite `cerebro notes get ID` sa njenim punim ID-jem. Proverite
 `Next offset`, broj rezultata i upozorenja o skraćenju ili nedostupnosti.
 Za skripte koristite `--json`. Uz obe opcije rezultat je i dalje isti JSON.

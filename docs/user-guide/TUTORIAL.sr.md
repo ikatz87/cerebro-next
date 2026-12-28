@@ -64,6 +64,28 @@ ovlašćenja tog naloga, pa ta potvrda sama po sebi ne izoluje vlasnika od
 agenta. Budući Web UI zahteva izričit klik korisnika za zaštićene radnje,
 uključujući pravljenje aplikacija.
 
+## Kako da razlikujete kontakte
+
+U razvojnom Next CLI `1.0.0a5` sa izmenom BTS-UX-006 izaberite registrovani
+radni prostor sa kontaktima i pokrenite `cerebro contacts list`. Ako prostor
+sadrži tri kontakta iz primera, ispod naslova vidite sledeću tabelu.
+
+```text
+ID  Name    Surname
+1   Marija  Pavlovic
+2   Vanja   Pavlovic
+3   Ilija   Pavlović
+```
+
+Iste tri kolone vidite i za jedan kontakt. Crta `—` označava da prezime
+nije uneto. Na uskom ekranu nastavak imena ili prezimena ostaje u istoj
+koloni. Za izbor kontakta proverite njegov lokalni `ID` u tom prostoru.
+
+Za veze iz kratkog odgovora pokrenite `cerebro contacts list --details`.
+Za telefone, adrese e-pošte i beleške koristite `cerebro contacts list full --details`.
+Skripte mogu da dobiju isti skup podataka komandom `cerebro contacts list full --json`.
+Ovi pregledi samo čitaju podatke i ne zamenjuju potvrdu za kasniju izmenu.
+
 ## Priprema za sastanak
 
 U razvojnom Next CLI sa izmenom BTS-UX-005 (`1.0.0a5`) želite da proverite

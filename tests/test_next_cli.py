@@ -249,10 +249,73 @@ def test_module_lists_have_human_output_and_frozen_json(workspace, monkeypatch, 
     assert "\x1b" not in human + detailed
     assert "Žar" in human and "Žar" in detailed and entity_id in detailed
     if module == "contacts":
-        assert f"ID: {entity_id}" in human
+        assert [line.split() for line in human.splitlines()[-2:]] == [
+            ["ID", "Name", "Surname"], [entity_id, "Žar", "—"],
+        ]
+        assert f"ID: {entity_id}" in detailed
     else:
         assert entity_id not in human
         assert len("".join(human.split())) < len("".join(detailed.split()))
+
+
+def test_contacts_list_short_table_and_explicit_levels(workspace, monkeypatch):
+    from cerebro.core import main_router
+
+    monkeypatch.setenv("COLUMNS", "80")
+    success(workspace, "init", "--yes")
+    reads = []
+    original = main_router.list_contacts
+
+    def counted(root):
+        reads.append(root)
+        return original(root)
+
+    monkeypatch.setattr(main_router, "list_contacts", counted)
+
+    def listing(*flags):
+        reads.clear()
+        result = success(None, "contacts", "-d", str(workspace), "list", *flags)
+        assert reads == [workspace]
+        return result
+
+    assert "Contacts: No results." in listing()
+    expected = []
+    for name, surname in (("Marija", "Pavlovic"), ("Vanja", "Pavlovic"), ("Ilija", "Pavlović")):
+        extra = () if expected else ("--phone", "12345", "--email", "m@example.test", "--notes", "Private note")
+        created = json.loads(success(workspace, "contacts", "create", "--name", name, "--surname", surname,
+                                     *extra, "--json"))["contact"]
+        expected.append({"id": created["id"], "name": name, "surname": surname})
+        human = listing()
+        assert human.count(f"Workspace: {workspace.name} [EXPLICIT]") == 1
+        assert human.count("Contacts list") == 1 and "\x1b" not in human
+        table = human.split("Contacts list\n", 1)[1]
+        assert [line.split() for line in table.splitlines()] == [
+            ["ID", "Name", "Surname"], *[[str(row["id"]), row["name"], row["surname"]] for row in expected],
+        ]
+
+    monkeypatch.chdir(workspace.parent)
+    reads.clear()
+    code, stdout, stderr = invoke(None, "contacts", "list")
+    assert code == 1 and not stdout and "workspace_not_registered" in stderr and not reads
+    assert listing("short") == human
+    short = listing("--json")
+    assert json.loads(short) == {"status": "success", "contacts": expected}
+    assert listing("--details", "--json") == short
+    details = listing("--details")
+    for row in expected:
+        assert f"ID: {row['id']}" in details and f"Name: {row['name']}" in details
+        assert f"Surname: {row['surname']}" in details
+    assert "12345" not in details and "Private note" not in details
+    assert "12345" in listing("standard") and "Private note" in listing("full")
+    full = listing("full", "--json")
+    assert listing("full", "--details", "--json") == full
+    rows = json.loads(full)["contacts"]
+    assert [{key: row[key] for key in ("id", "name", "surname")} for row in rows] == expected
+    assert rows[0]["phone"] == rows[0]["mobile_phone"] == "12345"
+    assert rows[0]["email"] == rows[0]["personal_email"] == "m@example.test"
+    assert rows[0]["notes"] == "Private note"
+    detailed = listing("full", "--details")
+    assert all(value in detailed for value in ("12345", "m@example.test", "Private note", rows[0]["created_at"]))
 
 
 def test_search_retrieval_and_inventory_output(workspace, monkeypatch):

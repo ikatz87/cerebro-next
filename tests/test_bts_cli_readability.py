@@ -70,7 +70,16 @@ def test_namesakes_references_and_contact_aliases(monkeypatch):
     monkeypatch.setenv("COLUMNS", "80")
     contacts = [{"name": "Marko", "surname": "Ilić", "id": i, "phone": phone, "mobile_phone": phone,
                  "created_at": STAMP, "updated_at": STAMP} for i, phone in [(7, "11111"), (9, "22222")]]
-    human, details = presentations("contacts list", {"status": "success", "contacts": contacts})
+    payload = {"status": "success", "contacts": contacts}
+    human, details = presentations("contacts list", payload)
+    assert [line.split() for line in human.splitlines()] == [
+        ["Contacts", "list"], ["ID", "Name", "Surname"], ["7", "Marko", "Ilić"], ["9", "Marko", "Ilić"],
+    ]
+    for contact in contacts:
+        assert f"ID: {contact['id']}" in details
+        assert f"Phone: {contact['phone']}" in details and f"Mobile phone: {contact['phone']}" in details
+    assert STAMP in details
+    human, details = presentations("contacts find", payload)
     assert "ID: 7" in human and "ID: 9" in human and human.count("Marko") == 2
     assert human.count("11111") == human.count("22222") == 1 and STAMP not in human
     assert "Mobile phone" in details and STAMP in details
@@ -87,6 +96,67 @@ def test_namesakes_references_and_contact_aliases(monkeypatch):
             "truncation": {"has_more": True, "omitted_at_least": 2}}
     human, _ = presentations("search", {"status": "success", "data": page})
     assert all(token in human for token in (reference, "search_failed", "module_not_installed", "Omitted at least: 2"))
+
+
+@pytest.mark.parametrize("width", [36, 80, 160])
+@pytest.mark.parametrize("count", [1, 2, 3, 15])
+def test_contact_table_preserves_order_and_column_positions(monkeypatch, width, count):
+    monkeypatch.setenv("COLUMNS", str(width))
+    contacts = [
+        {"id": 1, "name": "Marija", "surname": "Pavlovic", "middle_name": "Other", "phone": "11111"},
+        {"id": 2, "name": "Vanja", "surname": "Pavlovic", "email": "v@example.test"},
+        {"id": 3, "name": "Ilija", "surname": "Pavlović", "relations": [{"type": "friend", "target_id": 1}]},
+        {"id": 42, "name": "李 明", "surname": "", "entity_ref": "contacts:contact:42"},
+        {"id": 17, "name": "Žar [red]", "surname": None},
+        *({"id": i, "name": "Ana Marija"} for i in range(16, 6, -1)),
+    ][:count]
+    human, _ = presentations("contacts list", {"status": "success", "contacts": contacts})
+    title, header, *rows = human.splitlines()
+    assert title == "Contacts list" and header.split() == ["ID", "Name", "Surname"]
+    assert header.startswith("ID") and len(rows) == count
+    name_start, surname_start = header.index("Name"), header.index("Surname")
+    for line, contact in zip(rows, contacts, strict=True):
+        prefix = str(contact["id"]).ljust(name_start) + contact["name"]
+        assert cell_len(prefix) < surname_start
+        assert line.rstrip() == prefix + " " * (surname_start - cell_len(prefix)) + (contact.get("surname") or "—")
+    assert all(cell_len(line) <= width for line in human.splitlines())
+
+
+@pytest.mark.parametrize("width", [36, 80, 160])
+def test_contact_table_folds_long_cells_without_shortening_ids(monkeypatch, width):
+    monkeypatch.setenv("COLUMNS", str(width))
+    contact = {"id": 9223372036854775807, "name": "Željka" * 16, "surname": "Pavlović" * 12}
+    payload = {"status": "success", "contacts": [contact, {"id": 8, "name": "Mia"}], "warnings": ["Partial results"]}
+    human, detailed = presentations("contacts list", payload)
+    assert all(cell_len(line) <= width for line in human.splitlines())
+    title, header, *lines, last, warning = human.splitlines()
+    assert title == "Contacts list" and header.split() == ["ID", "Name", "Surname"]
+    assert warning == "Warnings: Partial results" and warning in detailed
+    name_start, surname_start = header.index("Name"), header.index("Surname")
+    assert lines[0][:name_start].strip() == str(contact["id"])
+    assert all(not line[:name_start].strip() for line in lines[1:])
+    assert "".join(line[name_start:surname_start].strip() for line in lines) == contact["name"]
+    assert "".join(line[surname_start:].strip() for line in lines) == contact["surname"]
+    assert last.split() == ["8", "Mia", "—"]
+    assert last.index("Mia") == name_start and last.index("—") == surname_start
+
+
+def test_contact_table_keeps_markup_literal_and_escapes_controls(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "100")
+    row = {"id": 12, "name": "[red]Žar[/red]\x1b[31m\t\n", "surname": "Ilić\r\x07\x9b\u202e"}
+    human, _ = presentations("contacts list", {"status": "success", "contacts": [row]})
+    assert len(human.splitlines()) == 3
+    assert human.splitlines()[-1].split() == ["12", r"[red]Žar[/red]\x1b[31m\x09\x0a", r"Ilić\x0d\x07\x9b\u202e"]
+
+
+@pytest.mark.parametrize("status", ["success", "error", "confirmation_required", "preview"])
+def test_contact_table_does_not_replace_diagnostics(monkeypatch, status):
+    monkeypatch.setenv("COLUMNS", "100")
+    payload = {"status": status, "message": "Owner review required", "warnings": ["Check the workspace"],
+               "contacts": [{"id": 42, "name": "Ana", "status": "denied", "reason": "Access denied"}]}
+    for text in presentations("contacts list", payload):
+        assert all(value in text for value in ("Owner review required", "Check the workspace", "42", "Access denied"))
+        assert "Surname" not in text
 
 
 @pytest.mark.parametrize("command", [
