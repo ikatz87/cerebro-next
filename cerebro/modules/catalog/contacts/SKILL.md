@@ -16,6 +16,11 @@ match, use an explicit contact ID after checking the results.
 
 Use `contacts update LOCAL_ID --clear-field FIELD` for supported optional
 fields. Repeat the flag for multiple fields. Supplying `--relations` replaces
-the whole collection. Preserve existing links and check both IDs. With `--json`,
+the whole collection. For a single role, first read `contacts relations types`
+and `contacts relations list A --target-id B` in both directions. Reuse a
+registered type. Ask before registering a new one. Clarify ambiguous intent
+without writing. For a clear transition use `contacts relations replace A B
+OLD NEW --expected-id ID` with the current relationship ID. Verify both sides
+and all preserved roles. With `--json`,
 `get` and `update` return the record under `contact`, while `list`
 returns `contacts`. Read the shape of each operation explicitly.

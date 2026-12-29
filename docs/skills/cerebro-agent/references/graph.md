@@ -43,8 +43,9 @@ Supported explicit routes include:
 
 Directed edges preserve source/target order. Symmetric types normalize order;
 recreating an active logical edge reuses it. Never infer a relation from co-occurring
-names, search ranking or similar descriptions. Contact-to-Contact domain relations
-use separate free-text symmetric types; they are not Graph relationship types.
+names, search ranking or similar descriptions. In UX009, [Contacts](modules/contacts.md)
+owns a separate workspace vocabulary with symmetric and directional roles.
+Recording a Contacts relationship creates no Graph edge.
 Contact company text does not prove an explicit employment edge.
 After writing, read the edge through an authorized relationship reader or
 bounded Graph context. Verify the returned pair, direction, type and usability.

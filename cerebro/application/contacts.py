@@ -5,7 +5,7 @@ from importlib.resources import files
 from cerebro.application.definitions.types import Port, ValueType
 
 from cerebro.module_sdk import ModuleError
-from cerebro.modules import contacts as service, contacts_groups as groups
+from cerebro.modules import contacts as service, contacts_groups as groups, contacts_relations as relations
 
 from .references import entity_references
 from .operations import (
@@ -16,6 +16,11 @@ from .operations import (
 _ID = Parameter("integer", "Workspace-local Contact ID; never a name.", minimum=1, maximum=9223372036854775807)
 _TEXT = Parameter("string", "Text value.", min_length=1, max_length=10000)
 _NAME = Parameter("string", "Registered group name.", min_length=1, max_length=100)
+_RELATION = Parameter(
+    "string", "Registered Contacts type ID, unambiguous name or alias from the contact's perspective. "
+    "Use inverse:<id> for a directional inverse. Inspect the workspace vocabulary first.",
+    min_length=1, max_length=100,
+)
 _LIMIT = Parameter("integer", "Maximum results; defaults to 50.", minimum=1, maximum=1000)
 _FIELDS = {
     field: Parameter("string", "Text; null clears the field.", nullable=field != "name",
@@ -26,6 +31,38 @@ _FIELDS = {
 _FIELDS.update({field: Parameter("array", "Replace values; empty list clears.", items=_NAME, max_items=1000)
                 for field in ("groups", "tags")})
 _FIELDS["is_favorite"] = Parameter("boolean", "Favorite status.")
+
+
+# Only known, pre-commit rejections may publish corrective guidance. Never echo
+# arbitrary database errors or user-provided names through the application API.
+_RELATION_ERRORS = {
+    "ambiguous_relation": ("relation_type", "Inspect ambiguous_inputs in the Contacts vocabulary. Ask which "
+                           "role the user means and choose an explicit type ID or inverse:<id>."),
+    "invalid_relation": ("relation_type", "Check distinct contact IDs, registered types, exclusions and any "
+                         "event date. Use an active type for a new relationship."),
+    "invalid_relation_type": ("type_id", "Check the type ID, direction and uniqueness of names and aliases."),
+    "relation_conflict": ("expected_id", "The relationship changed. Reread both directions before deciding."),
+    "exclusion_conflict": ("revision", "Preview the proposal again. Resolve conflicts only with explicit approval."),
+    "contacts_preparation_required": ("workspace", "This Contacts schema requires separate preparation. "
+                                       "Do not attempt automatic conversion."),
+}
+
+
+def _operation(name, description, effect, handler, parameters, required=(), minimum=0, *, required_effects=()):
+    def invoke(root, **arguments):
+        try:
+            return handler(root, **arguments)
+        except ModuleError as exc:
+            if exc.code not in _RELATION_ERRORS:
+                raise
+            field, instruction = _RELATION_ERRORS[exc.code]
+            if field == "relation_type" and field not in arguments:
+                field = next((key for key in ("relation_types", "new_type", "first_type", "target_id", "proposal_id")
+                              if key in arguments), field)
+            raise ArgumentError(field, instruction, code=exc.code) from exc
+
+    return Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
+                     invoke, parameters, required, minimum, required_effects=frozenset(required_effects))
 
 
 def _brief(record):
@@ -119,40 +156,43 @@ def _group_write(root, action, name, contact_id=None, confirm=False):
 
 
 def _read_operations(*, mcp):
-    def operation(name, description, effect, handler, parameters, required=(), minimum=0):
-        return Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
-                         handler, parameters, required, minimum)
-
-    yield operation("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name." if not mcp else "Search people: query alone uses existing fuzzy ranking; with other filters it matches literal full names. name accepts first/surname/full name; first_name/surname are separate. phone/email filter primary fields. Use overview detail=list to list without a query; use universal retrieval for explicit cross-module links.",
+    yield _operation("search", "Find contacts; fuzzy query or literal filters. Returns candidates, never selects a name." if not mcp else "Search people: query alone uses existing fuzzy ranking; with other filters it matches literal full names. name accepts first/surname/full name; first_name/surname are separate. phone/email filter primary fields. Use overview detail=list to list without a query; use universal retrieval for explicit cross-module links.",
         Effect.READ, _search, {
             **{key: Parameter("string", "Search filter.", min_length=1, max_length=200) for key in
                ("query", "name", "first_name", "surname", "email", "phone", "city", "country", "company",
-                "category", "tag", "group", "relation_type")},
+                "category", "tag", "group")},
+            "relation_type": Parameter("string", "Registered Contacts type from the result's perspective. "
+                                       "romantic_partner includes spouses. Match the same link as relation.",
+                                       min_length=1, max_length=100),
             "favorite": Parameter("boolean", "Filter favorite status."), "relation": _ID, "limit": _LIMIT,
         }, minimum=1)
-    yield operation("get", "Read a contact and resolved relationships by ID.", Effect.READ, _get,
+    yield _operation("get", "Read a contact and resolved current relationships by ID.", Effect.READ, _get,
         {"contact_id": _ID, "include_deleted": Parameter("boolean", "Include Trash.")}, ("contact_id",))
-    yield operation("overview", "Contact statistics, recent edits, Trash or audit history." if not mcp else "List all contacts without a query: detail=list, limit/offset; stable ID order and explicit pagination. Also statistics/recent/trash/audit.", Effect.READ, _overview,
+    yield _operation("overview", "Contact statistics, recent edits, Trash or audit history." if not mcp else "List all contacts without a query: detail=list, limit/offset; stable ID order and explicit pagination. Also statistics/recent/trash/audit.", Effect.READ, _overview,
         {"detail": Parameter("string", "View; defaults to statistics.", choices=("statistics", "recent", "trash", "audit", "list") if mcp else ("statistics", "recent", "trash", "audit")),
          "limit": _LIMIT, **({"offset": Parameter("integer", "Listing page offset; default 0.", minimum=0, maximum=1000000)} if mcp else {})})
 
 
 def register_contacts(registry, *, mcp=False):
     def add(name, description, effect, handler, parameters, required=(), minimum=0):
-        registry.register(Operation(f"cerebro_contacts_{name}", description, "contacts", effect,
-                                    handler, parameters, required, minimum))
+        registry.register(_operation(name, description, effect, handler, parameters, required, minimum))
 
     for operation in _read_operations(mcp=mcp):
         registry.register(operation)
     add("create", "Create a contact; return its local ID and canonical entity_ref.", Effect.WRITE, _create, _FIELDS, ("name",))
     add("update", "Change supplied fields by ID; omitted fields stay unchanged.", Effect.WRITE, _update,
         {"contact_id": _ID, **_FIELDS}, ("contact_id",), 2)
-    add("relations_replace", "Replace symmetric Contact-to-Contact domain relationships; free-text types (not Graph types). No self links. Parallel arrays; empty clears.",
+    add("relations_replace", "Replace the contact's entire relationship collection, ending every omitted link. "
+        "Empty arrays clear all. Use parallel arrays of distinct-contact targets and registered Contacts types. "
+        "For a single role use relation_add, relation_replace or relation_end." if mcp else
+        "Replace the entire Contacts relationship collection using registered types. Omitted links end. "
+        "Empty parallel arrays clear all. Inspect the vocabulary with cerebro contacts relations types.",
         Effect.WRITE, _relations, {"contact_id": _ID,
             "target_ids": Parameter("array", "Related Contact IDs.", items=_ID, max_items=1000),
-            "relation_types": Parameter("array", "Free-text domain label per Contact target, in order; no finite registry. Symmetric, not a Graph type.", items=_NAME, max_items=1000),
+            "relation_types": Parameter("array", "One registered Contacts type per target, in order.",
+                                        items=_RELATION, max_items=1000),
         }, ("contact_id", "target_ids", "relation_types"))
-    add("relations_remove", "Remove every relation type between two contacts.", Effect.WRITE, service.remove_relation,
+    add("relations_remove", "End every active relationship between two contacts and retain history.", Effect.WRITE, service.remove_relation,
         {"contact_id": _ID, "target_id": _ID}, ("contact_id", "target_id"))
     add("lifecycle", "Move to Trash or restore. Delete requires updated_at from get; never permanently deletes.",
         Effect.WRITE, _lifecycle, {"contact_id": _ID,
@@ -163,6 +203,79 @@ def register_contacts(registry, *, mcp=False):
         Effect.WRITE, _group_write, {"name": _NAME, "contact_id": _ID,
             "action": Parameter("string", "Group action.", choices=("create", "delete", "add", "remove")),
             "confirm": Parameter("boolean", "Explicit approval to delete the group and its memberships.")}, ("name", "action"))
+
+
+def _with_endpoints(handler):
+    def annotate(row):
+        return {**row, "entity_ref": f"contacts:contact:{row['contact_id']}",
+                "target_ref": f"contacts:contact:{row['target_id']}"}
+
+    def invoke(root, **arguments):
+        result = handler(root, **arguments)
+        for key in ("relationships", "conflicts"):
+            if key in result:
+                return {**result, key: [annotate(row) for row in result[key]]}
+        return annotate(result)
+
+    return invoke
+
+
+def register_contact_relationships(registry):
+    """Compose application/MCP operations separately from the frozen Native manifest."""
+    def add(name, description, effect, handler, parameters, required=()):
+        # Mutations also return domain data, including interval or definition details.
+        registry.register(_operation(name, description, effect, handler, parameters, required,
+                                     required_effects=(Effect.READ,)))
+
+    type_id = Parameter("string", "Stable technical ID matching [a-z][a-z0-9_]{0,63}.", min_length=1, max_length=64)
+    label = Parameter("string", "Display text or alias, unique across types and directions.", min_length=1, max_length=100)
+    definition = {"type_id": type_id, "name": label, "inverse": Parameter(
+        "string", "Inverse display name for a directional type.", min_length=1, max_length=100)}
+    add("relation_types", "List Contacts types, directions, aliases, retirement and active exclusions in this workspace. "
+        "Contacts relationships are separate from Graph edges.", Effect.READ, relations.vocabulary, {})
+    add("relation_register", "Register a type only after an explicit user decision. Omit inverse for symmetry.",
+        Effect.WRITE, relations.register_type, definition, ("type_id", "name"))
+    add("relation_rename", "Rename display text without changing type identity, symmetry or relationships.",
+        Effect.WRITE, relations.rename_type, definition, ("type_id", "name"))
+    add("relation_alias", "Register another exact name for the selected type and direction.",
+        Effect.WRITE, relations.add_alias, {"type_id": type_id, "alias": label,
+            "inverse": Parameter("boolean", "Use the inverse direction. Defaults to false.")}, ("type_id", "alias"))
+    add("relation_retire", "Retire a type for future writes. Existing relationships remain readable.",
+        Effect.WRITE, relations.retire_type, {"type_id": type_id}, ("type_id",))
+
+    pair = {"contact_id": _ID, "target_id": _ID}
+    event = Parameter("string", "Known event date (YYYY-MM-DD). Omit if unknown.", min_length=10, max_length=10)
+    expected = Parameter("integer", "Active relationship row ID from cerebro_contacts_relations.",
+                         minimum=1, maximum=9223372036854775807)
+    add("relations", "Read relationships from contact_id's perspective. Optionally restrict to one target. "
+        "Inspect both directions and the current row ID before replacement or ending.",
+        Effect.READ, _with_endpoints(relations.relationships), {**pair,
+            "history": Parameter("boolean", "Explicitly request relationship history. Defaults to current only.")},
+        ("contact_id",))
+    add("relation_add", "Add one compatible relationship. Discover registered types with cerebro_contacts_relation_types.",
+        Effect.WRITE, _with_endpoints(relations.add_relation),
+        {**pair, "relation_type": _RELATION, "event_date": event}, ("contact_id", "target_id", "relation_type"))
+    add("relation_replace", "Atomically end the expected role and begin the authorized replacement. "
+        "Preserve independent roles. Reread after a conflict.",
+        Effect.WRITE, _with_endpoints(relations.replace_relation),
+        {**pair, "old_type": _RELATION, "new_type": _RELATION, "expected_id": expected, "event_date": event},
+        ("contact_id", "target_id", "old_type", "new_type", "expected_id"))
+    add("relation_end", "End only the expected relationship, retaining its history.",
+        Effect.WRITE, _with_endpoints(relations.end_relation),
+        {**pair, "relation_type": _RELATION, "expected_id": expected, "event_date": event},
+        ("contact_id", "target_id", "relation_type", "expected_id"))
+
+    proposal = Parameter("integer", "Workspace exclusion proposal ID.", minimum=1, maximum=9223372036854775807)
+    add("exclusion_propose", "Propose excluding two Contacts types for a pair. Active rules stay unchanged.",
+        Effect.WRITE, relations.propose_exclusion, {"first_type": type_id, "second_type": type_id,
+            "allow": Parameter("boolean", "Propose removing the exclusion instead. Defaults to false.")},
+        ("first_type", "second_type"))
+    add("exclusion_preview", "Read the current revision and conflicting pairs. Preview never authorizes edits.",
+        Effect.READ, _with_endpoints(relations.preview_exclusion), {"proposal_id": proposal}, ("proposal_id",))
+    add("exclusion_activate", "Activate a reviewed proposal only if the revision still matches and conflicts are clear.",
+        Effect.WRITE, relations.activate_exclusion, {"proposal_id": proposal,
+            "revision": Parameter("integer", "Revision from the latest preview.", minimum=1, maximum=9223372036854775807)},
+        ("proposal_id", "revision"))
 
 
 def _search_inputs(inputs):

@@ -148,7 +148,8 @@ def test_selection_is_isolated_and_nested_directories_are_exact(workspace, tmp_p
 
 
 def test_uninstalled_documentation_and_calendar_clock_remain_accessible(workspace):
-    assert {"list", "create"} <= command_rows(success("contacts", "--help"))
+    assert {"list", "create", "relations"} <= command_rows(success("contacts", "--help"))
+    assert {"types", "list", "replace", "history"} <= command_rows(success("contacts", "relations", "--help"))
     assert {"now", "create"} <= command_rows(success("calendar", "--help"))
     now = json.loads(success("calendar", "now", "--timezone", "UTC"))
     assert now["status"] == "success"

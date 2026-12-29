@@ -508,7 +508,10 @@ def test_legacy_migration_preserves_ids_metadata_and_records(workspace, operatio
     assert contacts[0]["phone"] == contacts[0]["mobile_phone"]
     with sqlite3.connect(database(workspace)) as connection:
         current_profile = connection.execute("SELECT * FROM profile").fetchone()
-        assert current_profile == (*original_profile[:4], SCHEMA_VERSION, original_profile[5])
+        # Historical compatibility stops before the new workspace vocabulary.
+        assert current_profile == (*original_profile[:4], 9, original_profile[5])
+        assert current_profile[4] < SCHEMA_VERSION
+        assert not connection.execute("SELECT 1 FROM sqlite_master WHERE name='relation_types'").fetchone()
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert (workspace / ".cerebro/profile.json").read_bytes() == original_registration
     assert install_contacts(workspace)["profile_id"] == original_profile[3]

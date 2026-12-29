@@ -20,11 +20,36 @@ Check the exact record. If the requested value is missing, wait for it and
 then update only that field on the rechecked ID.
 
 Contact lifecycle delete requires current `expected_updated_at`; restore preserves
-identity. Contact-to-Contact relations are domain-owned symmetric free text;
+identity.
+
+## Relationships in UX009
+
+Check live discovery and access first. Use `cerebro_contacts_relation_types`
+to inspect the selected workspace's vocabulary. Read
+`cerebro_contacts_relations` with `contact_id` and `target_id` in both
+directions. Use the first contact's role or its registered inverse.
+Reuse the active type. Ask for a decision before registering a new type
+with `cerebro_contacts_relation_register`. A label or alias is never a
+new identity. “Partner” and “student” require clarification before writing.
+Do not infer gender or related family links.
+
+Add one role with `cerebro_contacts_relation_add` and `relation_type`.
+For a clear transition use `cerebro_contacts_relation_replace` with both
+IDs, `old_type`, `new_type` and the current relationship's `id` as
+`expected_id`. Do not ask the same question again. Preserve independent
+roles. To end one role use `cerebro_contacts_relation_end` with the pair,
+`relation_type` and `expected_id`. Omit unknown event dates. Recheck both
+directions after a change or conflict. Use `history: true` only for an
+authorized historical read. A preview of proposed exclusions authorizes no
+relationship changes. Recheck conflicts and revision before activation.
+
 `cerebro_contacts_relations_replace` uses parallel `target_ids` and
-`relation_types` arrays and replaces the collection. Preserve unrelated
-pairs. For a colleague relationship write once and verify reciprocal IDs
-and type with two exact reads. Graph types are separate.
+`relation_types` arrays for the **whole collection**. Omitted roles end.
+`cerebro_contacts_relations_remove` ends **all** roles for a pair. Never
+use either for one incidental addition or transition. Graph types are separate.
+
+## Context links
+
 For contextual reuse use `cerebro_context_contacts` with `mode: "link"`, selected
 `entity_ref`, `context_ref`, no `query`. Creation modes require a stable
 `request_id`; see error recovery. Do not interpret `company` text as an explicit

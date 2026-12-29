@@ -13,6 +13,8 @@ from uuid import uuid4
 from cerebro.mutation import protect
 from cerebro.core.profiles import ProfileError
 from cerebro.modules import contacts as c
+from cerebro.modules import contacts_relations as roles
+from cerebro.modules.contacts_relations_schema import Vocabulary
 
 MAX_SIZE = 10 * 1024 * 1024
 MAX_CONTACTS = 10000
@@ -138,9 +140,10 @@ def import_contacts(root, path):
         # Veličina datoteke ograničava graf; zajednički kontakt može imati mnogo veza.
         values["relations"] = c._array(record.get("relations"), "relations", max_items=None, max_length=None)
         validated.append((source_id, values))
-    with c._database(root) as connection:
+    with c._database(root, migrate=False) as connection:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
+            catalog = Vocabulary(connection)
             mapping = {}
             pending = []
             for source_id, values in validated:
@@ -160,21 +163,25 @@ def import_contacts(root, path):
                     mapping[source_id] = new_id
                 pending.append((new_id, c._stored_array(relations, "relations")))
             for new_id, relations in pending:
+                if not relations:
+                    continue
                 for relation in relations:
                     if relation["target_id"] not in mapping:
                         invalid("Relation target must reference a contact ID inside this import.")
                     relation["target_id"] = mapping[relation["target_id"]]
                 encoded = json.dumps(relations, ensure_ascii=False)
                 c._check_relations(connection, encoded, new_id)
-                for relation in relations:
-                    c._insert_relation(connection, new_id, relation)
+                roles.set_relations(connection, new_id, relations, catalog=catalog, replace=False)
     return {"operation": "import", "imported": len(validated), "id_map": mapping}
 
 
 @protect
 def export_contacts(root, path):
     kind = file_format(path)
-    contacts = c.list_contacts(root)
+    with c._read_database(root) as connection:
+        catalog = Vocabulary(connection)
+        contacts = [c._contact(row, connection) for row in connection.execute(
+            "SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id")]
     if len(contacts) > MAX_CONTACTS:
         raise ProfileError("Export exceeds 10000 contacts.", "export_too_large")
     ids = {contact["id"] for contact in contacts}
@@ -182,7 +189,15 @@ def export_contacts(root, path):
     records = []
     for contact in contacts:
         record = {key: contact[key] for key in ["id", *FIELDS]}
-        record["relations"] = [relation for relation in contact["relations"] if relation["target_id"] in ids]
+        record["relations"] = []
+        for relation in contact["relations"]:
+            if relation["target_id"] not in ids:
+                continue
+            # An unrelated target alias must never substitute for a missing
+            # technical ID, or silently change the source's symmetry.
+            type_id, inverse = catalog.resolve(relation["type"])
+            direction = "symmetric" if catalog.types[type_id]["symmetric"] else "inverse" if inverse else "forward"
+            record["relations"].append({**relation, "type": f"{direction}:{type_id}"})
         omitted += len(contact["relations"]) - len(record["relations"])
         records.append(record)
     if kind == ".json":

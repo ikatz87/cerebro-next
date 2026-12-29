@@ -4,6 +4,12 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+**UX009 — Contacts relationship vocabulary (1.0.0a5).** Source changes await
+independent Hermes VM review. The scope covers new empty workspaces, registered
+types, direction, typed transitions, history and reviewed exclusions. Git and
+internal BTS package verification are separate gates. Existing workspace
+upgrades, installation and owner acceptance remain open.
+
 RELEASE-2B stale MCP binding revocation: **INDEPENDENT HERMES VM ACCEPTANCE PASSED
 WITHIN THE REPORTED SCOPE**.
 All reported MCP integration and authorization checks passed on candidate

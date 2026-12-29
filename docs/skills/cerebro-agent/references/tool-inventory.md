@@ -1,9 +1,10 @@
 # MCP registry inventory
 
-Maintainer audit only; do not load during ordinary tasks. All 145 definitions,
-including Places and the explicit directory links. Live discovery is permission/availability filtered.
-Required columns list schema-required fields only; conditional requirements
-remain in live descriptions and domain validation.
+Maintainer reference for source review. The UX009 draft adds twelve Contacts
+operations to the directory baseline. New relationship mutations require both
+read and write access to Contacts. Live discovery depends on permissions and
+availability. The table lists schema-required fields only. Check live descriptions
+and domain validation for conditional requirements.
 
 | Tool | Effect | Required fields |
 | --- | --- | --- |
@@ -51,11 +52,23 @@ remain in live descriptions and domain validation.
 | `cerebro_companies_search` | read | — |
 | `cerebro_companies_update` | write | `company_id` |
 | `cerebro_contacts_create` | write | `name` |
+| `cerebro_contacts_exclusion_activate` | write | `proposal_id`, `revision` |
+| `cerebro_contacts_exclusion_preview` | read | `proposal_id` |
+| `cerebro_contacts_exclusion_propose` | write | `first_type`, `second_type` |
 | `cerebro_contacts_get` | read | `contact_id` |
 | `cerebro_contacts_group_update` | write | `name`, `action` |
 | `cerebro_contacts_groups` | read | — |
 | `cerebro_contacts_lifecycle` | write | `contact_id`, `action` |
 | `cerebro_contacts_overview` | read | — |
+| `cerebro_contacts_relation_add` | write | `contact_id`, `target_id`, `relation_type` |
+| `cerebro_contacts_relation_alias` | write | `type_id`, `alias` |
+| `cerebro_contacts_relation_end` | write | `contact_id`, `target_id`, `relation_type`, `expected_id` |
+| `cerebro_contacts_relation_register` | write | `type_id`, `name` |
+| `cerebro_contacts_relation_rename` | write | `type_id`, `name` |
+| `cerebro_contacts_relation_replace` | write | `contact_id`, `target_id`, `old_type`, `new_type`, `expected_id` |
+| `cerebro_contacts_relation_retire` | write | `type_id` |
+| `cerebro_contacts_relation_types` | read | — |
+| `cerebro_contacts_relations` | read | `contact_id` |
 | `cerebro_contacts_relations_remove` | write | `contact_id`, `target_id` |
 | `cerebro_contacts_relations_replace` | write | `contact_id`, `target_ids`, `relation_types` |
 | `cerebro_contacts_search` | read | — |

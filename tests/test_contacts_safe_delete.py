@@ -44,8 +44,11 @@ def test_delete_restore_preserves_record_relations_and_integrity(workspace):
         raw = connection.execute("SELECT id, notes, deleted_at FROM contacts WHERE id = ?",
                                  (original["id"],)).fetchone()
         assert raw == (original["id"], "private", deleted["deleted_at"])
-        assert connection.execute("SELECT contact_id, target_id, type FROM relations").fetchall() == [
-            (original["id"], related["id"], "colleague")
+        assert connection.execute(
+            "SELECT contact_id, target_id, type, ended_at IS NULL FROM relations ORDER BY id"
+        ).fetchall() == [
+            (original["id"], related["id"], "friend", 0),
+            (original["id"], related["id"], "colleague", 1),
         ]
     with pytest.raises(ProfileError) as error:
         c.create_contact(workspace, "Synthetic", phone="123")
@@ -193,7 +196,7 @@ def test_v3_migration_preserves_ids_profile_and_relationships(workspace, monkeyp
 
         def fail_final(connection, canonical, schema, version):
             result = validate(connection, canonical, schema, version)
-            if version == c.SCHEMA_VERSION:
+            if version == 9:
                 raise ProfileError("Synthetic final migration failure", "database_error")
             return result
 
@@ -207,7 +210,8 @@ def test_v3_migration_preserves_ids_profile_and_relationships(workspace, monkeyp
     assert c.create_contact(legacy, "Next")["id"] == 43
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT profile_id,schema_version FROM profile").fetchone() == (
-            "091ec5a1-80d9-438f-8380-0d172101f143", c.SCHEMA_VERSION)
+            "091ec5a1-80d9-438f-8380-0d172101f143", 9)
+        assert not connection.execute("SELECT 1 FROM sqlite_master WHERE name='relation_types'").fetchone()
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 

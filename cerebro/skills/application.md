@@ -108,6 +108,24 @@ Organizations the stable owner key is `companies`. Check `organizations link-typ
 for allowed links. For addresses return all matching branches. For a complaint
 resolve branch ambiguity and distinguish local from central alternatives.
 
+## Relationships between people
+
+Read `cerebro contacts relations types --json` in the selected workspace.
+Check the confirmed pair in both directions with
+`cerebro contacts relations list A --target-id B --json` and the reverse.
+Reuse an active type and its correct direction. If no type fits, ask for a
+decision before registering one. An unclear request such as “they are partners”
+needs clarification before any write. Never infer gender or family links.
+
+Use `contacts relations add` once for a new role. For a clear transition,
+use `contacts relations replace A B OLD NEW --expected-id ID` with the current
+relationship ID, without asking the same question again. Preserve other roles.
+Use `end` to close a single role. Omit unknown event dates. Never use a whole
+collection update for an incidental change. On conflict, reread the pair.
+Verify both directions and unrelated roles after the change. Check ended
+roles through explicit `contacts relations history` when authorized.
+Contacts relationships do not create Graph edges.
+
 ## Verify the outcome and recover
 
 - Use `--json` when supported. Inspect the operation's actual fields. Exit 0

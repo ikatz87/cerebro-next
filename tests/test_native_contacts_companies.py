@@ -7,6 +7,7 @@ from click.testing import CliRunner
 import pytest
 
 from cerebro.module_sdk import Graph, ModuleError
+from cerebro.modules.contacts_relations import register_type
 from cerebro.native_tools import Effect, NativeToolEngine
 from cerebro.next_cli import main
 
@@ -270,8 +271,12 @@ def test_custom_type_discovery_and_contact_domain_labels(workspace):
     custom = next(item for item in discovery["types"] if item["name"] == "TEST_LINK")
     assert custom["directed"] and custom["description"] == "Disposable test link"
     call(workspace, "companies", "relate", company_id=company["id"], target=a["entity_ref"], relation_type=custom["name"])
+    reject(workspace, "contacts", "relations_replace", "invalid_relation", contact_id=a["id"],
+           target_ids=[b["id"]], relation_types=["custom domain label"])
+    register_type(workspace, "custom_link", "custom domain label")
     relations = call(workspace, "contacts", "relations_replace", contact_id=a["id"],
                      target_ids=[b["id"]], relation_types=["custom domain label"])
+    assert relations["relations"][0]["type"] == "custom_link"
     assert relations["entity_ref"] == a["entity_ref"]
     assert relations["relations"][0]["target_ref"] == b["entity_ref"]
     assert call(workspace, "contacts", "get", contact_id=b["id"])["relations"][0]["target_ref"] == a["entity_ref"]

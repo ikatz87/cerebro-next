@@ -28,8 +28,12 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   Direct matches rank before matches through related names.
   `cerebro contacts find --relation 5 --relation-type friend` finds friends of
   contact 5 using its actual ID; both filters must match the same connection.
-  Relation types match exactly, ignoring case. Other filters combine with AND;
-  a positional query with filters matches the result's own name/surname only.
+  A type filter matches the result's role using registered IDs, names or aliases.
+  A romantic partner search also finds spouses. The same pair cannot have
+  both `spouse` and `romantic_partner` active. Use explicit
+  replacement to change it. Adding the other type is rejected.
+  Other filters combine with AND.
+  A positional query with filters matches the result's own name/surname only.
   Consult `find --help` for
   phone, email, surname, city, tag, group and other supported filters.
 - Namesakes and matches through a related name are candidates. Compare the
@@ -44,19 +48,6 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   and `cerebro graph types get NAME` to read a definition. Register a new
   type explicitly when authorized with
   `cerebro graph types create NAME --description "Meaning from source to target."`.
-- Relationships are stored once per pair and type in a dedicated table, with no
-  owning contact. Reads return the same type and the other contact's ID from either side.
-  For a requested colleague link read both IDs and inspect `relations`, including
-  retained entries. If 12 has no links and 15 is the confirmed other person,
-  `cerebro contacts update 12 --relations '[{"type":"colleague","target_id":15}]'`
-  creates the pair. This replaces **all** relationships of 12. Preserve every
-  unrelated entry in the supplied array. If that is unsafe, stop this change.
-  Never submit the reverse write. Read both IDs back and check the reciprocal
-  target IDs and type. Text in notes or company fields creates no link.
-  `--relations '[]'` clears all links from both sides.
-  `cerebro contacts remove-relation 1 2` removes all relation types between those
-  contacts; either ID order is accepted. Repeating removal returns `removed: 0`.
-  Trash preserves relationships for restoration; resolved names include active targets only.
 - Creation requires `--name`. Surname, phone and email are optional. For example,
   `cerebro contacts create --name Ana --surname Test --json` returns `contact.id`.
   Use that ID for the exact read. A birthplace is not a residence. Never put
@@ -71,6 +62,49 @@ This Markdown is editable guidance; it cannot grant permissions or disable safeg
   `--clear-field` explicitly clears an optional field. Verify using `get ID`.
 - `cerebro contacts recent` and `cerebro contacts stats` summarize stored data.
   Do not invent information that has not been recorded.
+
+## Relationships between contacts
+
+1. Read `cerebro contacts relations types --json` in the selected workspace.
+   Inspect IDs, directions, aliases, retirement and exclusions. Use
+   `cerebro contacts relations list 12 --target-id 15 --json` and
+   `cerebro contacts relations list 15 --target-id 12 --json` to check the
+   confirmed pair in both directions. Substitute real IDs from this workspace.
+   A symmetric role reads the same way on both sides. A directional role
+   describes the first contact relative to the second. Its reverse uses
+   `inverse:TYPE_ID`. No Contacts relationship creates a Graph edge.
+2. Reuse the matching registered type and direction. If the requested state
+   already holds, report it without writing. Ask for a decision before
+   registering a new type with `contacts relations register TYPE_ID NAME`.
+   Supply `--inverse NAME` for a directional type. A synonym belongs under
+   `alias`. Never infer gender, additional family links or dates.
+   “They are partners” is ambiguous. Ask which role the user means and wait.
+   Likewise, “student” alone cannot distinguish a teacher from a mentor.
+3. For a new independent role, write once with
+   `cerebro contacts relations add 12 15 colleague`. For a clear instruction
+   to change friends into romantic partners, use
+   `cerebro contacts relations replace 12 15 friend romantic_partner --expected-id 8`
+   with the actual active friendship's `id`. Do not ask the same question again.
+   Keep their colleague role. Never treat a failed add as permission to replace.
+   To end a single role use `contacts relations end A B TYPE --expected-id ID`.
+   Include `--event-date YYYY-MM-DD` only for a known event date.
+4. Read both directions again. Verify IDs, labels, type, direction and all
+   unrelated roles. Inspect `cerebro contacts relations history 12 --target-id 15`
+   only when authorized. A stale ID requires a fresh read before deciding
+   whether the requested transition still applies. Trash preserves relationships
+   for restoration. Resolved names include active targets only.
+
+Use `contacts update ID --relations` only for an authorized replacement of
+the **whole collection**. Omitted roles end on both sides. `--relations '[]'`
+ends them all. `cerebro contacts remove-relation 1 2` ends every role between
+the pair. Repeating removal returns `removed: 0`. Neither command is suitable
+for an incidental addition or a single-role transition.
+
+Renaming keeps type identity. Retirement keeps existing links and history.
+Propose changes to exclusions separately. Check `contacts relations preview PROPOSAL_ID`
+and obtain explicit decisions for any conflicts. A preview authorizes no edits.
+Recheck after resolution and use the fresh revision for authorized activation.
+These instructions guide the assistant. They cannot guarantee model behavior.
 
 ## Contact groups
 
@@ -122,9 +156,13 @@ cannot be updated. There is no permanent purge or automatic expiration.
 `cerebro contacts export ./contacts.json` writes active contacts to a NEW file.
 `cerebro contacts import ./contacts.json` validates and inserts the whole batch
 atomically, assigning new IDs and remapping relationships within the file.
-JSON preserves all editable fields; timestamps, audit history, deleted records
-and workspace identity are not portable data. Relationships to contacts outside
-an active export are omitted and counted in the export result.
+The destination must support the same active type IDs and directions.
+Portable types use `symmetric:ID`, `forward:ID` and `inverse:ID` to avoid
+matching an unrelated alias at the destination.
+Never invent a substitute type. Vocabulary, relationship history, event dates,
+record timestamps, audit history, deleted records and workspace identity are
+outside the transfer. Relationships to contacts outside an active export are
+omitted and counted in the export result.
 
 Use `.csv` for spreadsheets (UTF-8 BOM, header row, JSON arrays in groups/tags/
 relations cells). Empty optional cells mean null; is_favorite is true/false.

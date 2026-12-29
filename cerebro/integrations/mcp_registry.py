@@ -8,7 +8,7 @@ def production_registry():
     registry = _production_registry()
     from cerebro.application.companies import register_companies
     from cerebro.application.context import register_context
-    from cerebro.application.contacts import register_contacts
+    from cerebro.application.contacts import register_contact_relationships, register_contacts
     from cerebro.application.notes import register_notes
     overrides = ToolRegistry()
     register_contacts(overrides, mcp=True)
@@ -18,6 +18,8 @@ def production_registry():
     for operation in overrides.list():
         if registry.get(operation.name) is not None or (operation.name == 'cerebro_notes_lifecycle' and registry.get('cerebro_notes_get')):
             registry._operations[operation.name] = operation
+    if registry.get("cerebro_contacts_get") is not None:
+        register_contact_relationships(registry)
     from cerebro.application.assets import register_assets
     from cerebro.application.bills import register_bills
     from cerebro.application.links import register_links

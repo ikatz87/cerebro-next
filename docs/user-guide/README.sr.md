@@ -5,6 +5,8 @@ referencu komandi pogledajte [glavni README](../../README.md).
 
 - [Kome se asistent obraća](USER.sr.md) objašnjava opcioni izbor kontakta
   posle inicijalizacije, način obraćanja i granice privatnog konteksta.
+- [Veze između kontakata](CONTACT_RELATIONS.sr.md) pokazuje kako da proverite
+  smer veze, promenite jednu ulogu, sačuvate istoriju i dopunite rečnik.
 - [Kako asistent proverava ceo zahtev](REQUEST_COMPLETION.sr.md) prati primer
   sa dva kontakta, vezom i beleškom. U razvojnoj verziji 1.0.0a5 sa izmenom
   UX008, `cerebro capabilities --module contacts --schema --json` prikazuje
@@ -126,8 +128,11 @@ Na primer, `cerebro contacts delete 7` odmah premešta samo kontakt 7 u
 korpu ako postoji i dostupan je. Proverite ID pre komande. Veze ostaju
 sačuvane. `cerebro contacts restore 7` vraća isti kontakt. Za projekat sa
 zapisima ili listu sa stavkama prvo dobijate upozorenje o tome šta će još
-biti sakriveno. Za uklanjanje veze, trajno brisanje grupe ili vraćanje
-stare revizije preko trenutnog sadržaja potrebna je potvrda.
+biti sakriveno. Za uklanjanje svih veza komandom `contacts remove-relation`,
+trajno brisanje grupe ili vraćanje stare revizije preko trenutnog sadržaja
+potrebna je potvrda. U UX009 komande `contacts relations end` i
+`contacts relations replace` odmah menjaju jednu vezu ako se njen ID poklapa
+sa zadatim. Proverite [trenutno stanje](CONTACT_RELATIONS.sr.md) pre izmene.
 
 Cerebro prikazuje prostor, cilj i posledice osetljive radnje. Na primer,
 pri opozivu prava za brojanje kontakata i čitanje istorije, Workflow gubi
@@ -726,7 +731,7 @@ Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
 | Bills | Računi i uplate | Još nije napisano |
 | Calendar | Događaji u kalendaru | Još nije napisano |
 | Organizations | Evidencija organizacija | Još nije napisano |
-| Contacts | Kontakti, grupe i veze | Još nije napisano |
+| Contacts | Kontakti, grupe i veze | [Veze između kontakata](CONTACT_RELATIONS.sr.md) |
 | Forge | Korisnički alati sa verzijama | [Forge i Workflows](TUTORIAL.sr.md) |
 | Learning | Oblasti, pojmovi i sesije učenja | Još nije napisano |
 | Links | Sačuvane veb veze | Još nije napisano |

@@ -4,6 +4,10 @@ Maintainer/training-author reference; do not load for ordinary record retrieval.
 
 ## Contract baseline
 
+The directory handoff below is a historical snapshot. UX009 changes Contacts
+operations and descriptions. Use live discovery and the [Contacts guide](modules/contacts.md).
+The historical counts and digest do not certify the UX009 registry.
+
 The directory handoff's base commit, Graph Protocol version and registry digest
 are recorded in [contract.json](contract.json). The sealed candidate manifest
 identifies the final source commit. Graph Protocol remains **1.0.0**.
@@ -11,7 +15,10 @@ The registry digest covers names, descriptions, schemas, groups, effects,
 required effects and statically required endpoint modules. Domain handlers
 also check dynamic endpoints and lifecycle.
 
-The [145-tool inventory](tool-inventory.md) includes 67 read operations. Actual
+The historical registry contained 145 tools, including 67 reads. The
+[draft inventory](tool-inventory.md) adds three reads and nine writes for UX009.
+The pinned CT-01 validator will report drift until an independent semantic
+review establishes the new registry fingerprint. Actual
 MCP discovery uses the active workspace, binding selection and effects. A branch
 requires both Companies and Places. A historical all grant retains its original
 module keys. The legacy native bridge keeps its 95 definitions and revisions.
@@ -26,8 +33,8 @@ Repository sources for auditing (these paths are not required on an agent host):
 - [A6-R2 investigation](../../../testing/A6_R2_STABILIZATION_INVESTIGATION.md) and
   [implementation](../../../testing/A6_R2_STABILIZATION_IMPLEMENTATION.md).
 - Existing [CLI Application Skill](../../../../cerebro/skills/application.md) and
-  packaged module skills linked from each module reference. They remain unchanged;
-  their CLI setup/recovery commands are owner administration, not MCP bypasses.
+  packaged module skills linked from each module reference. Their CLI setup and
+  recovery commands require owner administration and never bypass MCP rules.
 
 ## Updating after a contract change
 

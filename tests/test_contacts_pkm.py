@@ -64,7 +64,9 @@ def test_only_name_is_required_and_storage_has_no_duplicate_email_phone_columns(
         assert columns["tags"][2].upper() == "JSON"
         assert "relations" not in columns
         relation_columns = {row[1] for row in connection.execute("PRAGMA table_info(relations)")}
-        assert relation_columns == {"id", "contact_id", "target_id", "type"}
+        assert relation_columns == {"id", "contact_id", "target_id", "type", "recorded_at",
+                                    "event_date", "ended_at", "end_event_date", "replacement_id"}
+        assert connection.execute("SELECT COUNT(*) FROM relation_types").fetchone() == (20,)
         assert columns["name"][3] == 1
         assert columns["phone"][3] == columns["email"][3] == 0
         sql = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'contacts'").fetchone()[0]
@@ -128,7 +130,8 @@ def test_get_resolves_ids_to_current_names_without_storing_names(workspace):
     assert resolved[0]["target_id"] == target["id"]
     assert resolved[0]["type"] == "spouse"
     assert resolved[0]["target_name"] == "Ilija Pavlovic"
-    assert resolved[0]["display"] == f"spouse: Ilija Pavlovic (ID: {target['id']})"
+    assert resolved[0]["display"] == f"Spouse: Ilija Pavlovic (ID: {target['id']})"
+    assert resolved[0]["direction"] == "symmetric"
     contacts.update_contact(workspace, target["id"], name="Updated")
     assert contacts.get_contact(workspace, source["id"])["resolved_relations"][0]["target_name"] == "Updated Pavlovic"
     with sqlite3.connect(database(workspace)) as connection:
@@ -278,7 +281,8 @@ def test_v2_migration_preserves_all_fields_ids_and_profile_identity(tmp_path, le
     assert (root / ".cerebro/profile.json").read_bytes() == marker
     with sqlite3.connect(database(root)) as connection:
         profile = connection.execute("SELECT profile_id, schema_version FROM profile").fetchone()
-        assert profile == ("091ec5a1-80d9-438f-8380-0d172101f143", contacts.SCHEMA_VERSION)
+        assert profile == ("091ec5a1-80d9-438f-8380-0d172101f143", 9)
+        assert not connection.execute("SELECT 1 FROM sqlite_master WHERE name='relation_types'").fetchone()
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert contacts.create_contact(root, "Next")["id"] == 42
 
@@ -291,7 +295,7 @@ def test_v2_migration_rolls_back_on_final_validation_failure(tmp_path, monkeypat
 
     def fail_final_validation(connection, canonical, schema, version):
         result = validate(connection, canonical, schema, version)
-        if version == contacts.SCHEMA_VERSION:
+        if version == 9:
             raise ProfileError("Simulated validation failure", "database_error")
         return result
 

@@ -1,4 +1,115 @@
-# UX008 source and internal BTS handoff — 1.0.0a5
+# UX009 source and internal BTS handoff — 1.0.0a5
+
+Only this section and the UX009 checklist in `REAL_TEST.txt` apply. All
+checks are pending. Ilija owns decisions. Hermes owns independent review,
+all testing on the VM, evidence and package checks. No installation,
+activation of skills, real workspace access, data upgrade or repair.
+
+## Source boundary and evidence
+
+Match every unstaged file, including new files, to the host SHA-256
+inventory on `feature/bts-schema-core`, base
+`494919d853f4baa6eec50f87f9e2d0f7b7724025`. Keep reviewed source and reports
+in a fresh VM project folder under `review-tests/runs/1.0.0a5-494919d8/UX009/`.
+Recheck that `/home/ilija/.cerebro-ux009` is absent and ancestors are safe.
+Create it privately (0700, umask 077) for synthetic HOME, XDG, registry,
+Recovery, workspaces and pytest scratch only. Never change pre-existing
+permissions. Verify effective paths. Use the existing source interpreter and
+dependencies. Keep stdin closed except when explicitly testing input.
+
+Freeze exact test IDs after screening fixtures and subprocesses **before
+collection**. Inspect `tests/test_contacts_relations*.py`, affected Contacts,
+transfer, search, help, discovery, skill, MCP and Recovery regressions.
+Use fresh basetemp and normal initialization of empty synthetic workspaces.
+Omit incompatible installation and foreign-path fixtures. Record those
+omissions and all failures, harness mistakes and unavailable checks.
+Include changed-file Ruff and documentation checks. Return corrections to
+the same implementation thread and retest the affected paths.
+
+Proposed source calls after screening and freezing the selected test IDs
+on the VM. Use the existing interpreter, an isolated environment and a
+fresh absent basetemp under the private lab root for each invocation.
+The CLI and guide files reuse the in-process helpers from `test_next_cli`.
+The binding test uses an inert synthetic receipt and in-process MCP calls.
+
+```sh
+"$UX009_PYTHON" -m pytest -q --basetemp "$UX009_BASETEMP" \
+  tests/test_contacts_relations.py tests/test_contacts_relations_cli.py \
+  tests/test_contacts_relations_application.py tests/test_contacts_relations_recovery.py \
+  tests/test_contacts_relations_guides.py tests/test_contacts_transfer.py </dev/null
+"$UX009_PYTHON" -m ruff check "${reviewed_python_paths[@]}"
+```
+
+For regression selection, inspect the affected tests in `test_contacts.py`,
+`test_contacts_pkm.py`, `test_contacts_new_features.py`,
+`test_contacts_safe_delete.py`, `test_native_contacts_companies.py` and
+`test_workspace_help.py`. Include the applicable schema and editable-guide
+tests in `test_capabilities_schema.py`, contact listing in `test_next_cli.py`,
+legacy operation shapes and the Native discovery census. Use only screened
+source fixtures, without an installation or external profiles.
+
+The CT-01 skill validator and `contract.json` pin the historical directory
+registry (145 tools, 67 reads). UX009 adds three reads and nine writes to
+MCP only and updates descriptions. Record the actual registry fingerprint
+and review against `docs/skills/cerebro-agent/references/tool-inventory.md`.
+The historical equality gate is expected to report drift. It cannot
+certify UX009. Return the evidence for review before updating the pin.
+
+## Functional checks
+
+- Confirm exactly 20 defaults, two independent workspaces and persistence
+  across reopen and repeated initialization. Reject unknown types before
+  registration without contact, vocabulary, history or outbox changes.
+  Register an original type, use it, rename, alias and retire it in use.
+- Check normalized aliases, reverse writes, duplicate requests, self-links,
+  collisions and ambiguous partner/student inputs. Use a higher-ID parent
+  and check both directions. Check candidate-role search and spouses
+  included once in romantic partner results.
+- Preserve a colleague role across friendship to romantic partnership to
+  marriage. Reject conflicting additions in both directions. Check rollback
+  on injected failure, stale expected IDs, replay, end, known and unknown
+  event dates and recorded timestamps. Ordinary reads omit ended intervals.
+  Keep active rules while a proposal conflicts. Explicitly resolve and
+  preview again. Reject stale activation after a state or revision change.
+- Compare domain, CLI, bulk operations, import and application/MCP source
+  routes. Verify atomic rejected imports, ID and direction round trips,
+  incompatible definitions, disabled Contacts, wrong workspace, minimum
+  grants, revocation and denial without disclosure or effects. Source
+  checks cannot establish installed MCP behavior.
+- For CSV and JSON, inspect `symmetric:ID`, `forward:ID` and `inverse:ID`
+  selectors. A missing or incompatible ID must fail even when it matches
+  a destination alias. Transfer covers current roles between exported
+  contacts. Definitions, dates and history are outside the portable format.
+- Verify confirmed synthetic Recovery generations contain records,
+  vocabulary, history and rules together. Check restart integrity without
+  historical restore. Use a **synthetic** pre-v10 database as a negative
+  control. Confirm refusal without changes. No real upgrade is in scope.
+  Typed operations require Contacts v10 and return
+  `contacts_preparation_required` on older storage. An initialized workspace
+  can reject earlier with `workspace_initialization_incomplete`. The separate
+  legacy compatibility path still stops at v9. It never seeds or converts
+  those free-text links into intervals.
+- Check help and schema discovery without writes or relationship disclosure,
+  exact root commands, narrow human and JSON output and the unchanged
+  ID/Name/Surname list. Follow the manual at
+  `docs/user-guide/CONTACT_RELATIONS.sr.md` (relative to the repository or
+  bundle root)
+  with actual returned IDs and revision. Inspect `cerebro skill` and the
+  fresh Contacts seed. In a separate controlled trial, observe a clear
+  transition without a repeated question and ambiguous intent without a
+  write. Report observations separately from enforced behavior.
+
+## Subsequent gates
+
+Only after green source review and exact fingerprints, stop for a separate
+index check after staging. Verify committed content and parent, ordinary
+same-branch push and remote SHA. A fresh host session builds the internal
+offline Linux x86_64 BTS package from the verified commit. Independently
+check the transferred package under a new `review-tests/artifacts/` directory.
+Compare manifest, digests, wheel contents, guides and tester context with
+reviewed source. Preserve previous candidates. Stop before installation.
+
+# Earlier UX008 source and internal BTS handoff — 1.0.0a5
 
 Only this section and the UX008 checklist in `REAL_TEST.txt` apply. All checks
 are pending. Ilija owns decisions. Hermes plans and records independent VM

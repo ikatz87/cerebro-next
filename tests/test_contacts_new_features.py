@@ -71,7 +71,8 @@ def test_agent_bidirectional_relations_and_search(workspace):
     assert c.get_contact(workspace, first["id"])["relations"] == []
     assert c.get_contact(workspace, second["id"])["relations"] == []
     with sqlite3.connect(workspace / ".cerebro/contacts/contacts.sqlite3") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM relations").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM relations WHERE ended_at IS NULL").fetchone()[0] == 0
+        assert connection.execute("SELECT type,ended_at IS NOT NULL FROM relations").fetchall() == [("friend", 1)]
 
 
 def test_relation_filters_match_same_edge_and_search_is_one_hop(workspace):

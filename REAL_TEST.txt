@@ -1,4 +1,28 @@
-# UX008 — complete requests and targeted discovery (1.0.0a5)
+# UX009 — Contacts relationship vocabulary (1.0.0a5)
+
+Only this checklist and the UX009 section of docs/testing/NEXT_TESTER_README.md
+apply. All results are pending. Ilija owns decisions. Hermes owns independent
+source review, all VM tests, evidence and package verification. Do not install,
+activate guidance or access, migrate or repair any existing workspace.
+
+- [ ] Compare the complete unstaged inventory and SHA-256 values, including
+  new files, against feature/bts-schema-core at
+  494919d853f4baa6eec50f87f9e2d0f7b7724025. Review source and fixtures first.
+- [ ] In the private UX009 lab, check defaults and isolation, type lifecycle,
+  aliases, direction, conflicts, atomic transitions, history, dates, stale
+  revisions, exclusion proposals, transfer and a synthetic old-schema refusal.
+- [ ] Verify permissions, revocation, Recovery completeness, reopen, CLI and
+  MCP source behavior, static discovery, help and narrow terminal output.
+  Run reviewed regressions, Ruff and documentation checks. Record any gaps.
+- [ ] Run docs/user-guide/CONTACT_RELATIONS.sr.md in a fresh synthetic workspace.
+  Check shipped guides separately from a controlled assistant trial with one
+  clear transition and one ambiguous request. Record actual behavior.
+- [ ] Return defects for correction before staging. After source approval
+  inspect the index separately, verify the commit, parent and same-branch
+  push, then independently verify a fresh internal Linux x86_64 BTS package.
+  Stop before installation. Earlier checklists grant no authority.
+
+## Earlier UX008 — complete requests and targeted discovery (1.0.0a5)
 
 Pending independent Hermes review. Only UX008 applies. Ilija decides, Hermes
 owns VM planning, evidence, all tests and independent package checks. Earlier

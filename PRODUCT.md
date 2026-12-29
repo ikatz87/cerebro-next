@@ -387,10 +387,12 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
 
 ## Contacts data contract
 
-Contacts is the first module. Each profile owns `.cerebro/contacts/contacts.sqlite3`. Legacy flat storage
-remains readable until explicit reinstallation validates and moves it atomically.
-Both paths present is a conflict; neither is overwritten or silently selected.
-Schema **v4** uses autoincrement integer IDs, required name, optional surname,
+Each profile owns `.cerebro/contacts/contacts.sqlite3`. UX009 targets new empty
+workspaces with Contacts schema **v10**. It supplies no upgrade of pre-v10
+relationships. Never infer historical direction from sorted IDs, convert legacy
+labels automatically or write free text on an unsupported schema. Keep legacy
+path and identity safeguards. Both storage paths present is a conflict.
+The schema uses autoincrement integer IDs, required name, optional surname,
 email/phone and expanded attributes, JSON groups/tags, shared relationship records, favorite boolean,
 and created/updated UTC millisecond timestamps. Canonical phone/email are stored
 once; `mobile_phone` and `personal_email` are computed compatibility aliases.
@@ -405,12 +407,23 @@ listed in README.md.
   empty groups and use Unicode NFC/casefold identity. Group CRUD/membership
   commands are under `contacts groups`; confirmed deletion removes memberships
   from active and Trash contacts while preserving records and immutable audit.
-  Relations are stored once per pair/type and read from either side; they contain only `type`
-  and `target_id`; targets must exist in the same profile and cannot be self.
-  Relation validation shares the write transaction. Reads resolve current target
-  names instead of storing duplicate names. Direct SQLite edits bypass this
-  application validation. Soft deletion preserves target IDs; resolved names omit
-  deleted targets until restored. New relations must reference active contacts.
+- Seed 20 types only on initial schema creation. A workspace owns stable type
+  IDs, editable names, explicit aliases, inverse labels, revisions and retirement.
+  Normalized inputs must identify one type and direction unambiguously.
+  Retirement prevents new use while preserving existing relationships.
+- `contacts relations types` reads the live vocabulary. Ordinary relationship
+  entries use `type` and `target_id`. The type is the ID from the first person's
+  perspective or `inverse:ID` from the other side of a directional link.
+  Symmetric links have a single active identity in either order. New links
+  require distinct active contacts in the same workspace. Trash preserves
+  target IDs. Resolved names omit deleted targets until restored.
+- Friendship conflicts with romantic partnership and marriage. Other compatible
+  roles can coexist. An add never replaces a conflicting role. Explicit
+  replacement checks the expected active relationship ID and atomically closes
+  that interval and opens the new one. Keep recorded timestamps separate from
+  optional event dates. Only explicit history reads include ended intervals.
+  An exclusion proposal takes effect only after a fresh, conflict-free preview
+  and explicit activation with the matching revision. Preview edits no links.
 - Find uses Unicode case-insensitive substrings and approximate matches over
   names, email, tags and directly related active names (one hop, either direction)
   when only a positional query is supplied; direct matches rank before related names; SQL wildcard
@@ -425,15 +438,12 @@ listed in README.md.
 - Stats reports total contacts, group/tag membership counts, and last update.
   Recent sorts by updated time descending, then descending ID. A recognized
   SQLite trigger maintains updated_at. Limits are 1–1,000.
-- Relation ID/type filters must match the same edge, ignoring type case.
-  `remove-relation A B` removes all types from both sides, in either ID order.
-- Recognized v1–v5 schemas migrate transactionally to v6 after exact-schema,
-  ownership, and profile validation. Preserve IDs, profile identity, and expanded
-  attributes. Legacy tags become one list item unless already a JSON string
-  array; never split ambiguous commas. Earlier records receive migration-time
-  timestamps. Failed migration rolls back. Unknown schemas/triggers, corruption,
-  or foreign profiles fail without reset. Interrupted initial installation may
-  leave incomplete storage; automatic repair is not implemented.
+- Relationship filters match the same active connection and the candidate's
+  role. A romantic partner search includes spouses once. `remove-relation A B`
+  ends all roles between the pair in either ID order. A whole-collection
+  replacement ends omitted roles. Use `relations end` for a single role.
+- Unknown schemas, unexpected triggers, corruption or foreign profiles fail
+  without reset. Automatic repair is outside UX009.
 
 - Safe delete adds nullable deleted_at and a minimal append-only audit_log in the
   same database. DELETE/RESTORE events and mutations commit or roll back together.
@@ -445,8 +455,9 @@ listed in README.md.
   No skill transfer/edit commands exist; filesystem editors/copy suffice.
   Command help is authoritative; safety and data integrity remain code-enforced.
 - `contacts import/export FILE` transfers active contact data through CSV/JSON.
-  See README.md for the portable schema, limits, duplicate handling, spreadsheet
-  escaping, relation remapping and atomic/no-overwrite guarantees.
+  Contacts remaps IDs within the batch and applies the same relationship checks
+  atomically. The destination must support the active type IDs and directions.
+  Vocabulary, history and event dates stay in the source workspace.
 
 Operation results/errors are machine-readable JSON; help remains readable.
 Argument/domain errors must fail predictably, without corrupt data becoming an

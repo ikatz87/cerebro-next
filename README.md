@@ -52,7 +52,7 @@ built-in modules and the shared Graph. Inspect their status with
 | [Bills](docs/bills/B5.2.md) | Default | Bills, providers, recurring templates and payment history. Track obligations and review totals by currency. |
 | [Calendar](docs/calendar/CLI.md) | Default | Scheduled events and date-range views. Review upcoming appointments and commitments. |
 | <a id="companies"></a>[Organizations](docs/skills/cerebro-agent/references/modules/companies.md) | Default | Organizations, roles, confirmed central and branch contacts, and employment. Use `cerebro organizations`. |
-| [Contacts](docs/skills/cerebro-agent/references/modules/contacts.md) | Default | People, contact details, groups and relationships. Maintain a personal or professional address book. |
+| [Contacts](docs/skills/cerebro-agent/references/modules/contacts.md) | Default | People, contact details, groups and relationships. See the [relationship walkthrough](docs/user-guide/CONTACT_RELATIONS.sr.md) for UX009. |
 | [Learning](docs/learning/ARCHITECTURE.md) | Default | Concepts, knowledge areas, study sessions and evidence. Organize study and track review progress. |
 | <a id="links-bookmarks"></a>[Links](docs/skills/cerebro-agent/references/modules/links.md) | Default | Bookmarks and timestamped observations. Collect research sources and record findings about them. |
 | [Notes](docs/notes/CLI.md) | Default | Free-form notes, tags and pins. Capture ideas, drafts and reference material. |
@@ -251,8 +251,12 @@ cerebro -w Demo search --query workshop
 ```
 
 Replace `CONTACT_ID` with the ID from Contacts and `NOTE_UUID` with the ID
-returned by Notes. Create an explicit Graph link and inspect the contact's
-relationships.
+returned by Notes. In a new UX009 workspace, read the Contacts vocabulary with
+`cerebro -w Demo contacts relations types --json`. Use
+`cerebro -w Demo contacts relations list CONTACT_ID --json` for current roles
+and `history` for an explicit historical view. A Contacts role creates no
+Graph edge. To link the person to the note, create an explicit Graph link
+and inspect the contact's Graph relationships.
 
 ```sh
 cerebro -w Demo graph relate create \

@@ -15,10 +15,11 @@ from uuid import UUID, uuid4
 from cerebro.mutation import before_change, protect
 from cerebro.core import operation_requests as request_ledger
 from cerebro.core.profiles import ProfileError, RecoveryAnnotatedGraphError, contacts_database
+from cerebro.modules import contacts_relations as roles, contacts_relations_schema as role_schema
 from cerebro.modules.text_search import exact_text, tolerant_text
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 LEGACY_SCHEMA = {
     "profile": "CREATE TABLE profile (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                "root TEXT NOT NULL, uid INTEGER NOT NULL, profile_id TEXT NOT NULL, "
@@ -139,6 +140,11 @@ for _operation, _reference in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", 
 SCHEMA_V8 = dict(SCHEMA)
 
 SCHEMA["operation_requests"] = request_ledger.TABLE
+SCHEMA_V9 = dict(SCHEMA)
+# Earlier databases retain their original free-text table. Only new storage
+# gets typed intervals. Never reinterpret sorted legacy IDs as direction.
+SCHEMA = {key: sql for key, sql in SCHEMA_V9.items() if not key.startswith("relations")}
+SCHEMA.update(role_schema.SCHEMA)
 
 
 def _backup_before_migration(connection, target_version=7):
@@ -187,6 +193,8 @@ def _validate_profile(connection, root, schema, version):
         UUID(profile["profile_id"])
     except (ValueError, TypeError, AttributeError) as exc:
         raise ProfileError("Contacts profile identifier is invalid.", "invalid_profile") from exc
+    if version == SCHEMA_VERSION:
+        role_schema.validate(connection)
     return profile
 
 
@@ -210,6 +218,8 @@ def _legacy_tags(value):
 def _profile(connection, root):
     """Atomski migrira samo poznate stare šeme i čuva sve zapise."""
     version = connection.execute("SELECT schema_version FROM profile").fetchone()
+    if version and version[0] == SCHEMA_VERSION:
+        return _current_profile(connection, root)
     previous = {1: LEGACY_SCHEMA, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8}
     if version and version[0] in previous:
         _validate_profile(connection, root, previous[version[0]], version[0])
@@ -279,10 +289,21 @@ def _profile(connection, root):
         if version and version[0] == 8:
             _validate_profile(connection, root, SCHEMA_V8, 8)
             connection.execute(SCHEMA["operation_requests"])
-            connection.execute("UPDATE profile SET schema_version = ?", (SCHEMA_VERSION,))
-        profile = _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
+            connection.execute("UPDATE profile SET schema_version = ?", (9,))
+        profile = _validate_profile(connection, root, SCHEMA_V9, 9)
         _validate_entity_ids(connection)
         return profile
+
+
+def _current_profile(connection, root):
+    version = connection.execute("SELECT schema_version FROM profile").fetchone()
+    if version and version[0] in range(1, SCHEMA_VERSION):
+        raise ProfileError("Typed relationships require a new Contacts workspace. "
+                           "This older schema requires separate preparation. No upgrade was attempted.",
+                           "contacts_preparation_required")
+    profile = _validate_profile(connection, root, SCHEMA, SCHEMA_VERSION)
+    _validate_entity_ids(connection)
+    return profile
 
 
 def _validate_entity_ids(connection):
@@ -294,16 +315,16 @@ def _validate_entity_ids(connection):
 def _migrate_relations(connection):
     """Prenosi istorijske veze u jednu atomsku migraciju bez promene kontakata."""
     for key in ("relations", "relations_target"):
-        connection.execute(SCHEMA[key])
+        connection.execute(SCHEMA_V5[key])
     for row in connection.execute("SELECT id, relations FROM contacts ORDER BY id"):
         for relation in _stored_array(row["relations"], "relations"):
             try:
-                _insert_relation(connection, row["id"], relation)
+                _insert_legacy_relation(connection, row["id"], relation)
             except (sqlite3.IntegrityError, ProfileError) as exc:
                 raise ProfileError("Stored relation cannot be migrated safely.", "database_error") from exc
     connection.execute("ALTER TABLE contacts DROP COLUMN relations")
     for key in ("relations_inserted", "relations_deleted"):
-        connection.execute(SCHEMA[key])
+        connection.execute(SCHEMA_V5[key])
     connection.execute("UPDATE profile SET schema_version = ?", (5,))
 
 
@@ -354,6 +375,7 @@ def install_contacts(root: Path) -> dict:
                 connection.execute("BEGIN IMMEDIATE")
                 for statement in SCHEMA.values():
                     connection.execute(statement)
+                role_schema.seed(connection)
                 connection.execute(
                     "INSERT INTO profile VALUES (1, ?, ?, ?, ?, 'contacts')",
                     (str(canonical), os.getuid(), str(uuid4()), SCHEMA_VERSION),
@@ -501,15 +523,17 @@ def _contact(row, connection):
 
 @contextmanager
 def _database(root, *, sync_graph=True, migrate=True):
+    from cerebro.core.access import require_module, require_write
     from cerebro.core.modules import ensure_module_enabled
 
+    require_module("contacts")
+    require_write()
     ensure_module_enabled(root, "contacts")
     with contacts_database(root) as (connection, canonical, _):
         if migrate:
             _profile(connection, canonical)
         else:
-            _validate_profile(connection, canonical, SCHEMA, SCHEMA_VERSION)
-            _validate_entity_ids(connection)
+            _current_profile(connection, canonical)
         before = connection.total_changes
         yield connection
         if sync_graph and connection.total_changes != before:
@@ -541,6 +565,9 @@ def _check_relations(connection, encoded, contact_id=None):
 
 
 def _relations(connection, contact_id):
+    if _has_vocabulary(connection):
+        return roles.current(connection, contact_id)
+    # Compatibility projection of a validated pre-v10 table, never a write path.
     result = []
     for row in connection.execute(
         "SELECT contact_id, target_id, type FROM relations "
@@ -557,7 +584,11 @@ def _relations(connection, contact_id):
     return result
 
 
-def _insert_relation(connection, contact_id, relation):
+def _has_vocabulary(connection):
+    return connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='relation_types'").fetchone()
+
+
+def _insert_legacy_relation(connection, contact_id, relation):
     target_id = relation["target_id"]
     if target_id == contact_id:
         raise ProfileError("A contact cannot relate to itself.", "invalid_relation")
@@ -571,17 +602,7 @@ def _insert_relation(connection, contact_id, relation):
 
 def _replace_relations(connection, contact_id, encoded):
     _check_relations(connection, encoded, contact_id)
-    desired = _stored_array(encoded, "relations")
-    wanted = {(item["type"], item["target_id"]) for item in desired}
-    existing = _relations(connection, contact_id)
-    current = {(item["type"], item["target_id"]) for item in existing}
-    for kind, target_id in current - wanted:
-        first, second = sorted((contact_id, target_id))
-        connection.execute("DELETE FROM relations WHERE contact_id = ? AND target_id = ? AND type = ?",
-                           (first, second, kind))
-    for relation in desired:
-        if (relation["type"], relation["target_id"]) not in current:
-            _insert_relation(connection, contact_id, relation)
+    roles.set_relations(connection, contact_id, _stored_array(encoded, "relations"))
 
 
 @protect
@@ -591,14 +612,10 @@ def remove_relation(root, contact_id, target_id):
     _identifier(target_id)
     if contact_id == target_id:
         raise ProfileError("A contact cannot relate to itself.", "invalid_relation")
-    with _database(root) as connection, connection:
+    with _database(root, migrate=False) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
-        _row(connection, contact_id, include_deleted=True)
-        _row(connection, target_id, include_deleted=True)
-        first, second = sorted((contact_id, target_id))
-        cursor = connection.execute("DELETE FROM relations WHERE contact_id = ? AND target_id = ?", (first, second))
         return {"operation": "remove-relation", "contact_id": contact_id,
-                "target_id": target_id, "removed": cursor.rowcount}
+                "target_id": target_id, "removed": roles.end_pair(connection, contact_id, target_id)}
 
 
 def _duplicate(connection, values, contact_id=None):
@@ -611,6 +628,16 @@ def _duplicate(connection, values, contact_id=None):
             raise ProfileError("This exact contact already exists.", "duplicate_contact")
 
 
+def _reserve_contact(connection, request_id, digest, values):
+    result = request_ledger.lookup(connection, request_id, digest)
+    if result is None:
+        if "relations" in values:
+            _check_relations(connection, values["relations"])
+            roles.check_new_contact(connection, _stored_array(values["relations"], "relations"))
+        request_ledger.reserve(connection, request_id, digest)
+    return result
+
+
 def create_contact(root, name, surname=None, phone=None, *, request_id=None, request_scope=None, **fields):
     """Kreira kontakt sa opcionim podacima i referencama na kontakte istog profila."""
     if phone is not None:
@@ -621,12 +648,11 @@ def create_contact(root, name, surname=None, phone=None, *, request_id=None, req
         request_ledger.validate_request_id(request_id)
     result = None
     try:
-        with _database(root) as connection:
+        with _database(root, migrate="relations" not in values) as connection:
             if request_id is not None:
                 with connection:
                     connection.execute("BEGIN IMMEDIATE")
-                    result = request_ledger.lookup(connection, request_id, digest)
-                    request_ledger.reserve(connection, request_id, digest)
+                    result = _reserve_contact(connection, request_id, digest, values)
                 if result is not None:
                     return result
             with connection:
@@ -653,11 +679,9 @@ def prepare_contact_request(root, request_id, *, name, surname=None, phone=None,
         fields["phone"] = phone
     values = _values({"name": name, "surname": surname, **fields})
     digest = request_ledger.fingerprint({"operation": "contacts.create", "values": values, "scope": request_scope})
-    with _database(root, sync_graph=False) as connection, connection:
+    with _database(root, sync_graph=False, migrate="relations" not in values) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
-        result = request_ledger.lookup(connection, request_id, digest)
-        request_ledger.reserve(connection, request_id, digest)
-        return result
+        return _reserve_contact(connection, request_id, digest, values)
 
 
 def _insert_contact(connection, values):
@@ -673,7 +697,8 @@ def _insert_contact(connection, values):
         )
     except sqlite3.IntegrityError as exc:
         raise ProfileError("This exact contact already exists.", "duplicate_contact") from exc
-    _replace_relations(connection, cursor.lastrowid, relations)
+    if relations != "[]":
+        _replace_relations(connection, cursor.lastrowid, relations)
     return _contact(_row(connection, cursor.lastrowid), connection)
 
 
@@ -750,16 +775,22 @@ def page_contacts(root, *, limit=50, offset=0):
 
 @contextmanager
 def _read_database(root, *, migrate=False):
+    from cerebro.core.access import require_module
     from cerebro.core.modules import ensure_module_enabled
 
+    require_module("contacts")
     ensure_module_enabled(root, "contacts")
     with contacts_database(root, readonly=True) as (connection, canonical, _):
         with connection:
             connection.execute("BEGIN")
             version = connection.execute("SELECT schema_version FROM profile").fetchone()
-            if not migrate or version is None or version[0] not in range(1, SCHEMA_VERSION):
-                _validate_profile(connection, canonical, SCHEMA, SCHEMA_VERSION)
+            if migrate and version and version[0] == 9:
+                _validate_profile(connection, canonical, SCHEMA_V9, 9)
                 _validate_entity_ids(connection)
+                yield connection
+                return
+            if not migrate or version is None or version[0] not in range(1, 9):
+                _current_profile(connection, canonical)
                 yield connection
                 return
 
@@ -775,15 +806,19 @@ def get_contact(root, contact_id, *, include_deleted=False, readonly=False):
     with _read_database(root, migrate=not readonly) as connection:
         contact = _contact(_row(connection, contact_id, include_deleted=include_deleted), connection)
         resolved = []
-        for relation in contact["relations"]:
+        relations = contact["relations"]
+        if relations and _has_vocabulary(connection):
+            relations = [roles._view(row, contact_id) for row in roles._rows(connection, contact_id)]
+        for relation in relations:
             target = connection.execute(
                 "SELECT * FROM contacts WHERE id = ? AND deleted_at IS NULL", (relation["target_id"],)
             ).fetchone()
             if target is None:
                 continue
             target_name = " ".join(part for part in (target["name"], target["surname"]) if part)
+            display = relation.get("display_name", relation["type"])
             resolved.append({**relation, "target_name": target_name,
-                             "display": f"{relation['type']}: {target_name} (ID: {target['id']})"})
+                             "display": f"{display}: {target_name} (ID: {target['id']})"})
         return {**contact, "resolved_relations": resolved}
 
 
@@ -794,7 +829,7 @@ def update_contact(root, contact_id, **fields):
     if not fields:
         raise ProfileError("Supply at least one field to update.", "invalid_contact")
     values = _values(fields)
-    with _database(root) as connection:
+    with _database(root, migrate="relations" not in values) as connection:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
             original = dict(_row(connection, contact_id))
@@ -853,7 +888,7 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
     category = _text(category, "Category", 200).casefold() if category is not None else None
     if relation is not None:
         _identifier(relation, "Relation contact ID")
-    relation_type = _text(relation_type, "Relation type", 100).casefold() if relation_type is not None else None
+    relation_type = _text(relation_type, "Relation type", 100) if relation_type is not None else None
     if favorite is not None and not isinstance(favorite, bool):
         raise ProfileError("Favorite must be a boolean.", "invalid_contact")
     if phone is not None:
@@ -863,7 +898,9 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                                "invalid_contact")
         phone = re.sub(r"[^0-9]", "", phone)
     _limit(limit)
-    with _read_database(root, migrate=not readonly) as connection:
+    with _read_database(root, migrate=not readonly and relation is None and relation_type is None) as connection:
+        selectors = roles.search_types(connection, relation_type) if relation_type is not None else None
+
         def matches():
             for row in connection.execute("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY id"):
                 contact = _contact(row, connection)
@@ -880,7 +917,7 @@ def find_contacts(root, query=None, limit=50, *, name=None, city=None, tag=None,
                 if filtered:
                     if (relation is not None or relation_type is not None) and not any(
                         (relation is None or item["target_id"] == relation)
-                        and (relation_type is None or item["type"].casefold() == relation_type)
+                        and (selectors is None or item["type"] in selectors)
                         for item in contact["relations"] if item["target_id"] in related
                     ):
                         continue

@@ -33,6 +33,7 @@ if __package__:
         update_contact, remove_relation, contacts_stats as get_contacts_stats, recent_contacts,
         change_trash_state, deletion_preview, trash_contacts, contacts_audit,
     )
+    from ..modules import contacts_relations as relation_service
     from .service_manager import ServiceManager, ServiceStatus
     from .uninstall import UninstallError, build_plan, execute_plan
 else:
@@ -138,6 +139,12 @@ class ContactsCommand(JsonCommand):
                     "module_not_installed",
                 )
         except (ProfileError, OSError) as exc:
+            if (getattr(exc, "code", None) == "workspace_initialization_incomplete"
+                    and ctx.parent is not None and ctx.parent.info_name == "relations"):
+                module_error(
+                    "Workspace initialization is incomplete. Relationship commands require a new workspace "
+                    "with the current Contacts schema. Existing data was not upgraded.", exc.code,
+                )
             module_error(str(exc), getattr(exc, "code", "operation_failed"))
         return super().invoke(ctx)
 
@@ -146,11 +153,11 @@ contacts_groups_app = typer.Typer(cls=JsonGroup, help="Manage registered contact
 contacts_app.add_typer(contacts_groups_app, name="groups")
 
 
-def _groups_result(operation, *args, **kwargs):
+def _contacts_result(operation, *args, **kwargs):
     try:
         result = operation(resolve_workspace(), *args, **kwargs)
     except (ProfileError, OSError) as exc:
-        module_error(str(exc), getattr(exc, "code", "operation_failed"))
+        module_error(str(exc), getattr(exc, "code", "operation_failed"), details=getattr(exc, "details", None))
     if result is None:
         typer.echo(json.dumps({"status": "cancelled"}))
         return
@@ -161,21 +168,21 @@ def _groups_result(operation, *args, **kwargs):
 def contacts_groups_list():
     from cerebro.modules.contacts_groups import list_groups
 
-    _groups_result(lambda root: {"groups": list_groups(root)})
+    _contacts_result(lambda root: {"groups": list_groups(root)})
 
 
 @contacts_groups_app.command("create", cls=ContactsCommand)
 def contacts_groups_create(name: Annotated[str, typer.Argument(help="Group display name (1–100 characters).")]):
     from cerebro.modules.contacts_groups import create_group
 
-    _groups_result(lambda root: {"group": create_group(root, name)})
+    _contacts_result(lambda root: {"group": create_group(root, name)})
 
 
 @contacts_groups_app.command("add", cls=ContactsCommand)
 def contacts_groups_add(name: str, contact_id: Annotated[int, typer.Argument(min=1)]):
     from cerebro.modules.contacts_groups import change_membership
 
-    _groups_result(change_membership, name, contact_id)
+    _contacts_result(change_membership, name, contact_id)
 
 
 @contacts_groups_app.command("remove", cls=ContactsCommand)
@@ -194,14 +201,14 @@ def contacts_groups_remove(name: str, contact_id: Annotated[int, typer.Argument(
             lambda _: change_membership(root, name, contact_id, remove=True), direct=True,
         )
 
-    _groups_result(remove)
+    _contacts_result(remove)
 
 
 @contacts_groups_app.command("members", cls=ContactsCommand)
 def contacts_groups_members(name: str):
     from cerebro.modules.contacts_groups import group_members
 
-    _groups_result(group_members, name)
+    _contacts_result(group_members, name)
 
 
 @contacts_groups_app.command("delete", cls=ContactsCommand)
@@ -219,6 +226,131 @@ def contacts_groups_delete(name: str):
     except (ProfileError, OSError) as exc:
         module_error(str(exc), getattr(exc, "code", "operation_failed"))
     typer.echo(json.dumps({"status": "success", **result}, ensure_ascii=False))
+
+
+contacts_relations_app = typer.Typer(
+    cls=JsonGroup,
+    help="Manage Contacts relationships and their workspace vocabulary. Use types to discover registered directions.",
+)
+contacts_app.add_typer(contacts_relations_app, name="relations")
+
+ContactID = Annotated[int, typer.Argument(min=1, help="Workspace-local contact ID.")]
+RelationTarget = Annotated[int | None, typer.Option("--target-id", min=1, help="Limit to this contact pair.")]
+RelationTypeID = Annotated[str, typer.Argument(help="Stable type ID from contacts relations types.")]
+RelationLabel = Annotated[str, typer.Argument(
+    help="Registered ID, unambiguous name or alias from the first contact's perspective. Use inverse:ID to reverse.",
+)]
+ExpectedRelation = Annotated[int, typer.Option(
+    "--expected-id", min=1, help="Current relationship ID from contacts relations list. Reread on conflict.",
+)]
+RelationDate = Annotated[str | None, typer.Option(
+    "--event-date", help="Known event date (YYYY-MM-DD). Omit when unknown. Recording time is tracked separately.",
+)]
+ProposalID = Annotated[int, typer.Argument(min=1, help="Proposal ID from contacts relations propose.")]
+
+
+@contacts_relations_app.command("types", cls=ContactsCommand)
+def contacts_relations_types():
+    """List type IDs, names, directions, aliases, retirement and active exclusions."""
+    _contacts_result(relation_service.vocabulary)
+
+
+@contacts_relations_app.command("register", cls=ContactsCommand)
+def contacts_relations_register(
+    type_id: Annotated[str, typer.Argument(help="Start with a lowercase ASCII letter. Use a-z, 0-9 or _ (max 64).")],
+    name: str,
+    inverse: Annotated[str | None, typer.Option("--inverse", help="Inverse display name. Omit for symmetry.")] = None,
+):
+    """Register a new workspace type after an explicit decision to extend the vocabulary."""
+    _contacts_result(relation_service.register_type, type_id, name, inverse=inverse)
+
+
+@contacts_relations_app.command("rename", cls=ContactsCommand)
+def contacts_relations_rename(
+    type_id: RelationTypeID, name: str,
+    inverse: Annotated[str | None, typer.Option("--inverse", help="New inverse name for a directional type.")] = None,
+):
+    """Change display names while preserving the type ID and relationships."""
+    _contacts_result(relation_service.rename_type, type_id, name, inverse=inverse)
+
+
+@contacts_relations_app.command("alias", cls=ContactsCommand)
+def contacts_relations_alias(
+    type_id: RelationTypeID, alias: str,
+    inverse: Annotated[bool, typer.Option("--inverse", help="Assign the alias to the inverse direction.")] = False,
+):
+    """Register another unambiguous name for an existing type and direction."""
+    _contacts_result(relation_service.add_alias, type_id, alias, inverse=inverse)
+
+
+@contacts_relations_app.command("retire", cls=ContactsCommand)
+def contacts_relations_retire(type_id: RelationTypeID):
+    """Prevent new uses of this type. Existing relationships and history remain readable."""
+    _contacts_result(relation_service.retire_type, type_id)
+
+
+@contacts_relations_app.command("list", cls=ContactsCommand)
+def contacts_relations_list(contact_id: ContactID, target_id: RelationTarget = None):
+    """Show current relationships, their IDs and directions as seen from CONTACT_ID."""
+    _contacts_result(relation_service.relationships, contact_id, target_id=target_id)
+
+
+@contacts_relations_app.command("history", cls=ContactsCommand)
+def contacts_relations_history(contact_id: ContactID, target_id: RelationTarget = None):
+    """Inspect relationship history, including ended intervals and known event dates."""
+    _contacts_result(relation_service.relationships, contact_id, target_id=target_id, history=True)
+
+
+@contacts_relations_app.command("add", cls=ContactsCommand)
+def contacts_relations_add(
+    contact_id: ContactID, target_id: ContactID, relation_type: RelationLabel, event_date: RelationDate = None,
+):
+    """Add one compatible relationship. Conflicts require explicit replacement."""
+    _contacts_result(relation_service.add_relation, contact_id, target_id, relation_type, event_date=event_date)
+
+
+@contacts_relations_app.command("replace", cls=ContactsCommand)
+def contacts_relations_replace(
+    contact_id: ContactID, target_id: ContactID, old_type: RelationLabel, new_type: RelationLabel,
+    expected_id: ExpectedRelation, event_date: RelationDate = None,
+):
+    """End one expected relationship and start another atomically. Preserve other roles."""
+    _contacts_result(relation_service.replace_relation, contact_id, target_id, old_type, new_type,
+                     expected_id=expected_id, event_date=event_date)
+
+
+@contacts_relations_app.command("end", cls=ContactsCommand)
+def contacts_relations_end(
+    contact_id: ContactID, target_id: ContactID, relation_type: RelationLabel,
+    expected_id: ExpectedRelation, event_date: RelationDate = None,
+):
+    """End only the expected relationship, retaining its history."""
+    _contacts_result(relation_service.end_relation, contact_id, target_id, relation_type,
+                     expected_id=expected_id, event_date=event_date)
+
+
+@contacts_relations_app.command("propose", cls=ContactsCommand)
+def contacts_relations_propose(
+    first_type: RelationTypeID, second_type: RelationTypeID,
+    allow: Annotated[bool, typer.Option("--allow", help="Propose removing an existing exclusion.")] = False,
+):
+    """Save a proposed exclusion between two types. The active rules stay unchanged."""
+    _contacts_result(relation_service.propose_exclusion, first_type, second_type, allow=allow)
+
+
+@contacts_relations_app.command("preview", cls=ContactsCommand)
+def contacts_relations_preview(proposal_id: ProposalID):
+    """Read the current revision and conflicting pairs. Resolve conflicts explicitly, then preview again."""
+    _contacts_result(relation_service.preview_exclusion, proposal_id)
+
+
+@contacts_relations_app.command("activate", cls=ContactsCommand)
+def contacts_relations_activate(
+    proposal_id: ProposalID,
+    revision: Annotated[int, typer.Option("--revision", min=1, help="Revision returned by the latest preview.")],
+):
+    """Activate a reviewed exclusion change if its revision is current and it has no conflicts."""
+    _contacts_result(relation_service.activate_exclusion, proposal_id, revision=revision)
 
 
 DELETE_PROMPT = "Are you and your user sure for this deletion? If yes, type DELETE"
@@ -457,7 +589,9 @@ def contacts_create(
     notes: Annotated[str | None, typer.Option("--notes")] = None,
     tags: Annotated[str | None, typer.Option("--tags", help="JSON array of tag strings.")] = None,
     groups: Annotated[str | None, typer.Option("--groups", help="JSON array of group strings.")] = None,
-    relations: Annotated[str | None, typer.Option("--relations", help="JSON array of objects with type and target_id.")] = None,
+    relations: Annotated[str | None, typer.Option("--relations", help=(
+        "JSON array of objects with type and target_id. Use registered types from contacts relations types."
+    ))] = None,
     company: Annotated[str | None, typer.Option("--company")] = None,
     position: Annotated[str | None, typer.Option("--position")] = None,
     middle_name: Annotated[str | None, typer.Option("--middle-name", "--middle_name")] = None,
@@ -574,7 +708,9 @@ def contacts_get(
     typer.echo(json.dumps({"status": "success", "contact": contact}, ensure_ascii=False))
 
 
-@contacts_app.command("remove-relation", cls=ContactsCommand, help="Remove all relation types between two contact IDs.")
+@contacts_app.command("remove-relation", cls=ContactsCommand, help=(
+    "End every relationship between two contacts and retain history. Use relations end for a single role."
+))
 def contacts_remove_relation(
     id_a: Annotated[int, typer.Argument(min=1, help="First contact ID.")],
     id_b: Annotated[int, typer.Argument(min=1, help="Second contact ID; either order is accepted.")],
@@ -608,7 +744,7 @@ def contacts_remove_relation(
     "With filters, use case-insensitive literal substrings and combine all filters with AND. "
     "With filters, a positional query or --query adds a name/surname filter that also matches nicknames. "
     "Groups, categories, and favorite status use exact matching; phones match digits. "
-    "Relation ID and relation type must match the same connection in either direction. "
+    "Relation ID and type must match the same current connection, from the result contact's perspective. "
     "Examples: cerebro contacts find --first-name Ilija --country Serbia; "
     "cerebro contacts find Ilija --group Work --favorite; "
     "cerebro contacts find --phone '+381 (64) 123-456' --no-favorite; "
@@ -630,7 +766,9 @@ def contacts_find(
     category: Annotated[str | None, typer.Option("--category", help="Match the complete category, case-insensitively.")] = None,
     favorite: Annotated[bool | None, typer.Option("--favorite/--no-favorite", help="Filter favorites or non-favorites; omit for both.")] = None,
     relation: Annotated[int | None, typer.Option("--relation", min=1, help="Find contacts connected to this active contact ID in either direction.")] = None,
-    relation_type: Annotated[str | None, typer.Option("--relation-type", help="Match an exact relation type, case-insensitively; same edge as --relation.")] = None,
+    relation_type: Annotated[str | None, typer.Option("--relation-type", help=(
+        "Registered ID, name or alias from the result contact's perspective. romantic_partner includes spouse."
+    ))] = None,
     named_query: Annotated[str | None, typer.Option("--query", help="Search text.")] = None,
 ) -> None:
     """Pretražuje kontakte i vraća JSON sa ograničenim brojem rezultata."""
@@ -670,7 +808,10 @@ def contacts_update(
     notes: Annotated[str | None, typer.Option("--notes")] = None,
     tags: Annotated[str | None, typer.Option("--tags", help="JSON array of tag strings.")] = None,
     groups: Annotated[str | None, typer.Option("--groups", help="JSON array of group strings.")] = None,
-    relations: Annotated[str | None, typer.Option("--relations", help="Replace all relationships from both sides; JSON array with type and target_id.")] = None,
+    relations: Annotated[str | None, typer.Option("--relations", help=(
+        "Replace this contact's entire collection with a JSON array of registered type and target_id pairs. "
+        "Omitted relationships end for both sides. Use contacts relations add to keep other roles."
+    ))] = None,
     company: Annotated[str | None, typer.Option("--company")] = None,
     position: Annotated[str | None, typer.Option("--position")] = None,
     middle_name: Annotated[str | None, typer.Option("--middle-name", "--middle_name")] = None,
@@ -704,10 +845,17 @@ def contacts_update(
 
             normalized = _values(fields)
 
-            def describe(current):
-                removed = []
+            def inspect():
+                current = get_contact(root, contact_id, readonly=True)
+                desired = None
                 if "relations" in normalized:
-                    desired = json.loads(normalized["relations"])
+                    desired = relation_service.canonical_relations(root, contact_id, json.loads(normalized["relations"]))
+                return current, desired
+
+            def describe(state):
+                current, desired = state
+                removed = []
+                if desired is not None:
                     removed.extend(f"{item['type']} with contact {item['target_id']}"
                                    for item in current["relations"] if item not in desired)
                 if "groups" in normalized:
@@ -719,7 +867,7 @@ def contacts_update(
                 if removed:
                     return f"Update contact {contact_id} and remove these connections: {', '.join(removed)}."
 
-            contact = reviewed_change(root, lambda: get_contact(root, contact_id, readonly=True), describe,
+            contact = reviewed_change(root, inspect, describe,
                                       lambda _: update_contact(root, contact_id, **fields), direct=True)
             if contact is None:
                 typer.echo(json.dumps({"status": "cancelled", "operation": "update"}))

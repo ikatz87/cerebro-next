@@ -11,6 +11,7 @@ from cerebro.core.main_router import app
 from cerebro.core.modules import install_module
 from cerebro.core.profiles import ProfileError, register_profile
 from cerebro.modules import contacts as c
+from cerebro.modules import contacts_relations as roles
 from cerebro.modules.contacts_transfer import FIELDS, export_contacts, import_contacts
 
 
@@ -58,6 +59,72 @@ def test_all_portable_fields_unicode_and_relations_round_trip(roots, tmp_path, s
 
 def document(path, records):
     path.write_text(json.dumps({"format_version": 1, "contacts": records}, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".json"])
+def test_qualified_roles_remap_without_alias_substitution_or_history(roots, tmp_path, suffix):
+    source, target = roots
+    for name in ("Child", "Parent"):
+        c.create_contact(source, name)
+    c.create_contact(target, "Existing")
+    roles.register_type(source, "coach", "Team coach", inverse="Trainee")
+    roles.add_relation(source, 2, 1, "parent")
+    roles.add_relation(source, 1, 2, "Trainee")
+    original = roles.add_relation(source, 2, 1, "friend")
+    roles.replace_relation(source, 1, 2, "friend", "spouse", original["id"])
+    path = tmp_path / ("portable" + suffix)
+    assert export_contacts(source, path)["omitted_relations"] == 0
+    roles.add_alias(target, "neighbor", "coach")
+    db = target / ".cerebro/contacts/contacts.sqlite3"
+    before = db.read_bytes()
+    with pytest.raises(ProfileError, match="Unknown relationship"):
+        import_contacts(target, path)
+    assert db.read_bytes() == before
+    # A same-ID type with the wrong symmetry cannot substitute either.
+    third = tmp_path / "independent"
+    third.mkdir(mode=0o700)
+    register_profile(third)
+    install_module(third, "contacts")
+    roles.register_type(third, "coach", "Coach")
+    with pytest.raises(ProfileError, match="Unknown relationship"):
+        import_contacts(third, path)
+    assert not c.list_contacts(third)
+    fourth = tmp_path / "compatible"
+    fourth.mkdir(mode=0o700)
+    register_profile(fourth)
+    install_module(fourth, "contacts")
+    c.create_contact(fourth, "Unrelated")
+    roles.register_type(fourth, "coach", "Trainer", inverse="Athlete")
+    assert import_contacts(fourth, path)["id_map"] == {1: 2, 2: 3}
+    links = roles.relationships(fourth, 2, 3, history=True)["relationships"]
+    assert len(links) == 3 and all(row["active"] for row in links)
+    assert {row["type"] for row in links} == {"inverse:parent", "inverse:coach", "spouse"}
+    assert {row["type"] for row in c.get_contact(fourth, 3)["relations"]} == {"parent", "coach", "spouse"}
+
+
+@pytest.mark.parametrize("initial,invalid", [
+    *(pytest.param("good friends", kind, id=kind)
+      for kind in ("unknown", "partner", "student", "spouse", "romantic_partner", "retired")),
+    ("symmetric:spouse", "romantični partner"),
+    ("symmetric:romantic_partner", "supružnik"),
+])
+def test_import_rolls_back_previous_rows_groups_roles_and_outbox(roots, tmp_path, initial, invalid):
+    root = roots[0]
+    roles.register_type(root, "retired", "Inactive")
+    roles.retire_type(root, "retired")
+    path = tmp_path / "invalid.json"
+    document(path, [
+        {"name": "One", "id": 10, "groups": ["Rollback"],
+         "relations": [{"type": initial, "target_id": 20}]},
+        {"name": "Two", "id": 20, "relations": [
+            {"type": "colleague", "target_id": 10}, {"type": invalid, "target_id": 10},
+        ]},
+    ])
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    with pytest.raises(ProfileError) as caught:
+        import_contacts(root, path)
+    assert caught.value.code == ("ambiguous_relation" if invalid in {"student", "partner"} else "invalid_relation")
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
 
 @pytest.mark.parametrize("problem", ["duplicate", "trash_duplicate", "invalid_last", "missing_relation", "self_relation", "duplicate_id"])
