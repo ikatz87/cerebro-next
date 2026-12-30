@@ -1,4 +1,26 @@
-# UX009 — Contacts relationship vocabulary (1.0.0a5)
+# UX010 — Timeline history (1.0.0a5)
+
+Only UX010 and S1 apply. All checks are pending. Hermes owns independent
+source review, all VM execution and evidence. Follow the UX010 section of
+docs/testing/NEXT_TESTER_README.md. Earlier trials grant no authority.
+
+- [ ] Verify the unstaged inventory against feature/bts-schema-core at
+  9e819899f87acc4f01e1ef3f1c7325a159c69ce2, including modes, new files
+  and raw SHA-256. Confirm the single S1 direct-scope argument change.
+- [ ] Use only the new private UX010 lab and fresh empty synthetic workspaces.
+  Check scope, date precision, independent cursors, actual concatenated IDs,
+  UTF-8 limits, exact 100/101 boundaries, incomplete and unavailable sections.
+- [ ] Check authorized placement changes, atomic rejections, revocation,
+  protected actions, fresh-process reads, Graph identity, pending sync,
+  integrity and individual Trash/restore. Check human and JSON presentation.
+- [ ] Execute docs/user-guide/TIMELINE.sr.md, inspect help and shipped skills,
+  run affected regressions, Ruff, links and whitespace checks. Preserve failures.
+- [ ] Stop before staging for Hermes review. Require separate index review,
+  then verify commit, parent and ordinary same-branch push before the internal
+  Linux x86_64 BTS candidate. Independently verify the transferred package.
+  No installation, migration, real workspace reads or changes to existing grants.
+
+## Earlier UX009 — Contacts relationship vocabulary (1.0.0a5)
 
 Only this checklist and the UX009 section of docs/testing/NEXT_TESTER_README.md
 apply. All results are pending. Ilija owns decisions. Hermes owns independent

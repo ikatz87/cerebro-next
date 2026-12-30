@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from cerebro.core.cli_decisions import FLAG_HELP, decide, replace_link
+from cerebro.core.cli_decisions import FLAG_HELP, decide
 from cerebro.core.cli_common import JsonCommand, JsonGroup, module_error, module_result
 from cerebro.native_tools import Effect, NativeToolEngine
 
@@ -48,6 +48,9 @@ Directory = Annotated[Path | None, typer.Option("--directory", "-d", help="Exact
 Limit = Annotated[int, typer.Option(min=1, max=500)]
 Offset = Annotated[int, typer.Option(min=0, max=1000000)]
 Budget = Annotated[int, typer.Option(min=2048, max=262144, help="Compact JSON data budget in UTF-8 bytes.")]
+Descendants = Annotated[bool, typer.Option(
+    "--descendants/--no-descendants", help="Include substructure by default. An Event always selects itself."
+)]
 
 
 @app.callback()
@@ -62,6 +65,11 @@ def context_options(directory: Directory = None):
 
 def invoke(group, operation_name, **arguments):
     def execute(root):
+        if group == "timeline" and operation_name == "update":
+            from .service import require_update_access
+
+            # Respect any caller scope before entering the local CLI engine.
+            require_update_access()
         engine = NativeToolEngine(root, allowed_effects=(Effect.READ, Effect.WRITE))
         result = engine.execute(f"cerebro_{group}_{operation_name}", arguments)
         if result["status"] != "ok":
@@ -69,17 +77,7 @@ def invoke(group, operation_name, **arguments):
             module_error(error["message"], error["code"], details={"result": result})
         return result["data"]
 
-    def action(root):
-        if group == "timeline" and operation_name == "update" and {"branch_id", "parent_id"} & arguments.keys():
-            from .service import get_entity
-
-            key = arguments["entity_id"]
-            field = "branch_id" if "branch_id" in arguments else "parent_id"
-            return replace_link(root, f"Timeline record {key}", lambda: {field: None, **get_entity(root, key)},
-                                field, lambda: arguments[field], lambda: execute(root))
-        return execute(root)
-
-    module_result(operation_name, action)
+    module_result(operation_name, execute)
 
 
 @app.command("create", cls=JsonCommand)
@@ -114,35 +112,40 @@ def search(kind: SearchKind = SearchKind.TIMELINE, query: str | None = None, tim
 
 
 @app.command("structure", cls=JsonCommand)
-def structure(timeline_id: str, limit: Limit = 500, offset: Offset = 0, output_budget: Budget = 16384):
-    """Read the branch hierarchy with explicit completeness metadata."""
-    invoke("timeline", "structure", **locals())
+def structure(timeline_id: str, limit: Limit = 500, offset: Offset = 0, output_budget: Budget = 16384,
+              branch_id: str | None = None):
+    """Page the hierarchy. With --branch-id, list only branches below that Branch."""
+    invoke("timeline", "structure", **{key: value for key, value in locals().items() if value is not None})
 
 
 @app.command("events", cls=JsonCommand)
-def events(entity_id: str, descendants: bool = False, limit: Limit = 50, offset: Offset = 0,
-           output_budget: Budget = 16384, occurred_from: str | None = None, occurred_to: str | None = None,
+def events(entity_id: str, descendants: Descendants = True, limit: Limit = 50, offset: Offset = 0,
+           output_budget: Budget = 16384,
+           occurred_from: Annotated[str | None, typer.Option(help="Inclusive UTC date or zoned instant. Future bounds allowed.")] = None,
+           occurred_to: Annotated[str | None, typer.Option(help="Through the whole UTC date or exact zoned instant. Future bounds allowed.")] = None,
            recent: bool = False):
-    """Read scoped events oldest first. Add --descendants for nested scopes or --recent for newest first."""
+    """Read history oldest first. Use --recent for newest first or --no-descendants for direct events."""
     invoke("timeline", "events", **{key: value for key, value in locals().items() if value is not None})
 
 
 @app.command("context", cls=JsonCommand)
-def context(entity_id: str, descendants: bool = False, limit: Limit = 50, offset: Offset = 0,
+def context(entity_id: str, descendants: Descendants = True, limit: Limit = 50, offset: Offset = 0,
             output_budget: Budget = 16384):
-    """Page explicit external Graph edges by source reference and edge ID. Includes a recent history preview."""
+    """Page external edges only with --offset. Continue the repeated history preview via events --recent."""
     invoke("timeline", "context", **locals())
 
 
 @app.command("update", cls=JsonCommand)
 def update(entity_id: str, changes: Annotated[str, typer.Option(help="JSON object of changed fields; null clears optional fields.")],
-           expected_updated_at: str | None = None):
-    """Correct a record or move a Branch/Event without changing identity."""
+           expected_updated_at: Annotated[str | None, typer.Option(
+               help="Current updated_at from get, required when changing or clearing parent_id or branch_id."
+           )] = None):
+    """Correct one record inside its Timeline. A placement change requires --expected-updated-at."""
     try:
         if len(changes) > 50000:
             raise ValueError
         fields = json.loads(changes)
-        if type(fields) is not dict or {"entity_id", "expected_updated_at"} & fields.keys():
+        if type(fields) is not dict or {"entity_id", "expected_updated_at", "group", "operation_name"} & fields.keys():
             raise ValueError
     except (ValueError, RecursionError):
         module_error("Supply a JSON object containing editable fields only.", "invalid_arguments")
@@ -152,8 +155,8 @@ def update(entity_id: str, changes: Annotated[str, typer.Option(help="JSON objec
 
 
 @app.command("overview", cls=JsonCommand)
-def overview(entity_id: str, descendants: bool = True, output_budget: Budget = 16384):
-    """Read a bounded structure and history summary. Includes descendants by default."""
+def overview(entity_id: str, descendants: Descendants = True, output_budget: Budget = 16384):
+    """Read structure, history and connections. Check complete and follow each section's continuations."""
     invoke("timeline", "overview", **locals())
 
 

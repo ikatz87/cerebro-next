@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from uuid import uuid4
 
+from cerebro.core.access import require_module, require_write
 from cerebro.mutation import protect
 from cerebro.module_sdk.workspace import _inspect_workspace
 from cerebro.module_sdk import Graph, ModuleError
@@ -33,9 +34,15 @@ def current(db, entity_id, kind=None, *, include_deleted=False):
 
 
 def get_entity(root, entity_id, *, include_deleted=False, kind=None):
+    require_module("timeline")
     v.boolean(include_deleted)
     with database(root) as db:
-        return record(current(db, entity_id, kind, include_deleted=include_deleted), full=True)
+        row = current(db, entity_id, kind, include_deleted=include_deleted)
+        result = record(row, full=True)
+        if row["kind"] != "timeline":
+            owner, parents = lineage(db, row, include_deleted=include_deleted)
+            result["parent_path"] = breadcrumb(owner["title"], parents)
+        return result
 
 
 @contextmanager
@@ -50,9 +57,38 @@ def write(root, identifier):
             Graph(canonical).sync("timeline")
         except Exception as exc:
             raise ModuleError(
-                "The Timeline mutation committed. Run graph sync before retrying; do not recreate the entity.",
+                "The Timeline mutation committed. Run graph sync and reread the entity. Do not replay the write.",
                 "graph_sync_pending", details={"id": identifier, "committed": True, "entity": result},
             ) from exc
+
+
+def breadcrumb(title, parents):
+    """Bound display context to the Timeline and the nearest two parent branches."""
+    parts = [title]
+    if len(parents) > 2:
+        parts.append("…")
+    parts.extend(parent["title"] for parent in parents[-2:])
+    return " / ".join(part if len(part) <= 64 else part[:63] + "…" for part in parts)
+
+
+def lineage(db, fields, *, include_deleted=False):
+    owner = current(db, fields["timeline_id"], "timeline", include_deleted=include_deleted)
+    parent_id = fields["parent_id"] if fields["kind"] == "branch" else fields["branch_id"]
+    seen = {fields["id"]} if fields["kind"] == "branch" else set()
+    parents = []
+    while parent_id is not None:
+        if parent_id in seen:
+            v.invalid("Branch hierarchy must be acyclic.", "timeline_cycle")
+        seen.add(parent_id)
+        if len(seen) > v.TRAVERSAL_LIMIT:
+            v.invalid("Hierarchy exceeds the safe traversal budget.", "timeline_traversal_limit")
+        parent = current(db, parent_id, "branch", include_deleted=include_deleted)
+        if parent["timeline_id"] != fields["timeline_id"]:
+            v.invalid("Branch must belong to the same Timeline.", "timeline_ownership_mismatch")
+        parents.append({"title": parent["title"]})
+        parent_id = parent["parent_id"]
+    parents.reverse()
+    return owner, parents
 
 
 def validate_ownership(db, fields):
@@ -63,22 +99,7 @@ def validate_ownership(db, fields):
                     and fields["started_at"] > fields["ended_at"])):
             v.invalid("Timeline end precedes its start.", "invalid_timeline_date")
         return
-    current(db, fields["timeline_id"], "timeline")
-    owner = fields["parent_id"] if kind == "branch" else fields["branch_id"]
-    if owner is None:
-        return
-    parent = current(db, owner, "branch")
-    if parent["timeline_id"] != fields["timeline_id"]:
-        v.invalid("Branch must belong to the same Timeline.", "timeline_ownership_mismatch")
-    if kind == "branch":
-        seen = {fields["id"]}
-        while parent is not None:
-            if parent["id"] in seen:
-                v.invalid("Branch hierarchy must be acyclic.", "timeline_cycle")
-            seen.add(parent["id"])
-            if len(seen) > v.TRAVERSAL_LIMIT:
-                v.invalid("Hierarchy exceeds the safe traversal budget.", "timeline_traversal_limit")
-            parent = current(db, parent["parent_id"], "branch") if parent["parent_id"] else None
+    lineage(db, fields)
 
 
 @protect
@@ -121,21 +142,34 @@ def create(root, *, kind, title, description=None, timeline_id=None, parent_id=N
     return result
 
 
+def require_update_access():
+    require_module("timeline")
+    require_write()
+
+
 @protect
 def update(root, entity_id, *, expected_updated_at=None, **changes):
+    require_update_access()
     v.identifier(entity_id)
     if not changes:
         v.invalid("Supply at least one change.")
     with write(root, entity_id) as (db, result):
         old = current(db, entity_id)
-        if expected_updated_at is not None and old["updated_at"] != expected_updated_at:
-            v.invalid("Entity changed. Retrieve it before retrying.", "timeline_entity_changed")
         allowed = {"title", "description"} | {
             "timeline": {"status", "started_at", "ended_at"}, "branch": {"parent_id"},
             "event": {"branch_id", "occurred_at"},
         }[old["kind"]]
         if not changes.keys() <= allowed:
             v.invalid("Unsupported fields for this entity kind.")
+        moving = any(key in changes and changes[key] != old[key] for key in ("branch_id", "parent_id"))
+        if moving and expected_updated_at is None:
+            v.invalid("A placement change requires the current updated_at from get.",
+                      "timeline_entity_changed", field="expected_updated_at")
+        if expected_updated_at is not None and old["updated_at"] != expected_updated_at:
+            v.invalid("Entity changed. Reread it and review the correction.", "timeline_entity_changed",
+                      field="expected_updated_at")
+        if moving:
+            validate_ownership(db, old)
         for key, value in changes.items():
             if key in {"title", "description"}:
                 changes[key] = v.text(value, 200 if key == "title" else 10000, nullable=key == "description")

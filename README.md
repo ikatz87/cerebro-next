@@ -60,7 +60,14 @@ built-in modules and the shared Graph. Inspect their status with
 | [Projects](docs/projects/RECORDS.md) | Default | Projects, structured records and revision history. Preserve decisions and project context. |
 | [Shopping](docs/shopping/CLI.md) | Default | Shopping lists, wishlists and purchase history. Plan purchases and track what was bought. |
 | [Tasks](docs/tasks/CLI.md) | Default | Tasks, priorities and activity timestamps. Track work from planning through completion. |
-| [Timeline](docs/TIMELINE_TL2.md) | Default | Chronologies, branches and historical events. Organize a sequence of events and link supporting records. |
+| [Timeline](docs/user-guide/TIMELINE.sr.md) | Default | Chronologies, branches and historical events. See also [contextual linking](docs/TIMELINE_TL2.md). |
+
+In UX010, `cerebro timeline overview UUID`, `events` and `context` include
+descendants by default. Use `--no-descendants` for the previous direct events
+and context scope. Read `complete`, `incomplete_sections` and `continuations`
+in JSON. Context offsets page edges only. Continue the history preview through
+`events --recent`. A single authorized Branch or Event placement change inside
+its Timeline requires the current `--expected-updated-at` from `get --json`.
 
 <a id="assets-custom-properties"></a>
 <a id="assets-in-graph"></a>

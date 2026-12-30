@@ -7,6 +7,8 @@ referencu komandi pogledajte [glavni README](../../README.md).
   posle inicijalizacije, način obraćanja i granice privatnog konteksta.
 - [Veze između kontakata](CONTACT_RELATIONS.sr.md) pokazuje kako da proverite
   smer veze, promenite jednu ulogu, sačuvate istoriju i dopunite rečnik.
+- [Timeline — istorija renoviranja](TIMELINE.sr.md) objašnjava kako da
+  obuhvatite podgrane, nastavite pregled i ispravite mesto događaja.
 - [Kako asistent proverava ceo zahtev](REQUEST_COMPLETION.sr.md) prati primer
   sa dva kontakta, vezom i beleškom. U razvojnoj verziji 1.0.0a5 sa izmenom
   UX008, `cerebro capabilities --module contacts --schema --json` prikazuje
@@ -740,7 +742,7 @@ Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
 | Projects | Projekti i njihovi zapisi | Još nije napisano |
 | Shopping | Spiskovi za kupovinu | Još nije napisano |
 | Tasks | Zadaci | Još nije napisano |
-| Timeline | Hronološki pregled aktivnosti | Još nije napisano |
+| Timeline | Istorija događaja i grane | [Istorija renoviranja](TIMELINE.sr.md) |
 | Workflows | Ponovljivi tokovi rada | [Forge i Workflows](TUTORIAL.sr.md) |
 
 [Tehnička dokumentacija i uputstva za agente](../README.md) imaju sopstveni indeks.

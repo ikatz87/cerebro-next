@@ -41,25 +41,40 @@ def timestamp(previous=None):
     return now.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def historical(value, *, future=False, field=None):
+def _normalize_date(value, *, allow_future, field):
     if value is None:
         return None
     try:
         if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
             parsed = date.fromisoformat(value)
-            if not future and parsed > datetime.now(UTC).date():
+            if not allow_future and parsed > datetime.now(UTC).date():
                 raise ValueError
             return parsed.isoformat()
         if isinstance(value, str) and re.fullmatch(
-            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})", value
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value
         ):
             parsed = datetime.fromisoformat(value).astimezone(UTC)
-            if not future and parsed > datetime.now(UTC):
+            if not allow_future and parsed > datetime.now(UTC):
                 raise ValueError
             return parsed.isoformat(timespec="microseconds").replace("+00:00", "Z")
     except (ValueError, OverflowError):
         pass
-    invalid("Use a historical YYYY-MM-DD date or an ISO timestamp with timezone.", "invalid_timeline_date", field=field)
+    message = ("Use a YYYY-MM-DD date or an ISO timestamp with timezone for this search bound." if allow_future
+               else "Use a historical YYYY-MM-DD date or an ISO timestamp with timezone.")
+    invalid(message, "invalid_timeline_date", field=field)
+
+
+def historical(value, *, field=None):
+    return _normalize_date(value, allow_future=False, field=field)
+
+
+def event_bounds(occurred_from, occurred_to):
+    lower = _normalize_date(occurred_from, allow_future=True, field="occurred_from")
+    upper = _normalize_date(occurred_to, allow_future=True, field="occurred_to")
+    # A day spans all instants on that UTC date. Compare instants only for two timestamps.
+    if lower and upper and (lower[:10] > upper[:10] or len(lower) > 10 and len(upper) > 10 and lower > upper):
+        invalid("occurred_to must be on or after occurred_from in UTC.", "invalid_timeline_date", field="occurred_to")
+    return lower, upper
 
 
 def page(limit, offset):

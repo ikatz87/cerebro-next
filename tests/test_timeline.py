@@ -88,7 +88,10 @@ def test_cli_create_branch_and_event_without_status(root, timeline_route):
     assert event["branch_id"] == child["id"] and event["occurred_at"] == "1998-05-03"
     for item in (child, event):
         assert "status" not in item
-        assert cli(root, *timeline_route, "get", item["id"])["data"] == {**item, "description": None}
+        parent_path = "CLI Timeline" if item is child else "CLI Timeline / CLI Branch"
+        assert cli(root, *timeline_route, "get", item["id"])["data"] == {
+            **item, "description": None, "parent_path": parent_path,
+        }
         assert Graph(root).resolve(item["entity_ref"])["local_id"] == item["id"]
 
 
@@ -135,14 +138,15 @@ def test_nested_move_cycles_ownership_and_paths(root):
     b = branch(root, owner, "Tiles", parent_id=a["id"])
     external = branch(root, other)
     original = Graph(root).resolve(b["entity_ref"])["node_uid"]
-    error("timeline_cycle", service.update, root, a["id"], parent_id=b["id"])
-    error("timeline_cycle", service.update, root, a["id"], parent_id=a["id"])
-    error("timeline_ownership_mismatch", service.update, root, b["id"], parent_id=external["id"])
+    error("timeline_cycle", service.update, root, a["id"], parent_id=b["id"], expected_updated_at=a["updated_at"])
+    error("timeline_cycle", service.update, root, a["id"], parent_id=a["id"], expected_updated_at=a["updated_at"])
+    error("timeline_ownership_mismatch", service.update, root, b["id"], parent_id=external["id"],
+          expected_updated_at=b["updated_at"])
     error("timeline_ownership_mismatch", service.create, root, kind="event", title="Bad", timeline_id=owner["id"],
           branch_id=external["id"], occurred_at="1990-01-01")
     found = call(root, "search", kind="branch", query="Tiles")["items"][0]
     assert found["path"] == "Renovation / Bathroom / Tiles"
-    call(root, "update", entity_id=b["id"], parent_id=None, title="Floor")
+    call(root, "update", entity_id=b["id"], parent_id=None, title="Floor", expected_updated_at=b["updated_at"])
     assert Graph(root).resolve(b["entity_ref"])["node_uid"] == original
     assert call(root, "search", kind="branch", query="Floor")["items"][0]["path"] == "Renovation / Floor"
     page = call(root, "structure", timeline_id=owner["id"], limit=1)
@@ -157,11 +161,12 @@ def test_historical_events_dates_filters_and_corrections(root):
     second = event(root, owner, occurred_at="2001-05-04", branch_id=a["id"])
     assert first["occurred_at"] == "1990-01-02T01:00:00.000000Z"
     assert second["occurred_at"] == "2001-05-04" and second["created_at"] != second["occurred_at"]
-    assert [x["id"] for x in queries.events(root, owner["id"])["items"]] == [first["id"]]
+    assert [x["id"] for x in queries.events(root, owner["id"], descendants=False)["items"]] == [first["id"]]
     assert [x["id"] for x in queries.events(root, owner["id"], descendants=True)["items"]] == [first["id"], second["id"]]
     assert queries.events(root, a["id"])["items"][0]["id"] == second["id"]
     assert queries.events(root, owner["id"], descendants=True, occurred_to="1990-01-02")["total"] == 1
-    call(root, "update", entity_id=second["id"], occurred_at="1980-03-01", branch_id=None)
+    call(root, "update", entity_id=second["id"], occurred_at="1980-03-01", branch_id=None,
+         expected_updated_at=second["updated_at"])
     assert queries.events(root, owner["id"])["items"][0]["id"] == second["id"]
     for value in ("2099-01-01", "2024-02-30", "2020-01-01T12:00:00", "tomorrow"):
         error("invalid_timeline_date", service.create, root, kind="event", title="Bad", timeline_id=owner["id"], occurred_at=value)
@@ -254,7 +259,7 @@ def test_concurrent_cycle_attempts_do_not_corrupt_hierarchy(root):
     a, b = branch(root, owner, "A"), branch(root, owner, "B")
     def move(left, right):
         try:
-            service.update(root, left["id"], parent_id=right["id"])
+            service.update(root, left["id"], parent_id=right["id"], expected_updated_at=left["updated_at"])
             return "ok"
         except ModuleError as exc:
             return exc.code

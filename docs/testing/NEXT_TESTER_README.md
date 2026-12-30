@@ -1,4 +1,56 @@
-# UX009 source and internal BTS handoff — 1.0.0a5
+# UX010 Timeline source and internal BTS handoff — 1.0.0a5
+
+Only this section and the UX010 checklist in `REAL_TEST.txt` apply. All
+results are pending. Hermes Coder owns evidence, independent verification and
+every VM test. Ilija owns product decisions. No installation or migration.
+
+1. Compare all unstaged paths, modes and raw SHA-256 values, including
+   untracked files, against `feature/bts-schema-core` at
+   `9e819899f87acc4f01e1ef3f1c7325a159c69ce2`. S1 adds only
+   `descendants=False` to the direct call in
+   `test_context_links_all_kinds_idempotency_and_provenance`.
+2. Keep source, logs and reports in the new VM project run
+   `review-tests/runs/1.0.0a5-9e819899/UX010/`. Check absence and safe
+   ancestors before creating `/home/ilija/.cerebro-ux010` privately (0700,
+   umask 077) for synthetic HOME, XDG, registry, Recovery, workspaces and
+   pytest basetemp only. Verify effective paths. Keep other profiles,
+   installed workspaces and permissions untouched. Only fresh empty fixtures
+   may initialize schemas through normal application entry points.
+3. Screen fixtures and subprocesses before collection. Use the existing
+   source interpreter, closed stdin and a fresh private basetemp. Review
+   `tests/test_timeline_ux010.py`, `tests/test_timeline.py`, affected
+   `tests/test_context_operations.py` cases, Timeline authorization and
+   discovery, decision, Contacts table and Calendar display regressions.
+   Record exact selections, failures, unavailable checks and prior evidence
+   separately. Do not repeat all TL-AS001 or unchanged Assets tests.
+4. Compare default, explicit, direct and Event scopes including empty pages.
+   Follow actual operation descriptors in order. Compare concatenated event,
+   edge and branch IDs with full reads, including Branch subtrees, normalized
+   filters, newest-first previews, long UTF-8 values and zero-row previews.
+   Check context offsets independently of repeated history. Confirm future
+   bounds, reversed ranges, whole UTC days, exact instants and future write
+   rejection. Check 100 and 101 selected sources, edge caps, unknown totals,
+   unavailable peers and propagation of unrelated errors.
+5. Exercise noninteractive subtree movement, clearing and reassignment.
+   Check revisions, inactive ancestors, cycles, wrong kinds, foreign roots,
+   mixed invalid edits, old and new paths, content, identity and Graph edges.
+   Use isolated synthetic grants for denied effects and live revocation.
+   In-process MCP calls with an inert receipt cover source behavior only.
+   Confirm sensitive CLI decisions, fresh-process reads, outbox recovery,
+   Graph integrity and individual Trash/restore with the original ID.
+6. Execute the Serbian walkthrough in `docs/user-guide/TIMELINE.sr.md` on
+   fresh fixtures. Check skills, help, schemas, namesakes, local timezones,
+   UTC fallback, date-only precision, no-color narrow and wide output,
+   details and machine JSON. Run Ruff, link and whitespace checks including
+   new files. Return specific deltas to the same thread and retain failures.
+7. Stop for independent source approval before staging and verify the
+   reviewed index separately before commit. Check the parent, contents and
+   exact remote branch SHA after ordinary push. Only then may a fresh build
+   session produce the internal offline Linux x86_64 BTS package. Hermes
+   independently checks the transferred payload under `review-tests/artifacts/`
+   against the reviewed source and inputs. Stop before installation.
+
+## Earlier UX009 source and internal BTS handoff — 1.0.0a5
 
 Only this section and the UX009 checklist in `REAL_TEST.txt` apply. All
 checks are pending. Ilija owns decisions. Hermes owns independent review,

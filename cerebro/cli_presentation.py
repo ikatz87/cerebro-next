@@ -153,27 +153,146 @@ def _short_contact_list(rows):
     )
 
 
+def _timeline_id_hint(reference, references):
+    """Show a distinguishing suffix for namesakes, never a shortened command argument."""
+    identifier = str(reference).rsplit(":", 1)[-1]
+    width = 8
+    while width < len(identifier) and any(
+        other != reference and str(other).endswith(identifier[-width:]) for other in references
+    ):
+        width += 1
+    return "…" + identifier[-width:] if width < len(identifier) else identifier
+
+
 def _timeline_connections(page):
     """Put each already-authorized summary next to its edge, keeping provenance and unavailable peers."""
     entities = page["entities"]
     if any(edge.get("entity_key") not in entities for edge in page["items"]):
         return
+    sources = {}
+    for edge in page["items"]:
+        if "source_path" in edge:
+            sources.setdefault(edge["source_path"], set()).add(edge["source_ref"])
     rows = []
     for edge in page["items"]:
         peer = entities[edge["entity_key"]]
+        if peer.get("entity_ref", "").startswith("calendar:"):
+            peer = _calendar_view(peer, False)
         relation = {key: value for key, value in edge.items() if key not in {"relationship_uid", "entity_key"}}
-        if relation.get("provenance") == "direct":
+        if "source_path" in relation and len(sources[relation["source_path"]]) > 1:
+            relation["source_id_hint"] = _timeline_id_hint(relation["source_ref"], sources[relation["source_path"]])
+        if relation.get("provenance") == "direct" or "source_path" in relation:
             relation.pop("source_ref", None)
         rows.append({**peer, **relation})
     page["items"] = rows
     del page["entities"]
 
 
+def _timeline_record(record, zone):
+    from cerebro.modules.calendar import temporal
+
+    result = _brief_record(record, identity=False).copy()
+    for key in ("parent_ref", "node_uid", "entity_ref", "id", "created_at", "updated_at"):
+        result.pop(key, None)
+    if result.pop("deleted_at", None):
+        result["in_trash"] = True
+    for key in ("occurred_at", "started_at", "ended_at", "due_at", "completed_at"):
+        value = result.get(key)
+        if not isinstance(value, str) or "T" not in value:
+            continue
+        try:
+            instant = datetime.fromisoformat(value)
+            if instant.tzinfo is None:
+                continue
+            local = instant.astimezone(zone)
+            result[key] = f"{local.isoformat(sep=' ')} {temporal.timezone_name(zone)}"
+        except (ValueError, OverflowError):
+            result["timezone_warning"] = "Cannot localize the timestamp. Showing the original value."
+    return result
+
+
+def _timeline_rows(rows, zone):
+    # Only use identity when the available paths cannot distinguish namesakes.
+    labels = [(_row_key(row).casefold(), row.get("surname"), row.get("path"), row.get("parent_path"),
+               row.get("source_path")) for row in rows]
+    references = [row.get("entity_ref") or row.get("id") or row.get("node_uid") for row in rows]
+    namesakes = {}
+    for label, reference in zip(labels, references):
+        namesakes.setdefault(label, set()).add(reference)
+    results = []
+    for row, label, reference in zip(rows, labels, references):
+        result = _timeline_record(row, zone)
+        if reference and len(namesakes[label]) > 1:
+            result["id_hint"] = _timeline_id_hint(reference, namesakes[label])
+        results.append(result)
+    return results
+
+
+def _timeline_page(data, zone, *, nested=False):
+    page = data.copy()
+    if page.get("availability") == "limited":
+        guidance = page["guidance"]
+        if page.get("source_ref"):
+            guidance = "Use Graph relationship pagination for the source shown in --details."
+        return {"availability": "limited", "total": "unknown",
+                "reason": page["reason"].replace("_", " "), "guidance": guidance}
+    if "entities" in page and "items" in page:
+        _timeline_connections(page)
+    if page.get("items") == [] and page.get("truncated"):
+        page["items"] = "No rows fit this budget."
+    elif "items" in page:
+        page["items"] = _timeline_rows(page["items"], zone)
+    for key in ("entity", "timeline"):
+        if key in page:
+            page[key] = _timeline_record(page[key], zone)
+    for key in ("branches", "recent_events", "connections", "history"):
+        if key in page:
+            page[key] = _timeline_page(page[key], zone, nested=True)
+    if "history" in page:
+        page["history_preview"] = page.pop("history")
+    if scope := page.pop("scope", None):
+        page.pop("descendants", None)
+        if not nested:
+            page["scope"] = ("selected event only" if scope["entity_ref"].startswith("timeline:event:")
+                             else "including descendants" if scope["descendants"] else "direct only")
+    if nested:
+        page.pop("descendants", None)
+    if filters := page.pop("filters", None):
+        page["order"] = "newest first" if filters["recent"] else "oldest first"
+        for key in ("occurred_from", "occurred_to"):
+            if filters.get(key):
+                page[key] = filters[key].replace("T", " ").replace("Z", " UTC")
+    for key in ("budget_bytes", "required_item_bytes"):
+        page.pop(key, None)
+    if nested or "complete" in page:
+        page.pop("truncated", None)
+    if page.pop("complete", True) is False:
+        sections = ", ".join(key.replace("_", " ") for key in page["incomplete_sections"])
+        page["warning"] = f"Incomplete result ({sections}). See --details for exact scope and next steps."
+    page.pop("incomplete_sections", None)
+    instructions = []
+    for name, descriptor in page.pop("continuations", {}).items():
+        args = descriptor["arguments"]
+        route = descriptor["operation"].removeprefix("cerebro_timeline_")
+        options = ["--recent"] if args.get("recent") else []
+        if args.get("descendants") is False:
+            options.append("--no-descendants")
+        target = "same Timeline" if route == "structure" else "same selection"
+        if args.get("branch_id"):
+            options.append("--branch-id (selected Branch)")
+        for key in ("occurred_from", "occurred_to", "limit", "offset", "output_budget"):
+            if key in args:
+                options.append(f"--{key.replace('_', '-')} {args[key]}")
+        instructions.append(f"{name.replace('_', ' ')} via {route} ({target}) {' '.join(options)}")
+    if instructions:
+        page["continue"] = instructions
+    leading = {key: page[key] for key in ("entity", "timeline", "scope_title", "scope", "warning") if key in page}
+    return {**leading, **page}
+
+
 def _brief_page(data, command):
     """Keep continuation, coverage and warning fields adjacent to the returned rows."""
     page = data.copy()
-    if command.startswith("timeline ") and "entities" in page and "items" in page:
-        _timeline_connections(page)
     identities = command.split()[-1] in {"search", "find", "structure"}
     for key in ("items", "records", "contacts"):
         if isinstance(page.get(key), list):
@@ -197,11 +316,6 @@ def _brief_page(data, command):
             for key in ("limit", "max_chars"):
                 if key in page.get("filters", {}):
                     page[key] = page["filters"][key]
-    if command.startswith("timeline "):
-        for key in ("branches", "recent_events", "connections", "history"):
-            if isinstance(page.get(key), dict):
-                page[key] = _brief_page(page[key], command)
-        page.pop("budget_bytes", None)
     for key in ("project", "entity", "timeline", "list"):
         if isinstance(page.get(key), dict):
             page[key] = _brief_record(page[key], identity=False)
@@ -467,7 +581,13 @@ class ResultRenderer:
                 elif "contacts" in details:
                     details["contacts"] = _brief_rows(details["contacts"], identities=True)
             if isinstance(data, dict):
-                if route == "entity get":
+                if domain == "timeline":
+                    from cerebro.modules.calendar import temporal
+
+                    zone, _ = temporal.effective_timezone(None)
+                    data = (_timeline_page(data, zone) if action in _PAGE_ACTIONS
+                            else _timeline_record(data, zone))
+                elif route == "entity get":
                     data = {"record": _brief_record(data["record"], identity=False),
                             **{key: value for key, value in data.items() if key != "record"}}
                 elif "items" in data or route in {"projects context", "projects summary", "timeline overview"}:

@@ -4,6 +4,13 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
+**UX010 — Timeline history (1.0.0a5).** Source changes await independent
+Hermes VM review. The scope covers descendant defaults, explicit continuation,
+bounded history and connections, display timezones and revision-checked
+placement changes. See the [walkthrough](docs/user-guide/TIMELINE.sr.md).
+Git and internal BTS package verification remain separate gates. No installation,
+existing workspace migration or owner acceptance is implied.
+
 **UX009 — Contacts relationship vocabulary (1.0.0a5).** Source changes await
 independent Hermes VM review. The scope covers new empty workspaces, registered
 types, direction, typed transitions, history and reviewed exclusions. Git and

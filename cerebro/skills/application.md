@@ -97,7 +97,7 @@ database, notes or other records to track this protocol.
 | Scheduled event | Calendar. A scheduled event alone proves no completion. |
 | Work or confirmed activity | Tasks. Check finished history as well as the active queue. Finish the existing task for a confirmed completion. |
 | Project, decision or milestone | Projects and typed project records. |
-| Historical sequence | Timeline, its branches and events. |
+| Historical sequence | Use `timeline overview UUID`. Overview, events and context include descendants by default. Use `--no-descendants` for direct scope. |
 | Knowledge | Learning. Inspect progress and evidence before drawing conclusions. |
 | Bookmark | Links. |
 | Free-form information | Notes. Preserve the requested text literally. |
@@ -107,6 +107,13 @@ Use a separate reminder or an alternative record only when requested. For
 Organizations the stable owner key is `companies`. Check `organizations link-types COMPANY_ID`
 for allowed links. For addresses return all matching branches. For a complaint
 resolve branch ambiguity and distinguish local from central alternatives.
+
+For Timeline, check `complete`, `incomplete_sections` and each section's
+`continuations`. Context offsets page relationships only. Continue history
+with `timeline events UUID --recent`. Report limited connections as unknown.
+For an explicitly requested same-Timeline placement change, check write access
+and use `--expected-updated-at` with the current revision from get. Reread
+after conflicts. Never replay a committed write awaiting Graph sync.
 
 ## Relationships between people
 

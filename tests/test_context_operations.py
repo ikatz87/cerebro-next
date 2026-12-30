@@ -40,7 +40,7 @@ def test_context_links_all_kinds_idempotency_and_provenance(root):
         assert result["status"] == "ok", result
         again = execute(root, context_ref=item["entity_ref"], entity_ref=peer["entity_ref"])
         assert again["data"]["relationship"]["relationship_uid"] == result["data"]["relationship"]["relationship_uid"]
-    direct = call(root, "context", entity_id=owner["id"])
+    direct = call(root, "context", entity_id=owner["id"], descendants=False)
     assert direct["total"] == 1 and direct["items"][0]["provenance"] == "direct"
     context = call(root, "context", entity_id=owner["id"], descendants=True)
     assert context["total"] == 3

@@ -17,6 +17,21 @@ are implemented on a task branch with local verification; A3 integration require
 owner authorization. Independent acceptance remains deferred for A1–A3 until
 consolidated pre-Alpha acceptance. A4–A6 remain unimplemented.
 
+## Timeline history in UX010 (1.0.0a5 source)
+
+Timeline and Branch overview, events and context include substructure unless
+direct scope is selected. Event scope selects one Event. A complete response
+covers the requested sections from their current cursors. It excludes earlier
+skipped rows. Explicit continuations preserve order, scope and bounds. Context
+offsets affect only relationships. Limited connections have an unknown count
+and leave authorized structure and history available. Historical writes reject
+future facts. Inclusive query bounds may lie in the future.
+
+An explicitly requested single placement correction within one Timeline is
+an ordinary write with a fresh revision. Record and Graph identities persist.
+Existing authority, lifecycle, Mutation and Recovery rules continue to apply.
+See the [Timeline walkthrough](docs/user-guide/TIMELINE.sr.md).
+
 ## Purpose and architecture
 
 Cerebro is a local Linux CLI data engine for AI agents, initially Hermes, and
