@@ -38,12 +38,13 @@ group-writable home), its owner must resolve that path before any workspace
 can use the affected storage.
 
 Workspace identity, SQLite databases, Graph and module files live in the
-selected directory's `.cerebro/`. Initialization prepares Assets, Bills,
-Calendar, Companies, Contacts, Learning, Links, Notes, Projects, Shopping,
-Tasks and Timeline. Repeating it preserves the UUID, existing records and
+selected directory's `.cerebro/`. Current initialization prepares Assets,
+Bills, Calendar, Organizations (Companies), Contacts, Forge, Learning,
+Links, Notes, Places, Projects, Shopping, Tasks, Timeline and Workflows.
+Repeating it preserves the UUID, existing records and
 module availability. An interrupted initialization with a valid identity can be
-retried. An unidentifiable partial workspace, missing previously ready database
-or schema requiring migration needs owner recovery before initialization.
+retried. An unidentifiable partial workspace or a missing previously ready
+database needs owner investigation before initialization.
 If the local identity is missing but Recovery already records this path,
 initialization stops and reports the retained UUID for inspection.
 
@@ -89,3 +90,21 @@ On a fresh installation, configure an explicit MCP binding for an initialized
 workspace. The legacy Hermes Native Tools bridge requires the managed workspace
 recorded by an older installation. It cannot select a local workspace on a new
 installation.
+
+## When existing Contacts data blocks readiness
+
+In the UX011 source, inspect `cerebro workspace status --json` in the
+original registered directory. If Contacts reports `migration_required`,
+the local owner can run `cerebro workspace migrate --module contacts --preview`.
+Check the root and schema. Use `--details` for relationships and `--json`
+for the exact binding fields. Preview leaves the workspace unchanged.
+Neither initialization nor enabling Contacts converts retained data.
+Individual built-in installation and removal remain refused.
+
+Only verified schema 9 can be converted to 10. Applying the change requires
+a reviewed private proposal, one local owner decision and verified Recovery
+protection. Current schema 10 needs no action. Stop on any other version or
+invalid source. Keep the original workspace and inspect status again after
+conversion, including any remaining module or Graph errors.
+See the [technical procedure](WORKSPACES_A2.md#migration-requirements)
+and [Serbian walkthrough](user-guide/WORKSPACE_MIGRATION.sr.md).

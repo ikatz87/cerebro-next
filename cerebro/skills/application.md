@@ -144,6 +144,18 @@ Contacts relationships do not create Graph edges.
   `cerebro init` in the intended directory and changes to availability need
   authorization. Directory selection alone authorizes neither. Use `--yes`
   only for authorized automation where supported. Never bypass a prompt.
+- For Contacts `migration_required`, pause dependent work and keep the same
+  workspace. Tell the local owner to check `cerebro workspace status --json`
+  and `cerebro workspace migrate --module contacts --preview` there. UX011
+  supports schema 9 to 10 only. Initialization and enable leave retained
+  Contacts data unchanged. Built-ins cannot be installed individually.
+  Sorted legacy IDs give no direction. Leave interpretation, private mapping
+  review and terminal approval to the owner. Never supply that answer or
+  switch from an agent transport to the owner CLI. Preview grants no authority.
+- If Recovery reports `recovery_publication_failed` or `recovery_pending`,
+  stop writes. Data may already be committed. Report the uncertainty to the
+  owner for status and protection checks. Never replay, restore or synchronize
+  to make the error disappear.
 - For `unsafe_permissions` or `unsafe_path`, have the owner check canonical
   paths, ownership, user-only write access and private `.cerebro` storage.
 - After a lost response inspect exact state first. For a supported retry

@@ -4,18 +4,38 @@ Status refers to the current working tree, including consolidated Contacts and
 lifecycle work, not necessarily main. Product/design: PRODUCT.md. Procedures:
 WORKFLOW.md. Current VM commands/artifact: REAL_TEST.txt.
 
-**UX010 — Timeline history (1.0.0a5).** Source changes await independent
-Hermes VM review. The scope covers descendant defaults, explicit continuation,
+**UX011 — retained Contacts schema 9 to 10 (1.0.0a5 source).** Implemented
+on `feature/bts-schema-core` from `c42f9d05`. The owner can inspect a
+registered workspace, review unresolved roles and explicitly confirm a
+protected conversion. Individual built-in installation remains refused.
+See the [owner walkthrough](docs/user-guide/WORKSPACE_MIGRATION.sr.md)
+and [technical contract](docs/WORKSPACES_A2.md#migration-requirements).
+
+Hermes reported focused synthetic source passes for preservation, refusal
+and race controls, rollback, committed changes with pending Recovery,
+the current-schema no-op and CLI presentation. The latest runs cover
+built-in guidance and refusal (3), the narrow preview and readability
+regressions (57), and preview parity (4). These are separate run counts.
+Final help, inventory, affected regressions, documentation and guide replay
+remain open. See [current evidence and gates](REAL_TEST.txt).
+
+Git review and publication, a fresh verified package and sole VM application
+replacement are subsequent steps. The existing v2 workspace still needs
+owner decisions about relationship meanings and genuine local confirmation.
+Its migration and verification are pending. V2-FULL001 T1–T6 have not begun.
+
+**Earlier UX010 — Timeline history (1.0.0a5).** At handoff the source awaited
+independent Hermes VM review. The scope covers descendant defaults, explicit continuation,
 bounded history and connections, display timezones and revision-checked
 placement changes. See the [walkthrough](docs/user-guide/TIMELINE.sr.md).
 Git and internal BTS package verification remain separate gates. No installation,
 existing workspace migration or owner acceptance is implied.
 
-**UX009 — Contacts relationship vocabulary (1.0.0a5).** Source changes await
-independent Hermes VM review. The scope covers new empty workspaces, registered
+**Earlier UX009 — Contacts relationship vocabulary (1.0.0a5).** At handoff the
+source awaited independent Hermes VM review. The scope covers new empty workspaces, registered
 types, direction, typed transitions, history and reviewed exclusions. Git and
-internal BTS package verification are separate gates. Existing workspace
-upgrades, installation and owner acceptance remain open.
+internal BTS package verification were separate gates. Existing workspace
+upgrades, installation and owner acceptance remained open at that checkpoint.
 
 RELEASE-2B stale MCP binding revocation: **INDEPENDENT HERMES VM ACCEPTANCE PASSED
 WITHIN THE REPORTED SCOPE**.
@@ -567,7 +587,7 @@ against the November 14–20 target.
 | Direct contacts routing and legacy shared alias | IMPLEMENTED | DONE |
 | Management list/install/uninstall, actionable missing/unknown errors | IMPLEMENTED | DONE |
 | Strict exact CWD / explicit directory binding; independent child workspaces; no discovery or global fallback | IMPLEMENTED | Local verification recorded in REAL_TEST.txt; VM NEEDS TESTING |
-| Per-module Contacts DB and editable Markdown | IMPLEMENTED | DONE for new installs; old flat DB NEEDS MIGRATION through explicit reinstall |
+| Per-module Contacts DB and editable Markdown | IMPLEMENTED | New installs covered at this checkpoint. The historical flat-file layout is distinct from UX011 schema conversion. |
 | CSV/JSON contact data transfer and internal relation remapping | IMPLEMENTED | DONE; real-agent workflow NEEDS TESTING |
 | Skill import/export infrastructure | Removed; old custom files preserved | DONE: replaced with editable local Markdown |
 | Independent Hermes acceptance | MISSING | NEEDS TESTING; plan prepared, execution not claimed |

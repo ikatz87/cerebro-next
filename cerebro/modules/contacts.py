@@ -298,6 +298,11 @@ def _profile(connection, root):
 def _current_profile(connection, root):
     version = connection.execute("SELECT schema_version FROM profile").fetchone()
     if version and version[0] in range(1, SCHEMA_VERSION):
+        if version[0] == 9:
+            raise ProfileError("No upgrade was attempted. No replacement workspace is needed. "
+                               "To migrate Contacts from schema 9 to 10, the local owner should start "
+                               "in the same workspace with cerebro workspace migrate --module contacts --preview",
+                               "contacts_preparation_required")
         raise ProfileError("Typed relationships require a new Contacts workspace. "
                            "This older schema requires separate preparation. No upgrade was attempted.",
                            "contacts_preparation_required")

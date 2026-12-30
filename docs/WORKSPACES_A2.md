@@ -1,19 +1,18 @@
 # A2 workspace initialization and module availability
 
-Status: **IMPLEMENTED / LOCAL VERIFIED — INDEPENDENT ACCEPTANCE DEFERRED**.
-The owner authorized integration of A2 `ee09ab5` into `develop` on 2026-12-01. Independent VM/model and Hermes acceptance is deferred to the
-consolidated pre-Alpha phase. No A3–A6 behavior is included.
+**A2 baseline, implemented and locally verified.** The owner authorized integration of A2 `ee09ab5` into
+`develop` on 2026-12-01. Independent acceptance was deferred at that
+checkpoint. The [migration requirements](#migration-requirements) below
+describe the later UX011 source in internal `1.0.0a5`.
 
 ## New and existing workspaces
 
-`cerebro workspace create NAME --yes` creates a registration and initializes and
-enables this explicit production set: assets, bills, calendar, companies, contacts,
-learning, links, notes, projects, shopping and tasks. Graph is shared workspace
-infrastructure, initialized through the existing module adapters. Timeline remains
-available through explicit installation and its existing CLI; it is not a default.
-No test module is added to the production set. CLI activation remains separate.
+`cerebro workspace create NAME --yes` creates a registration and initializes
+the built-in set for that version. The [current initialization contract](WORKSPACE_INIT.md)
+includes Timeline. Graph is shared workspace infrastructure, initialized
+through the existing module adapters. CLI activation remains separate.
 
-A fresh Next installation initializes its new managed workspace before activating
+The earlier A2 managed installer initialized its new managed workspace before activating
 the candidate. A private, root-bound installation intent records pending/complete
 state so installation retry can finish the same workspace. An installation created
 before A2 has no intent and never acquires default modules during upgrade. A
@@ -22,9 +21,9 @@ rollback or reinstall. The installer and workspace retain their existing paths.
 
 `workspace register NAME -d DIRECTORY --yes` only names/registers an existing
 directory; it preserves A1 behavior and does not initialize missing modules.
-Existing `modules install MODULE` and `modules uninstall MODULE` contracts remain
-available, including the shared registration confirmation gate and preservation of
-user data. Installing one module does not implicitly install the production set.
+Individual `modules install` and `modules uninstall` operations are for
+extensions. Both refuse built-ins with `builtin_module`, even with explicit
+consent. Use `init` for new workspaces and enable or disable for availability.
 
 For an existing registered workspace, initialize missing defaults only with explicit
 consent:
@@ -67,9 +66,8 @@ cerebro -w Personal workspace initialize --yes
 
 If failure occurred before registry publication, use A1's explicit registration
 recovery before initialization. Invalid state, identity mismatches, unsafe paths,
-corrupt data and unknown schema fail closed and require diagnosis. Retained
-SQLite journals may require explicit module installation for recovery. There is
-no automatic deletion of interrupted staging artifacts.
+corrupt data and unknown schemas fail closed and require diagnosis. Preserve
+retained SQLite journals and interrupted staging artifacts for owner review.
 
 ## Enable and disable
 
@@ -96,12 +94,153 @@ CLI activation continues to leave already bound integration destinations unchang
 
 ## Migration requirements
 
-Default initialization and enable do not authorize schema migration or automatic
-storage repair. Supported older storage returns `migration_required` or the
-existing module-specific upgrade/schema error with an explicit installation
-instruction. Graph upgrades remain explicit `graph sync` operations. Existing
-`modules install MODULE` remains the authorized module migration/recovery entry
-point and preserves its current backups and validation. After inspecting the
-reported requirement and completing that explicit operation, retry initialization
-or enable. Application upgrades alone do not migrate or initialize workspace data.
-Graph Protocol remains **1.0.0**.
+**UX011 supports only retained Contacts schema 9 to 10.** Application
+replacement, `init`, `workspace initialize` and `modules enable` leave
+retained Contacts data at its existing version. A Contacts
+`migration_required` result calls for inspection. Never reset, reinstall
+an individual built-in, edit a version marker or move the workspace to
+clear it. Other modules retain their own diagnostics. Graph Protocol
+remains **1.0.0**.
+
+### Select and inspect
+
+Use the local owner's CLI in the exact registered directory. Alternatively
+put `-d DIRECTORY` or `-w REGISTERED_NAME_OR_UUID` immediately after
+`cerebro` on every workspace command. Use one selector. Check the absolute
+root and workspace UUID against the intended target. The existing
+`workspace` group has one migration leaf, with `--module contacts` required.
+
+```sh
+cerebro workspace status --json
+cerebro workspace migrate --help
+cerebro workspace migrate --module contacts --preview
+cerebro workspace migrate --module contacts --preview --json
+```
+
+Inspect `workspace.initialization.module_errors.contacts`. Migration requires
+an enabled, registered Contacts installation with a valid receipt. The
+preview validates the actual source, including its schema, identity and
+integrity. Unsupported versions, incompatible objects and broken foreign
+keys fail with `unsupported_schema`, `invalid_profile` and `database_error`
+respectively. There is no automatic repair. For validated schema 10 the
+result reports `source_schema` and `target_schema` both 10 and `changed=false`.
+This also applies to `cerebro workspace migrate --module contacts` without
+a file. No question, conversion or new Recovery generation follows.
+
+For schema 9 the ordinary preview gives the target, schema transition and
+counts. `--details` retains identifiers and individual relationships.
+`--json` takes precedence in either flag order. Use the returned `preview`
+object privately. Safe matches are unambiguous, compatible symmetric roles
+in the default vocabulary. Review `unresolved` by relationship `id`,
+`endpoints`, `reason` and `legacy_label` when present. Sorted endpoint IDs
+say nothing about direction. Unknown, ambiguous, directional, duplicate or
+conflicting cases need an owner decision. Preserve every distinct relationship.
+
+### Prepare the private proposal
+
+Use a stable, owner-owned regular file outside the workspace, mode `0600`,
+at most 10 MiB (10,485,760 bytes). Use a direct path with no `..`, symbolic
+links or hard links. The source fingerprint covers the workspace contents
+and modes, including ordinary files. Keep proposals, exports and logs outside
+it. Keep private plans and receipts out of version control.
+
+The file is a UTF-8 JSON object with unique keys and standard JSON values.
+Only these five keys are accepted. Copy all three strings from the **same
+unchanged preview without a mapping**.
+
+| Proposal key | Required value |
+| --- | --- |
+| `root` | Exact `preview.root` string |
+| `profile_id` | Exact `preview.profile_id` workspace UUID |
+| `source_fingerprint` | `preview.fingerprint` from the unmapped plan |
+| `new_types` | Array of explicit definitions, one per new type used |
+| `relationships` | Array covering exactly the unresolved relationship IDs, once each |
+
+Each definition has exactly `type_id`, `name` and `inverse`. The new ID
+must be unique and match `[a-z][a-z0-9_]{0,63}`. Use a trimmed name and
+either a distinct inverse display name for a directed type or JSON `null`
+for a symmetric type. Labels contain 1–100 characters without control
+characters. Normalized IDs, names, inverses and existing aliases must
+identify an unambiguous type and direction. Reserved tokens, collisions,
+unused types, alias declarations and additional fields such as `approved`
+are rejected. No type or alias is inferred from a legacy label.
+
+Each mapping has exactly `id`, `type_id`, `source_id` and `target_id`.
+Use positive SQLite integers for all three numeric IDs. Keep the legacy
+relationship ID and the same two contacts. For a directed role the source
+has the named role relative to the target. Only symmetric pairs are sorted.
+Use a canonical default or declared type ID. Display names, aliases and
+`inverse:` selectors are invalid here. Omit safe IDs. No merging or
+incompatible combination is allowed, including `friend` with `spouse` or
+`romantic_partner`, or both partnership types together.
+
+Both arrays are mandatory. Even if all rows are safe and the initial
+preview says `complete=true`, apply requires the bound file with both
+arrays empty. See the [user manual and synthetic example](user-guide/WORKSPACE_MIGRATION.sr.md).
+
+### Review and authorize
+
+Replace `PROPOSAL` with the private file's absolute path. Inspect the
+proposal before launching the last command.
+
+```sh
+cerebro workspace migrate --module contacts --mapping PROPOSAL --preview --details
+cerebro workspace migrate --module contacts --mapping PROPOSAL --preview --json
+```
+
+Compare `source_fingerprint` to the original digest. Review `safe`,
+`mapped` and `new_types`, including each direction. A valid mapped
+preview has `complete=true`, `unresolved_count=0` and
+`local_owner_confirmation_required=true`. Its `fingerprint` binds the
+source and the proposed effects. Do not put that second digest into the
+input file. Preview creates no types, grants, backup or migration.
+`unsafe_mapping` concerns the file or its path. `invalid_mapping` concerns
+the contents, including incompatible roles. `incomplete_mapping` means
+unresolved IDs were omitted. Applying schema 9 without a complete file
+can return `mapping_required`. Resolve the cause before reviewing again.
+
+Only the local owner can proceed with
+`cerebro workspace migrate --module contacts --mapping PROPOSAL --details`.
+Compare the exact root, UUID, 9 to 10 transition, relationship and type
+counts, backup consequence and plan SHA-256 to the reviewed mapped preview.
+Only one exact lowercase `yes` at that terminal approves the operation.
+EOF, blank input, refusal and invalid input cancel. A pipe containing
+`yes` returns `confirmation_required`. JSON only selects output. There is
+no `--yes`, force switch, agent approval or MCP migration tool. Transport
+invocations cannot preview or apply, even with unrestricted access.
+
+If the target, proposal or source changes, stop and review both previews
+again. A different workspace, a stale proposal or a changed target can
+produce `mapping_workspace_mismatch`, `stale_mapping` or
+`confirmation_required`. Never retarget a reviewed decision by editing
+just its binding fields.
+
+### Protection and outcome
+
+Under the workspace and UUID locks, apply requires automatic backup,
+no pending protection and a verified native Recovery generation of the
+original schema 9 workspace before conversion. The plan is revalidated
+against the locked data. One Contacts transaction creates the default
+vocabulary and approved definitions, preserves the native IDs and checks
+the resulting rows. See the [preservation contract](../PRODUCT.md#contacts-data-contract).
+The local backup may share the disk with the workspace. It does not
+establish disaster-recovery coverage.
+
+On success retain the private proposal and result together. Check
+`migration.root`, `migration.profile_id`, both fingerprints, `backup.generation_id`
+and `backup.archive_sha256` for the original, and `recovery` for the
+acknowledged post-change generation. Reopen with `cerebro workspace status --json`
+and verify both relationship directions. `migration.ready` reflects the
+other modules and Graph too. Inspect remaining errors individually.
+
+- `backup_required` stops conversion. A transaction failure before commit
+  rolls back the Contacts changes. Verified pre-change protection may remain.
+- After commit, `recovery_publication_failed` with
+  `domain_changes_may_be_committed=true` can leave `pending.phase` at
+  `source_committed`. A schema 10 no-op cannot acknowledge that publication.
+  Stop writes. Check `cerebro workspace status --json` and
+  `cerebro recovery status --workspace-id WORKSPACE_UUID --json` with the
+  exact original UUID. Retain the evidence and seek owner-directed Recovery
+  assistance. Treat `recovery_pending` or an uncertain response similarly.
+  Never automatically replay the operation, restore, repair, clear pending
+  state or drain the Graph outbox.

@@ -41,10 +41,12 @@ to automate record keeping with an MCP-compatible client.
 
 ## Available Modules
 
-Run `cerebro init` in the intended workspace directory to initialize all 13
+Run `cerebro init` in a new workspace directory to initialize all
 built-in modules and the shared Graph. Inspect their status with
 `cerebro modules list`. Use `cerebro modules disable timeline` or
 `cerebro modules enable timeline` to change Timeline availability.
+For retained Contacts data reporting `migration_required`, start with the
+[read-only migration preview](#retained-contacts-data).
 
 | Module | Setup | What it manages |
 | --- | --- | --- |
@@ -110,9 +112,9 @@ framework. [Architecture documentation](docs/AI_NATIVE_ARCHITECTURE.md)
 
 ### Internal BTS 1.0.0a5 offline trial
 
-This internal alpha is at source review (A5.1). Bundle preparation and
-installed verification are pending. Ilija must approve the exact source,
-bundle and VM trial separately. Hermes performs the checks and installation.
+The following clean-install procedure belongs to the earlier A5 trial.
+For UX011 use the [current tester handoff](docs/testing/NEXT_TESTER_README.md).
+Ilija owns product decisions. Hermes performs VM checks and installation.
 Use one clean Linux x86_64 target with glibc 2.34 or newer. If any Cerebro
 installation exists, stop and preserve it and its data. This trial excludes
 upgrades and side-by-side versions.
@@ -273,19 +275,46 @@ cerebro -w Demo graph relate create \
 cerebro -w Demo graph relations list --node contacts:contact:CONTACT_ID
 ```
 
-Workspace selection checks an explicit selector first, then an unambiguous local
-workspace layout, then the active workspace saved for your Unix user.
-Activating a workspace changes the fallback for subsequent CLI commands.
+Next CLI commands use the exact current directory or one explicit selection.
+Use `-d DIRECTORY` for a path or `-w NAME_OR_UUID` for a registry entry.
+The CLI does not search parent directories or fall back to a previously
+activated workspace. Check the root and UUID before making changes.
 
 | Source shown by the CLI | Example |
 | --- | --- |
 | `EXPLICIT` | `cerebro -w Demo workspace status` |
 | `LOCAL` | `(cd demo-workspace && cerebro workspace status)` |
-| `GLOBAL` | Run `cerebro workspace activate Demo`, then run `cerebro workspace status` from outside any local workspace layout. |
 
 Use `--directory` for explicit path selection and `--json` for machine-readable
-operation results. See [workspace resolution](docs/WORKSPACES_A1.md) and
+operation results. See [workspace initialization](docs/WORKSPACE_INIT.md) and
 [Graph relationships](docs/graph/RELATIONSHIPS.md).
+
+### Retained Contacts data
+
+In UX011 source, the local owner can move a validated Contacts schema 9
+workspace to schema 10 in place. From the existing registered directory,
+start with read-only commands.
+
+```sh
+cerebro workspace status --json
+cerebro workspace migrate --help
+cerebro workspace migrate --module contacts --preview
+cerebro workspace migrate --module contacts --preview --json
+```
+
+Check the exact target and the relationships that need decisions. Use
+`--details` for full IDs and labels. Sorted legacy endpoints cannot tell
+you who held which role. Follow the [Serbian user guide](docs/user-guide/WORKSPACE_MIGRATION.sr.md)
+or the [proposal and Recovery procedure](docs/WORKSPACES_A2.md#migration-requirements)
+before proceeding. Even an all-safe plan requires a private mapping file,
+a separate review and local owner confirmation. Preview makes no changes.
+Verified source protection precedes conversion. Recheck status and both
+directions afterward.
+
+`--module contacts` is required. Current schema 10 returns `changed=false`.
+Other versions and damaged sources are refused. Individual built-in install
+and uninstall remain unavailable. Neither `init` nor `modules enable` migrates
+retained Contacts. Keep the original workspace intact.
 
 ### Read results in the Next CLI
 
@@ -455,8 +484,10 @@ a disposable workspace. Follow the [development workflow](WORKFLOW.md).
 
 ## Project Status
 
-Internal `1.0.0a5` has no installed acceptance yet. Earlier results below
-apply only to their respective checkpoints.
+UX011 is implemented in internal `1.0.0a5` source. Focused VM checks used
+synthetic workspaces. Final source review, package and installation checks,
+owner decisions and migration of the existing test workspace remain open.
+Earlier results below apply only to their respective checkpoints.
 
 Cerebro is in pre-Alpha development. The rebrand checkpoint has manual VM
 acceptance for clean managed installation, workspace and Graph identity

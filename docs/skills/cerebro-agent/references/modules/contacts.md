@@ -22,6 +22,27 @@ then update only that field on the rechecked ID.
 Contact lifecycle delete requires current `expected_updated_at`; restore preserves
 identity.
 
+## Retained Contacts data in UX011
+
+On `migration_required`, pause dependent work and explain the blocker.
+There is no MCP migration tool. A transport invocation, even one with
+unrestricted access, cannot perform the owner preview or apply. Keep the
+binding and permissions unchanged. Do not switch to shell or direct storage.
+
+Refer the local owner to the [existing workspace procedure](../../../../WORKSPACES_A2.md#migration-requirements)
+or [Serbian manual](../../../../user-guide/WORKSPACE_MIGRATION.sr.md).
+The owner starts with `cerebro workspace migrate --module contacts --preview`
+in that exact workspace. Only validated schema 9 can be converted to 10.
+Built-in reinstall, initialization and enable are not migration procedures.
+Sorted IDs do not identify the source of a directed relationship. Leave
+unclear meanings, explicit type declarations and the final terminal decision
+to the owner. A complete preview grants no authority. Never supply an answer.
+
+If publication is pending, report possible committed changes and stop.
+Do not replay business operations or drain queued effects. Once protection
+and readiness are confirmed, use authorized reads to verify the original
+records and both directions before resuming outstanding work.
+
 ## Relationships in UX009
 
 Check live discovery and access first. Use `cerebro_contacts_relation_types`

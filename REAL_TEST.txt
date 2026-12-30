@@ -1,8 +1,56 @@
-# UX010 — Timeline history (1.0.0a5)
+# UX011 — retained Contacts schema 9 to 10 (internal 1.0.0a5)
 
-Only UX010 and S1 apply. All checks are pending. Hermes owns independent
-source review, all VM execution and evidence. Follow the UX010 section of
-docs/testing/NEXT_TESTER_README.md. Earlier trials grant no authority.
+Use only this checklist and the UX011 section of docs/testing/NEXT_TESTER_README.md.
+Earlier sections record their own checkpoints. Ilija decides product scope,
+relationship meanings and real acceptance. Hermes Coder owns independent
+review, VM execution and evidence. Codex does not test or install Cerebro.
+
+Source baseline on feature/bts-schema-core is
+c42f9d05bbd219a00ef74b8bcd60d6fa12a22fd0. Keep evidence under
+review-tests/runs/1.0.0a5-c42f9d05/UX011/. Use private synthetic source
+fixtures only. Keep real data, proposals and private identifiers out of Git.
+
+## Reported source evidence
+
+- [x] Hermes exercised genuine synthetic schema 9 previews and one-decision
+  conversions, full Contact and native relationship preservation, groups,
+  explicit Graph controls, audit, ledger and pending outbox retention.
+- [x] Focused controls covered schema 10 unchanged, denied and cancelled
+  calls, stale source, proposal and identity, invalid or oversized files,
+  transport denial, damaged or unsupported sources, failed protection,
+  rollback and committed data with pending Recovery publication.
+- [x] green019-result.json records 3 passes for built-in guidance and refusal.
+  green020-result.json records 57 for the narrow preview and readability.
+  control021-result.json records 4 for unresolved and mapped views at 36
+  and 160 columns, including both JSON flag orders. These runs used source
+  fixtures. No live owner decision or installed migration was exercised.
+
+## Still open
+
+- [ ] Review the complete unstaged source, tests, skills and docs. Check
+  help and independent command inventories, affected lifecycle, Contacts,
+  Graph, user, bindings, decision and Recovery regressions, Ruff, links and
+  whitespace. Replay docs/user-guide/WORKSPACE_MIGRATION.sr.md in isolation.
+  Preserve failures and report pre-existing issues separately.
+- [ ] Stop for source review. Verify the reviewed index before commit, then
+  the saved tree, parent, ordinary same-branch push and exact remote SHA.
+  Build and independently verify a new offline Linux x86_64 BTS candidate.
+- [ ] Only after package verification, Hermes checks preservation and replaces
+  the sole VM application. Confirm zero installations between removal and
+  the single verified install. Check the resulting application and aliases.
+- [ ] Keep the original cerebro-testing-v2 and approved backup. Verify the
+  exact target privately. Preview in place. Stop for Ilija's decisions on
+  unresolved meanings, then review the complete proposal and leave the
+  actual terminal confirmation to the owner. Never feed an answer.
+- [ ] After authorized application verify identity, records, both directions,
+  Graph, pending effects, Recovery, readiness and unchanged access. Only
+  then continue V2-FULL001 with the same assistant and profile. T1–T6 have
+  not started. No reseeding, model, rules, workspace or grant changes.
+
+## Earlier UX010 — Timeline history (1.0.0a5)
+
+At the UX010 handoff only UX010 and S1 applied. The following was the
+pending checklist for that checkpoint.
 
 - [ ] Verify the unstaged inventory against feature/bts-schema-core at
   9e819899f87acc4f01e1ef3f1c7325a159c69ce2, including modes, new files

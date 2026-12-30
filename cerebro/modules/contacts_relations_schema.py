@@ -39,6 +39,7 @@ AMBIGUOUS = {
 }
 # Canonical order matches exclusion pairs. Specificity is independent of editable rules.
 PARTNERSHIP_TYPES = ("romantic_partner", "spouse")
+DEFAULT_EXCLUSIONS = (("friend", "romantic_partner"), ("friend", "spouse"))
 TYPE_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _TOUCH = ("UPDATE contacts SET updated_at = updated_at WHERE id IN (NEW.contact_id, NEW.target_id); "
           "UPDATE relation_state SET revision = revision + 1; ")
@@ -90,9 +91,7 @@ def seed(db):
         db.executemany("INSERT INTO relation_aliases VALUES (?,?,?)",
                        [(type_id, label, direction) for direction, labels in enumerate((aliases, inverse_aliases))
                         for label in labels])
-    db.executemany("INSERT INTO relation_exclusions VALUES (?,?)", [
-        ("friend", "romantic_partner"), ("friend", "spouse"),
-    ])
+    db.executemany("INSERT INTO relation_exclusions VALUES (?,?)", DEFAULT_EXCLUSIONS)
 
 
 def normalize(value):
@@ -116,20 +115,19 @@ def event_date(value):
     return value
 
 
-class Vocabulary:
-    """Resolve one transaction's complete namespace, including inactive identities."""
+class _Vocabulary:
+    """Resolve a complete namespace, including inactive identities."""
 
-    def __init__(self, db):
+    def __init__(self, types, aliases, exclusions):
         self.types = {}
         self.tokens = {}
-        for row in db.execute("SELECT * FROM relation_types ORDER BY type_id"):
-            type_id, name, inverse = row["type_id"], row["name"], row["inverse"]
+        for type_id, name, inverse, active, revision in types:
             if not isinstance(type_id, str) or not TYPE_ID.fullmatch(type_id):
                 raise ProfileError("Use a lowercase ASCII relationship ID starting with a letter.", "invalid_relation_type")
             self.types[type_id] = {
                 "type_id": type_id, "name": name, "inverse": name if inverse is None else inverse,
                 "inverse_selector": type_id if inverse is None else f"inverse:{type_id}",
-                "symmetric": inverse is None, "active": bool(row["active"]), "revision": row["revision"],
+                "symmetric": inverse is None, "active": bool(active), "revision": revision,
                 "aliases": [], "inverse_aliases": [],
             }
             self._bind(type_id, type_id, False)
@@ -138,11 +136,10 @@ class Vocabulary:
                 # The built-in inverse remains displayable, never a context-free selector.
                 if not (type_id == "teacher" and normalize(label(inverse)) == "student"):
                     self._bind(inverse, type_id, True)
-        for row in db.execute("SELECT * FROM relation_aliases ORDER BY alias"):
-            type_id, inverse = row["type_id"], bool(row["inverse"])
-            self._bind(row["alias"], type_id, inverse)
-            self.types[type_id]["inverse_aliases" if inverse else "aliases"].append(row["alias"])
-        self.exclusions = {tuple(row) for row in db.execute("SELECT first_type,second_type FROM relation_exclusions")}
+        for type_id, alias, inverse in aliases:
+            self._bind(alias, type_id, bool(inverse))
+            self.types[type_id]["inverse_aliases" if inverse else "aliases"].append(alias)
+        self.exclusions = {tuple(row) for row in exclusions}
 
     def _bind(self, value, type_id, inverse):
         key = normalize(label(value))
@@ -183,6 +180,33 @@ class Vocabulary:
             if pair in self.exclusions:
                 raise ProfileError("Conflicting relationship. Inspect the pair and explicitly replace or end a role.",
                                    "invalid_relation")
+
+
+class Vocabulary(_Vocabulary):
+    """Read the vocabulary from one transaction."""
+
+    def __init__(self, db):
+        # Exhaust each query before validation can retain a live cursor in an exception traceback.
+        super().__init__(
+            db.execute("SELECT type_id,name,inverse,active,revision FROM relation_types ORDER BY type_id").fetchall(),
+            db.execute("SELECT type_id,alias,inverse FROM relation_aliases ORDER BY alias").fetchall(),
+            db.execute("SELECT first_type,second_type FROM relation_exclusions").fetchall(),
+        )
+
+
+def default_vocabulary(new_types=()):
+    """Validate the seed vocabulary and proposed definitions entirely in memory."""
+    types = [(key, name, inverse, True, 1) for key, name, inverse, *_ in DEFAULTS]
+    seen = {key for key, *_ in DEFAULTS}
+    for definition in new_types:
+        key = definition["type_id"]
+        if not isinstance(key, str) or key in seen:
+            raise ProfileError("Expected a distinct new relationship type ID.", "invalid_relation_type")
+        seen.add(key)
+        types.append((key, definition["name"], definition["inverse"], True, 1))
+    aliases = ((key, alias, direction) for key, _, _, forward, reverse in DEFAULTS
+               for direction, labels in enumerate((forward, reverse)) for alias in labels)
+    return _Vocabulary(types, aliases, DEFAULT_EXCLUSIONS)
 
 
 def validate(db):

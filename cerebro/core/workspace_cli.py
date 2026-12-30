@@ -197,6 +197,76 @@ def status():
     _result(action)
 
 
+def _confirm_contacts_migration(root, plan):
+    identity = plan["profile_id"]
+
+    def check_target():
+        if (workspaces.select(*workspace_selectors(), allow_incomplete=True) != root
+                or require_registration(root)["profile_id"] != identity):
+            changed()
+
+    # As for workspace initialization, normal ready-only selection rejects the
+    # very workspace being prepared. Check its exact registration on both sides.
+    check_target()
+    message = (
+        "Migrate Contacts from schema 9 to 10 after a verified Recovery backup. "
+        f"Preserve {plan['safe_count'] + len(plan['mapped'])} relationships, "
+        f"including {len(plan['mapped'])} explicit mappings. Add {len(plan['new_types'])} custom types. "
+        f"Plan SHA-256 {plan['fingerprint']}"
+    )
+    if not decide(root, message, registration=False, identity=identity):
+        return False
+    check_target()
+    return True
+
+
+@app.command("migrate", cls=JsonCommand)
+def migrate(
+    module: Annotated[str, typer.Option("--module", help="Module to inspect. Only contacts is supported.")],
+    mapping: Annotated[Path | None, typer.Option(
+        "--mapping", help="Private JSON proposal outside the workspace. Required to apply.",
+    )] = None,
+    preview: Annotated[bool, typer.Option("--preview", help="Inspect the migration without making changes.")] = False,
+):
+    """Preview or locally confirm a Contacts schema 9 to 10 migration."""
+    from cerebro.modules import contacts_migration
+    from cerebro.mutation import current_scope, is_internal, mutation_scope
+    from .access import require_local_owner
+    from .initialization import initialization_status
+
+    def action():
+        require_local_owner()
+        if module != "contacts":
+            raise ProfileError("Only --module contacts is supported.", "unsupported_module")
+        root = resolve_workspace(allow_incomplete=True)
+        plan = contacts_migration.preview_migration(root, mapping=mapping)
+        if preview:
+            return {"preview": plan}
+        if plan.get("changed") is False:
+            return {"migration": plan}
+        if mapping is None or not plan["complete"]:
+            raise ProfileError("Review --preview and supply a complete --mapping proposal.", "mapping_required")
+        if current_scope() is not None or is_internal():
+            raise ProfileError("Migration requires a separate local operation.", "mutation_scope_active")
+        if not _confirm_contacts_migration(root, plan):
+            return {"status": "cancelled"}
+
+        with mutation_scope(root) as scope:
+            backup = contacts_migration._convert_locked(scope, mapping, plan)
+            status = initialization_status(root)
+        if scope.generation is None:
+            raise ProfileError("Recovery did not acknowledge the migration. Inspect the workspace before retrying.",
+                               "recovery_publication_failed", details={"domain_changes_may_be_committed": True})
+        return {
+            "migration": {"module": module, "root": str(root), "profile_id": plan["profile_id"],
+                          "source_schema": 9, "target_schema": 10, "source_fingerprint": plan["source_fingerprint"],
+                          "fingerprint": plan["fingerprint"], "ready": status["ready"]},
+            "backup": backup, "recovery": scope.generation,
+        }
+
+    _result(action)
+
+
 @app.command("initialize", cls=JsonCommand)
 def initialize(
     directory: Annotated[Path | None, typer.Option("--directory", "-d")] = None,

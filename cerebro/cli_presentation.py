@@ -508,6 +508,26 @@ class ResultRenderer:
 
     def render(self, payload, command):
         status = payload["status"]
+        preview = payload.get("preview")
+        if (command == "workspace migrate" and status == "success" and not self.details
+                and isinstance(preview, dict) and preview.get("module") == "contacts"
+                and preview.get("source_schema") == 9 and preview.get("target_schema") == 10):
+            self.line("Contacts migration preview")
+            self.line(f"Schema: {preview['source_schema']} to {preview['target_schema']}")
+            self.line(f"Target: {preview['root']}")
+            self.line(f"Safe relationships: {preview['safe_count']}")
+            self.line(f"Needs decisions: {preview['unresolved_count']}")
+            if preview["unresolved_count"]:
+                self.line("Owner decision required.")
+                self.line(preview["owner_decision"])
+            if "mapped" in preview:
+                self.line(f"Proposed mappings: {len(preview['mapped'])}")
+                self.line(f"Proposed new types: {len(preview['new_types'])}")
+            if preview["complete"]:
+                self.line("Local owner confirmation required to apply.")
+            self.line("No changes made.")
+            return
+
         error = payload.get("error")
         details = {key: value for key, value in payload.items()
                    if key not in {"status", "operation", "error", "code", "message", "data"}}

@@ -422,9 +422,16 @@ def uninstall_cli(
 def _require_extension(module):
     from cerebro.core.initialization import DEFAULT_MODULES
     from cerebro.modules.names import module_owner
-    if module_owner(module) in DEFAULT_MODULES:
-        module_error("Built-in modules are prepared by cerebro init. Use modules enable or disable.",
-                     "builtin_module")
+    owner = module_owner(module)
+    if owner in DEFAULT_MODULES:
+        message = "Built-in modules are prepared by cerebro init. Use modules enable or disable."
+        if owner == "contacts":
+            message += (
+                " Neither cerebro init nor modules enable migrates existing Contacts data. "
+                "For Contacts schema 9, get a read-only preview of the migration to schema 10 with "
+                "cerebro workspace migrate --module contacts --preview"
+            )
+        module_error(message, "builtin_module")
 
 
 @modules_app.command("uninstall", cls=JsonCommand, hidden=True)

@@ -1,8 +1,110 @@
-# UX010 Timeline source and internal BTS handoff — 1.0.0a5
+# UX011 Contacts migration and v2 continuation — internal 1.0.0a5
 
-Only this section and the UX010 checklist in `REAL_TEST.txt` apply. All
-results are pending. Hermes Coder owns evidence, independent verification and
-every VM test. Ilija owns product decisions. No installation or migration.
+Use this section with the UX011 checklist in `REAL_TEST.txt`. Earlier trial
+instructions are historical. This handoff records progress and scope.
+It grants no additional access or approval.
+
+**Current position.** Source implementation and focused synthetic checks
+are available. Hermes reported 3 passes in `green019-result.json` for the
+refusal route, 57 in `green020-result.json` for the real narrow preview and
+readability suite, and 4 in `control021-result.json` for the two plans at
+36 and 160 columns. Earlier focused runs cover protected conversion,
+preservation, no-op, denial, races, rollback and pending publication.
+Keep results tied to their reviewed snapshots. Final review, guide replay,
+delivery and installed acceptance are outstanding. No real v2 data was
+converted. V2-FULL001 T1–T6 have not started.
+
+### Roles and isolation
+
+Ilija owns product decisions, relationship semantics and final local
+approval. Hermes Coder maintains the plan, reviews changes, runs all VM
+checks, records evidence and independently verifies effects. Codex edits
+the approved files and later builds the authorized package on the host.
+Codex does not execute tests or install Cerebro. The existing v2 assistant
+performs business tasks only after the migration and preservation gates.
+Keep its model, active instructions, profile, bindings and grants unchanged.
+
+Compare the complete unstaged inventory, file modes and SHA-256 values,
+including new files, against `feature/bts-schema-core` at
+`c42f9d05bbd219a00ef74b8bcd60d6fa12a22fd0`. Keep private evidence in
+`review-tests/runs/1.0.0a5-c42f9d05/UX011/`. Use the existing dependency-only
+Python 3.12 runner and isolated source snapshots. Verify effective HOME,
+XDG, registry, Recovery and temporary paths in the private
+`~/.cerebro-ux011` lab. Use fresh, separate fixtures. Do not install the
+source into the runner or copy real workspaces into it.
+
+### Source checks still required before delivery
+
+1. Screen fixtures, helper calls and child processes before selection.
+   Normal public initialization may prepare all built-ins only in new
+   synthetic workspaces. For historical tests use actual `SCHEMA_V9`
+   storage with synthetic records. Changing a version marker is only a
+   negative metadata probe. Preserve failed fixtures and exact diagnostics.
+2. Review `tests/test_contacts_workspace_migration.py` and affected
+   regressions. Recheck independent command inventories. The root command
+   set stays fixed and only `migrate` joins `workspace`. Check help, skills,
+   discoverability, ordinary and detailed output, JSON precedence and
+   no-color wrapping. Verify all-built-in init, individual built-in refusal
+   even with consent, and no Contacts conversion through init or enable.
+   Include typed vocabulary, history, revision, Graph, user link, bindings,
+   owner decisions and Recovery controls. A transport-scope test is not a
+   live MCP trial. Separate prior failures using equivalent clean evidence.
+3. Replay the [Serbian walkthrough](../user-guide/WORKSPACE_MIGRATION.sr.md)
+   on a disposable historical fixture. Substitute actual fixture IDs and
+   preview fields. Compare the unmapped source fingerprint with the mapped
+   plan's `source_fingerprint`, then compare its effect fingerprint with the
+   displayed plan. Verify the all-safe case still requires the complete
+   proposal with empty arrays. Use only the existing synthetic terminal
+   boundary for simulated approval. Record it as fixture evidence.
+4. Verify the original schema 9 Recovery generation and archive digest
+   before writes. Compare reopened profile, full rows, UIDs, timestamps,
+   memberships, native IDs, exact orientation, unknown event dates, explicit
+   Graph IDs and references, audit, request ledger and pending outbox.
+   Verify source rollback separately from a committed conversion awaiting
+   publication. Preserve `source_committed` evidence. Never replay the
+   write, deliver pending effects, restore or clear the catalog to obtain
+   a pass. Recheck actual readiness and the unchanged schema 10 result.
+5. Review the [technical contract](../WORKSPACES_A2.md#migration-requirements),
+   all named docs, packaged skills and links. Check Ruff, whitespace and
+   exact public examples. Report exact selections, failures and gaps to
+   the same thread. Stop before staging for review of the whole change.
+
+### Separate delivery and real-workspace gates
+
+1. After source approval, stage only reviewed files and stop for independent
+   index, blob, mode and diff checks. Verify the separate commit, parent
+   and contents, then the ordinary same-branch push and exact live SHA.
+2. A fresh build session uses that verified commit and the existing offline
+   wheels and runtime from the c42f9d05 candidate. Produce a previously
+   absent internal Linux x86_64 BTS candidate. Preserve the old candidate
+   and selectors. Verify integrity before transfer. Hermes independently
+   verifies the transferred package and expected digest against the source.
+3. Before removal verify all replacement inputs and preservation of existing
+   workspaces and backups. Only Hermes may replace the sole VM application
+   under `~/.cerebro/app` and its four aliases under `~/.local/bin`. Follow
+   app-only uninstall, independent `installed=[]` verification and one
+   existing installation script with the verified digest. Check the sole
+   result. No parallel version, PATH change or data deletion.
+4. Match the approved `cerebro-testing-v2` root, UUID and unchanged native
+   backup against the private record. Keep real data, identifiers and
+   mappings out of source and shared logs. On the verified application
+   use the read-only owner preview in that same workspace. Present only
+   the outstanding decisions privately to Ilija. Stop for their meaning
+   and direction. Review the bound proposal and leave the genuine local
+   confirmation to the owner. No automated answer, substitute terminal
+   or assumed approval is permitted.
+5. Independently compare the retained data, identities, access, Recovery
+   receipts and readiness after reopening. If publication is uncertain,
+   stop writes and inspect native status with the owner. Only after these
+   checks continue the existing V2-FULL001 plan in the same profile.
+   Give the assistant the business tasks without CLI recipes or seed
+   replay. Report unrelated defects separately. Keep source, Git, package,
+   installation, migration, T1–T6 results and owner acceptance distinct.
+
+## Earlier UX010 Timeline source and internal BTS handoff — 1.0.0a5
+
+At the UX010 handoff the following checks were pending. They belonged to
+the UX010 source and package review only.
 
 1. Compare all unstaged paths, modes and raw SHA-256 values, including
    untracked files, against `feature/bts-schema-core` at

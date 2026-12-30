@@ -339,10 +339,9 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
   registered and enforce their existing workspace and installation checks.
   Help filtering changes presentation only and does not constitute a security
   boundary.
-- CLI workspace selection uses explicit name/UUID or `-d`, then registered exact
-  CWD, then explicit persisted activation. Managed legacy destinations and
-  unregistered discovery/authorized installation remain supported as documented
-  in [A1 workspace management](docs/WORKSPACES_A1.md). Never search ancestors,
+- Next CLI workspace selection uses an explicit registered name/UUID with
+  `-w`, an exact directory with `-d`, or the exact current directory.
+  A saved activation does not redirect these operations. Never search ancestors,
   children, siblings, HOME, other profiles or previous workspaces.
   Children are independent and do not inherit registration. Unregistered module
   data operations return `workspace_not_registered` without creating storage.
@@ -352,9 +351,11 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
   valid legacy registrations, identity fields and additional metadata are preserved.
   Registration is shared by modules; storage is `.cerebro/<module>/<database>`.
   Paths must be existing, owned, safe directories; failures never trigger fallback.
-- Every module, including Contacts, Learning and future modules, must use the
-  shared installation authorization gate; module-specific automatic registration
-  is forbidden. First `modules install` registers only after explicit consent
+- Initialization prepares the built-in set. Individual `modules install`
+  and `modules uninstall` refuse built-ins with `builtin_module` before
+  target work. Availability changes and application replacement grant no
+  migration authority. Extensions must use the shared installation
+  authorization gate. First extension installation registers only after explicit consent
   through `--yes`/`-y` or a default-No Y/N/D prompt;
   D selects another directory and asks again. `--yes` is explicit authorization;
   `-d` alone is not consent. Missing input returns `confirmation_required` without
@@ -388,7 +389,7 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
   Missing/modified manifests are not installed; legacy database-only profiles
   remain usable and are available with legacy-data information. A managed module
   missing its database is incomplete. Listing never installs, migrates, or repairs.
-- Module removal requires exact confirmation and revalidation, disables the
+- Extension removal requires exact confirmation and revalidation, disables the
   module, and removes only managed code, manifest, and legacy managed Skill.
   Registration, current editable Markdown and database persist; reinstall restores use. Application removal independently
   validates its installed manifest/running venv regardless of the current directory,
@@ -402,11 +403,45 @@ and [workspace recovery procedure](docs/testing/WORKSPACE_RECOVERY.md).
 
 ## Contacts data contract
 
-Each profile owns `.cerebro/contacts/contacts.sqlite3`. UX009 targets new empty
-workspaces with Contacts schema **v10**. It supplies no upgrade of pre-v10
-relationships. Never infer historical direction from sorted IDs, convert legacy
-labels automatically or write free text on an unsupported schema. Keep legacy
-path and identity safeguards. Both storage paths present is a conflict.
+Each profile owns `.cerebro/contacts/contacts.sqlite3`. UX009 introduced
+schema **v10** for new workspaces. UX011 adds a separate, owner-controlled
+conversion from validated **v9** in the original workspace. Legacy path and
+identity checks remain in force. Both storage paths present is a conflict.
+
+**Retained relationships in UX011.** The sole new leaf is `workspace migrate`.
+The local owner starts with `cerebro workspace migrate --module contacts --preview`.
+Validated schema 10 returns an unchanged result. Other source versions and
+invalid storage fail closed. Initialization and enable never convert retained
+Contacts. There is no migration tool for agents or implicit grant.
+
+- Bind the read-only plan to the exact root, workspace UUID, schema, data
+  and target format. Only unambiguous, compatible symmetric matches are safe.
+  Sorted IDs cannot establish historical direction. Require explicit owner
+  choices for all unresolved IDs. Neither preview nor a legacy label can
+  create a type or alias. Every apply needs a complete private proposal,
+  including when both arrays are empty.
+- Show the target, impact and effect fingerprint for one local confirmation.
+  Recheck identity, source and proposal under the existing guards. Require a
+  verified native Recovery generation of schema 9 before the first change.
+  Convert in one Contacts transaction and verify the exact planned rows.
+- Preserve root, UUID, owner, module identity, Contact IDs, `entity_uid`,
+  Unicode and all fields, creation and update times, groups and memberships,
+  Trash, audit history and request ledger. Keep each native relationship ID
+  and endpoint pair. Apply the reviewed canonical role and orientation.
+  `event_date` stays unknown. `recorded_at` records conversion. Keep explicit
+  Graph links and IDs independent. Preserve queued Graph effects without
+  delivery or replay. Other modules, bindings, rights, user link and active
+  instructions stay unchanged.
+- A pre-commit failure rolls back the transaction. Publication failure after
+  commit can leave `source_committed` pending. Stop writes and inspect
+  Recovery without repeating the business action. Report source protection
+  and post-change acknowledgment separately. Readiness includes the actual
+  remaining module and Graph checks. Local protection alone does not establish
+  disaster recovery.
+
+See the [proposal and failure contract](docs/WORKSPACES_A2.md#migration-requirements)
+and [owner walkthrough](docs/user-guide/WORKSPACE_MIGRATION.sr.md).
+
 The schema uses autoincrement integer IDs, required name, optional surname,
 email/phone and expanded attributes, JSON groups/tags, shared relationship records, favorite boolean,
 and created/updated UTC millisecond timestamps. Canonical phone/email are stored
@@ -422,7 +457,9 @@ listed in README.md.
   empty groups and use Unicode NFC/casefold identity. Group CRUD/membership
   commands are under `contacts groups`; confirmed deletion removes memberships
   from active and Trash contacts while preserving records and immutable audit.
-- Seed 20 types only on initial schema creation. A workspace owns stable type
+- Seed 20 defaults when creating schema 10, including during the confirmed
+  conversion. Only explicitly approved additional types enter the converted
+  vocabulary. A workspace owns stable type
   IDs, editable names, explicit aliases, inverse labels, revisions and retirement.
   Normalized inputs must identify one type and direction unambiguously.
   Retirement prevents new use while preserving existing relationships.

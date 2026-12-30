@@ -7,6 +7,9 @@ referencu komandi pogledajte [glavni README](../../README.md).
   posle inicijalizacije, način obraćanja i granice privatnog konteksta.
 - [Veze između kontakata](CONTACT_RELATIONS.sr.md) pokazuje kako da proverite
   smer veze, promenite jednu ulogu, sačuvate istoriju i dopunite rečnik.
+- [Prelazak sa šeme Contacts 9 na 10](WORKSPACE_MIGRATION.sr.md) objašnjava
+  kako da sačuvate postojeći prostor, razjasnite stare veze i proverite ishod
+  kada status za Contacts prikazuje `migration_required`.
 - [Timeline — istorija renoviranja](TIMELINE.sr.md) objašnjava kako da
   obuhvatite podgrane, nastavite pregled i ispravite mesto događaja.
 - [Kako asistent proverava ceo zahtev](REQUEST_COMPLETION.sr.md) prati primer
@@ -161,6 +164,12 @@ bez terminala. Ove opcije ne preskaču pitanje na terminalu. Terminal ne
 dokazuje ko kuca. Procesi pod istim sistemskim nalogom nisu međusobno
 izolovani. Instalacija i njeno održavanje, administracija Recovery i MCP
 imaju zasebna pravila.
+
+Za prelazak sa šeme Contacts 9 na 10 u izmeni UX011 vlasnik prvo pokreće
+`cerebro workspace migrate --module contacts --preview` u postojećem
+prostoru. Pregled ništa ne menja. Čak i kada su sve veze razjašnjene,
+potrebni su [privatan predlog i lična potvrda](WORKSPACE_MIGRATION.sr.md).
+`init` i `modules enable` ne prevode postojeće kontakte u novu šemu.
 
 ## E4.2 — sačuvani planovi u terminalu
 
@@ -733,7 +742,7 @@ Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
 | Bills | Računi i uplate | Još nije napisano |
 | Calendar | Događaji u kalendaru | Još nije napisano |
 | Organizations | Evidencija organizacija | Još nije napisano |
-| Contacts | Kontakti, grupe i veze | [Veze između kontakata](CONTACT_RELATIONS.sr.md) |
+| Contacts | Kontakti, grupe i veze | [Veze između kontakata](CONTACT_RELATIONS.sr.md) · [Prelazak sa šeme 9 na 10](WORKSPACE_MIGRATION.sr.md) |
 | Forge | Korisnički alati sa verzijama | [Forge i Workflows](TUTORIAL.sr.md) |
 | Learning | Oblasti, pojmovi i sesije učenja | Još nije napisano |
 | Links | Sačuvane veb veze | Još nije napisano |
