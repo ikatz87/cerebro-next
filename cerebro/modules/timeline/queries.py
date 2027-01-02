@@ -363,6 +363,8 @@ def _summary(root, adapters, peer):
         return {**summary, "availability": "unresolved", "code": exc.code}
     fields = ("title", "name", "surname", "status", "due_at", "completed_at", "start_at", "end_at",
               "all_day", "start_date", "end_date", "timezone")
+    if peer["module_key"] == "tasks" and peer["entity_type"] == "task":
+        fields += ("due_date",)
     return {**summary, "entity_ref": reference, **{key: full[key] for key in fields if key in full}}
 
 

@@ -103,6 +103,13 @@ database, notes or other records to track this protocol.
 | Free-form information | Notes. Preserve the requested text literally. |
 | Saved script or workflow | Forge and Workflows. Inspect the exact version, fingerprint, steps and input mappings. Execution, approval and any proposed write need their own authority. |
 
+For Tasks, preserve the requested precision. Use `--due-date YYYY-MM-DD` for
+a day, `--due-at` with an explicit offset or Z for an instant, or omit both.
+Setting one replaces the other. Check `tasks get TASK_UUID --timezone Europe/Belgrade --json`
+with the intended IANA zone for `overdue`. A deadline schedules no reminder
+and makes no Calendar change. Use `cerebro tasks --help` and current command
+help if the editable workspace skill predates TASKS-001.
+
 Use a separate reminder or an alternative record only when requested. For
 Organizations the stable owner key is `companies`. Check `organizations link-types COMPANY_ID`
 for allowed links. For addresses return all matching branches. For a complaint
@@ -144,6 +151,11 @@ Contacts relationships do not create Graph edges.
   `cerebro init` in the intended directory and changes to availability need
   authorization. Directory selection alone authorizes neither. Use `--yes`
   only for authorized automation where supported. Never bypass a prompt.
+- For Tasks `migration_required` or `tasks_registration_pending`, pause and
+  refer the local owner to `cerebro workspace migrate --module tasks --preview --json`
+  in the same workspace. Schema 1 to 2 requires owner confirmation and verified
+  backup. A committed conversion may need Graph registration only. Preserve
+  Recovery evidence and never attempt migration through a transport.
 - For Contacts `migration_required`, pause dependent work and keep the same
   workspace. Tell the local owner to check `cerebro workspace status --json`
   and `cerebro workspace migrate --module contacts --preview` there. UX011

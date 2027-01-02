@@ -1,4 +1,25 @@
-# UX011 Contacts migration and v2 continuation — internal 1.0.0a5
+# TASKS-001 — internal 1.0.0a5
+
+Pair with `REAL_TEST.txt`. Hermes Coder reviews and runs VM checks against
+the exact reviewed snapshot, including unstaged and new files. Record source
+fingerprints and results privately. Use isolated HOME, XDG, registry and
+Recovery state. No real data, installation, access changes or agent activation.
+
+1. Replay `docs/user-guide/README.sr.md` (Rokovi za zadatke) in a fresh
+   synthetic workspace. Compare `tasks` command help, `workspace migrate --help`,
+   `cerebro skill`, `cerebro tasks skill` and the catalog with `docs/tasks/CLI.md`.
+   Existing editable skills can predate the package. Review authorized
+   application schemas and read-only denials separately from transport tests.
+2. Use `tests/test_tasks.py` for precision, review and linked Timeline records.
+   Check that only explicit zones add JSON `overdue` and that human review
+   skips an unresolved UTC fallback. Check for no scheduled reminders.
+3. Use `tests/test_tasks_workspace_migration.py` and `docs/WORKSPACES_A2.md`
+   with genuine synthetic schema 1 storage. Compare pre-change archive digest,
+   rows, Graph and outbox. Distinguish source rollback, Tasks 2 / Graph 1
+   resume and failed Recovery publication. Verify pending protection before
+   any resume. Preserve all evidence and stop on drift or shared blockers.
+
+## Earlier UX011 Contacts migration and v2 continuation — internal 1.0.0a5
 
 Use this section with the UX011 checklist in `REAL_TEST.txt`. Earlier trial
 instructions are historical. This handoff records progress and scope.

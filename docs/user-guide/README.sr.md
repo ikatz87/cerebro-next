@@ -10,6 +10,8 @@ referencu komandi pogledajte [glavni README](../../README.md).
 - [Prelazak sa šeme Contacts 9 na 10](WORKSPACE_MIGRATION.sr.md) objašnjava
   kako da sačuvate postojeći prostor, razjasnite stare veze i proverite ishod
   kada status za Contacts prikazuje `migration_required`.
+- [Rokovi za zadatke](#rokovi-za-zadatke) pokazuju kako da zadate dan ili
+  tačno vreme, proverite kašnjenje i promenite ili uklonite rok.
 - [Timeline — istorija renoviranja](TIMELINE.sr.md) objašnjava kako da
   obuhvatite podgrane, nastavite pregled i ispravite mesto događaja.
 - [Kako asistent proverava ceo zahtev](REQUEST_COMPLETION.sr.md) prati primer
@@ -120,6 +122,76 @@ Za pojedinačni događaj važi njegova poznata zona, a ako nedostaje, sistemska
 zona ili UTC kada sistemska nije dostupna. Celodnevni datumi ostaju isti.
 [Primer pripreme za sastanak](TUTORIAL.sr.md#priprema-za-sastanak) pokazuje
 kako da proverite termin i pročitate odluke projekta.
+
+## Rokovi za zadatke
+
+Ovo važi za razvojnu verziju `1.0.0a5` sa izmenom TASKS-001. U svom radnom
+prostoru zapišite da ponudu treba poslati do kraja 29. februara.
+
+```sh
+cerebro tasks create --title "Poslati ponudu" --due-date 2028-02-29
+cerebro tasks list --due-date-after 2028-02-29 --due-date-before 2028-02-29
+```
+
+U spisku aktivnih zadataka videćete ponudu sa datumom, bez sata i minuta.
+Za zadatak bez roka izostavite i `--due-date` i `--due-at` pri unosu.
+Rok ne zakazuje podsetnik, ne menja kalendar i ne završava zadatak.
+
+U sledećim komandama zamenite `ID` punom oznakom zadatka iz
+`cerebro tasks list --details`. Prvo proverite rok, zatim ga pomerite
+na 15 časova po beogradskom vremenu tog dana i na kraju ga uklonite.
+
+```sh
+cerebro tasks get ID --timezone Europe/Belgrade
+cerebro tasks update ID --due-at 2028-02-29T15:00:00+01:00
+cerebro tasks get ID --json
+cerebro tasks update ID --clear due-at
+```
+
+Treća komanda prikazuje isti trenutak kao `14:00` po UTC i `due_date` kao `null`.
+Da biste se vratili na ceo dan, upotrebite
+`cerebro tasks update ID --due-date 2028-02-29`. Takav rok uklanjate sa
+`cerebro tasks update ID --clear due-date`. Jedan rok zamenjuje drugi.
+Ako menjate samo naslov, rok ostaje isti. Ponavljanje iste vrednosti ne
+menja vreme poslednje izmene. Ako zadate oba roka ili nepostojeći datum,
+Cerebro odbija celu izmenu. Ako je zadatak povezan sa zapisom u modulu
+Timeline, u pregledu tog zapisa videćete trenutni rok zadatka.
+
+Za ceo dan kašnjenje počinje kada u izabranoj zoni počne sledeći dan.
+Za tačno vreme počinje čim taj trenutak prođe. Završeni zadaci i zadaci
+bez roka ne kasne. Običan prikaz koristi lokalnu zonu ako je poznata.
+Ako je sistem morao da pređe na UTC jer ne zna zonu, nema procene kašnjenja.
+Možete izričito izabrati `--timezone UTC` ili drugu IANA zonu.
+U JSON prikazu dobijate `overdue` samo kada navedete zonu, na primer
+`cerebro tasks get ID --timezone Europe/Belgrade --json`.
+
+Za rokove sa satnicom koristite `--due-after` i `--due-before` sa vremenom
+i oznakom `Z` ili pomakom kao što je `+01:00`. U obe vrste pretrage možete
+zadati jednu ili obe granice. Rezultat obuhvata i same granice.
+Svaka pretraga bira samo svoju vrstu roka pre podele
+na stranice. Za obe vrste pokrenite dve odvojene pretrage.
+
+### Ako imate starije zadatke
+
+Ako prostor traži prelazak sa šeme 1 na 2, zadaci se ne menjaju sami.
+Vlasnik u istom prostoru prvo pokreće `cerebro workspace status --json` i
+`cerebro workspace migrate --module tasks --preview --json`. Pregled ništa
+ne menja. Proverite putanju, oznaku prostora, broj zadataka i prepreke
+(`blockers`). Ako postoji prepreka, uključujući zajedničku zaštitu
+(`shared_recovery_requires_complete_source`), stanite. Ne isključujte zaštitu.
+
+Samo vlasnik u lokalnom terminalu pokreće `cerebro workspace migrate --module tasks`
+i posle provere potvrđuje sa `yes`. Pre izmene Cerebro pravi i proverava
+rezervnu kopiju. Stari rokovi, oznake, vremena, veze i zadaci u korpi ostaju
+sačuvani. Ponovo proverite stanje prostora i nekoliko poznatih zadataka.
+
+Ako se postupak prekine, zaustavite upise. Cerebro prvo menja bazu zadataka,
+a zatim beleži novu verziju u modulu Graph. Prvi korak je možda već uspeo.
+Sačuvajte poruku i kopiju, proverite stanje zaštite i ponovite samo pregled.
+Ako vidite `resume=true` i nema prepreka, nastavak zahteva novu potvrdu
+i proveru stare kopije. Tada se dovršava samo drugi korak.
+Ako zaštita još čeka potvrdu, pogledajte
+[postupak oporavka](../WORKSPACES_A2.md#tasks-schema-1-to-2).
 
 ## Kada komanda traži potvrdu
 
@@ -750,7 +822,7 @@ Dostupnost u vašem prostoru zavisi od verzije i uključenih modula.
 | Places | Mesta | Još nije napisano |
 | Projects | Projekti i njihovi zapisi | Još nije napisano |
 | Shopping | Spiskovi za kupovinu | Još nije napisano |
-| Tasks | Zadaci | Još nije napisano |
+| Tasks | Zadaci | [Rokovi za zadatke](#rokovi-za-zadatke) |
 | Timeline | Istorija događaja i grane | [Istorija renoviranja](TIMELINE.sr.md) |
 | Workflows | Ponovljivi tokovi rada | [Forge i Workflows](TUTORIAL.sr.md) |
 

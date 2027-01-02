@@ -9,8 +9,31 @@ Select the workspace explicitly with `cerebro tasks -d WORKSPACE` or run inside
 it. Run `cerebro init` there when the owner authorizes workspace initialization.
 Use `tasks get TASK_UUID` directly or search with `--query TEXT --status all`
 to distinguish an existing task from a new occurrence. Creation requires a
-title. Priority, due time and activity key are optional. After each change,
+title. Priority, deadline and activity key are optional. After each change,
 verify the exact ID, status, supplied fields and applicable timestamps with get.
+
+## Deadlines (TASKS-001, schema 2)
+
+- On create or update use `--due-date 2028-02-29` for a whole day or
+  `--due-at 2028-02-29T15:00:00+01:00` for an instant. Never infer a time.
+  Omit both for no initial deadline or to keep the current one on update.
+  Setting one replaces the other. Clear the stored kind with `--clear due-date`
+  or `--clear due-at`. Repeating the same value leaves `updated_at` unchanged.
+- Use inclusive `--due-date-after` / `--due-date-before` for dates or
+  `--due-after` / `--due-before` for instants. Each filters its own kind before
+  pagination. For both kinds, run separate searches and follow all pages.
+- Use `get TASK_UUID --timezone Europe/Belgrade --json` or the same options
+  on list/search for `overdue`. Active tasks become overdue after their local
+  due day or after the exact instant. Unzoned JSON omits the flag. Human
+  review can use the system zone and skips review on unresolved UTC fallback.
+  A deadline schedules no reminder, changes no Calendar event and proves no
+  completion. Check linked Timeline summaries against the current task.
+- For schema 1 or pending registration, stop and ask the local owner to inspect
+  `cerebro workspace migrate --module tasks --preview --json` in place.
+  Only the owner can confirm a protected migration or verified Graph resume.
+  Never retry a possibly committed change or bypass a Recovery blocker.
+
+## Activity and history
 
 1. Plan work with `cerebro tasks -d WORKSPACE create --title "Buy yogurt" --activity-key shopping.yogurt`.
 2. Read the active queue with `cerebro tasks -d WORKSPACE list`. Use `get TASK_UUID`

@@ -197,9 +197,7 @@ def status():
     _result(action)
 
 
-def _confirm_contacts_migration(root, plan):
-    identity = plan["profile_id"]
-
+def _confirm_migration(root, identity, message):
     def check_target():
         if (workspaces.select(*workspace_selectors(), allow_incomplete=True) != root
                 or require_registration(root)["profile_id"] != identity):
@@ -208,27 +206,67 @@ def _confirm_contacts_migration(root, plan):
     # As for workspace initialization, normal ready-only selection rejects the
     # very workspace being prepared. Check its exact registration on both sides.
     check_target()
-    message = (
-        "Migrate Contacts from schema 9 to 10 after a verified Recovery backup. "
-        f"Preserve {plan['safe_count'] + len(plan['mapped'])} relationships, "
-        f"including {len(plan['mapped'])} explicit mappings. Add {len(plan['new_types'])} custom types. "
-        f"Plan SHA-256 {plan['fingerprint']}"
-    )
     if not decide(root, message, registration=False, identity=identity):
         return False
     check_target()
     return True
 
 
+def _confirm_contacts_migration(root, plan):
+    message = (
+        "Migrate Contacts from schema 9 to 10 after a verified Recovery backup. "
+        f"Preserve {plan['safe_count'] + len(plan['mapped'])} relationships, "
+        f"including {len(plan['mapped'])} explicit mappings. Add {len(plan['new_types'])} custom types. "
+        f"Plan SHA-256 {plan['fingerprint']}"
+    )
+    return _confirm_migration(root, plan["profile_id"], message)
+
+
+def _migrate_tasks(root, preview):
+    from cerebro.modules.tasks import migration
+    from cerebro.mutation import current_scope, is_internal, mutation_scope
+    from .initialization import initialization_status
+
+    if current_scope() is not None or is_internal():
+        raise ProfileError("Migration requires a separate local operation.", "mutation_scope_active")
+    plan = migration.preview_migration(root)
+    if preview:
+        return {"preview": plan}
+    if plan["blockers"]:
+        migration.raise_blocked(plan)
+    if not plan["changed"]:
+        return {"migration": plan}
+    action = ("Finish Tasks Graph registration for schema 2 without repeating the conversion"
+              if plan["resume"] else "Migrate Tasks from schema 1 to 2")
+    message = (
+        f"{action} after a verified Recovery backup. Preserve all {plan['task_count']} tasks and deadlines. "
+        f"Source SHA-256 {plan['source_fingerprint']}"
+    )
+    if not _confirm_migration(root, plan["profile_id"], message):
+        return {"status": "cancelled"}
+
+    with mutation_scope(root) as scope:
+        backup = migration._apply_locked(scope, plan)
+        status = initialization_status(root)
+    if scope.generation is None:
+        raise ProfileError("Recovery did not acknowledge the Tasks migration. Inspect Recovery before retrying.",
+                           "recovery_publication_failed", details={"domain_changes_may_be_committed": True})
+    return {"migration": {**plan, "ready": status["ready"]}, "backup": backup, "recovery": scope.generation}
+
+
 @app.command("migrate", cls=JsonCommand)
 def migrate(
-    module: Annotated[str, typer.Option("--module", help="Module to inspect. Only contacts is supported.")],
+    module: Annotated[str, typer.Option("--module", help="Module to inspect: contacts or tasks.")],
     mapping: Annotated[Path | None, typer.Option(
-        "--mapping", help="Private JSON proposal outside the workspace. Required to apply.",
+        "--mapping", help="Private JSON proposal outside the workspace. Required to apply Contacts only.",
     )] = None,
     preview: Annotated[bool, typer.Option("--preview", help="Inspect the migration without making changes.")] = False,
 ):
-    """Preview or locally confirm a Contacts schema 9 to 10 migration."""
+    """Local owner only. Preview Tasks schema 1 to 2 or Contacts schema 9 to 10.
+
+    Omit --preview to review and confirm a change. Tasks requires a verified
+    backup and can resume pending Graph registration after source verification.
+    """
     from cerebro.modules import contacts_migration
     from cerebro.mutation import current_scope, is_internal, mutation_scope
     from .access import require_local_owner
@@ -236,8 +274,12 @@ def migrate(
 
     def action():
         require_local_owner()
+        if module == "tasks":
+            if mapping is not None:
+                raise ProfileError("Only Contacts accepts --mapping.", "invalid_arguments")
+            return _migrate_tasks(resolve_workspace(allow_incomplete=True), preview)
         if module != "contacts":
-            raise ProfileError("Only --module contacts is supported.", "unsupported_module")
+            raise ProfileError("Use --module contacts or --module tasks.", "unsupported_module")
         root = resolve_workspace(allow_incomplete=True)
         plan = contacts_migration.preview_migration(root, mapping=mapping)
         if preview:

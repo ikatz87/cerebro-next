@@ -9,18 +9,20 @@ from cerebro.mutation_sqlite import connect as protected_connect
 from uuid import UUID, uuid4
 
 from cerebro.mutation import before_change
-from cerebro.core.modules import _child, _package_file, _publish_file, _read_file, ensure_module_enabled
+from cerebro.core.modules import (
+    _child, _package_file, _publish_file, _read_file, ensure_module_enabled, module_preparation_pending,
+)
 from cerebro.core.profiles import _check_file, _database_present, _read_registration, _workspace_directory
 from cerebro.module_sdk import ModuleError
 
 FILENAME = "tasks.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _OUTBOX_REVISION = (
     "INSERT INTO graph_outbox VALUES (NEW.id, lower(hex(randomblob(16)))) "
     "ON CONFLICT(entity_uid) DO UPDATE SET revision=excluded.revision;"
 )
-SCHEMA = {
+SCHEMA_V1 = {
     "tasks_metadata": "CREATE TABLE tasks_metadata (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
                       "database_id TEXT NOT NULL, profile_id TEXT NOT NULL, workspace_root TEXT NOT NULL, "
                       "owner_uid INTEGER NOT NULL)",
@@ -48,16 +50,31 @@ SCHEMA = {
     "tasks_graph_update": f"CREATE TRIGGER tasks_graph_update AFTER UPDATE ON tasks BEGIN {_OUTBOX_REVISION} END",
 }
 
+# Keep the original column order and place the new column before the table constraint.
+DUE_DATE_COLUMN = (
+    "due_date TEXT CHECK (due_date IS NULL OR (due_at IS NULL AND length(due_date) = 10 "
+    "AND substr(due_date, 1, 4) <> '0000' AND date(due_date, '+0 days') IS due_date))"
+)
+SCHEMA = {
+    **SCHEMA_V1,
+    "tasks": SCHEMA_V1["tasks"].replace("deleted_at TEXT,", f"deleted_at TEXT, {DUE_DATE_COLUMN},"),
+}
+SCHEMAS = {1: SCHEMA_V1, 2: SCHEMA}
+
 
 def _validate(db, binding):
+    """Recognize exact historical snapshots for Recovery and read-only inspection."""
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
         raise ModuleError("Tasks database requires a newer Tasks module.", "tasks_schema_unsupported")
-    objects = dict(db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"))
-    if version != SCHEMA_VERSION or objects != SCHEMA:
+    objects = db.execute("SELECT name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").fetchall()
+    expected = SCHEMAS.get(version)
+    if expected is None or len(objects) != len(expected) or dict(objects) != expected:
         raise ModuleError("Tasks database schema is incompatible.", "invalid_tasks_schema")
-    rows = db.execute("SELECT database_id, profile_id, workspace_root, owner_uid FROM tasks_metadata").fetchall()
-    if len(rows) != 1 or rows[0][1:] != binding:
+    rows = db.execute(
+        "SELECT database_id, singleton, profile_id, workspace_root, owner_uid FROM tasks_metadata"
+    ).fetchall()
+    if len(rows) != 1 or rows[0][1:] != (1, *binding):
         raise ModuleError("Tasks database belongs to another workspace or owner.", "tasks_profile_mismatch")
     identifier = rows[0][0]
     try:
@@ -66,6 +83,7 @@ def _validate(db, binding):
             raise ValueError("Invalid database UUID")
     except (AttributeError, TypeError, ValueError) as exc:
         raise ModuleError("Tasks database identity is invalid.", "invalid_tasks_schema") from exc
+    return version
 
 
 @contextmanager
@@ -131,9 +149,24 @@ def _connect(directory_fd, filename, *, write, created):
         os.close(fd)
 
 
+def _require_current_registration(root):
+    """Never let normal use or outbox delivery complete an interrupted migration."""
+    from cerebro.core.graph.storage import database as graph_database
+
+    with graph_database(root, create=False) as (graph, *_):
+        row = graph.execute("SELECT module_schema_version FROM graph_modules WHERE module_name='tasks'").fetchone()
+        if row is None or row[0] != SCHEMA_VERSION:
+            raise ModuleError(
+                "Tasks Graph registration is incomplete. Inspect cerebro workspace migrate --module tasks --preview.",
+                "tasks_registration_pending",
+            )
+
+
 @contextmanager
-def database(root, write=False, install=False, *, preflight=False, graph_delivery=False):
+def database(root, write=False, install=False, *, preflight=False, graph_delivery=False, preview=False):
     """Hold the workspace lock and provide one validated source transaction."""
+    if preview and (write or install or preflight or graph_delivery):
+        raise ModuleError("Tasks migration preview requires a read-only session.", "invalid_arguments")
     try:
         with _workspace_directory(root, write=write or install) as (canonical, workspace_fd):
             registration = _read_registration(workspace_fd, canonical)
@@ -151,9 +184,20 @@ def database(root, write=False, install=False, *, preflight=False, graph_deliver
                                 db.execute(statement)
                             db.execute("INSERT INTO tasks_metadata VALUES (1, ?, ?, ?, ?)", (str(uuid4()), *binding))
                             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-                        _validate(db, binding)
-                        if (install or preflight) and (
-                            db.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+                        version = _validate(db, binding)
+                        if version != SCHEMA_VERSION and not preview:
+                            raise ModuleError(
+                                "Tasks schema 1 requires explicit migration. Inspect it with "
+                                "cerebro workspace migrate --module tasks --preview.", "migration_required",
+                            )
+                        # Initial delivery creates the registration before the receipt becomes active.
+                        if not (preview or install or (
+                            (preflight or graph_delivery) and module_preparation_pending(canonical, "tasks")
+                        )):
+                            _require_current_registration(canonical)
+                        check = "PRAGMA integrity_check" if preview else "PRAGMA quick_check"
+                        if (install or preflight or preview) and (
+                            db.execute(check).fetchall() != [("ok",)]
                             or db.execute("PRAGMA foreign_key_check").fetchone() is not None
                         ):
                             raise ModuleError("Tasks database failed an integrity check.", "tasks_database_error")

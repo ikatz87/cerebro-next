@@ -201,9 +201,9 @@ def _compare_graph(connections, databases, lifecycle, issue, *, declarative=()):
         actual_version = databases[name]["schema_version"]
         if actual_version != adapter.schema_version:
             issue("HISTORICAL_SCHEMA_REQUIRES_EXPLICIT_UPGRADE", name)
-            if name != "companies" or actual_version != 1:
+            if name not in ("companies", "tasks") or actual_version != 1:
                 continue
-            # Companies v2 adds directory tables. Its original entity and outbox projections are identical.
+            # Companies and Tasks retain their v1 entity and outbox projections in v2.
         stored_registration = registry.get(name)
         disabled = lifecycle[name]["disabled"]
         if stored_registration is None:

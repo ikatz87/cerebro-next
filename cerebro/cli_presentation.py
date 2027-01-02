@@ -590,6 +590,10 @@ class ResultRenderer:
         if status == "success" and isinstance(data, dict):
             if domain == "calendar":
                 data = _calendar_view(data, self.details)
+            elif route in {"tasks get", "tasks list", "tasks find", "tasks search", "tasks trash list"}:
+                from cerebro.modules.tasks import service as tasks_service
+
+                data = tasks_service.local_review(data)
             elif route == "entity get" and data.get("module") == "calendar":
                 data = {**data, "record": _calendar_view(data["record"], self.details)}
         if self.brief:

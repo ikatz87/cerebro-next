@@ -26,7 +26,8 @@ def write_fixture(path, content):
         out.write(content)
 
 
-def make_workspace(tmp_path, *, company_version=2, include_places=True, include_execution=False):
+def make_workspace(tmp_path, *, company_version=2, include_places=True, include_execution=False,
+                   seed_contact_vocabulary=False):
     """Only fixture DDL, inert receipt bytes and synthetic workspace metadata."""
     private = tmp_path / ".cerebro"
     private.mkdir(mode=0o700)
@@ -60,6 +61,10 @@ def make_workspace(tmp_path, *, company_version=2, include_places=True, include_
             if name == "contacts":
                 for sql in contacts.SCHEMA.values():
                     db.execute(sql)
+                if seed_contact_vocabulary:
+                    from cerebro.modules import contacts_relations_schema
+
+                    contacts_relations_schema.seed(db)
                 db.execute("INSERT INTO profile VALUES(1,?,?,?,?,'contacts')",
                            (str(tmp_path), os.getuid(), str(uuid4()), version))
             elif name == "timeline":
@@ -359,10 +364,11 @@ def test_persistent_mcp_old_grants_managed_update_and_revocation(root, tmp_path_
     assert run(call(instance, "cerebro_places_get", place_id=place["id"]))["error"]["code"] == "binding_invalid"
 
 
-def test_timeline_context_caller_and_invalid_employment_has_no_side_effects(root):
+def test_timeline_context_caller_and_invalid_employment_has_no_side_effects(tmp_path):
     from cerebro.integrations.mcp_registry import production_registry
     from cerebro.modules.timeline import service as timeline
     from cerebro.native_tools import Effect, NativeToolEngine
+    root = make_workspace(tmp_path, seed_contact_vocabulary=True)
     prepare_directory_types(root, apply=True)
     event = timeline.create(root, kind="timeline", title="First")
     person = contacts.create_contact(root, "Contact")

@@ -1,4 +1,22 @@
-# UX011 — retained Contacts schema 9 to 10 (internal 1.0.0a5)
+# TASKS-001 — deadlines and retained Tasks schema 1 to 2 (internal 1.0.0a5)
+
+Use the TASKS-001 section of docs/testing/NEXT_TESTER_README.md. Earlier
+checklists apply to their own snapshots. Ilija decides. Hermes Coder owns
+VM review, execution and evidence. Use isolated synthetic fixtures only.
+
+- [x] Hermes reported seven failures and a passing read-only control in
+  contractred01.xml, then eight passes in contractgreen01.xml for the
+  application operation contract. This does not establish installed behavior.
+- [ ] Replay the user guide and inspect help, catalog and agent instructions.
+  Check date, instant and absent deadlines, replacement, clearing, no-op,
+  invalid edits, inclusive filtering before pagination, DST, unresolved
+  local zone, explicit JSON review, Timeline and unchanged Calendar state.
+- [ ] Verify historical preservation, denials, verified backup, rollback,
+  interrupted Graph registration, verified resume, drift refusal, pending
+  protection and shared Recovery refusal. Record failures and omissions.
+  No real workspace use, grant changes, installation or delivery authorized.
+
+## Earlier UX011 — retained Contacts schema 9 to 10 (internal 1.0.0a5)
 
 Use only this checklist and the UX011 section of docs/testing/NEXT_TESTER_README.md.
 Earlier sections record their own checkpoints. Ilija decides product scope,

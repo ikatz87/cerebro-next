@@ -44,6 +44,7 @@ class ClearField(StrEnum):
     DESCRIPTION = "description"
     ACTIVITY_KEY = "activity-key"
     DUE_AT = "due-at"
+    DUE_DATE = "due-date"
 
 
 class GroupBy(StrEnum):
@@ -56,14 +57,18 @@ TaskID = Annotated[str, typer.Argument(help="Full UUID of the task.")]
 Description = Annotated[str | None, typer.Option(help="Optional literal task description.")]
 PriorityOption = Annotated[Priority | None, typer.Option(help="Task priority.")]
 ActivityKey = Annotated[str | None, typer.Option(help="At most 64 ASCII characters, e.g. shopping.yogurt. Dot-separated lowercase segments start with a letter and may include digits, underscores or hyphens.")]
-DueAt = Annotated[str | None, typer.Option(help="Deadline as an ISO-8601 timestamp with explicit timezone.")]
+DueAt = Annotated[str | None, typer.Option(help="Exact deadline with ISO-8601 offset or Z. Excludes --due-date.")]
+DueDate = Annotated[str | None, typer.Option(help="Calendar deadline (YYYY-MM-DD) without a time. Excludes --due-at.")]
 StartedAt = Annotated[str | None, typer.Option(help="Actual start as an ISO-8601 timestamp with explicit timezone.")]
 CompletedAt = Annotated[str | None, typer.Option(help="Actual completion as an ISO-8601 timestamp with explicit timezone.")]
-DueBefore = Annotated[str | None, typer.Option(help="Include deadlines at or before this timezone-explicit timestamp.")]
-DueAfter = Annotated[str | None, typer.Option(help="Include deadlines at or after this timezone-explicit timestamp.")]
+DueBefore = Annotated[str | None, typer.Option(help="Instants at or before this timestamp with offset or Z. Excludes date filters.")]
+DueAfter = Annotated[str | None, typer.Option(help="Instants at or after this timestamp with offset or Z. Excludes date filters.")]
+DueDateBefore = Annotated[str | None, typer.Option(help="Dates on or before YYYY-MM-DD. Excludes instant filters.")]
+DueDateAfter = Annotated[str | None, typer.Option(help="Dates on or after YYYY-MM-DD. Excludes instant filters.")]
 ListStatusOption = Annotated[ListStatus, typer.Option(help="Select active tasks, finished tasks, or both.")]
 Query = Annotated[str | None, typer.Option(help="Literal case-insensitive substring in title or description.")]
 ViewOption = Annotated[View, typer.Option(help="Fields to return. Standard previews descriptions up to 512 characters.")]
+ReviewTimezone = Annotated[str | None, typer.Option(help="IANA zone for overdue review, e.g. Europe/Belgrade. Required for overdue in JSON. Human output defaults to a known local zone.")]
 Limit = Annotated[int, typer.Option(min=1, max=service.MAX_LIMIT, help="Maximum result count.")]
 Offset = Annotated[int, typer.Option(min=0, max=service.MAX_OFFSET, help="Number of results to skip.")]
 
@@ -82,13 +87,14 @@ def create(
     priority: Annotated[Priority, typer.Option(help="Task priority.")] = Priority.NORMAL,
     activity_key: ActivityKey = None,
     due_at: DueAt = None,
+    due_date: DueDate = None,
     status: Annotated[TaskStatus, typer.Option(help="Create a planned task or record a completed activity.")] = TaskStatus.ACTIVE,
     started_at: StartedAt = None,
     completed_at: CompletedAt = None,
 ):
     """Create one task. Finished creation uses the present time if completion time is omitted."""
     module_result("create", service.create_task, title=title, description=description, priority=priority,
-                  activity_key=activity_key, due_at=due_at, status=status, started_at=started_at,
+                  activity_key=activity_key, due_at=due_at, due_date=due_date, status=status, started_at=started_at,
                   completed_at=completed_at)
 
 
@@ -97,9 +103,10 @@ def get(
     task_id: TaskID,
     include_deleted: Annotated[bool, typer.Option(help="Also accept a UUID from Trash.")] = False,
     view: ViewOption = View.FULL,
+    timezone: ReviewTimezone = None,
 ):
     """Read one task by UUID."""
-    module_result("get", service.get_task, task_id, include_deleted=include_deleted, view=view)
+    module_result("get", service.get_task, task_id, include_deleted=include_deleted, view=view, timezone=timezone)
 
 
 @app.command("list", cls=JsonCommand)
@@ -110,13 +117,18 @@ def list_tasks(
     query: Query = None,
     due_before: DueBefore = None,
     due_after: DueAfter = None,
+    due_date_before: DueDateBefore = None,
+    due_date_after: DueDateAfter = None,
     limit: Limit = service.DEFAULT_LIMIT,
     offset: Offset = 0,
     view: ViewOption = View.STANDARD,
+    timezone: ReviewTimezone = None,
 ):
     """List tasks outside Trash by creation time, newest first."""
     module_result("list", service.list_tasks, status=status, priority=priority, activity_key=activity_key,
-                  query=query, due_before=due_before, due_after=due_after, limit=limit, offset=offset, view=view)
+                  query=query, due_before=due_before, due_after=due_after,
+                  due_date_before=due_date_before, due_date_after=due_date_after,
+                  limit=limit, offset=offset, view=view, timezone=timezone)
 
 
 @app.command("search", cls=JsonCommand, help="Search records using the same filters as find.")
@@ -128,13 +140,18 @@ def find(
     activity_key: ActivityKey = None,
     due_before: DueBefore = None,
     due_after: DueAfter = None,
+    due_date_before: DueDateBefore = None,
+    due_date_after: DueDateAfter = None,
     limit: Limit = service.DEFAULT_LIMIT,
     offset: Offset = 0,
     view: ViewOption = View.STANDARD,
+    timezone: ReviewTimezone = None,
 ):
-    """Find matching tasks outside Trash by creation time, newest first."""
+    """Find tasks outside Trash by relevance, newest first within each rank."""
     module_result("find", service.list_tasks, status=status, priority=priority, activity_key=activity_key,
-                  query=query, due_before=due_before, due_after=due_after, limit=limit, offset=offset, view=view)
+                  query=query, due_before=due_before, due_after=due_after,
+                  due_date_before=due_date_before, due_date_after=due_date_after,
+                  limit=limit, offset=offset, view=view, timezone=timezone)
 
 
 @trash.command("list", cls=JsonCommand)
@@ -145,14 +162,18 @@ def list_trash(
     query: Query = None,
     due_before: DueBefore = None,
     due_after: DueAfter = None,
+    due_date_before: DueDateBefore = None,
+    due_date_after: DueDateAfter = None,
     limit: Limit = service.DEFAULT_LIMIT,
     offset: Offset = 0,
     view: ViewOption = View.STANDARD,
+    timezone: ReviewTimezone = None,
 ):
     """List recoverable Trash by creation time, newest first."""
     module_result("trash_list", service.list_tasks, status=status, priority=priority, activity_key=activity_key,
-                  query=query, due_before=due_before, due_after=due_after, limit=limit, offset=offset, view=view,
-                  deleted=True)
+                  query=query, due_before=due_before, due_after=due_after,
+                  due_date_before=due_date_before, due_date_after=due_date_after,
+                  limit=limit, offset=offset, view=view, timezone=timezone, deleted=True)
 
 
 @app.command("update", cls=JsonCommand)
@@ -163,11 +184,12 @@ def update(
     priority: PriorityOption = None,
     activity_key: ActivityKey = None,
     due_at: DueAt = None,
+    due_date: DueDate = None,
     clear: Annotated[list[ClearField] | None, typer.Option(help="Clear an optional field. Repeat as needed.")] = None,
 ):
-    """Update selected task fields without changing task lifecycle."""
+    """Update selected fields. A new deadline replaces the other kind. Use --clear due-date or --clear due-at to remove it."""
     fields = {"title": title, "description": description, "priority": priority,
-              "activity_key": activity_key, "due_at": due_at}
+              "activity_key": activity_key, "due_at": due_at, "due_date": due_date}
     changes = {field: value for field, value in fields.items() if value is not None}
     for option in dict.fromkeys(clear or ()):
         field = option.value.replace("-", "_")

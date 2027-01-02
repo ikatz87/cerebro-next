@@ -3,7 +3,7 @@
 **A2 baseline, implemented and locally verified.** The owner authorized integration of A2 `ee09ab5` into
 `develop` on 2026-12-01. Independent acceptance was deferred at that
 checkpoint. The [migration requirements](#migration-requirements) below
-describe the later UX011 source in internal `1.0.0a5`.
+describe UX011 and TASKS-001 in internal `1.0.0a5`.
 
 ## New and existing workspaces
 
@@ -94,21 +94,72 @@ CLI activation continues to leave already bound integration destinations unchang
 
 ## Migration requirements
 
-**UX011 supports only retained Contacts schema 9 to 10.** Application
-replacement, `init`, `workspace initialize` and `modules enable` leave
-retained Contacts data at its existing version. A Contacts
-`migration_required` result calls for inspection. Never reset, reinstall
+Use `workspace migrate` with `--module tasks` (1 to 2) or `--module contacts`
+(9 to 10). Application replacement, `init`, `workspace initialize`, reads and
+`modules enable` leave retained schemas unchanged. Inspect `migration_required`
+or `workspace_initialization_incomplete` in place. Never reset, reinstall
 an individual built-in, edit a version marker or move the workspace to
 clear it. Other modules retain their own diagnostics. Graph Protocol
 remains **1.0.0**.
 
-### Select and inspect
+### Tasks schema 1 to 2
+
+Use the local owner's CLI in the original registered directory. Both preview
+and apply require local owner access. There is no MCP migration, `--mapping`
+for Tasks, piped approval or `--yes` shortcut.
+
+```sh
+cerebro workspace status --json
+cerebro workspace migrate --module tasks --preview --json
+```
+
+Preview makes no changes. Check `preview.root`, `profile_id`, `database_id`,
+`source_schema`, `target_schema`, `task_count`, `source_fingerprint`, `resume`
+and `blockers`. Stop on any mismatch or blocker. Changes require automatic
+Recovery. `shared_recovery_requires_complete_source` blocks conversion or
+resume under shared Recovery because it requires a complete source. Leave
+protection and enrollment intact. A consistent schema 2 reports `changed=false`
+and needs no conversion, prompt or new generation.
+
+For a reviewed, unblocked plan, run
+`cerebro workspace migrate --module tasks --json`. Compare the workspace,
+UUID, count and fingerprint, then type `yes` locally to approve or press Enter
+to cancel. The command rechecks the plan and verifies a fresh pre-change
+Recovery generation before writing. `backup_required` stops the change.
+Schema 2 adds nullable `due_date`, initially null for every row. Existing
+`due_at`, IDs, metadata, timestamps, activity history, Trash, Graph identities,
+links and pending outbox entries survive. No pending delivery is performed.
+Record `backup.generation_id`, `backup.archive_sha256` and the separate
+`recovery.generation_id`. Recheck status and sample tasks by UUID.
+`migration.ready` also depends on other modules.
+
+**Failure handling.** Tasks and Graph commit separately. Before the Tasks
+commit, conversion failure rolls back the source transaction. A verified
+backup can remain. After any uncertain result stop writes and inspect
+`cerebro recovery status --workspace-id WORKSPACE_UUID --json` and
+`cerebro recovery list --workspace-id WORKSPACE_UUID --json`.
+
+- For `recovery_publication_failed` or `recovery_pending`, the write may
+  already be committed. For confirmed pending protection the owner can run
+  `cerebro recovery reprotect --workspace /absolute/workspace --json`.
+  Verify the new generation and cleared pending state, then preview again.
+  Reprotection does not replay the write.
+- `mutation_partial_commit` with `original_code=tasks_registration_pending`
+  can leave Tasks at 2 and Graph at 1. Preserve the schema 1 backup. With
+  Recovery clear, preview again. Only `resume=true` with no blockers permits
+  a new local decision on the same apply command. It verifies the original
+  archive and compares Tasks metadata, rows, empty new column, outbox and
+  Graph against the protected source before a fresh backup and Graph-only
+  registration. Missing proof or drift stops resume. Never replay conversion,
+  force sync, clear pending state or restore automatically.
+
+### Contacts schema 9 to 10
 
 Use the local owner's CLI in the exact registered directory. Alternatively
 put `-d DIRECTORY` or `-w REGISTERED_NAME_OR_UUID` immediately after
 `cerebro` on every workspace command. Use one selector. Check the absolute
-root and workspace UUID against the intended target. The existing
-`workspace` group has one migration leaf, with `--module contacts` required.
+root and workspace UUID against the intended target. Select `--module contacts`
+for the UX011 migration.
 
 ```sh
 cerebro workspace status --json

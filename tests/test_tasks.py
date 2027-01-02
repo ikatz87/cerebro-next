@@ -223,6 +223,17 @@ def test_invalid_input_does_not_write(tasks, tmp_path, args, error):
     assert (tmp_path / DATABASE).read_bytes() == before
 
 
+def test_create_and_get_preserve_leap_day_due_date_without_time(cli):
+    cli("init", "--yes")
+    created = cli("tasks", "create", "--title", "Leap day", "--due-date", "2028-02-29")["data"]
+    assert created["due_date"] == "2028-02-29"
+    assert created["due_at"] is None
+
+    retrieved = cli("tasks", "get", created["id"])["data"]
+    assert retrieved["due_date"] == "2028-02-29"
+    assert retrieved["due_at"] is None
+
+
 def test_update_is_partial_atomic_and_clears_nullable_fields(tasks):
     task = tasks("create", "--title", "Planned", "--description", "Alpha", "--activity-key", "maintenance.server",
                  "--due-at", "2024-02-10T00:00:00+02:00")
@@ -622,3 +633,450 @@ def test_task_content_is_passive_and_sql_search_is_literal(tasks, tmp_path, monk
     assert not marker.exists() and payload_file.read_text(encoding="utf-8") == "keep this"
     assert tasks("find", "--status", "all", "--query", "'; DROP TABLE tasks; --")["items"][0]["id"] == identifier
     assert tasks("find", "--status", "all", "--query", "' OR 1=1 --")["items"] == []
+
+
+def test_update_replaces_deadline_and_preserves_leap_day(cli):
+    cli("init", "--yes")
+    original = "2024-02-10T00:00:00+02:00"
+    created = cli("tasks", "create", "--title", "Planned", "--due-at", original)["data"]
+    identifier = created["id"]
+    assert datetime.fromisoformat(created["due_at"]) == datetime.fromisoformat(original)
+    assert created["due_date"] is None
+
+    def update_and_read(*args):
+        updated = cli("tasks", "update", identifier, *args)["data"]
+        stored = cli("tasks", "get", identifier)["data"]
+        assert updated == stored | {"changed": True}
+        return stored
+
+    dated = update_and_read("--due-date", "2028-02-29")
+    assert dated["due_date"] == "2028-02-29"
+    assert dated["due_at"] is None
+
+    renamed = update_and_read("--title", "Revised")
+    assert renamed == dated | {"title": "Revised", "updated_at": renamed["updated_at"]}
+
+    repeated = cli("tasks", "update", identifier, "--due-date", "2028-02-29")["data"]
+    assert repeated == renamed | {"changed": False, "reason": "no_change"}
+    assert cli("tasks", "get", identifier)["data"] == renamed
+
+    replacement = "2021-01-01T04:30:00-04:00"
+    timed = update_and_read("--due-at", replacement)
+    assert datetime.fromisoformat(timed["due_at"]) == datetime.fromisoformat(replacement)
+    assert timed["due_date"] is None
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("due-date", "2028-02-29"),
+    ("due-at", "2024-02-10T00:00:00+02:00"),
+], ids=["date", "instant"])
+def test_update_clears_deadline(cli, field, value):
+    cli("init", "--yes")
+    created = cli("tasks", "create", "--title", "Planned", f"--{field}", value)["data"]
+    assert created[field.replace("-", "_")] is not None
+    cleared = cli("tasks", "update", created["id"], "--clear", field)["data"]
+    stored = cli("tasks", "get", created["id"])["data"]
+    assert cleared == stored | {"changed": True}
+    assert stored == created | {"due_date": None, "due_at": None, "updated_at": stored["updated_at"]}
+
+
+@pytest.mark.parametrize(("args", "error"), [
+    (("--due-date", "2027-02-29"), "invalid_date"),
+    (("--due-date", "2028-02-29", "--due-at", "2021-01-01T04:30:00-04:00"), "invalid_arguments"),
+    (("--due-date", "2028-02-29", "--clear", "due-date"), "invalid_arguments"),
+    (("--due-at", "2021-01-01T04:30:00-04:00", "--clear", "due-at"), "invalid_arguments"),
+], ids=["impossible-date", "dual-deadlines", "set-clear-date", "set-clear-instant"])
+def test_invalid_deadline_update_is_atomic(cli, args, error):
+    cli("init", "--yes")
+    created = cli("tasks", "create", "--title", "Planned", "--due-at", "2024-02-10T00:00:00+02:00")["data"]
+    identifier = created["id"]
+    before = cli("tasks", "get", identifier)["data"]
+    cli("tasks", "update", identifier, "--title", "Unexpected", *args, error=error)
+    assert cli("tasks", "get", identifier)["data"] == before
+
+
+def _deadline_filter_tasks(cli, *, trash=False):
+    cli("init", "--yes")
+
+    def create(*args):
+        # Equal titles keep search rank tied, so creation order decides every page.
+        identifier = cli("tasks", "create", "--title", "Deadline", *args)["data"]["id"]
+        if trash:
+            cli("tasks", "delete", identifier, "--yes")
+        return identifier
+
+    return {
+        "lower": create("--due-date", "2024-11-02"),
+        "early": create("--due-date", "2024-11-01"),
+        "upper": create("--due-date", "2024-11-04"),
+        "middle": create("--due-date", "2024-11-03"),
+        "late": create("--due-date", "2024-11-05"),
+        "instant": create("--due-at", "2024-11-03T09:00:00Z"),
+        "undated": create(),
+    }
+
+
+def test_instant_bounds_stay_inclusive_and_exclude_date_only_tasks(cli):
+    ids = _deadline_filter_tasks(cli)
+    instant = "2024-11-03T09:00:00Z"
+    for bounds in (("--due-after", instant), ("--due-before", instant),
+                   ("--due-after", instant, "--due-before", instant)):
+        page = cli("tasks", "list", *bounds)["data"]
+        assert [item["id"] for item in page["items"]] == [ids["instant"]]
+        assert page["next_offset"] is None
+
+
+@pytest.mark.parametrize("command", [
+    ("list",),
+    ("find", "--query", "Deadline"),
+    ("search", "--query", "Deadline"),
+    ("trash", "list"),
+], ids=["list", "find", "search", "trash-list"])
+def test_due_date_bounds_filter_before_pagination(cli, command):
+    ids = _deadline_filter_tasks(cli, trash=command[0] == "trash")
+
+    def check_page(expected, *bounds, limit=2, offset=0, next_offset=None):
+        page = cli("tasks", *command, *bounds, "--limit", limit, "--offset", offset)["data"]
+        assert [item["id"] for item in page["items"]] == [ids[key] for key in expected]
+        assert (page["limit"], page["offset"], page["next_offset"]) == (limit, offset, next_offset)
+
+    # Exercise each existing command and its pagination syntax before adding date flags.
+    check_page(["undated", "instant"], next_offset=2)
+    check_page(["late", "middle"], offset=2, next_offset=4)
+    check_page(["instant"], "--due-after", "2024-11-03T09:00:00Z", "--due-before", "2024-11-03T09:00:00Z")
+
+    after = ("--due-date-after", "2024-11-02")
+    before = ("--due-date-before", "2024-11-04")
+    check_page(["middle", "upper"], *after, *before, next_offset=2)
+    check_page(["lower"], *after, *before, offset=2)
+    check_page(["late", "middle", "upper", "lower"], *after, limit=5)
+    check_page(["middle", "upper", "early", "lower"], *before, limit=5)
+    check_page(["middle"], "--due-date-after", "2024-11-03", "--due-date-before", "2024-11-03")
+
+
+@pytest.mark.parametrize(("bounds", "error"), [
+    (("--due-date-after", "2024-11-02", "--due-before", "2024-11-03T09:00:00Z"), "invalid_arguments"),
+    (("--due-after", "2024-11-03T09:00:00Z", "--due-date-before", "2024-11-04"), "invalid_arguments"),
+    (("--due-date-after", "2027-02-29"), "invalid_date"),
+    (("--due-date-before", "2024-11-03T09:00:00Z"), "invalid_date"),
+    (("--due-date-after", "2024-11-04", "--due-date-before", "2024-11-02"), "invalid_time_range"),
+], ids=["mixed-lower-date", "mixed-upper-date", "impossible-date", "timestamp-as-date", "reversed"])
+def test_invalid_due_date_bounds_are_rejected(cli, bounds, error):
+    cli("init", "--yes")
+    if error == "invalid_arguments":
+        # An unknown option must not count as rejection of mixed deadline kinds.
+        cli("tasks", "list", "--due-date-after", "2024-11-02", "--due-date-before", "2024-11-04")
+    cli("tasks", "list", *bounds, error=error)
+
+
+def _set_task_clock(monkeypatch, instant):
+    fixed = datetime.fromisoformat(instant)
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr("cerebro.modules.tasks.service.datetime", FixedDatetime)
+
+
+@pytest.mark.parametrize("command", ["get", "list"])
+@pytest.mark.parametrize(("day", "start", "last", "midnight"), [
+    ("2024-03-31", "2024-03-30T23:00:00Z", "2024-03-31T21:59:59.999999Z", "2024-03-31T22:00:00Z"),
+    ("2024-10-27", "2024-10-26T22:00:00Z", "2024-10-27T22:59:59.999999Z", "2024-10-27T23:00:00Z"),
+], ids=["spring", "autumn"])
+def test_overdue_follows_local_due_day_across_dst(cli, monkeypatch, command, day, start, last, midnight):
+    cli("init", "--yes")
+    _set_task_clock(monkeypatch, start)
+    created = cli("tasks", "create", "--title", "Local day", "--due-date", day)["data"]
+    identifier = created["id"]
+    assert cli("tasks", "get", identifier)["data"] == created
+    args = ("get", identifier) if command == "get" else ("list",)
+
+    for instant, zone, expected in (
+        (start, "Europe/Belgrade", False),
+        (last, "Europe/Belgrade", False),
+        (midnight, "Europe/Belgrade", True),
+        (midnight, "America/New_York", False),
+    ):
+        _set_task_clock(monkeypatch, instant)
+        data = cli("tasks", *args, "--timezone", zone)["data"]
+        row = data if command == "get" else data["items"][0]
+        assert row["id"] == identifier and row["overdue"] is expected
+        assert row["due_date"] == day and row["due_at"] is None
+        assert row["status"] == "active"
+        assert row["created_at"] == created["created_at"] and row["updated_at"] == created["updated_at"]
+
+    _set_task_clock(monkeypatch, start)
+    assert cli("tasks", "get", identifier)["data"] == created
+
+
+def test_overdue_short_views_compare_instants_and_skip_finished_and_undated(cli, monkeypatch):
+    cli("init", "--yes")
+    _set_task_clock(monkeypatch, "2024-04-01T03:29:59Z")
+
+    def create(title, *args):
+        return cli("tasks", "create", "--title", title, *args)["data"]
+
+    timed = create("Exact", "--due-at", "2024-03-31T23:30:00-04:00")
+    dated = create("Yesterday", "--due-date", "2024-03-31")
+    finished = create("Done", "--due-date", "2024-03-30", "--status", "finished")
+    undated = create("Open")
+    for instant, expected in (("2024-04-01T03:29:59Z", False), ("2024-04-01T03:30:00Z", False),
+                              ("2024-04-01T03:30:00.000001Z", True)):
+        _set_task_clock(monkeypatch, instant)
+        options = ("--view", "short", "--timezone", "Europe/Belgrade")
+        page = cli("tasks", "list", "--status", "all", *options)["data"]
+        rows = {row["id"]: row for row in page["items"]}
+        for task, overdue in ((timed, expected), (dated, True), (finished, False), (undated, False)):
+            row = rows[task["id"]]
+            assert row["overdue"] is overdue
+            assert row["due_date"] == task["due_date"] and row["due_at"] == task["due_at"]
+            assert row["status"] == task["status"]
+        exact = cli("tasks", "get", timed["id"], "--view", "short", "--timezone", "America/New_York")["data"]
+        assert exact["overdue"] is expected and exact["due_at"] == timed["due_at"]
+        assert exact["due_date"] is None
+
+    _set_task_clock(monkeypatch, "2024-04-01T03:29:59Z")
+    for task in (timed, dated, finished, undated):
+        assert cli("tasks", "get", task["id"])["data"] == task
+
+
+@pytest.mark.parametrize("command", ["get", "list"])
+def test_overdue_rejects_invalid_timezone(cli, monkeypatch, command):
+    cli("init", "--yes")
+    _set_task_clock(monkeypatch, "2024-03-31T22:00:00Z")
+    created = cli("tasks", "create", "--title", "Local day", "--due-date", "2024-03-31")["data"]
+    args = ("get", created["id"]) if command == "get" else ("list",)
+    cli("tasks", *args, "--timezone", "Not/AZone", error="invalid_timezone")
+
+
+@pytest.fixture
+def local_review_task(tmp_path, monkeypatch):
+    from test_next_cli import success
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HERMES_SKILLS_DIR", raising=False)
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setenv("TZ", "Europe/Belgrade")
+    _set_task_clock(monkeypatch, "2024-03-31T21:59:59.999999Z")
+    success(None, "init", "--yes", "--json")
+    return json.loads(success(None, "tasks", "create", "--title", "Local deadline",
+                              "--due-date", "2024-03-31", "--json"))["data"]
+
+
+@pytest.mark.parametrize("command", ["get", "list"])
+def test_human_task_review_uses_local_midnight_and_explicit_zone(local_review_task, monkeypatch, command):
+    import re
+
+    from test_next_cli import success
+
+    args = ("get", local_review_task["id"]) if command == "get" else ("list",)
+
+    def review(late, *options):
+        text = success(None, "tasks", *args, *options)
+        assert not text.lstrip().startswith("{") and "Local deadline" in text
+        assert "Due date: 2024-03-31" in text and "Due at:" not in text
+        assert not re.search(r"\d{1,2}:\d{2}", text), text
+        assert ("Overdue: yes" in text) is late, text
+        if not late:
+            assert "Overdue" not in text or "Overdue: no" in text, text
+
+    review(False)
+    _set_task_clock(monkeypatch, "2024-03-31T22:00:00Z")
+    review(True)
+    review(False, "--timezone", "America/New_York")
+    monkeypatch.setenv("TZ", "America/New_York")
+    review(False)
+    review(True, "--timezone", "Europe/Belgrade")
+
+    # An unresolved local zone is not an explicit choice of UTC.
+    monkeypatch.setenv("TZ", "Not/AZone")
+    _set_task_clock(monkeypatch, "2024-04-01T00:00:00Z")
+    assert "Overdue: yes" not in success(None, "tasks", *args)
+    review(True, "--timezone", "UTC")
+
+
+def test_unzoned_task_json_preserves_write_and_short_date(local_review_task, monkeypatch):
+    from test_next_cli import success
+
+    _set_task_clock(monkeypatch, "2024-03-31T22:00:00Z")
+    get = ("tasks", "get", local_review_task["id"])
+    assert "overdue" not in local_review_task
+    for zone in ("Europe/Belgrade", "America/New_York"):
+        monkeypatch.setenv("TZ", zone)
+        assert json.loads(success(None, *get, "--json"))["data"] == local_review_task
+        short = json.loads(success(None, *get, "--view", "short", "--json"))["data"]
+        page = json.loads(success(None, "tasks", "list", "--view", "short", "--json"))["data"]
+        assert page["items"] == [short]
+        assert short["id"] == local_review_task["id"] and "overdue" not in short
+        assert short["due_date"] == "2024-03-31" and short["due_at"] is None
+
+
+def test_timeline_connection_tracks_task_deadline_changes(local_review_task):
+    import re
+
+    from test_next_cli import success
+
+    def data(*args):
+        return json.loads(success(None, *args, "--json"))["data"]
+
+    owner = data("timeline", "create", "Delivery")
+    task = local_review_task
+    target = f"tasks:task:{task['id']}"
+    link = data("graph", "relate", "create", "--from", owner["entity_ref"], "--to", target,
+                "--type", "RELATED_TO")
+    overview = ("timeline", "overview", owner["id"])
+
+    def connection():
+        page = data(*overview)["connections"]
+        edge, = page["items"]
+        assert edge["source_ref"] == owner["entity_ref"] and edge["provenance"] == "direct"
+        assert edge["relationship_uid"] == link["relationship_uid"] and edge["relation_type"] == "RELATED_TO"
+        peer = page["entities"][edge["entity_key"]]
+        assert peer["node_uid"] == edge["entity_key"] and peer["entity_ref"] == target
+        assert peer["availability"] == "active" and peer["title"] == task["title"]
+        text = success(None, *overview)
+        assert task["title"] in text and "RELATED_TO" in text
+        return peer, text
+
+    dated, text = connection()
+    assert dated["due_at"] is None
+    assert dated.get("due_date") == "2024-03-31", dated
+    assert "Due date: 2024-03-31" in text and "Due at:" not in text
+    assert not re.search(r"\d{1,2}:\d{2}", text), text
+
+    update = ("tasks", "update", task["id"])
+    timed = data(*update, "--due-at", "2024-04-02T10:30:00+02:00")
+    peer, text = connection()
+    assert peer["due_at"] == timed["due_at"] == "2024-04-02T08:30:00.000000Z"
+    assert peer.get("due_date") is None and "2024-03-31" not in text
+    assert "Due at: 2024-04-02 10:30:00+02:00 Europe/Belgrade" in text
+
+    data(*update, "--clear", "due-at")
+    cleared, text = connection()
+    assert cleared["due_at"] is None and cleared.get("due_date") is None
+    assert "Due date:" not in text and "Due at:" not in text
+    assert "2024-03-31" not in text and "2024-04-02" not in text
+
+
+@pytest.fixture
+def task_operations():
+    from cerebro.integrations.mcp_registry import production_registry
+
+    return {op.name: op for op in production_registry().list(group="tasks")}
+
+
+@pytest.fixture
+def task_call(task_operations, tmp_path):
+    from cerebro.application.operations import Effect, WorkspaceContext, execute
+
+    def call(name, *, read_only=False, error=None, **args):
+        op = task_operations[f"cerebro_tasks_{name}"]
+        effects = {Effect.READ} if read_only else {Effect.READ, Effect.WRITE}
+        context = WorkspaceContext(tmp_path, frozenset(effects), frozenset({"tasks"}), authorization_first=True)
+        result = execute(context, op, args)
+        if error:
+            stage = "authorization" if read_only else "validation"
+            if stage == "validation":
+                assert op.validate(args) is None, result  # Reach domain validation with recognized fields.
+            assert result["status"] == "rejected", result
+            assert (result["error"]["stage"], result["error"]["code"]) == (stage, error), result
+            return
+        assert result["status"] == "ok", result
+        return result["data"]
+
+    return call
+
+
+def test_task_operation_deadline_schemas(task_operations):
+    from cerebro.application.operations import Effect
+
+    for name, fields in (
+        ("create", ("due_at", "due_date")),
+        ("update", ("due_at", "due_date")),
+        ("get", ("timezone",)),
+        ("search", ("due_after", "due_before", "due_date_after", "due_date_before", "timezone")),
+    ):
+        op = task_operations[f"cerebro_tasks_{name}"]
+        assert op.effect is (Effect.WRITE if name in {"create", "update"} else Effect.READ)
+        schema = op.schema()
+        assert schema["additionalProperties"] is False
+        for field in fields:
+            assert field not in schema["required"]
+            assert schema["properties"][field]["type"] in ("string", ["string", "null"])
+        if name == "update":
+            assert schema["properties"]["due_date"]["type"] == ["string", "null"]
+
+
+def test_task_operation_deadline_replacement_and_clear(cli, task_call):
+    cli("init", "--yes")
+    dated = task_call("create", title="Plan", due_date="2028-02-29")
+    identifier = dated["id"]
+    assert dated["due_date"] == "2028-02-29" and dated["due_at"] is None
+    assert task_call("get", task_id=identifier) == dated
+
+    def replace(day, instant, **changes):
+        updated = task_call("update", task_id=identifier, **changes)
+        stored = task_call("get", task_id=identifier)
+        assert updated == stored | {"changed": True}
+        assert (stored["due_date"], stored["due_at"]) == (day, instant)
+
+    replace("2028-02-29", None, title="Revised")
+    replace(None, "2028-03-01T08:00:00.000000Z", due_at="2028-03-01T09:00:00+01:00")
+    replace("2028-03-02", None, due_date="2028-03-02")
+    replace(None, None, due_date=None)
+
+
+def test_task_operation_inclusive_date_search(cli, task_call):
+    ids = _deadline_filter_tasks(cli)
+
+    def matches(**bounds):
+        page = task_call("search", query="Deadline", read_only=True, **bounds)
+        return {row["id"] for row in page["items"]}
+
+    assert matches() == set(ids.values())
+    assert matches(due_date_after="2024-11-02", due_date_before="2024-11-04") == {
+        ids["lower"], ids["middle"], ids["upper"],
+    }
+    assert matches(due_date_after="2024-11-03", due_date_before="2024-11-03") == {ids["middle"]}
+
+
+@pytest.mark.parametrize("name", ["get", "search"])
+def test_task_operation_local_overdue(local_review_task, task_call, monkeypatch, name):
+    identifier = local_review_task["id"]
+    args = {"task_id": identifier} if name == "get" else {"view": "full"}
+
+    def read(**options):
+        data = task_call(name, read_only=True, **args, **options)
+        return data if name == "get" else data["items"][0]
+
+    before = read()
+    assert before["id"] == identifier and "overdue" not in before
+    assert read(timezone="Europe/Belgrade") == before | {"overdue": False}
+    _set_task_clock(monkeypatch, "2024-03-31T22:00:00Z")
+    assert read(timezone="Europe/Belgrade") == before | {"overdue": True}
+    assert read(timezone="UTC") == before | {"overdue": False}
+    assert read() == before
+
+
+@pytest.mark.parametrize(("deadline", "error"), [
+    ({"due_date": "2028-02-29", "due_at": "2028-02-29T12:00:00Z"}, "invalid_arguments"),
+    ({"due_date": "2027-02-29"}, "invalid_date"),
+], ids=["dual", "invalid-date"])
+def test_task_operation_invalid_deadline_is_atomic(cli, task_call, deadline, error):
+    cli("init", "--yes")
+    original = task_call("create", title="Original", due_at="2028-01-01T12:00:00Z")
+    task_call("create", title="Unexpected", error=error, **deadline)
+    task_call("update", task_id=original["id"], title="Unexpected", error=error, **deadline)
+    assert task_call("search", view="full")["items"] == [original]
+
+
+def test_task_operation_read_only_denies_deadline_writes(cli, task_call):
+    cli("init", "--yes")
+    original = cli("tasks", "create", "--title", "Original", "--due-date", "2028-02-29")["data"]
+    before = task_call("get", task_id=original["id"], read_only=True)
+    assert before["due_date"] == "2028-02-29"
+    task_call("create", title="Denied", due_date="2028-03-01", read_only=True, error="not_authorized")
+    task_call("update", task_id=original["id"], due_date=None, read_only=True, error="not_authorized")
+    assert task_call("search", view="full", read_only=True)["items"] == [before]
